@@ -375,7 +375,7 @@ export function crocRig(kind: CrocKind = 'lurker', o: { alpha?: boolean; variant
 
 /** a croc nest on the bank: a mound of mud and rotting reeds with a clutch of eggs (egg1..egg7 hatch one by one) */
 export function crocNestRig(): RigSpec {
-  const VS = 1 / 56;
+  const VS = 1 / 42;
   const rb = new RBm('nile_crocnest', VS);
   const mudD = 0x4a3826, mudM = 0x6a5236, mudL = 0x8a7050, dry = 0xa89070;
   const mound = rb.pm('body', undefined, [0, 0, 0]);
@@ -397,7 +397,7 @@ export function crocNestRig(): RigSpec {
   }
   // the scooped hollow where the clutch lies
   ell(mound, [0, 0.42, 0.02], [0.32, 0.16, 0.3], 0, { carve: true });
-  lumpy(mound.m, 4, 2, 5, 0.32);
+  lumpy(mound.m, 3, 1, 5, 0.36);
   // rotting reeds and papyrus stalks raked over it, a few dead fronds
   for (let i = 0; i < 26; i++) {
     const a = hash3(i, 1, 9) * Math.PI * 2, r = 0.25 + hash3(i, 2, 9) * 0.5;

@@ -17,6 +17,10 @@
 //                      gem exposed), Run for Your Life (it bounds after you)
 //   Phase 3 (33–0%)    enraged: Street Fighting Man (chained flurries), blazing
 //                      eyes, every seam burning.
+//   The river      When the Levee Breaks (it rears and slams both forepaws into
+//                  the river: surge rings race out across the water, jump them),
+//                  Us and Them (66%: a roar parts the river into two walls of water
+//                  round the hunter, it pounces down the corridor, the walls crash)
 // Weak points: the eyes (x2.6), the chest gem (x1.6, x3 while exposed), and
 // five crack sites that open into glowing seams as it takes damage.
 // Death: "Knockin' on Heaven's Door" — every crack flares, the statue breaks
@@ -36,6 +40,7 @@ import { clamp, damp, dampAngle, rnd } from '../../engine/math/rand';
 import { loadSphinxGeos, sphinxGeos, releaseSphinxGeos, type SphinxGeos } from './sphinx/SphinxGeo';
 import { sphinxStone, stoneUniforms, type StoneU } from './sphinx/SphinxMaterial';
 import type { VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { RiverPowers } from './nile/RiverPowers';
 
 type V3 = [number, number, number];
 const TAU = Math.PI * 2;
@@ -179,7 +184,12 @@ export class Sphinx extends Boss {
   private hold: { at: () => THREE.Vector3; squeeze: number } | null = null;
   private rings: Ring[] = [];
   private queue: string[] = [];
-  private cds = { pin: 4, grab: 10, roll: 18, chase: 6, roar: 6, riddle: 0, whip: 0, pounce: 3 };
+  private cds = { pin: 4, grab: 10, roll: 18, chase: 6, roar: 6, riddle: 0, whip: 0, pounce: 3, levee: 5, part: 14 };
+  /** the river as a weapon (surge rings, the parting): bosses/nile/RiverPowers */
+  private river: RiverPowers | null = null;
+  private get rp() {
+    return (this.river ??= new RiverPowers({ ctx: this.ctx, player: this.player, enemies: this.d.enemies }));
+  }
   private riddles = 0;
   private lastAttack = '';
   private lastCallout = '';
@@ -689,6 +699,10 @@ export class Sphinx extends Boss {
       else if (p === 0) pick = r < 0.3 ? 'bat' : r < 0.5 ? 'volley' : r < 0.66 && this.cds.pin <= 0 ? 'pin' : r < 0.8 && this.cds.pounce <= 0 ? 'pounce' : r < 0.9 && this.cds.roar <= 0 ? 'roar' : 'bat';
       else if (p === 1) pick = r < 0.18 ? 'bat' : r < 0.32 ? 'volley' : r < 0.46 && this.cds.grab <= 0 ? 'grab' : r < 0.58 && this.cds.pin <= 0 ? 'pin' : r < 0.7 && this.cds.roll <= 0 ? 'roll' : r < 0.82 && this.cds.pounce <= 0 ? 'pounce' : r < 0.92 && this.cds.roar <= 0 ? 'roar' : 'volley';
       else pick = r < 0.24 ? 'flurry' : r < 0.38 && this.cds.grab <= 0 ? 'grab' : r < 0.5 && this.cds.roll <= 0 ? 'roll' : r < 0.62 && this.cds.pin <= 0 ? 'pin' : r < 0.74 ? 'volley' : r < 0.86 && this.cds.pounce <= 0 ? 'pounce' : this.cds.roar <= 0 ? 'roar' : 'bat';
+      // the river round the hunter is a weapon too
+      const wetNear = d < 44 && this.wet(this.player.pos.x, this.player.pos.z);
+      if (wetNear && pick !== 'whip' && this.cds.levee <= 0 && rnd.chance(0.24 + p * 0.06)) pick = 'levee';
+      else if (wetNear && p >= 1 && pick !== 'whip' && this.cds.part <= 0 && rnd.chance(0.2)) pick = 'part';
       if (pick === this.lastAttack && pick !== 'stalk') pick = pick === 'bat' ? 'volley' : 'bat';
       await this.run(pick);
       await this.wait((p >= 2 ? 0.35 : p === 1 ? 0.6 : 0.85) * this.haste);
@@ -719,11 +733,15 @@ export class Sphinx extends Boss {
         return this.sympathyForTheDevil();
       case 'flurry':
         return this.streetFightingMan();
+      case 'levee':
+        return this.whenTheLeveeBreaks();
+      case 'part':
+        return this.usAndThem();
       default:
         return this.stalk();
     }
   }
-  /** dev/test: queue a move (bat, volley, pin, grab, pounce, whip, roar, roll, chase, riddle, flurry) */
+  /** dev/test: queue a move (bat, volley, pin, grab, pounce, whip, roar, roll, chase, riddle, flurry, levee, part) */
   debug(name: string) {
     this.queue.unshift(name);
   }
@@ -1185,6 +1203,108 @@ export class Sphinx extends Boss {
     this.footfall(this.bodyPt(0, 0, 4, _a), 2.2);
   }
 
+  // ------------------------------------------------------------------ the river: When the Levee Breaks, Us and Them
+  /** it rears up and slams both forepaws into the river: surge rings race out across the water (jump them) */
+  private async whenTheLeveeBreaks() {
+    const ctx = this.ctx, pl = this.player;
+    const hit = this.bodyPt(0, 0, 9, new THREE.Vector3());
+    if (!this.wet(hit.x, hit.z) && !this.wet(pl.pos.x, pl.pos.z)) return this.liveAndLetDie();
+    this.callout('When the Levee Breaks');
+    this.cds.levee = 11 - this.phase * 2;
+    const W = 1.0 * this.haste + 0.25;
+    this.warn().bang(this, { tier: 'heavy', life: W + 0.2, y: this.height + 1 });
+    this.warn().circle(hit.x, hit.z, 7, W + 0.2, 'heavy');
+    this.pose({ rear: -2.6, front: 1.4 }, 3);
+    this.headDownT = -0.3;
+    this.jawT = 0.5;
+    this.setPupil('wide');
+    ctx.sfx('boss_roar', this.pos, 1, 0.45);
+    const fronts = this.legs.filter((l) => l.front);
+    for (const l of fronts) {
+      l.mode = 'body';
+      l.local.copy(l.sole);
+    }
+    // the forepaws rise high over the river
+    for (let t = 0, t0 = this.t; t < W; t = this.t - t0) {
+      const k = Math.min(1, t / (W * 0.75));
+      for (const l of fronts) {
+        const sg = l.side === 0 ? 1 : -1;
+        l.local.set(sg * 4.4, l.sole.y + 5.5 * Math.sin(k * Math.PI * 0.5), l.sole.z + 3 * k);
+      }
+      if (rnd.chance(0.25)) this.grit(this.bodyPt((rnd.next() - 0.5) * 6, 6, 6, _a), 0.6);
+      await this.wait(1 / 60);
+    }
+    // and come down
+    for (let t = 0, t0 = this.t; t < 0.16; t = this.t - t0) {
+      const k = t / 0.16;
+      for (const l of fronts) {
+        const sg = l.side === 0 ? 1 : -1;
+        l.local.set(sg * 4.4, l.sole.y + 5.5 * (1 - k) - 0.4 * k, l.sole.z + 3 + 2 * k);
+      }
+      await this.wait(1 / 60);
+    }
+    for (const l of fronts) {
+      l.mode = 'plant';
+      l.step = null;
+      this.homeOf(l, l.plant);
+      l.now.copy(l.plant);
+    }
+    this.pose({ rear: -0.8, front: -1.0 }, 6);
+    hit.y = this.ground(hit.x, hit.z);
+    ctx.shake(1.1);
+    ctx.engine.hitStop(0.06);
+    ctx.sfx('explosion_big', hit, 1, 0.5);
+    for (const s of [-1, 1]) this.splash(hit.x + Math.cos(this.yaw) * s * 4, hit.y, hit.z - Math.sin(this.yaw) * s * 4, 2.8);
+    if (pl.alive && Math.hypot(pl.pos.x - hit.x, pl.pos.z - hit.z) < 7 && pl.pos.y < hit.y + 3) pl.takeHit({ base: 26 + this.phase * 5, kind: 'phys', source: 'contact', knock: 14 }, hit);
+    const rings = 2 + Math.min(2, this.phase);
+    for (let i = 0; i < rings; i++) {
+      this.rp.wave(hit.x, hit.z, { amp: 1.7 + this.phase * 0.25, speed: 13, width: 3.6, range: 46, dmg: 15 + this.phase * 4, knock: 10 });
+      if (i < rings - 1) {
+        await this.wait(0.55);
+        ctx.shake(0.4);
+        this.splash(hit.x, hit.y, hit.z, 1.6);
+      }
+    }
+    this.jawT = 0;
+    this.headDownT = 0;
+    this.setExpr('smug');
+    await this.wait(0.9 * this.haste);
+    this.pose({ rear: 0, front: 0 }, 2);
+  }
+  /** a roar parts the river into two walls round the hunter; it pounces down the corridor; the walls crash back */
+  private async usAndThem() {
+    const ctx = this.ctx, pl = this.player;
+    const pp = pl.pos;
+    if (!this.wet(pp.x, pp.z)) return this.twistAndShout();
+    const dx = pp.x - this.pos.x, dz = pp.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+    this.callout('Us and Them');
+    this.cds.part = 17 - this.phase * 2;
+    this.cds.pounce = 0;
+    this.pose({ rear: -1.2, front: 0.6 }, 2.5);
+    this.headDownT = -0.35;
+    this.jawT = 0.75;
+    this.U.glow.value = 2.2;
+    ctx.sfx('boss_roar', this.pos, 1, 0.4);
+    // the lane: from its paws, through the hunter, and on
+    const ux = dx / d, uz = dz / d;
+    const start = 7, len = Math.min(60, d - start + 22);
+    const hold = 2.5 * this.haste + 0.5;
+    const cx = this.pos.x + ux * (start + len / 2), cz = this.pos.z + uz * (start + len / 2);
+    this.warn().lane(this.pos.x + ux * start, this.pos.z + uz * start, ux, uz, len, 8.6, 0.9 + hold + 0.6, 'heavy');
+    this.rp.part(cx, cz, ux, uz, { len, width: 8, hold, dmg: 24 + this.phase * 5 });
+    const t0 = this.t;
+    await this.wait(1.0);
+    this.jawT = 0.2;
+    // the cat runs the corridor at the mouse
+    await this.liveAndLetDie(true);
+    this.jawT = 0;
+    this.headDownT = 0;
+    this.U.glow.value = this.phase >= 2 ? 2 : 1;
+    const left = 0.9 + hold + 1.3 - (this.t - t0);
+    if (left > 0) await this.wait(left);
+    this.pose({ rear: 0, front: 0 }, 2);
+  }
+
   // ------------------------------------------------------------------ You Could Be Mine: the tail whip
   private async youCouldBeMine() {
     const ctx = this.ctx, pl = this.player;
@@ -1605,6 +1725,7 @@ export class Sphinx extends Boss {
     this.hitT += dt;
     this.flash = Math.max(0, this.flash - dt * 6);
     for (const k of Object.keys(this.cds) as (keyof typeof this.cds)[]) this.cds[k] -= dt;
+    this.river?.update(dt);
     this.exposedT = Math.max(0, this.exposedT - dt);
     this.gemOpenT = Math.max(0, this.gemOpenT - dt);
     this.plantedWeak = Math.max(0, this.plantedWeak - dt);
@@ -2161,6 +2282,7 @@ export class Sphinx extends Boss {
   }
 
   dispose() {
+    this.river?.clear();
     if (!this.root.parent && !this.chunks.length && !this.ready) return;
     super.dispose();
     this.releaseHunter();

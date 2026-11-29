@@ -13,6 +13,8 @@ import { Sethos } from '../bosses/Sethos';
 import { RaSunKing } from '../bosses/Ra';
 import { Sphinx } from '../bosses/Sphinx';
 import { Cleopatra } from '../bosses/Cleopatra';
+import { CrocodileChampion } from '../bosses/Crocodile';
+import { Warship } from '../bosses/Warship';
 import { MasterOfPuppets } from '../bosses/music/MasterOfPuppets';
 import { Beetles } from '../bosses/music/Beetles';
 
@@ -93,11 +95,13 @@ export function prewarmBoss(e: BossEntry, ctx: BossDeps['ctx']) {
 // the attacks each dev hook knows (the names in each boss's own debug() notes)
 const MOVES_KHONSU = ['moonlightMile', 'midnightRambler', 'timeIsOnMySide', 'paintItBlack', 'mrMoonlight', 'shineALight', 'patience', 'lucyInTheSky', 'tomorrowNeverKnows', 'yesterday', 'twoThousandLightYears', 'novemberRain', 'rubyTuesday', 'deadFlowers', 'acrossTheUniverse', 'outOfTime', 'underMyThumb', 'youCouldBeMine', 'nightTrain', 'knockin'];
 const MOVES_KHONSU_SAND = ['helterSkelter', 'mrBrownstone', 'shattered', 'startMeUp', 'brownSugar', 'comeTogether', 'gimmeShelter', 'childOfTheMoon', 'springTide', 'shineALight', 'lucy', 'patience', 'tomorrowNeverKnows', 'novemberRain', 'rubyTuesday', 'yesterday'];
-const MOVES_RA = ['hereComesTheSun', 'shineALight', 'jumpinJackFlash', 'longWindingRoad', 'novemberRain', 'paintItBlack', 'liveAndLetDie', 'drift'];
-const MOVES_CLEO = ['something', 'universe', 'prudence', 'rainbow', 'strawberry', 'goldenSlumbers', 'goodDay', 'beast', 'letItBleed', 'reinforce'];
+const MOVES_RA = ['hereComesTheSun', 'shineALight', 'jumpinJackFlash', 'longWindingRoad', 'novemberRain', 'paintItBlack', 'liveAndLetDie', 'drift', 'setTheControls', 'hellsBells'];
+const MOVES_CLEO = ['something', 'universe', 'prudence', 'rainbow', 'strawberry', 'goldenSlumbers', 'goodDay', 'beast', 'letItBleed', 'reinforce', 'dancing', 'follow'];
 const MOVES_PUPPETS = ['puppets', 'hook', 'lightning', 'runLikeHell', 'bell', 'creeping', 'sandman', 'heroes', 'voltage', 'drift'];
 const MOVES_BEETLES = ['here', 'tripper', 'within', 'eight', 'maxwell', 'hammer', 'dig', 'dayInLife', 'salute', 'kashmir'];
-const MOVES_SPHINX = ['bat', 'volley', 'pin', 'grab', 'pounce', 'whip', 'roar', 'roll', 'chase', 'riddle', 'flurry'];
+const MOVES_SPHINX = ['bat', 'volley', 'pin', 'grab', 'pounce', 'whip', 'roar', 'roll', 'chase', 'riddle', 'flurry', 'levee', 'part'];
+const MOVES_CROC = ['undercover', 'roll', 'tail', 'rain', 'bite', 'spit', 'echoes', 'ocean'];
+const MOVES_WARSHIP = ['revolution', 'knocking', 'ram', 'board', 'taxman', 'immigrant'];
 
 /** the named attacks a boss's dev hook can queue (null: it has no hook) */
 export function bossMoves(b: Boss): string[] | null {
@@ -107,6 +111,8 @@ export function bossMoves(b: Boss): string[] | null {
   if (b instanceof RaSunKing) return MOVES_RA;
   if (b instanceof Cleopatra) return MOVES_CLEO;
   if (b instanceof Sphinx) return MOVES_SPHINX;
+  if (b instanceof CrocodileChampion) return MOVES_CROC;
+  if (b instanceof Warship) return MOVES_WARSHIP;
   if (b instanceof MasterOfPuppets) return MOVES_PUPPETS;
   if (b instanceof Beetles) return MOVES_BEETLES;
   return [];
@@ -144,6 +150,16 @@ const TITLES: Record<string, string> = {
   rainbow: 'SHE IS A RAINBOW',
   beast: 'BEAST OF BURDEN',
   something: 'SOMETHING',
+  setTheControls: 'SET THE CONTROLS FOR THE HEART OF THE SUN',
+  hellsBells: 'HELLS BELLS',
+  dancing: 'DANCING DAYS',
+  follow: "I'LL FOLLOW THE SUN",
+  levee: 'WHEN THE LEVEE BREAKS',
+  part: 'US AND THEM',
+  echoes: 'ECHOES',
+  ocean: 'THE OCEAN',
+  undercover: 'UNDERCOVER OF THE NIGHT',
+  immigrant: 'IMMIGRANT SONG',
 };
 /** a camelCase move name as the song title it shouts */
 export function moveTitle(id: string) {

@@ -82,6 +82,8 @@ interface Wave {
   knock: number;
   hit: boolean;
   lip: Lip | null;
+  /** the river itself carries this surge (the lip only crowns its crest) */
+  native: boolean;
 }
 interface Column {
   x: number;
@@ -285,11 +287,13 @@ export class RiverPowers {
   private glares: Glare[] = [];
   private wakeT = 0;
   private pushT = 0;
+  private wakeSide = 1;
 
   constructor(d: RiverDeps) {
     this.ctx = d.ctx;
     this.player = d.player;
     this.enemies = d.enemies;
+    if (typeof window !== 'undefined') (window as unknown as { __river?: RiverPowers }).__river = this; // dev: the latest boss's river powers
   }
 
   // ------------------------------------------------------------------ the river
@@ -429,9 +433,13 @@ export class RiverPowers {
       knock: o.knock ?? 9,
       hit: false,
       lip: null,
+      native: false,
     };
     const w = this.water;
-    if (w?.pushWave) w.pushWave(x, z, { amp: Math.min(1.4, W.amp * 0.8), speed: W.speed, width: W.width, life: W.range / W.speed + 0.4, dirX: W.dx || undefined, dirZ: W.dz || undefined, spread: W.spread || undefined });
+    if (w?.pushWave) {
+      w.pushWave(x, z, { amp: Math.min(1.4, W.amp * 0.8), speed: W.speed, width: W.width, life: W.range / W.speed + 0.4, dirX: W.dx || undefined, dirZ: W.dz || undefined, spread: W.spread || undefined });
+      W.native = true;
+    }
     if (o.lip !== false && W.amp >= 0.8) W.lip = new Lip(this.ctx.scene, W.dx || W.dz ? 40 : 72, CURL.length, 0.6);
     this.waves.push(W);
     this.ctx.sfx('whoosh_big', { x, y: this.surf(x, z), z }, 0.8, 0.55);
@@ -478,7 +486,7 @@ export class RiverPowers {
           const cx = W.x + ux * R, cz = W.z + uz * R;
           const wet = this.wet(cx, cz, 0.1) ? 1 : 0;
           const base = this.surf(cx, cz) - 0.08;
-          const amp = W.amp * fade * (W.spread ? Math.min(1, lw * 1.6) : 1) * wet * (0.85 + Math.sin(a * 7 + W.t * 3) * 0.15);
+          const amp = W.amp * (W.native ? 0.6 : 1) * fade * (W.spread ? Math.min(1, lw * 1.6) : 1) * wet * (0.85 + Math.sin(a * 7 + W.t * 3) * 0.15);
           for (let j = 0; j < CURL.length; j++) {
             const [fu, fv] = CURL[j];
             const off = fu * W.width * 0.5;
@@ -822,9 +830,11 @@ export class RiverPowers {
     // a surge rolls off her bow every so often, and spray flies at the stem
     this.pushT -= dt;
     const w = this.water;
-    if (this.pushT <= 0 && w?.pushWave) {
-      this.pushT = 0.9;
-      for (const s of [1, -1]) w.pushWave(x + fx * len * 0.4 + sx * s * beam * 0.4, z + fz * len * 0.4 + sz * s * beam * 0.4, { amp: 0.25 + k * 0.25, speed: 6, width: 2.4, life: 2.2, dirX: sx * s + fx * 0.4, dirZ: sz * s + fz * 0.4, spread: 2.5 });
+    // (sparingly: the river holds only a few surges at once, and the boss's own waves come first)
+    if (this.pushT <= 0 && w?.pushWave && !this.waves.length) {
+      this.pushT = 1.6;
+      const s = (this.wakeSide = -this.wakeSide);
+      w.pushWave(x + fx * len * 0.4 + sx * s * beam * 0.4, z + fz * len * 0.4 + sz * s * beam * 0.4, { amp: 0.25 + k * 0.25, speed: 6, width: 2.4, life: 1.6, dirX: sx * s + fx * 0.4, dirZ: sz * s + fz * 0.4, spread: 2.5 });
     }
     this.wakeT -= dt;
     if (this.wakeT <= 0 && this.near(x, z, 90)) {

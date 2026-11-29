@@ -104,9 +104,16 @@ for (const n of names) {
     obj = mesh;
     info = `${m.model.count} vox, ${(mesh.geometry.index!.count / 3) | 0} tris`;
   }
+  // ?turn=deg turns every model about Y first (long side-on creatures in a row: turn=90)
+  if (params.get('turn')) {
+    obj.rotation.y = (+params.get('turn')! * Math.PI) / 180;
+    obj.updateMatrixWorld(true);
+  }
   const b = new THREE.Box3().setFromObject(obj);
   const w = b.max.x - b.min.x;
   obj.position.x = x + w / 2 - (b.max.x + b.min.x) / 2;
+  // models built round their own centre (fish) sit on the ground instead of sinking into it
+  if (b.min.y < -0.01) obj.position.y = -b.min.y;
   x += w + 0.4;
   root.add(obj);
   labels.push(`${n}: ${info} (${(performance.now() - t0).toFixed(0)}ms)`);

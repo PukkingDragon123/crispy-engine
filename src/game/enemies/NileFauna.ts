@@ -171,8 +171,13 @@ class Critter {
       this.v.x += e.hitX * k;
       this.v.z += e.hitZ * k;
     }
-    if (this.leaving) this.leave(dt);
-    else
+    if (this.leaving) {
+      if (this.sp === 'tiger' && (this.state === 'tell' || this.state === 'leap')) {
+        f.releaseAir();
+        this.state = 'cruise';
+      }
+      this.leave(dt);
+    } else
       switch (this.sp) {
         case 'tiger':
           f.tiger(this, dt);
@@ -395,7 +400,8 @@ export class NileFauna {
   private biteT = 0;
   private titleT: Record<string, number> = {};
   private schooling = false;
-  private warm: string[] = ['nile_tigerfish', 'nile_croc', 'nile_piranha', 'nile_puffer', 'nile_croc_v1', 'nile_crocnest', 'nile_hatchling', 'nile_catfish', 'nile_croc_roller', 'nile_perch', 'nile_war_croc'];
+  /** rigs to warm a little before their first wave: [rig key, first wave] */
+  private warm: [string, number][] = [['nile_tigerfish', 2], ['nile_croc', 3], ['nile_piranha', 4], ['nile_puffer', 5], ['nile_croc_v1', 5], ['nile_crocnest', 7], ['nile_hatchling', 7], ['nile_perch', 9], ['nile_croc_roller', 10], ['nile_catfish', 11], ['nile_war_croc', 15]];
   private warmT = 6;
 
   constructor(d: FaunaDeps) {
@@ -511,8 +517,8 @@ export class NileFauna {
       }
     }
     c.onLand = !this.wet(at.x, at.z, 0.3);
-    c.depth = sp === 'perch' ? 1.0 : sp === 'catfish' ? 0.7 : sp === 'tiger' ? 0.45 : sp === 'ripper' ? 0.35 : sp === 'puffer' ? 0.2 : 0.3;
-    c.p.set(at.x, this.surf(at.x, at.z) - c.depth, at.z);
+    c.depth = sp === 'perch' ? 1.0 : sp === 'catfish' ? 0.7 : sp === 'tiger' ? 0.45 : sp === 'ripper' ? 0.35 : sp === 'puffer' ? 0.2 : ((c.meta.eyeY as number) ?? 0.33) * e.scale - c.h * 0.5 - 0.03;
+    c.p.set(at.x, c.onLand ? this.ctx.world.groundAt(at.x, at.z) + c.h * 0.5 : this.surf(at.x, at.z) - c.depth, at.z);
     const pp = this.player.pos;
     c.yaw = Math.atan2(pp.x - at.x, pp.z - at.z);
     e.pos.set(at.x, c.p.y - c.h * 0.5, at.z);
@@ -691,6 +697,7 @@ export class NileFauna {
               c.apex = 0.6;
               c.st = 0;
               this.airborne++;
+              c.cd = 3 + rnd.next() * 2;
               break;
             }
           }
@@ -720,7 +727,6 @@ export class NileFauna {
           c.st = 0;
           c.bit = false;
           c.state = 'leap';
-          this.airborne++;
           this.splash(c.p.x, c.p.z, 0.9, { x: c.v.x * 0.4, y: 0, z: c.v.z * 0.4 });
           this.ctx.sfx('whoosh', c.p, 0.5, 1.5);
           this.say(c, c.e.def.moveTitles?.leap);
@@ -745,8 +751,12 @@ export class NileFauna {
     if (ok && c.cd <= 0 && d < 15 && d > 3.5 && this.airborne < 2 && pl.alive) {
       c.state = 'tell';
       c.st = 0;
+      this.airborne++;
       this.enemies.warn.bang(c.e, { tier: 'tell', life: 0.55, y: 0.9 });
     }
+  }
+  releaseAir() {
+    this.airborne = Math.max(0, this.airborne - 1);
   }
   /** is there water within r of the point? (the hunter on the shore) */
   private reachBank(p: { x: number; z: number }, r: number) {
@@ -1466,7 +1476,7 @@ export class NileFauna {
   onDeath(c: Critter) {
     const e = c.e;
     if (this.grab?.c === c) this.endGrab(false);
-    if (c.sp === 'tiger' && c.state === 'leap') this.airborne--;
+    if (c.sp === 'tiger' && (c.state === 'leap' || c.state === 'tell')) this.airborne--;
     if (c.sp === 'puffer' && c.inflate > 0.4) this.burst(c, true);
     if (c.sp === 'catfish') e.glow = 0;
     if (c.sp === 'nest') {
@@ -1504,7 +1514,8 @@ export class NileFauna {
     this.warmT -= dt;
     if (this.warmT <= 0 && this.warm.length) {
       this.warmT = 0.9;
-      this.enemies.render.get(this.warm.shift()!, 96);
+      const k = this.warm.findIndex(([, w]) => this.enemies.wave >= w - 2);
+      if (k >= 0) this.enemies.render.get(this.warm.splice(k, 1)[0][0], 96);
     }
   }
 

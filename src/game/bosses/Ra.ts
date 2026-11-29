@@ -17,6 +17,11 @@
 //                      only his shadow is safe; the eyes are the target), and
 //                      at the end Live and Let Die (he goes supernova: a timing
 //                      QTE to shoot the heart of the sun)
+// The river:         Set the Controls for the Heart of the Sun (he boils the river:
+//                    a spiral of boils winds in on the hunter and erupts into steam
+//                    geysers, lava fountains where the river already burns), Hells
+//                    Bells (66%, region C: three tolls, and each turns the water under
+//                    the hunter into a ragged pool of lava that burns, then crusts)
 // Weak points: the sun disc core (×2, ×4 while he is spent after the
 // supernova), the eyes (×2.4, ×3.2 in the eclipse).
 // Death: he collapses into a dying star (the body burns away into the core,
@@ -37,6 +42,7 @@ import { raHeadHD, raJawHD, raEyeHD, sunMeteorModel, obsidianSpireModel, eclipse
 import { raMaterial, SolarShots, Ribbon, segDist, riverFlow, SUN, EMBERS, FIRE_COLS } from './RaFx';
 import { Cinema } from '../cine/Cinema';
 import { BURN as NILE_BURN } from '../world/NileBurn';
+import { RiverPowers } from './nile/RiverPowers';
 import { speak3D } from '../fx/WorldSpeech';
 import type { VoiceId } from '../audio/Voice';
 import { rnd, damp, clamp, dampAngle } from '../../engine/math/rand';
@@ -278,7 +284,12 @@ export class RaSunKing extends Boss {
   private bloom0 = -1;
   private fxT = 0;
   private queue: string[] = [];
-  private cds = { eclipse: 10, wind: 4, rain: 2 };
+  private cds = { eclipse: 10, wind: 4, rain: 2, boil: 6, bells: 12 };
+  /** the river as a weapon (steam geysers, lava pools): bosses/nile/RiverPowers */
+  private river: RiverPowers | null = null;
+  private get rp() {
+    return (this.river ??= new RiverPowers({ ctx: this.ctx, player: this.player, enemies: this.d.enemies }));
+  }
   private lastAttack = '';
   private lastCallout = '';
   private novaDone = false;
@@ -681,6 +692,11 @@ export class RaSunKing extends Boss {
       else if (p === 0) pick = r < 0.36 ? 'hereComesTheSun' : r < 0.66 ? 'shineALight' : r < 0.88 ? 'jumpinJackFlash' : 'drift';
       else if (p === 1) pick = r < 0.22 ? 'hereComesTheSun' : r < 0.42 ? 'shineALight' : r < 0.56 ? 'jumpinJackFlash' : r < 0.74 && this.cds.wind <= 0 ? 'longWindingRoad' : r < 0.9 && this.cds.rain <= 0 ? 'novemberRain' : 'hereComesTheSun';
       else pick = this.cds.eclipse <= 0 && r < 0.35 ? 'paintItBlack' : r < 0.5 ? 'shineALight' : r < 0.64 ? 'hereComesTheSun' : r < 0.76 && this.cds.rain <= 0 ? 'novemberRain' : r < 0.88 && this.cds.wind <= 0 ? 'longWindingRoad' : 'jumpinJackFlash';
+      // the river under the hunter boils at his word (and in the burnt river it turns to lava)
+      const wetH = pick !== 'drift' && this.rp.wet(this.player.pos.x, this.player.pos.z, 0.4);
+      const regionC = ((this.ctx.world as { sa?: { key?: string } }).sa?.key ?? 'C') === 'C';
+      if (wetH && this.cds.boil <= 0 && rnd.chance(0.3)) pick = 'setTheControls';
+      else if (wetH && regionC && p >= 1 && this.cds.bells <= 0 && rnd.chance(0.28)) pick = 'hellsBells';
       if (pick === this.lastAttack && pick !== 'drift') pick = pick === 'shineALight' ? 'hereComesTheSun' : 'shineALight';
       await this.run(pick);
       if (rnd.chance(0.35) && pick !== 'drift') await this.drift();
@@ -704,13 +720,79 @@ export class RaSunKing extends Boss {
         return this.paintItBlack();
       case 'liveAndLetDie':
         return this.liveAndLetDie();
+      case 'setTheControls':
+        return this.setTheControls();
+      case 'hellsBells':
+        return this.hellsBells();
       default:
         return this.drift();
     }
   }
-  /** dev/test: queue an attack (hereComesTheSun, shineALight, jumpinJackFlash, longWindingRoad, novemberRain, paintItBlack, liveAndLetDie, drift) */
+  /** dev/test: queue an attack (hereComesTheSun, shineALight, jumpinJackFlash, longWindingRoad, novemberRain, paintItBlack, liveAndLetDie, drift, setTheControls, hellsBells) */
   debug(name: string) {
     this.queue.unshift(name);
+  }
+
+  /** "Set the Controls for the Heart of the Sun": a spiral of boils winds in on the hunter and erupts into steam geysers */
+  private async setTheControls() {
+    this.callout('Set the Controls for the Heart of the Sun');
+    this.cds.boil = 13;
+    if (rnd.chance(0.5)) this.say(['The river boils at my word.', 'Steam first. Then bones.', 'I am the heat under every stone.']);
+    const s = rnd.chance(0.5) ? 0 : 1;
+    this.aim(s, this.local(s === 0 ? 4 : -4, 6, 18), 3, 1.2, 0.3);
+    this.discT = 1.6;
+    this.headUp = -0.2;
+    this.ctx.sfx('quake_rumble', this.player.pos, 0.8, 0.7);
+    await this.wait(0.5);
+    const n = 7 + this.phase * 3;
+    const a0 = rnd.next() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      this.check();
+      const p = this.predicted(1.1);
+      const a = a0 + i * 1.3, r = i === n - 1 ? 0 : Math.max(1.5, 12 - i * 1.1);
+      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+      if (this.storm(x, z) < 3) continue;
+      if (this.rp.wet(x, z, 0.2)) this.rp.column(x, z, { kind: 'steam', delay: 1.1, r: 2.6, h: 9, dmg: 18 + this.phase * 4, knock: 11 });
+      await this.wait(0.28);
+    }
+    this.headUp = 0;
+    await this.wait(1.4);
+  }
+  /** "Hells Bells": three tolls; each turns the water under the hunter into a ragged pool of lava */
+  private async hellsBells() {
+    this.callout('Hells Bells');
+    this.cds.bells = 17;
+    this.say(['Hear the bells? They ring for your river.', 'Water, remember that you were fire.', 'Toll. Toll. Burn.']);
+    this.discT = 2;
+    this.headUp = 0.5;
+    const n = 3 + Math.min(2, this.phase - 1);
+    for (let i = 0; i < n; i++) {
+      this.check();
+      const p = this.predicted(1.0);
+      let x = p.x + (rnd.next() - 0.5) * 4, z = p.z + (rnd.next() - 0.5) * 4;
+      if (!this.rp.wet(x, z, 0.3)) {
+        const pp = this.player.pos;
+        if (!this.rp.wet(pp.x, pp.z, 0.3)) {
+          await this.wait(0.6);
+          continue;
+        }
+        x = pp.x;
+        z = pp.z;
+      }
+      // the toll: a low bell from the sky, a flash, the ring on the water
+      this.ctx.sfx('divine_chime', this.player.pos, 1, 0.32);
+      this.ctx.sfx('quake_rumble', { x, y: this.ground(x, z), z }, 0.7, 0.5);
+      this.ctx.engine.flash(0xff8a3a, 0.12, 0.3);
+      this.ctx.shake(0.25);
+      const r = 5.2 + this.phase * 0.5;
+      this.d.enemies.warn.circle(x, z, r, 1.0, 'heavy');
+      await this.wait(1.0);
+      this.rp.lava(x, z, { r, life: 8, dps: 16 + this.phase * 4 });
+      this.rp.column(x, z, { kind: 'lava', delay: 0.02, warn: false, boil: false, r: 2, h: 6, dmg: 0, knock: 6 });
+      await this.wait(0.7);
+    }
+    this.headUp = 0;
+    await this.wait(0.6);
   }
 
   /** glide to a new place over the river, a few great wingbeats */
@@ -1468,6 +1550,7 @@ export class RaSunKing extends Boss {
     this.updateFalcons(dt);
     this.updateMeteors(dt);
     this.updateSpires(dt);
+    this.river?.update(dt);
     this.updateFires(dt);
     this.updateWind(dt);
     this.updateEnv(dt);
@@ -1839,6 +1922,7 @@ export class RaSunKing extends Boss {
     this.gone = true;
     super.dispose();
     this.shots.dispose();
+    this.river?.clear();
     for (const b of this.beams) b.dispose();
     this.warnLine.dispose();
     for (const f of this.falcons) f.rig.root.removeFromParent();

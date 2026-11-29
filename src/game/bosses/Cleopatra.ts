@@ -21,6 +21,10 @@
 //                      Let It Bleed (she rises as a little sun: mandalas,
 //                      twin beams and flares at once, then she sinks exhausted
 //                      with her heart open), a third lion joins
+// On the river: her golden lotus barge rides the Nile's swells and leaves a wake;
+//                  + Dancing Days (her dance spins whirlpools that wheel round the hunter
+//                  and pull), I'll Follow the Sun (her disc throws a blinding glint
+//                  onto the water that crawls after the hunter and burns)
 // Her guards feed her SUN WARD: while a Ram of Amun stands, she shrugs off most
 // damage. Weak points: the heart (x1.7, x3 while exhausted), the head (x1.4),
 // the sun disc (x1.3), her hands (x1.2).
@@ -45,6 +49,7 @@ import { buildRigGeo } from '../../engine/voxel/Rig';
 import { Silk, SilkRenderer } from './cleo/Silk';
 import { SunShots, ScarabSwarm } from './cleo/SunShots';
 import { RoyalGuard, TamedLion, type CourtDeps } from './cleo/Court';
+import { RiverPowers } from './nile/RiverPowers';
 
 const SUNC = '#ffd27a';
 const TAU = Math.PI * 2;
@@ -177,7 +182,13 @@ export class Cleopatra extends Boss {
   private queue: string[] = [];
   private lastAttack = '';
   private lastCallout = '';
-  private cds = { strawberry: 6, swarm: 4, desperate: 0 };
+  private cds = { strawberry: 6, swarm: 4, desperate: 0, water: 7 };
+  /** the river as a weapon (whirlpools, the sun glint): bosses/nile/RiverPowers */
+  private river: RiverPowers | null = null;
+  private get rp() {
+    return (this.river ??= new RiverPowers({ ctx: this.ctx, player: this.player, enemies: this.d.enemies }));
+  }
+  private bargeRide = { p: 0, r: 0, px: 0, pz: 0, spray: 0 };
   private desperateDone = 0;
   private baseEnv: EnvPreset;
   private golden: EnvPreset;
@@ -401,12 +412,37 @@ export class Cleopatra extends Boss {
     // afloat where the river runs under the hull, else sailing the sand on its own light
     const w = this.ctx.world;
     const wet = w.sa.waterLevel > -100 && w.sa.field.heightSmooth(B.pos.x, B.pos.z) < w.sa.waterLevel - 0.2;
-    const gT = wet ? w.sa.waterLevel - 0.18 : this.surface(B.pos.x, B.pos.z) + 0.65;
+    // afloat, she rides the running river's swells (and any surge or whirlpool on it): pitch and roll off the surface
+    const rv = wet ? this.rp.water : null;
+    const hAt = (x: number, z: number) => (rv ? rv.heightAt(x, z) : w.sa.waterLevel);
+    const gT = wet ? hAt(B.pos.x, B.pos.z) - 0.18 : this.surface(B.pos.x, B.pos.z) + 0.65;
     B.y = B.t < 0.05 ? gT : damp(B.y, gT, 3, dt);
     const g = B.y;
     const bob = Math.sin(B.t * 0.8) * 0.06;
+    const R = this.bargeRide;
+    const bfx = Math.sin(B.yaw), bfz = Math.cos(B.yaw);
+    if (rv) {
+      R.p = damp(R.p, Math.atan2(hAt(B.pos.x - bfx * 6, B.pos.z - bfz * 6) - hAt(B.pos.x + bfx * 6, B.pos.z + bfz * 6), 12), 2.5, dt);
+      R.r = damp(R.r, Math.atan2(hAt(B.pos.x + bfz * 2.5, B.pos.z - bfx * 2.5) - hAt(B.pos.x - bfz * 2.5, B.pos.z + bfx * 2.5), 5), 2.5, dt);
+      // under way: a wake off the stern, spray at the lotus prow
+      const vx = (B.pos.x - R.px) / Math.max(dt, 1e-3), vz = (B.pos.z - R.pz) / Math.max(dt, 1e-3);
+      const sp = Math.hypot(vx, vz);
+      if (sp > 0.6 && sp < 40) {
+        (rv as { wake?: (x: number, z: number, vx: number, vz: number, s?: number) => void }).wake?.(B.pos.x, B.pos.z, vx, vz, 3);
+        R.spray -= dt;
+        if (R.spray <= 0) {
+          R.spray = 0.06;
+          this.ctx.fx.waterSpray({ x: B.pos.x + bfx * 7, y: g + 0.2, z: B.pos.z + bfz * 7 }, { x: vx, y: 0, z: vz }, sp);
+        }
+      }
+    } else {
+      R.p = damp(R.p, 0, 2, dt);
+      R.r = damp(R.r, 0, 2, dt);
+    }
+    R.px = B.pos.x;
+    R.pz = B.pos.z;
     r.root.position.set(B.pos.x, g + bob - B.sink, B.pos.z);
-    r.root.rotation.set(Math.sin(B.t * 0.55) * 0.015 + B.sink * 0.05, B.yaw, Math.sin(B.t * 0.7 + 1) * 0.02 - B.sink * 0.08, 'YXZ');
+    r.root.rotation.set(Math.sin(B.t * 0.55) * 0.015 + B.sink * 0.05 + R.p, B.yaw, Math.sin(B.t * 0.7 + 1) * 0.02 - B.sink * 0.08 + R.r, 'YXZ');
     // the oars row on their own, slow and stately; the fans sway
     const row = B.t * 1.6;
     for (let i = 1; i <= 6; i++)
@@ -726,6 +762,11 @@ export class Cleopatra extends Boss {
       else if (p === 0) pick = r < 0.32 ? 'something' : r < 0.58 ? 'universe' : r < 0.84 ? 'prudence' : 'beast';
       else if (p === 1) pick = r < 0.2 ? 'something' : r < 0.36 ? 'universe' : r < 0.5 ? 'prudence' : r < 0.66 ? 'rainbow' : r < 0.8 && this.cds.strawberry <= 0 ? 'strawberry' : r < 0.92 && this.cds.swarm <= 0 ? 'goldenSlumbers' : 'beast';
       else pick = r < 0.15 ? 'something' : r < 0.29 ? 'universe' : r < 0.43 ? 'goodDay' : r < 0.57 ? 'rainbow' : r < 0.68 && this.cds.strawberry <= 0 ? 'strawberry' : r < 0.8 && this.cds.swarm <= 0 ? 'goldenSlumbers' : r < 0.92 ? 'prudence' : 'beast';
+      // the river under the hunter dances for her too
+      if (d <= 34 && this.cds.water <= 0 && this.rp.wet(this.player.pos.x, this.player.pos.z, 0.5) && rnd.chance(0.28 + p * 0.06)) {
+        pick = rnd.chance(0.5) ? 'dancing' : 'follow';
+        this.cds.water = 10 - p * 1.5;
+      }
       if (pick === this.lastAttack && pick !== 'glide') pick = pick === 'something' ? 'prudence' : 'something';
       await this.run(pick);
       await this.glide(p >= 2 ? 0.7 : 1.1);
@@ -754,11 +795,15 @@ export class Cleopatra extends Boss {
         return this.letItBleed();
       case 'reinforce':
         return this.reinforce();
+      case 'dancing':
+        return this.dancingDays();
+      case 'follow':
+        return this.followTheSun();
       default:
         return this.glide(1);
     }
   }
-  /** dev/test: queue an attack (something, universe, prudence, rainbow, strawberry, goldenSlumbers, goodDay, beast, letItBleed, reinforce) */
+  /** dev/test: queue an attack (something, universe, prudence, rainbow, strawberry, goldenSlumbers, goodDay, beast, letItBleed, reinforce, dancing, follow) */
   debug(name: string) {
     this.queue.unshift(name);
   }
@@ -830,6 +875,82 @@ export class Cleopatra extends Boss {
     this.setPose('bow', 0.2);
     this.glowT = 1;
     await this.wait(0.6);
+    this.setPose('idle', 0.4);
+  }
+
+  // ------------------------------------------------------------------ the river: Dancing Days, I'll Follow the Sun
+  /** her dance spins whirlpools on the river; they wheel round the hunter, closing, and pull */
+  private async dancingDays() {
+    const pp = this.player.pos;
+    if (!this.rp.wet(pp.x, pp.z, 0.6)) return this.something();
+    this.callout('Dancing Days');
+    if (rnd.chance(0.5)) this.say(['Dance with the river.', 'Round and round, little hunter.', 'The Nile dances when I do.']);
+    this.setPose('spin', 0.6);
+    this.hoverT = 1.4;
+    this.glowT = 1.5;
+    this.ctx.sfx('divine_chime', this.pos, 0.9, 0.9);
+    for (const k of ['sleeve_l', 'sleeve_r']) if (this.silks[k]) this.silks[k].glowMul = 2;
+    const n = 2 + Math.min(2, this.phase);
+    const c = pp.clone();
+    const R = 9.5;
+    const a0 = rnd.next() * TAU;
+    const dir = rnd.chance(0.5) ? 1 : -1;
+    const t0 = this.t;
+    const life = 6.5 + this.phase;
+    for (let i = 0; i < n; i++) {
+      const ai = a0 + (i / n) * TAU;
+      const at = () => {
+        const k = this.t - t0;
+        const a = ai + k * 0.4 * dir;
+        const rr = R * (1 - Math.min(0.42, k * 0.07));
+        return { x: c.x + Math.sin(a) * rr, z: c.z + Math.cos(a) * rr };
+      };
+      const p0 = at();
+      this.rp.whirlpool(p0.x, p0.z, { r: 6.5, strength: 7 + this.phase * 1.5, life: life - i * 0.35, dmg: 8 + this.phase * 2, follow: at });
+      this.shots.petal(p0.x, this.pos.y + 1, p0.z, 0, 1, 0, 6);
+      await this.wait(0.35);
+    }
+    // she keeps the river turning, petals spinning off her sleeves
+    for (let t = 0; t < life - 1.2; t += 0.1) {
+      this.spinTarget = dir * 4.5;
+      if (this.phase >= 1 && rnd.chance(0.25)) {
+        const a = rnd.next() * TAU;
+        this.shots.fire('petal', this.pos.x, this.pos.y + 0.8, this.pos.z, Math.sin(a) * 4, Math.cos(a) * 4, { dmg: 10, turn: dir * 0.4 });
+      }
+      await this.wait(0.1);
+    }
+    this.spinTarget = 0;
+    for (const k of ['sleeve_l', 'sleeve_r']) if (this.silks[k]) this.silks[k].glowMul = 1;
+    this.glowT = 1;
+    this.setPose('bow', 0.2);
+    await this.wait(0.5);
+    this.setPose('idle', 0.4);
+  }
+  /** her disc throws the sun onto the water: a blinding glint crawls after the hunter and burns where it lies */
+  private async followTheSun() {
+    const pp = this.player.pos;
+    if (!this.rp.wet(pp.x, pp.z, 0.3)) return this.rainbow();
+    this.callout("I'll Follow the Sun");
+    this.say(['Look at the water. Look at me.', 'The sun follows the ones it loves.', 'You cannot outrun noon.']);
+    this.setPose('raise', 0.3);
+    this.glowT = 2;
+    this.ctx.sfx('divine_power', this.pos, 0.8, 1.2);
+    await this.wait(0.7);
+    const dx = pp.x - this.pos.x, dz = pp.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+    const n = this.phase >= 2 ? 2 : 1;
+    const dur = 5 + this.phase;
+    for (let i = 0; i < n; i++) {
+      // the glint lands on the water between her and the hunter (the second one wide of him)
+      const side = i === 0 ? 0 : rnd.sign() * 7;
+      let gx = this.pos.x + (dx / d) * Math.min(7, d * 0.4) + (-dz / d) * side, gz = this.pos.z + (dz / d) * Math.min(7, d * 0.4) + (dx / d) * side;
+      if (!this.rp.wet(gx, gz, 0.05)) {
+        gx = pp.x - (dx / d) * 8;
+        gz = pp.z - (dz / d) * 8;
+      }
+      this.rp.glare(gx, gz, () => this.disc(new THREE.Vector3()), { dur, speed: 8 + this.phase * 1.5, dps: 16 + this.phase * 4 });
+    }
+    await this.wait(dur);
+    this.glowT = 1;
     this.setPose('idle', 0.4);
   }
 
@@ -1299,6 +1420,8 @@ export class Cleopatra extends Boss {
     if (this.disposed) return;
     this.cds.strawberry -= dt;
     this.cds.swarm -= dt;
+    this.cds.water -= dt;
+    this.river?.update(dt);
     this.hintT -= dt;
     this.wardFx = Math.max(0, this.wardFx - dt * 3);
     // hover over the river / sand
@@ -1606,6 +1729,7 @@ export class Cleopatra extends Boss {
       ctx.engine.letterbox(false, 0.3);
     }
     this.shots.dispose();
+    this.river?.clear();
     this.swarm?.setRegistered(false, (t) => this.d.enemies.registerExternal(t as any), (t) => this.d.enemies.unregisterExternal(t as any));
     this.swarm?.dispose();
     this.silkR.dispose();
