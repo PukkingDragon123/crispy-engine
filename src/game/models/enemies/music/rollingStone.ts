@@ -1,26 +1,27 @@
-// THE ROLLING STONE: a rune-carved living boulder that rolls after you, gathers
-// moss and sand as it goes, and crashes. 1/17 m voxels, ~1.65 m across (the
-// elite "Gathers No Moss" ~1.9 m, basalt with white-gold runes and quartz).
+// THE ROLLING STONE: a rune-carved living boulder that rolls after you, gathers moss and sand as it
+// goes, and crashes. 1/22 m voxels, ~1.65 m across (the elite "Gathers No Moss" ~1.9 m, basalt with
+// white-gold runes and quartz).
 //
-// Not a ball: a chiselled granite boulder (lumpy fbm swell cut by a dozen planar
-// facets with paler worn arrises), speckled quartz / feldspar / mica, lichen
-// blooms, a wavy tread rune running round its rolling circumference (so the roll
-// reads at a glance) and five carved glyphs (ankh, wedjat eye, water, sun, a
-// tumbling spiral) whose grooves glow amber from inside. On its front facet a
-// heavy brow ridge shades two deep pits holding modelled eyes (amber iris, slit
-// pupil, glint) and a jagged molten mouth crack.
+// A real weathered boulder, no face: a lumpy swell cut by a dozen planar facets with worn arrises,
+// laid down in strata (bedding planes of varnished red-brown, purple-grey and dark brown rock in a
+// designed rhythm, a lamination line at each bed, the soft beds weathered back into grooves so the
+// hard ones stand as ledges), crusted with lobed lichen rosettes (orange Xanthoria and grey-green,
+// each with a paler growing rim and a ring of dark fruiting cups), chipped at its edges (conchoidal
+// scars of pale fresh rock with ripple rings), split by the dark cracks it will break along. A wavy
+// tread rune runs round its rolling circumference (so the roll reads at a glance) and five carved
+// glyphs (ankh, wedjat eye, water, sun, a tumbling spiral) glow amber from inside their grooves; on
+// its front a jagged crack mouth burns with the same fire.
 //
-// Rig: `core` (root, pivot at the centre: it rolls about local X) and three
-// fracture chunks `chunk_1..3` (a Voronoi split of the same boulder, hairline
-// cracks along the seams) so the death ragdoll breaks it into real pieces;
-// `eye_l` / `eye_r` (look at the hunter); `moss_1..6` (moss pads and sand crust,
-// hidden at spawn and revealed one by one as it rolls, shed when it crashes).
-// Sockets: `mouth` (shards fly out of it).
+// Rig: `core` (root, pivot at the centre: it rolls about local X) and three fracture chunks
+// `chunk_1..3` (a Voronoi split of the same boulder, cracks along the seams) so the death ragdoll
+// breaks it into real pieces; `moss_1..6` (moss pads and sand crust, hidden at spawn and revealed one
+// by one as it rolls, shed when it crashes). Sockets: `mouth` (shards fly out of it).
 import { TRig, VoxelModel, VF } from '../tk';
 import type { RigSpec } from '../tk';
 import { hash3, noise } from '../../../../engine/math/rand';
 
-const VS = 1 / 17;
+const VS = 1 / 22;
+const UP = 22 / 17; // voxel counts tuned at 1/17, scaled to this grid
 
 type P3 = [number, number, number];
 const norm = (v: P3): P3 => {
@@ -32,7 +33,7 @@ const cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 
 export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
   const A = !!o.alpha;
-  const R = A ? 16 : 14;
+  const R = A ? 20.5 : 18;
   const K = R / 16.5; // glyph / face scale
   const CY = Math.round(R) + 0.5; // centre height (voxel units); the stone sits on its belly
   const C: P3 = [0.5, CY, 0.5];
@@ -40,12 +41,16 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
   const seed = A ? 7.3 : 2.1;
 
   // ---------------------------------------------------------------- palette
-  const G = A ? [0x2a2624, 0x353130, 0x3f3a37, 0x4a4542, 0x57514c] : [0x5f554b, 0x6f6356, 0x7f7262, 0x8f816d, 0xa0917b];
-  const ARRIS = A ? 0x6e6660 : 0xb9aa92;
-  const QUARTZ = A ? 0xc9c0d8 : 0xdcd4c6, FELD = A ? 0x7a5a52 : 0xbc9c86, MICA = 0x2e2a27;
-  const LICHEN = [0xb89a3a, 0x9aa078, 0xc8b060];
-  const RUNE = A ? 0xfff2c4 : 0xffa43a, RUNE_DEEP = A ? 0xd8a040 : 0xb8501a, CRACK = A ? 0x14100e : 0x2a221c;
-  const SOCKET = 0x1a120c;
+  // beds: three families of varnished rock, each [lamination line, base, ledge lip]
+  const BEDS = A
+    ? [[0x161414, 0x24211f, 0x34302d], [0x2c2a2b, 0x403d3c, 0x56524f], [0x1c1918, 0x2e2925, 0x403833]]
+    : [[0x3a241a, 0x523426, 0x6c4632], [0x6e543e, 0x866448, 0x9e7a56], [0x40363a, 0x584c4e, 0x6e6062]]; // varnished red-brown, buff sandstone, purple-grey
+  const RHYTHM = [[0, 4], [1, 2], [2, 3], [0, 2], [1, 4], [2, 2], [0, 3], [1, 2]]; // [family, thickness in voxels]
+  const SOFT_BED = 5; // the thin purple-grey bed weathers back into a groove
+  const ARRIS = A ? 0x4e4844 : 0x84705e;
+  const FRESH = A ? [0x4a4644, 0x5c5754, 0x706a66] : [0x9a7656, 0xae8a68, 0xc09c7a];
+  const LICH = [[0x4e5030, 0x7c7c46, 0x9a9a5e, 0xbcba8c], [0x434c3e, 0x66725c, 0x84907a, 0xaab4a0]]; // [cups, core, mid, rim]: chartreuse-grey and grey-green crusts
+  const RUNE = A ? 0xfff2c4 : 0xffb04a, RUNE_DEEP = A ? 0xd8a040 : 0xc4561c, CRACK = A ? 0x0c0a09 : 0x1a1210, BURNT = A ? 0x0a0807 : 0x24120a;
 
   // ---------------------------------------------------------------- the boulder shape (shared by every chunk)
   const facets: { n: P3; o: number }[] = [];
@@ -53,16 +58,31 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
     const n = norm([hash3(i, 1, seed * 10) - 0.5, hash3(i, 2, seed * 10) - 0.5, hash3(i, 3, seed * 10) - 0.5]);
     facets.push({ n, o: 0.86 + hash3(i, 4, seed * 10) * 0.08 });
   }
-  // the face: a broad front facet the eyes and mouth are cut into
+  // a broad front facet the crack mouth is cut into
   const FACE: P3 = norm([0, 0.12, 1]);
   facets.push({ n: FACE, o: 0.84 });
   const radial = (d: P3) => R * (1 + 0.075 * noise.fbm3(d[0] * 1.5 + seed, d[1] * 1.5, d[2] * 1.5, 3) + 0.025 * noise.n3(d[0] * 4.2, d[1] * 4.2 + seed, d[2] * 4.2));
+  const SN = norm([0.3, 1, 0.18]);
+  const PERIOD = RHYTHM.reduce((a, r) => a + r[1], 0);
+  /** the bed at a point: [index into RHYTHM, voxels from the bed's base, its thickness] */
+  const bed = (p: P3): [number, number, number] => {
+    let m = dot(p, SN) + 0.37;
+    m = ((m % PERIOD) + PERIOD) % PERIOD;
+    for (let i = 0; i < RHYTHM.length; i++) {
+      if (m < RHYTHM[i][1]) return [i, m, RHYTHM[i][1]];
+      m -= RHYTHM[i][1];
+    }
+    return [0, 0, RHYTHM[0][1]];
+  };
   const inside = (x: number, y: number, z: number) => {
     const p: P3 = [x + 0.5 - C[0], y + 0.5 - C[1], z + 0.5 - C[2]];
     const l = Math.hypot(p[0], p[1], p[2]);
     if (l < 1) return true;
     const d: P3 = [p[0] / l, p[1] / l, p[2] / l];
-    if (l > radial(d)) return false;
+    const [bi, bm, bt] = bed(p);
+    // the soft bed is weathered back into a groove; each hard bed's top edge is rounded off
+    const relief = bi === SOFT_BED ? 1.3 : bm > bt - 0.8 ? 0.4 : 0;
+    if (l > radial(d) - relief) return false;
     for (const f of facets) if (dot(p, f.n) > R * f.o) return false;
     return true;
   };
@@ -74,13 +94,11 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
     return k >= 2;
   };
   const stoneCol = (x: number, y: number, z: number) => {
-    const h = hash3(x * 3 + 11, y * 5 + 7, z * 7 + 3);
-    if (h < 0.016) return QUARTZ;
-    if (h < 0.028) return FELD;
-    if (h < 0.034) return MICA;
-    if (!A && noise.n3(x * 0.08 + 31, y * 0.08, z * 0.08 - 9) > 0.5 && hash3(x, y, z + 99) < 0.75) return LICHEN[(hash3(x, z, y) * 3) | 0];
-    const t = 0.5 + 0.5 * noise.n3(x * 0.07 + seed, y * 0.07, z * 0.07);
-    return G[Math.max(0, Math.min(4, Math.round(t * 4)))];
+    const [bi, bm, bt] = bed([x + 0.5 - C[0], y + 0.5 - C[1], z + 0.5 - C[2]]);
+    const fam = BEDS[RHYTHM[bi][0]];
+    if (bm < 0.75) return fam[0]; // the lamination line at the base of each bed
+    if (bm > bt - 0.9 && bi !== SOFT_BED) return fam[2]; // the ledge lip catching the light
+    return bi === SOFT_BED ? fam[0] : fam[1];
   };
 
   // ---------------------------------------------------------------- fracture chunks (Voronoi in the volume)
@@ -111,12 +129,8 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
         }
         const seam = Math.sqrt(sd) - Math.sqrt(bd) < 0.9;
         owner.set(key(x, y, z), b);
-        let col = stoneCol(x, y, z);
-        let fl: number = VF.SOLID;
-        if (seam) {
-          col = CRACK;
-        } else if (arris(x, y, z)) col = ARRIS;
-        models[b].set(x, y, z, col, fl);
+        const col = seam ? CRACK : arris(x, y, z) ? ARRIS : stoneCol(x, y, z);
+        models[b].set(x, y, z, col, VF.SOLID);
       }
   const solid = (x: number, y: number, z: number) => owner.has(key(x, y, z)) && models[owner.get(key(x, y, z))!].has(x, y, z);
   const del = (x: number, y: number, z: number) => {
@@ -139,7 +153,7 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
     return [C[0] + d[0] * R, C[1] + d[1] * R, C[2] + d[2] * R];
   };
   /** carve a glowing groove along a surface stroke (points in rig space, projected onto the stone) */
-  const groove = (pts: P3[], w = 0.8, glow = RUNE) => {
+  const groove = (pts: P3[], w = 0.6, glow = RUNE) => {
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -154,13 +168,14 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
             for (let z = Math.floor(q[2] - r1); z <= Math.ceil(q[2] + r1); z++) {
               const dd = Math.hypot(x + 0.5 - q[0], y + 0.5 - q[1], z + 0.5 - q[2]);
               if (dd < w) del(x, y, z);
-              else if (dd < w + 0.75 && solid(x, y, z)) setAt(x, y, z, dd < w + 0.4 ? glow : RUNE_DEEP, VF.SOLID | VF.EMISSIVE);
+              // a crisp line of fire on the groove's floor and walls, a dark burnt rim outside it
+              else if (dd < w + 1.05 && solid(x, y, z)) setAt(x, y, z, dd < w + 0.35 ? glow : dd < w + 0.7 ? RUNE_DEEP : BURNT, dd < w + 0.35 ? VF.SOLID | VF.GLOW : dd < w + 0.7 ? VF.SOLID | VF.EMISSIVE : VF.SOLID);
             }
       }
     }
   };
   /** a glyph laid on the surface around direction g: strokes in a local (u, v) frame */
-  const glyph = (g: P3, strokes: [number, number][][], scale = 1, w = 0.75) => {
+  const glyph = (g: P3, strokes: [number, number][][], scale = 1, w = 0.6) => {
     const n = norm(g);
     const up: P3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     const t1 = norm(cross(up, n)), t2 = norm(cross(n, t1));
@@ -171,21 +186,85 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
         w
       );
   };
-  const GS = K;
+  const GS = K * 1.35; // glyphs big enough that their strokes stay apart
   const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, n = 12): [number, number][] =>
     Array.from({ length: n + 1 }, (_, i) => {
       const a = a0 + ((a1 - a0) * i) / n;
       return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry];
     });
 
+  // ---------------------------------------------------------------- weathering, designed: chip scars and lichen
+  const fr = (v: number) => v - Math.floor(v);
+  const exposed = (x: number, y: number, z: number) => !solid(x + 1, y, z) || !solid(x - 1, y, z) || !solid(x, y + 1, z) || !solid(x, y - 1, z) || !solid(x, y, z + 1) || !solid(x, y, z - 1);
+  // conchoidal chip scars knocked off its edges: a shallow scoop of pale fresh rock, ripple rings round the blow
+  {
+    const sites: P3[] = A
+      ? [[0.7, 0.5, 0.5], [-0.6, 0.7, -0.3], [0.2, -0.6, 0.8], [-0.8, -0.3, -0.5], [0.5, 0.2, -0.85]]
+      : [[0.75, 0.45, 0.45], [-0.55, 0.75, -0.35], [0.15, -0.55, 0.82], [-0.85, -0.25, -0.45], [0.55, 0.15, -0.82], [-0.3, 0.35, 0.88]];
+    sites.forEach((g, i) => {
+      const n = norm(g);
+      const q = surf(n);
+      const r = (2.4 + (i % 3) * 0.6) * UP;
+      const c: P3 = [q[0] + n[0] * r * 0.6, q[1] + n[1] * r * 0.6, q[2] + n[2] * r * 0.6];
+      const B = Math.ceil(r + 2);
+      const rim: [number, number, number][] = [];
+      for (let x = Math.floor(c[0] - B); x <= Math.ceil(c[0] + B); x++)
+        for (let y = Math.floor(c[1] - B); y <= Math.ceil(c[1] + B); y++)
+          for (let z = Math.floor(c[2] - B); z <= Math.ceil(c[2] + B); z++) {
+            const d = Math.hypot(x + 0.5 - c[0], y + 0.5 - c[1], z + 0.5 - c[2]);
+            if (d < r) del(x, y, z);
+            else if (d < r + 1.4) rim.push([x, y, z]);
+          }
+      for (const [x, y, z] of rim) {
+        if (!solid(x, y, z) || !exposed(x, y, z)) continue;
+        const ring = Math.floor(Math.hypot(x + 0.5 - q[0], y + 0.5 - q[1], z + 0.5 - q[2]) / 1.4);
+        setAt(x, y, z, FRESH[ring % 3]);
+      }
+    });
+  }
+  // lichen rosettes: lobed, a dense core, a paler growing rim, a ring of dark fruiting cups
+  {
+    const sites: { n: P3; r: number; kind: number }[] = A
+      ? [{ n: [0.4, 0.85, 0.3], r: 3.8, kind: 1 }, { n: [-0.7, 0.3, -0.6], r: 3.0, kind: 1 }]
+      : [
+          { n: [0.35, 0.88, 0.3], r: 3.8, kind: 0 },
+          { n: [-0.62, 0.55, -0.5], r: 3.2, kind: 1 },
+          { n: [0.72, 0.1, -0.62], r: 2.8, kind: 0 },
+          { n: [-0.75, -0.2, 0.55], r: 2.6, kind: 1 },
+          { n: [-0.15, 0.95, -0.25], r: 2.2, kind: 1 },
+        ];
+    for (const L of sites) {
+      const n = norm(L.n), q = surf(n);
+      const up: P3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const t1 = norm(cross(up, n)), t2 = cross(n, t1);
+      const r = L.r * UP, pal = LICH[L.kind];
+      const B = Math.ceil(r + 2);
+      for (let x = Math.floor(q[0] - B); x <= Math.ceil(q[0] + B); x++)
+        for (let y = Math.floor(q[1] - B); y <= Math.ceil(q[1] + B); y++)
+          for (let z = Math.floor(q[2] - B); z <= Math.ceil(q[2] + B); z++) {
+            if (!solid(x, y, z) || !exposed(x, y, z)) continue;
+            const v: P3 = [x + 0.5 - q[0], y + 0.5 - q[1], z + 0.5 - q[2]];
+            if (Math.abs(dot(v, n)) > 3) continue;
+            const u = dot(v, t1), w = dot(v, t2);
+            const th = Math.atan2(w, u), rr = Math.hypot(u, w);
+            const lobe = r * (0.8 + 0.16 * Math.cos(th * 5 + L.r) + 0.06 * Math.cos(th * 11 + 1));
+            if (rr > lobe) continue;
+            const k = rr / lobe;
+            let c = k > 0.84 ? pal[3] : k > 0.5 ? pal[2] : pal[1];
+            if (k > 0.4 && k < 0.62 && fr((th / (2 * Math.PI)) * 9 + k * 2) < 0.24) c = pal[0];
+            setAt(x, y, z, c, VF.SOLID | VF.SOFTAO);
+          }
+    }
+  }
+
   // the tread rune: a wave running all the way round the rolling circumference
   {
     const pts: P3[] = [];
     for (let i = 0; i <= 72; i++) {
       const a = (i / 72) * Math.PI * 2;
-      pts.push([C[0] + Math.sin(a * 3) * 2.6, C[1] + Math.cos(a) * R, C[2] + Math.sin(a) * R]);
+      pts.push([C[0] + Math.sin(a * 3) * 2.6 * UP, C[1] + Math.cos(a) * R, C[2] + Math.sin(a) * R]);
     }
-    groove(pts, 0.7);
+    groove(pts, 0.55);
   }
   // the glyphs
   glyph([0.85, 0.35, -0.4], [arc(0, 3.8, 2.2, 2.6, -0.5, Math.PI * 2 - 1.1, 14), [[0, 1.4], [0, -6]], [[-3.6, 1.2], [3.6, 1.2]]], GS); // ankh
@@ -194,60 +273,11 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
   glyph([0.1, 1, -0.25], [arc(0, 0, 2.6, 2.6, 0, Math.PI * 2, 14), ...[0, 1, 2, 3, 4, 5, 6, 7].map((k): [number, number][] => [[Math.cos((k * Math.PI) / 4) * 3.6, Math.sin((k * Math.PI) / 4) * 3.6], [Math.cos((k * Math.PI) / 4) * 5.4, Math.sin((k * Math.PI) / 4) * 5.4]])], GS); // sun
   glyph([-0.3, -0.8, 0.5], [Array.from({ length: 22 }, (_, i): [number, number] => [Math.cos(i * 0.55) * (0.4 + i * 0.22), Math.sin(i * 0.55) * (0.4 + i * 0.22)])], GS); // the tumbling spiral
 
-  // ---------------------------------------------------------------- the face (front facet)
+  // ---------------------------------------------------------------- the crack mouth (front)
   const fz = (x: number, y: number) => {
     for (let z = Ri; z > 0; z--) if (solid(x, y, z)) return z;
     return 0;
   };
-  const eyeY = Math.round(C[1] + R * 0.22), eyeX = Math.round(R * 0.3);
-  // a heavy brow ridge shading the pits
-  for (let x = -eyeX - 4; x <= eyeX + 4; x++) {
-    const sag = Math.abs(x) < 2 ? 1 : 0; // a frown notch in the middle
-    for (let y = eyeY + 2 - sag; y <= eyeY + 4 - sag; y++) {
-      const z0 = fz(x, y);
-      if (!z0) continue;
-      const out = y === eyeY + 2 - sag ? 2 : 1;
-      for (let z = z0 + 1; z <= z0 + out; z++) {
-        owner.set(key(x, y, z), 0);
-        models[0].set(x, y, z, y === eyeY + 4 - sag ? ARRIS : stoneCol(x, y, z));
-      }
-    }
-  }
-  // eye pits
-  for (const s of [1, -1]) {
-    const ex = s * eyeX + 0.5;
-    const ez = fz(Math.round(ex), eyeY);
-    for (let x = Math.floor(ex - 3.4); x <= Math.ceil(ex + 3.4); x++)
-      for (let y = eyeY - 3; y <= eyeY + 3; y++)
-        for (let z = ez - 4; z <= ez + 3; z++) {
-          const d = ((x + 0.5 - ex) / 3.0) ** 2 + ((y + 0.5 - eyeY - 0.3) / 2.3) ** 2 + ((z + 0.5 - (ez + 1)) / 3.2) ** 2;
-          if (d < 1) del(x, y, z);
-          else if (d < 1.6 && solid(x, y, z)) setAt(x, y, z, SOCKET);
-        }
-  }
-  // modelled eyes: a glossy dark ball with a molten iris, a slit pupil and a glint
-  {
-    const ez = fz(eyeX, eyeY - 3) - 1.2;
-    const eye = rig.part('eye_l', 'core', [eyeX + 0.5, eyeY + 0.5, ez]);
-    const IRIS = A ? [0xfff6d0, 0xffe08a, 0xffc04a] : [0xffd27a, 0xffa43a, 0xe0621a];
-    for (let x = eyeX - 2; x <= eyeX + 2; x++)
-      for (let y = eyeY - 2; y <= eyeY + 2; y++)
-        for (let z = Math.floor(ez - 2); z <= Math.ceil(ez + 1); z++) {
-          const d = ((x - eyeX) / 2.1) ** 2 + ((y - eyeY) / 1.8) ** 2 + ((z + 0.5 - ez) / 1.8) ** 2;
-          if (d > 1) continue;
-          const front = z + 0.5 > ez + 0.2;
-          const r = Math.hypot(x - eyeX, y - eyeY);
-          let c = 0x2a1a10, f: number = VF.SOLID | VF.METAL;
-          if (front) {
-            if (x === eyeX && Math.abs(y - eyeY) <= 1) c = 0x120804; // slit pupil
-            else if (r < 1.1) (c = IRIS[0]), (f = VF.SOLID | VF.GLOW);
-            else if (r < 1.9) (c = IRIS[1]), (f = VF.SOLID | VF.EMISSIVE);
-            else (c = IRIS[2]), (f = VF.SOLID | VF.EMISSIVE);
-            if (x === eyeX + 1 && y === eyeY + 1) (c = 0xffffff), (f = VF.SOLID | VF.GLOW);
-          }
-          eye.set(x, y, z, c, f);
-        }
-  }
   // the mouth: a jagged crack with a molten throat
   {
     const my = Math.round(C[1] - R * 0.18);
@@ -267,8 +297,9 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
           for (let y = Math.floor(qy - 2); y <= Math.ceil(qy + 2); y++)
             for (let z = Math.floor(qz - 4); z <= Math.ceil(qz + 1); z++) {
               const dy = Math.abs(y + 0.5 - qy), dz = qz - (z + 0.5);
-              if (dy < 0.6 + open * 0.9 && dz < 2.6 * open + 0.6) del(x, y, z);
-              else if (dy < 1.1 + open * 0.5 && dz < 3.6 && dz > 0.6 && solid(x, y, z)) setAt(x, y, z, dz > 2.2 ? RUNE : RUNE_DEEP, VF.SOLID | VF.EMISSIVE);
+              if (dy < 0.45 + open * 0.6 && dz < 2.6 * open + 0.6) del(x, y, z);
+              else if (dy < 0.9 + open * 0.45 && dz < 3.6 && dz > 0.6 && solid(x, y, z)) setAt(x, y, z, dz > 1.6 ? RUNE : RUNE_DEEP, VF.SOLID | VF.EMISSIVE);
+              else if (dy < 1.5 + open * 0.45 && dz < 1.2 && solid(x, y, z)) setAt(x, y, z, BURNT);
             }
       }
     }
@@ -283,7 +314,7 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
       const base = surf(n);
       for (let k = 0; k < 4; k++) {
         const tilt = norm([n[0] + (hash3(ci, k, 1) - 0.5) * 0.7, n[1] + (hash3(ci, k, 2) - 0.5) * 0.7, n[2] + (hash3(ci, k, 3) - 0.5) * 0.7]);
-        const len = 5 + hash3(ci, k, 4) * 5, rad = 1.3 + hash3(ci, k, 5) * 0.9;
+        const len = (5 + hash3(ci, k, 4) * 5) * UP, rad = (1.3 + hash3(ci, k, 5) * 0.9) * UP;
         for (let s = -2; s <= len; s += 0.4) {
           const tip = s > len - rad * 1.6 ? (len - s) / (rad * 1.6) : 1;
           const cx = base[0] + tilt[0] * s, cy = base[1] + tilt[1] * s, cz = base[2] + tilt[2] * s;
@@ -317,13 +348,14 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
     const m = rig.part(`moss_${i + 1}`, 'core', C);
     const n = norm(pd.g);
     const q = surf(n);
-    const rr = pd.r + 1.5;
+    const pr = pd.r * UP;
+    const rr = pr + 1.5;
     for (let x = Math.floor(q[0] - rr); x <= Math.ceil(q[0] + rr); x++)
       for (let y = Math.floor(q[1] - rr); y <= Math.ceil(q[1] + rr); y++)
         for (let z = Math.floor(q[2] - rr); z <= Math.ceil(q[2] + rr); z++) {
           if (solid(x, y, z)) continue;
           const lat = Math.hypot(x + 0.5 - q[0], y + 0.5 - q[1], z + 0.5 - q[2]);
-          const ragged = pd.r * (0.78 + 0.32 * noise.n3(x * 0.35 + i * 7, y * 0.35, z * 0.35));
+          const ragged = pr * (0.8 + 0.2 * Math.cos(Math.atan2(y + 0.5 - q[1], x + 0.5 - q[0]) * 4 + i));
           if (lat > ragged) continue;
           // only the voxels lying on the stone (a neighbour inside it), one or two thick
           const touch = solid(x + 1, y, z) || solid(x - 1, y, z) || solid(x, y + 1, z) || solid(x, y - 1, z) || solid(x, y, z + 1) || solid(x, y, z - 1);
@@ -332,14 +364,13 @@ export function rollingStoneRig(o: { alpha?: boolean } = {}): RigSpec {
           const thick = pd.moss ? 1.6 : 2.2 * (1 - lat / ragged) + 0.8;
           if (!touch && depth > thick) continue;
           if (depth > thick + 0.6) continue;
-          const h = hash3(x + i * 31, y, z);
-          if (pd.moss) m.set(x, y, z, MOSS[Math.min(4, Math.floor((1 - lat / ragged) * 3 + h * 2))], VF.SOLID | VF.SOFTAO);
-          else m.set(x, y, z, h < 0.06 ? 0x8a7a68 : h < 0.09 ? 0x6a4a2e : SANDC[Math.min(3, Math.floor((1 - lat / ragged) * 2.4 + h * 1.6))]);
+          if (pd.moss) m.set(x, y, z, MOSS[Math.min(4, Math.floor((1 - lat / ragged) * 3.4 + (depth > 0.6 ? 1 : 0)))], VF.SOLID | VF.SOFTAO);
+          else m.set(x, y, z, SANDC[Math.min(3, Math.floor((1 - lat / ragged) * 2.6 + (depth > 0.8 ? 1 : 0)))]);
         }
       // moss tufts: little upright blades with pale tips
     if (pd.moss)
       for (let k = 0; k < 9; k++) {
-        const a = hash3(i, k, 7) * Math.PI * 2, rr2 = hash3(i, k, 8) * pd.r * 0.8;
+        const a = hash3(i, k, 7) * Math.PI * 2, rr2 = hash3(i, k, 8) * pr * 0.8;
         const up: P3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
         const t1 = norm(cross(up, n)), t2 = norm(cross(n, t1));
         const b: P3 = [q[0] + (t1[0] * Math.cos(a) + t2[0] * Math.sin(a)) * rr2, q[1] + (t1[1] * Math.cos(a) + t2[1] * Math.sin(a)) * rr2, q[2] + (t1[2] * Math.cos(a) + t2[2] * Math.sin(a)) * rr2];

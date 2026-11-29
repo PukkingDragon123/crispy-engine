@@ -32,7 +32,7 @@
 // by one (each limb goes limp), he falls, the tau plants itself in the sand like a grave
 // marker, the bell tolls once more and he dissolves into sand.
 import * as THREE from 'three';
-import { Boss, BossDeps, Cancelled } from '../Boss';
+import { Boss, BossDeps, Cancelled, HitSphere } from '../Boss';
 import type { Enemy } from '../../enemies/Enemies';
 import { Strands, song, stinger, socketAt } from './MusicFx';
 import { clamp, damp, rnd } from '../../../engine/math/rand';
@@ -113,14 +113,12 @@ export class MasterOfPuppets extends Boss {
     this.bounty = 380 * tier;
     this.gold = 140 * tier;
     this.statusRes = { poison: 0.5, bleed: 1, stun: 0.6 };
-    this.hitSpheres = [
+    // the rig carries its own hit spheres (models/enemies/music/puppeteer.ts, meta.hit): head and
+    // muzzle, chest and waist, kilt, thighs, shins, upper arms, and the hands (weak, they break the hook)
+    this.hitSpheres = (this.rig.geo.spec.meta?.hit as HitSphere[] | undefined) ?? [
       { node: 'head', offset: [0, 0.35, 0.15], r: 0.5, part: 'head', weak: 2 },
       { node: 'torso', offset: [0, 0.42, 0], r: 0.62, part: 'torso' },
       { node: 'pelvis', offset: [0, -0.1, 0], r: 0.55, part: 'pelvis' },
-      { node: 'thigh_l', offset: [0, -0.45, 0], r: 0.28, part: 'thigh_l' },
-      { node: 'thigh_r', offset: [0, -0.45, 0], r: 0.28, part: 'thigh_r' },
-      { node: 'hand_l', offset: [0, -0.15, 0.05], r: 0.36, part: 'hand_l', weak: 1.5 },
-      { node: 'hand_r', offset: [0, -0.15, 0.05], r: 0.36, part: 'hand_r', weak: 1.5 },
     ];
     this.fx = new Strands(d.ctx.scene);
   }
@@ -860,7 +858,7 @@ export class MasterOfPuppets extends Boss {
       // hanging head-down he is tied by one foot only
       if (this.hang > 0.5 && b !== 'str_k_l' && b !== 'str_head') continue;
       const p = socketAt(this, a, _a), q = socketAt(this, b, _b);
-      this.fx.line({ x: p.x, y: p.y, z: p.z }, { x: q.x, y: q.y, z: q.z }, { sag: 0.05, width: 0.022, color: GOLDS, alpha: 0.8 });
+      this.fx.line({ x: p.x, y: p.y, z: p.z }, { x: q.x, y: q.y, z: q.z }, { sag: 0.05, width: 0.034, color: GOLDS, alpha: 0.92 });
     }
     // the intro: the tau comes down on strings out of the clouds
     if (this.skyStrings > 0) {

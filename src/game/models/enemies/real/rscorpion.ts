@@ -4,9 +4,16 @@
 // telson with a curved aculeus, pedipalps with heavy chelae (movable finger is
 // its own part), 4 pairs of segmented spiny legs with tarsal claws.
 // Rig (scorpion convention): body (root), jaw, tail1..5 → stinger, arm_l/r → pincer_l/r, leg_l1..4/r, eye_l/r.
+// Big Bertha (`hd`) keeps that design with three refinements: clean jointed legs sculpted on the SDF kit
+// (coxa, trochanter-femur, patella, tibia, basitarsus, tarsus, dark articulation membranes, a few
+// spines and two tarsal claws), her brood as readable honey-coloured scorpionlings riding her back,
+// and a designed carapace texture (punctate striae and a staggered grid of lit granules).
 import type { RigSpec } from '../../../../engine/voxel/Rig';
 import { RBm, M3, VF, mix, mulRGB, hash3, noise, ell, cap, tube, paint, realFinish, chitin, compoundEye, hollow, lumpy, ridge, tubercles } from './rk';
 import type { ColorFn } from './rk';
+import type { Sc, VoxelModel } from './sculpt';
+import { Un, add, boxAround, capF, ellF, faceUV, mul, nrm, punct, rast, striae, sub, tone as rtone } from '../sdf';
+import type { F, Ramp, V } from '../sdf';
 
 export interface RealScorpion {
   name: string;
@@ -22,6 +29,105 @@ export interface RealScorpion {
   scars?: boolean;
   arrows?: boolean;
   trap?: boolean;
+  /** Big Bertha's refinements: SDF jointed legs, scorpionling brood, designed carapace texture */
+  hd?: boolean;
+}
+
+const N6: V[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+/** designed carapace texture on a part's surface: punctate striae laid in the face's own plane
+ *  (grooves one step down, pits two), and a staggered grid of lit granules on the upper faces */
+function chitinTex(m: VoxelModel, vs: number) {
+  const todo: [number, number, number, number, number][] = [];
+  m.forEach((x, y, z, c, f) => {
+    if (f & (VF.EMISSIVE | VF.GLOW | VF.SOFTAO)) return;
+    let nx = 0, ny = 0, nz = 0;
+    for (const [dx, dy, dz] of N6) if (!m.has(x + dx, y + dy, z + dz)) (nx += dx), (ny += dy), (nz += dz);
+    if (!nx && !ny && !nz) return;
+    const n = nrm([nx, ny, nz]);
+    const [a, b] = faceUV((x + 0.5) * vs, (y + 0.5) * vs, (z + 0.5) * vs, n);
+    let k = 1;
+    if (n[1] > 0.45 && punct(a + 2 * vs, b + 3 * vs, vs, 8)) k = 1.16;
+    else {
+      const s = striae(a, b, vs, 5, 4);
+      k = s === 3 ? 0.74 : s === 1 ? 0.86 : 1;
+    }
+    if (k !== 1) todo.push([x, y, z, mulRGB(c, k), f]);
+  });
+  for (const [x, y, z, c, f] of todo) m.set(x, y, z, c, f);
+}
+/** a clean jointed walking leg (left side) on its own part: segments taper into dark membranes at
+ *  each joint, a few spines under the tibia and basitarsus, two tarsal claws */
+function jointedLeg(leg: Sc, i: number, z: number, k: (m: number) => number, st: RealScorpion) {
+  const dz = [0.17, 0.06, -0.06, -0.17][i];
+  const out = i === 0 ? 0.94 : i === 3 ? 1.08 : 1;
+  const P = (x: number, y: number, t: number): V => [k(0.2 + (x - 0.2) * out), k(y), k(z + dz * t)];
+  const J = [P(0.2, 0.36, 0), P(0.3, 0.38, 0.12), P(0.5, 0.57, 0.5), P(0.6, 0.55, 0.62), P(0.79, 0.2, 0.9), P(0.88, 0.07, 1.02), P(0.93, 0.005, 1.1)];
+  const r = [0.054, 0.048, 0.043, 0.04, 0.034, 0.026, 0.018, 0.009].map((v) => Math.max(k(v), leg.vs * 0.7));
+  const L: Ramp = { hi: st.shellLight, lt: mix(st.shellLight, st.dark, 0.25), base: mix(st.shellLight, st.dark, 0.45), sh: mix(st.shellLight, st.dark, 0.68), dk: mix(st.shellLight, st.dark, 0.88) };
+  const segs: F[] = [], mem: F[] = [], spines: F[] = [];
+  for (let s = 0; s < 6; s++) {
+    const a = J[s], b = J[s + 1], d = nrm(sub(b, a)), gap = k(0.014);
+    segs.push(capF(add(a, mul(d, gap)), sub(b, mul(d, gap)), r[s], r[s + 1] * 0.92));
+    if (s > 0) mem.push(ellF(a, [r[s] * 0.78, r[s] * 0.78, r[s] * 0.78]));
+  }
+  const dn = nrm([0.25, -1, 0]);
+  for (const [s, t] of [[3, 0.3], [3, 0.55], [3, 0.8], [4, 0.4], [4, 0.75]] as [number, number][]) {
+    const p = add(add(J[s], mul(sub(J[s + 1], J[s]), t)), mul(dn, r[s] * 0.7));
+    spines.push(capF(p, add(p, mul(dn, k(0.045))), Math.max(k(0.01), leg.vs * 0.55), leg.vs * 0.3));
+  }
+  for (const sd of [-1, 1]) spines.push(capF(J[6], add(J[6], [k(0.02), -k(0.012), sd * k(0.022)]), Math.max(k(0.008), leg.vs * 0.5), leg.vs * 0.3));
+  const box = boxAround(J[3], k(0.75));
+  rast(leg, box, Un(0, mem), () => L.dk);
+  rast(leg, box, Un(0, segs), (x, y, zz, n) => {
+    const c = rtone(L, n, 0.05);
+    const [a, b] = faceUV(x, y, zz, n);
+    const s = striae(a, b, leg.vs, 4, 3);
+    return s !== 0 && Math.abs(n[1]) < 0.8 ? (c === L.hi ? L.lt : c === L.lt ? L.base : L.sh) : c;
+  }, VF.METAL);
+  rast(leg, box, Un(0, spines), () => st.dark);
+}
+/** her brood: honey-coloured scorpionlings clinging to her back, each with a carapace and dark eyes,
+ *  banded tergites, little chelae, a tail curled up over its back to a dark sting, eight legs gripping */
+function brood(body: Sc, k: (m: number) => number, bodyY: number) {
+  const HON: Ramp = { hi: 0xf4cc7c, lt: 0xe0a650, base: 0xc07e34, sh: 0x8a5420, dk: 0x4e2c0e }; // amber
+  const vs = body.vs;
+  const topAt = (x: number, z: number) => {
+    const i = Math.floor(x / vs), kk = Math.floor(z / vs);
+    for (let j = Math.ceil((bodyY + k(0.4)) / vs); j > Math.floor(bodyY / vs); j--) if (body.m.has(i, j, kk)) return (j + 1) * vs;
+    return bodyY + k(0.12);
+  };
+  const spots: [number, number, number][] = [[0.12, 0.22, 0.5], [-0.14, -0.02, -0.6], [0.13, -0.3, 2.3], [-0.12, -0.52, 1.0], [0.06, -0.72, -0.3]];
+  const Lb = k(0.24);
+  const mn = (v: number) => Math.max(v * Lb, vs * 0.62);
+  for (const [sx, sz, yaw] of spots) {
+    const bx = k(sx), bz = k(sz), base: V = [bx, topAt(bx, bz) - vs * 0.5, bz];
+    const f: V = [Math.sin(yaw), 0, Math.cos(yaw)], sd: V = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const Q = (fw: number, up: number, si: number): V => add(base, add(mul(f, fw * Lb), add([0, up * Lb, 0], mul(sd, si * Lb))));
+    const R: V = [0, yaw, 0];
+    const parts: F[] = [ellF(Q(0.24, 0.1, 0), [0.13 * Lb, 0.075 * Lb, 0.15 * Lb], R), ellF(Q(-0.06, 0.1, 0), [0.15 * Lb, 0.085 * Lb, 0.22 * Lb], R)];
+    const tailP = [Q(-0.26, 0.11, 0), Q(-0.38, 0.22, 0), Q(-0.42, 0.37, 0), Q(-0.35, 0.5, 0), Q(-0.22, 0.56, 0)];
+    for (let t = 0; t < 4; t++) parts.push(capF(tailP[t], tailP[t + 1], mn(0.07 - t * 0.006), mn(0.064 - t * 0.006)));
+    const sting = [ellF(Q(-0.12, 0.53, 0), [mn(0.06), mn(0.055), mn(0.07)], R), capF(Q(-0.07, 0.52, 0), Q(-0.02, 0.43, 0), mn(0.03), vs * 0.3)];
+    for (const s of [-1, 1]) {
+      parts.push(capF(Q(0.32, 0.08, s * 0.08), Q(0.47, 0.09, s * 0.2), mn(0.032), mn(0.032)));
+      parts.push(ellF(Q(0.58, 0.09, s * 0.21), [mn(0.055), mn(0.045), mn(0.1)], R));
+      parts.push(capF(Q(0.66, 0.09, s * 0.19), Q(0.78, 0.08, s * 0.14), mn(0.025), vs * 0.35));
+      for (let j = 0; j < 4; j++) {
+        const h = Q(0.16 - j * 0.1, 0.08, s * 0.1), kn = Q(0.2 - j * 0.13, 0.15, s * 0.28), ft = Q(0.24 - j * 0.16, -0.01, s * 0.4);
+        parts.push(capF(h, kn, mn(0.022), mn(0.02)), capF(kn, ft, mn(0.02), vs * 0.45));
+      }
+    }
+    const box = boxAround(Q(0, 0.25, 0), Lb * 1.1);
+    rast(body, box, Un(Lb * 0.02, parts), (x, y, z, n) => {
+      const p: V = [x, y, z];
+      for (const s of [-1, 1]) if (Math.hypot(...sub(p, Q(0.32, 0.16, s * 0.035))) < Math.max(Lb * 0.035, vs * 0.8)) return 0x120806; // the eyes
+      const fw = (p[0] - base[0]) * f[0] + (p[2] - base[2]) * f[2];
+      const c = rtone(HON, n, 0.1);
+      if (fw < 0.12 * Lb && fw > -0.27 * Lb && ((fw / Lb + 10) % 0.085) < 0.024) return HON.sh; // tergite bands
+      return c;
+    }, VF.SOFTAO);
+    rast(body, box, Un(0, sting), (_x, y, _z, n) => (y < Q(0, 0.5, 0)[1] ? 0x2a1408 : rtone({ ...HON, base: HON.sh, lt: HON.base }, n)), VF.METAL);
+  }
 }
 
 export function realScorpionRig(st: RealScorpion): RigSpec {
@@ -144,6 +250,7 @@ export function realScorpionRig(st: RealScorpion): RigSpec {
     const ank: M3 = [k(0.78 + i * 0.03), k(0.12), k(z + spread * 1.4)];
     const toe: M3 = [k(0.86 + i * 0.03), 0, k(z + spread * 1.75)];
     const leg = rb.pm(`leg_l${i + 1}`, 'body', hip);
+    if (st.hd) return jointedLeg(leg, i, z, k, st);
     ell(leg, hip, [k(0.05), k(0.04), k(0.05)], darkC);
     tube(leg, [hip, [k(0.38), bodyY + k(0.1), k(z + spread * 0.3)], knee], (t) => k(0.05) - t * k(0.007), legC, fl); // femur
     ell(leg, knee, [k(0.052), k(0.05), k(0.052)], darkC);
@@ -178,7 +285,8 @@ export function realScorpionRig(st: RealScorpion): RigSpec {
     for (let a = 0; a < Math.PI * 2; a += 0.5) l.dot([c[0] + Math.cos(a) * k(0.07), c[1] + VS, c[2] + Math.sin(a) * k(0.07)], 0x8a8a8e, VF.METAL);
     cap(l, [c[0] + k(0.07), c[1], c[2]], [c[0] + k(0.2), 0, c[2] - k(0.1)], VS * 0.5, VS * 0.5, 0x4a4a4e, VF.METAL); // dragging chain
   }
-  if (st.matriarch) {
+  if (st.matriarch && st.hd) brood(rb.sc('body'), k, bodyY);
+  else if (st.matriarch) {
     // her young ride on her back — miniature scorpions clinging to the tergites
     const b = rb.sc('body');
     for (let n = 0; n < 7; n++) {
@@ -190,6 +298,7 @@ export function realScorpionRig(st: RealScorpion): RigSpec {
       for (const sx of [-1, 1]) b.line([bx + sx * k(0.03), by + k(0.015), bz + k(0.02)], [bx + sx * k(0.07), by, bz + k(0.05)], yc);
     }
   }
+  if (st.hd) for (const p of rb.parts) if (!/^leg_|^eye_/.test(p.name)) chitinTex(p.model, VS);
   for (const p of rb.parts) if (p.model.count > 6000) hollow(p.model, 3);
   realFinish(rb, 0.9);
   rb.sockM('back', 'body', [0, bodyY + k(0.14), -k(0.1)]);
@@ -259,5 +368,6 @@ export function realBigBerthaRig(): RigSpec {
     matriarch: true,
     scars: true,
     arrows: true,
+    hd: true,
   });
 }

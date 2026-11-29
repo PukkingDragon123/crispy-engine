@@ -1,511 +1,719 @@
-// THE IRONCLAD (miniboss): a hulking skeleton that crawled out of a derailed
-// locomotive and wore it. Built on Sundown's skeleton figure (1/36, standard
-// humanoid parts and joints) re-proportioned into a brute — shoulders pushed
-// wide, head sunk low between the plates, a barrel rib cage with a coal
-// furnace burning inside it — then scaled to boss size (1/16 → ~4 m).
-//
-// Scavenged armour, every piece its own breakable part:
-//   helm        riveted nasal helm with a brass locomotive headlamp and two
-//               bent rail-spike horns (`lamp` socket)
-//   pauldron_l  three red-painted boiler-plate lames with a brass band
-//   pauldron_r  three bare rusted lames, one cracked, a hanging chain
-//   chest       boiler-plate cuirass with a firebox door (its grate glows) and
-//               a pressure gauge; under it the furnace heart (`heart` socket)
-//   shield      a cow-catcher (pilot) off the front of the engine: red bumper
-//               beam, knuckle coupler, a V-wedge of slanted iron bars. It is
-//               sculpted in the guard frame and stored rotated, and fore_l's
-//               rest pose bends the elbow 90° so the shield stands in front.
-// Fixed gear: an iron gorget, a riveted belt with plate tassets, greaves,
-// iron-shod boots, a boiler tank on the back and a balloon smokestack
-// (`stack` part, `smoke` socket). The right forearm ends in a six-barrel
-// gatling (`gatling` part, `barrels` spin about local Y, `muzzle` socket).
-// Hit-sphere sockets: hs_helm, hs_skull, hs_pl, hs_pr, hs_chest, hs_heart,
-// hs_shield, hs_pelvis, hs_thigh_l, hs_thigh_r.
+// THE IRONCLAD (miniboss): a hulking skeleton that crawled out of a derailed locomotive and wore it,
+// a ~4 m steam-locomotive brute sculpted on the SDF kit (enemies/sdf.ts) at 1/40 m, at true size.
+// Four big shapes carry the read (models/CONTRACT.md, character and boss art rules):
+//   helm        a riveted smokebox dome whose round brass door ring frames a big bone skull face
+//               (heavy brow, ember eyes, iron-capped teeth), two funnel horns sweeping up and out
+//   pauldron_l  the cowcatcher shoulder: a red bumper beam and a wedge of raked iron bars over an
+//               iron shoulder cap, a brass point at its tip
+//   chest       the firebox: a riveted iron box over the ribs, its door swung open on a barred grate
+//               and the furnace roaring inside (the focal glow), brass gauges, a steam manifold, a
+//               number plate
+//   legs        piston legs: riveted cuisses and greaves, a steam cylinder with brass flanges on each
+//               thigh, its rod driving a red spoked drive wheel on the knee, iron-shod boots
+// The rest: pauldron_r a boiler steam dome with a brass casing and a whistle; a riveted belt with
+// plate tassets; a back boiler and a balloon smokestack (`stack`, `smoke`); the right forearm ends in
+// a six-barrel gatling (`gatling`, `barrels` spin about local Y, `muzzle`); the left fist holds a
+// cowcatcher shield (`shield`), sculpted in the guard frame and stored rotated (fore_l rests at -90
+// degrees). Under the plates is clean bone: the skull, the humerus heads, a barrel of ribs round the
+// furnace heart (`heart`), femurs and tibias.
+// Surfaces are designed, never noise: plate in lapped courses and a few plane tones, seams with a lit lip and
+// real domed rivets, rust only as streaks bleeding from a few rivets, a soot fade at the stacks,
+// brass with engraved bands, livery red with a lined pinstripe, bone with fine striae.
+// Tiers change the silhouette: 2 adds a third funnel on the helm crest; 3 adds a big locomotive
+// headlamp over the face, wings on the cowcatcher shield, and blackened iron with gold.
+// Hit-sphere sockets: hs_helm, hs_skull, hs_pl, hs_pr, hs_chest, hs_heart, hs_shield, hs_pelvis,
+// hs_thigh_l, hs_thigh_r. Other sockets: heart, back, lamp, smoke, muzzle, shield_front, hand_l.
 import type { RigSpec } from '../../../engine/voxel/Rig';
+import { RBm, Sc, VF, mix } from './real/sculpt';
+import { Box, F, GLOW, L3, METAL, Ramp, Un, V, add, bound, boxAround, boxF, capF, carve, clamp, cross, dot, ellF, faceUV, facets, frac, fx, hammer, ihash, lerp, lit, loft, mul, nrm, onR, punct, rast, rotM, shd, smax, soft, sstep, sub, tone, wrapA } from './sdf';
+import { bbox } from '../nile/sdfBoss';
 import { defaultExpressions } from '../toon/humanoid';
-import { Fig, finish, figMeta, ell, cap, tube, sections, limbG, lineG, cutG, isSurf, agedBone, mix, mulRGB, noise, hash3, hornG, Sc, VoxelModel, VF, G, CSpec, ColorFn } from './figure/fig';
-import { ageBones, emberEyes, METAL, rescaleRig } from './figure/gear';
 import { BOSS_EXPR } from './marshal';
 
-export const IRONCLAD_VS = 1 / 16;
+const VSD = 1 / 40;
 
-const RUST = 0x8a4a22;
-const RUST_D = 0x5e2e14;
-const SOOT = 0x2a2624;
-const RED = 0x9a2a1c;
-const LEATHER = 0x4a2e1c;
-const EMBER = 0xff7a1e;
+// ====================================================================== palette
+const IRON1: Ramp = { hi: 0x929aa4, lt: 0x6b737d, base: 0x4c535c, sh: 0x32373f, dk: 0x1a1d22 }; // blue-grey plate
+const IRON3: Ramp = { hi: 0x6a6870, lt: 0x48474d, base: 0x323136, sh: 0x212024, dk: 0x0f0e11 }; // blackened (tier 3)
+const BRASS: Ramp = { hi: 0xffe4a2, lt: 0xe4b75e, base: 0xb98a32, sh: 0x825a1a, dk: 0x47300c };
+const GOLD3: Ramp = { hi: 0xfff0b0, lt: 0xf4cc64, base: 0xcf9a2c, sh: 0x93641a, dk: 0x52360a };
+const RED1: Ramp = { hi: 0xd6583c, lt: 0xae3926, base: 0x882518, sh: 0x5a1710, dk: 0x2e0a06 };
+const RED3: Ramp = { hi: 0x9a3a34, lt: 0x742824, base: 0x561b19, sh: 0x3a1110, dk: 0x1c0807 };
+const BONE: Ramp = { hi: 0xf6ead0, lt: 0xe4d4ae, base: 0xcab68c, sh: 0x9c875e, dk: 0x5e4c32 };
+const STEEL: Ramp = { hi: 0xe6eaf0, lt: 0xb8c0ca, base: 0x8a929e, sh: 0x5c636e, dk: 0x30353c };
+const RUST = 0x8e4a22, RUST_D = 0x5e2c12, SOOT = 0x1c1816;
+const EMB = { core: 0xfff6c8, hi: 0xffd262, base: 0xff8a20, dk: 0xc43a0a, deep: 0x5a1204 };
+const isEmb = (c: number) => c === EMB.core || c === EMB.hi || c === EMB.base || c === EMB.dk || c === EMB.deep;
 
-/** weathered iron: broad rust patches, soot, the odd bright scuff */
-function ironC(base: number, seed: number, rust = 0.3): ColorFn {
-  return (x, y, z) => {
-    const n = noise.n3(x / 3.6 + seed, y / 4.2, z / 3.6 - seed);
-    const k = noise.n3(x / 1.8, y / 2.1 + seed, z / 1.8);
-    if (n > 0.6 - rust * 0.45) return n > 0.78 - rust * 0.3 ? RUST_D : RUST;
-    if (k > 0.68) return mix(base, 0xc8ccd4, 0.28);
-    if (n < -0.5) return mix(base, SOOT, 0.45);
-    return base;
-  };
-}
-/** chipped locomotive red */
-function paintC(base: number, seed: number): ColorFn {
-  return (x, y, z) => {
-    const n = noise.n3(x / 2.6 + seed, y / 2.6, z / 2.6 + seed);
-    if (n > 0.52) return METAL.iron[1];
-    if (n > 0.4) return RUST;
-    return noise.n3(x / 5, y / 7 + seed, z / 5) > 0.45 ? mix(base, 0xffffff, 0.08) : base;
-  };
-}
+// ====================================================================== the brute's figure (left side, +X)
+const A: V = [0.4, 0.3, 0.02]; // ankle
+const K: V = [0.44, 1.0, 0.12]; // knee
+const H: V = [0.33, 1.6, 0]; // hip
+const P: V = [0, 1.66, 0]; // pelvis pivot
+const W: V = [0, 1.95, 0]; // torso pivot
+const C: V = [0, 2.4, 0.12]; // the furnace heart
+const S: V = [0.9, 2.95, -0.04]; // shoulder
+const N: V = [0, 2.98, 0.36]; // head pivot (sunk low, pushed forward)
+const E: V = [1.05, 2.22, -0.06]; // elbow
+const WR: V = [1.08, 1.52, 0.04]; // wrist (hanging)
+const RP = 0.075; // rivet pitch
 
-/** move a sub-tree of parts (voxels, pivots and their sockets) by d */
-function shiftSub(F: Fig, names: string[], d: G) {
-  const set = new Set(names);
-  for (const n of names) {
-    if (!F.has(n)) continue;
-    const src = F.m(n);
-    const o = new VoxelModel(n);
-    src.forEach((x, y, z, c, f) => o.set(x + d[0], y + d[1], z + d[2], c, f));
-    F.setModel(n, o);
-    const p = F.fig.parts[n].pivot;
-    F.fig.parts[n].pivot = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
-  }
-  for (const s of Object.values(F.fig.sockets)) if (set.has(s.part)) s.at = [s.at[0] + d[0], s.at[1] + d[1], s.at[2] + d[2]];
-}
+/** guard frame (the shield forearm bent 90 degrees forward) <-> rest frame (hanging) about the elbow */
+const toGuard = (x: number, y: number, z: number): V => [x, E[1] + (z - E[2]), E[2] - (y - E[1])];
+const fromGuard = (g: V): V => [g[0], E[1] - (g[2] - E[2]), E[2] + (g[1] - E[1])];
+const nGuard = (n: V): V => [n[0], n[2], -n[1]];
 
-/** a domed rivet sitting on a surface point, pushed out along n */
-function rivet(s: Sc, p: G, n: G, col = METAL.brass[0]) {
-  ell(s, [p[0] + n[0] * 0.35, p[1] + n[1] * 0.35, p[2] + n[2] * 0.35], [0.62, 0.62, 0.62], col, { fl: VF.METAL });
+/** a flat-ended cylinder a -> b */
+function cylF(a: V, b: V, r: number): F {
+  const d = sub(b, a), L = Math.hypot(d[0], d[1], d[2]), ax = mul(d, 1 / L);
+  return bound((x, y, z) => {
+    const p: V = [x - a[0], y - a[1], z - a[2]];
+    const t = dot(p, ax);
+    const q = sub(p, mul(ax, t));
+    const dr = Math.hypot(q[0], q[1], q[2]) - r, dt = Math.abs(t - L / 2) - L / 2;
+    return Math.min(Math.max(dr, dt), 0) + Math.hypot(Math.max(dr, 0), Math.max(dt, 0));
+  }, L3(a, b, 0.5), L / 2 + r);
 }
 
-/** rust bleeding down from each brass rivet / seam on a part (surface only) */
-function rustStreaks(s: Sc, seed: number) {
-  const m = s.m;
-  const starts: G[] = [];
-  const studs = new Set<string>();
-  m.forEach((x, y, z, c, f) => {
-    const brass = (f & VF.METAL) !== 0 && (c === METAL.brass[0] || c === METAL.brass[1] || c === METAL.gold[0] || c === METAL.gold[1]);
-    if (!brass) return;
-    studs.add(x + ',' + y + ',' + z);
-    if (hash3(x + seed, y, z) > 0.55) starts.push([x, y, z]);
-  });
-  for (const [x, y0, z] of starts) {
-    const len = 2 + Math.floor(hash3(x, y0 + seed, z) * 4);
-    for (let i = 1; i <= len; i++) {
-      const y = y0 - i;
-      // walk the streak down the outside of the plate (the voxel itself, or the next one in)
-      for (const dz of [0, -1, 1]) {
-        const X = x, Z = z + dz;
-        if (m.has(X, y, Z) && isSurf(m, X, y, Z) && !studs.has(X + ',' + y + ',' + Z)) {
-          m.set(X, y, Z, i === len ? RUST_D : RUST);
-          break;
-        }
+interface Kit {
+  IR: Ramp;
+  TR: Ramp;
+  RD: Ramp;
+  T: number;
+}
+/** hammered plate with seams (a dark line, a lit lip above), rust streaks bleeding from a few rivets of
+ *  each horizontal seam on the upright faces; (a, b) are the plate's own coordinates in metres */
+function plate(k: Kit, n: V, x: number, y: number, z: number, a: number, b: number, seamsA: number[], seamsB: number[], seed = 0, bias = 0.04) {
+  const R = k.IR;
+  let c = tone(R, n, bias);
+  for (const sb of seamsB) {
+    const d = b - sb;
+    if (Math.abs(d) < VSD * 0.55) return R.dk;
+    if (d > 0 && d < VSD * 1.5) c = lit(R, c);
+    if (d < 0 && d > -0.22 && Math.abs(n[1]) < 0.6) {
+      const kk = Math.round(a / RP);
+      if (ihash(kk + seed * 31, Math.round(sb * 100), 7) < 0.3 && Math.abs(a - kk * RP) < VSD * 0.6) {
+        const L = 0.07 + 0.15 * ihash(kk, seed, 3);
+        if (-d > 0.035 && -d < L) return -d < L * 0.6 ? RUST : RUST_D;
       }
     }
   }
+  for (const sa of seamsA) if (Math.abs(a - sa) < VSD * 0.55) return R.dk;
+  return laps(c, a, b);
 }
+/** the plate laid in lapped courses: a soft shadow under each course's lapped edge, a lit lip on it,
+ *  the butt joints staggered course to course */
+function laps(c: number, a: number, b: number) {
+  const row = Math.floor(b / 0.22), fb = frac(b / 0.22);
+  if (fb < 0.1) return soft(c, 1);
+  if (fb > 0.9) return soft(c, 2);
+  if (frac(a / 0.44 + (row & 1) * 0.5) < 0.055) return soft(c, 1);
+  return c;
+}
+/** iron with the plate texture laid in the face's own plane */
+const ironP = (k: Kit, n: V, x: number, y: number, z: number, seed = 0, bias = 0.04) => {
+  const [a, b] = faceUV(x, y, z, n);
+  return plate(k, n, x, y, z, a, b, [], [], seed, bias);
+};
+/** brass: hammered, with an engraved line every `band` metres along y */
+const brassP = (R: Ramp, n: V, x: number, y: number, z: number) => hammer(R, tone(R, n, 0.12), x, y, z, n, 0.07);
+/** livery red with a lined pinstripe inset from an edge (d = metres from the edge) */
+const liveryP = (k: Kit, n: V, d: number) => (Math.abs(d - 0.05) < VSD * 0.55 ? k.TR.lt : tone(k.RD, n, 0.06));
+/** clean bone with fine striae along its length and the odd nutrient pore */
+function boneP(n: V, x: number, y: number, z: number) {
+  const c = tone(BONE, n, 0.05);
+  const [a, b] = faceUV(x, y, z, n);
+  if (punct(a, b, VSD, 7)) return shd(BONE, c);
+  return frac(a / (4 * VSD)) < 0.2 ? soft(c, 1) : c;
+}
+/** furnace glow: t 0 (edge) .. 1 (white-hot core) */
+const emb = (t: number) => (t > 0.82 ? EMB.core : t > 0.58 ? EMB.hi : t > 0.32 ? EMB.base : t > 0.12 ? EMB.dk : EMB.deep);
+const fl = (k: Kit) => (c: number) => (isEmb(c) ? (c === EMB.core || c === EMB.hi ? GLOW : VF.SOLID | VF.EMISSIVE) : onR(k.TR, c) || onR(STEEL, c) || onR(k.IR, c) ? METAL : 0);
 
-export function ironcladRig(tier = 1): RigSpec {
-  const T = Math.max(1, Math.min(3, tier | 0));
-  const F = new Fig();
-  const IRON = T >= 3 ? 0x3a3c42 : METAL.iron[0];
-  const TRIM = T >= 2 ? METAL.gold : METAL.brass;
-  const PAINT = T >= 3 ? 0x1e1c1e : RED;
-  const iron = ironC(IRON, 3 + T, 0.32);
-  const ironD = ironC(mulRGB(IRON, 0.8), 9 + T, 0.4);
-  const bone = agedBone(0xd8c49a, 7, 0x7a6040);
-  const boneD = agedBone(0xbca47a, 11, 0x6a5034);
-
-  // ============================================================== re-proportion the figure into a brute
-  ageBones(F, { seed: 31, tint: 0x9a7a52, amt: 0.3, grime: 0x5a4430 });
-  emberEyes(F, T >= 3 ? 0xff3a10 : EMBER, { orb: 0x140a06 });
-  shiftSub(F, ['arm_l', 'fore_l'], [4.5, -1, 0]);
-  shiftSub(F, ['arm_r', 'fore_r'], [-4.5, -1, 0]);
-  shiftSub(F, ['head', 'jaw', 'eye_l', 'eye_r', 'brow_l', 'brow_r'], [0, -3, 1.5]);
-  shiftSub(F, ['thigh_l', 'shin_l'], [1.5, 0, 0]);
-  shiftSub(F, ['thigh_r', 'shin_r'], [-1.5, 0, 0]);
-  const SH: G = [12.5, 41.5, 0], EL: G = [12.5, 32, 0], HIP: G = [5.5, 24, 0], KNEE: G = [5, 15.5, 0];
-
-  // ============================================================== torso: barrel rib cage, spine, the furnace heart, back boiler
-  const tr = F.s('torso');
-  tr.m.map.clear();
-  const cage = (y: number) => {
-    const t = (y - 29) / 16;
-    const a = 7 + Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) * 4.2 - Math.max(0, t - 0.82) * 6;
-    return { a, f: 4 + Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.6) * 3.4, b: -6.5 - Math.sin(Math.min(1, t) * Math.PI * 0.7) * 2.2, p: 2.3 };
-  };
-  // ribs: a hollow barrel, every third row a gap; sternum at the front, a heavy spine at the back
-  sections(tr, 29, 44, (y) => cage(y), (x, y, z) => {
-    const q = cage(y + 0.5);
-    const zc = (q.f + q.b) / 2, zr = (q.f - q.b) / 2;
-    const u = Math.abs(x + 0.5) / q.a, v = Math.abs(z + 0.5 - zc) / zr;
-    const d = Math.pow(u, 2.3) + Math.pow(v, 2.3);
-    if (d < 0.62) return null; // hollow inside
-    const sternum = Math.abs(x + 0.5) < 1.6 && z > zc;
-    const spine = Math.abs(x + 0.5) < 2.2 && z < zc;
-    if (!sternum && !spine && y % 3 === 2) return null; // rib gaps
-    return spine ? boneD(x, y, z) : bone(x, y, z);
-  });
-  for (let y = 29; y <= 46; y += 2) ell(tr, [0, y + 0.5, -8.6], [1.8, 0.9, 1.3], boneD); // vertebra knobs
-  cap(tr, [0, 43.5, -2.5], [0, 47, -0.5], 2.4, 2.0, boneD); // neck
-  for (const s1 of [1, -1]) {
-    cap(tr, [s1 * 1.5, 44.5, 4.5], [s1 * 11, 44, 0.5], 1.2, 1.0, bone); // clavicles
-    ell(tr, [s1 * 7.5, 40, -8.2], [3.6, 4.5, 1.2], boneD); // shoulder blades
-  }
-  // the furnace heart: an iron firebox in the cage, coals glowing through a grate
-  ell(tr, [0, 37, 0.5], [4.6, 4.2, 3.8], ironD);
-  for (let x = -3; x <= 2; x++)
-    for (let y = 34; y <= 39; y++) {
-      const z = 4;
-      const slot = y % 2 === 0;
-      tr.m.set(x, y, z, slot ? (hash3(x, y, 9) > 0.5 ? 0xffb040 : EMBER) : METAL.iron[1], slot ? VF.EMISSIVE | VF.GLOW : VF.METAL);
-    }
-  ell(tr, [0, 36.5, 2.2], [3.2, 2.8, 1.4], (x, y, z) => (hash3(x, y, z) > 0.6 ? 0xffd070 : hash3(x, z, y) > 0.4 ? EMBER : 0xc8341a), { fl: VF.EMISSIVE });
-  // back boiler tank with brass bands, a feed pipe over the right shoulder
-  cap(tr, [0, 30.5, -11], [0, 43.5, -11], 4.6, 4.6, iron);
-  ell(tr, [0, 43.5, -11], [4.6, 1.8, 4.6], iron);
-  for (const y of [32, 37, 42]) for (let a = 0; a < 40; a++) {
-    const t = (a / 40) * Math.PI * 2;
-    tr.m.set(Math.floor(Math.cos(t) * 4.9), y, Math.floor(-11 + Math.sin(t) * 4.9), TRIM[0], VF.METAL);
-  }
-  tube(tr, [[-2.5, 42, -8], [-6, 46, -6], [-10.5, 46.5, -2.5], [-12, 45, 0]], () => 0.9, (t: number) => (t > 0.9 ? TRIM[1] : METAL.iron[1]), VF.METAL);
-  // gorget: a thick riveted iron collar the skull sinks into
-  for (let y = 42; y <= 46; y++)
-    for (let a = 0; a < 64; a++) {
-      const t = (a / 64) * Math.PI * 2;
-      const r = 7.4 - (y - 42) * 0.25;
-      for (const dr of [0, 0.8]) tr.m.set(Math.floor(Math.cos(t) * (r + dr)), y, Math.floor(-1 + Math.sin(t) * (r + dr) * 0.92), y === 46 ? TRIM[1] : (iron(a, y, 0) as number), VF.METAL);
-    }
-  for (let a = 0; a < 12; a++) {
-    const t = (a / 12) * Math.PI * 2;
-    rivet(tr, [Math.cos(t) * 8.4, 44, -1 + Math.sin(t) * 7.8], [Math.cos(t), 0, Math.sin(t)], TRIM[0]);
-  }
-  F.sock('heart', 'torso', [0, 37, 4.5]);
-  F.sock('hs_heart', 'torso', [0, 37, 2]);
-  F.sock('hs_chest', 'torso', [0, 37.5, 4]);
-  F.sock('back', 'torso', [0, 37, -15]);
-
-  // ============================================================== pelvis: heavy bone, riveted belt, plate tassets
-  const pv = F.s('pelvis');
-  pv.m.map.clear();
-  for (const s1 of [1, -1]) ell(pv, [s1 * 5, 25.5, -1.5], [4.2, 3.8, 3.4], bone); // iliac wings
-  ell(pv, [0, 23, -2], [3.5, 2.5, 3], boneD); // sacrum
-  sections(pv, 25, 28, () => ({ a: 10.4, f: 5.4, b: -8.4, p: 2.6 }), (x, y, z) => (y === 28 || y === 25 ? TRIM[1] : (iron(x, y, z) as number)), VF.METAL);
-  cutG(pv, (x, y, z) => y > 25 && y < 28 && Math.abs(x) < 9.6 && z < 4.6 && z > -7.6); // the belt is a band, not a block
-  for (let a = 0; a < 16; a++) {
-    const t = (a / 16) * Math.PI * 2;
-    rivet(pv, [Math.cos(t) * 10.6, 26.5, -1.5 + Math.sin(t) * 7], [Math.cos(t), 0, Math.sin(t)], TRIM[0]);
-  }
-  // round brass boss on the buckle
-  ell(pv, [0, 26.5, 6.2], [2.4, 2.4, 0.8], TRIM[0], { fl: VF.METAL });
-  ell(pv, [0, 26.5, 6.8], [1.2, 1.2, 0.5], TRIM[2], { fl: VF.METAL });
-  // hanging tassets: front, back and hip plates, slightly splayed
-  for (const [cx, cz, nz, w] of [[0, 5.6, 1, 4.2], [7.5, 2.5, 0.4, 3.4], [-7.5, 2.5, 0.4, 3.4], [0, -8.4, -1, 4.6]] as [number, number, number, number][]) {
-    for (let y = 18; y <= 24; y++) for (let x = -w; x <= w; x++) {
-      const X = Math.floor(cx + x), Z = Math.floor(cz + nz * (24 - y) * 0.25 + Math.abs(x) * -0.15 * Math.sign(nz || 1));
-      if (y === 18 && (Math.abs(x) > w - 1.5)) continue;
-      pv.m.set(X, y, Z, y === 21 ? TRIM[1] : (ironD(X, y, Z) as number), VF.METAL);
-    }
-  }
-
-  // ============================================================== legs: massive femurs, knee cops, greaves, iron-shod boots
-  for (const s1 of [1, -1]) {
-    const X = (x: number) => s1 * x;
-    const th = F.s(s1 > 0 ? 'thigh_l' : 'thigh_r');
-    th.m.map.clear();
-    ell(th, [X(HIP[0]), 23.5, 0], [2.8, 2.8, 2.8], bone);
-    limbG(th, [X(HIP[0]), 23, 0], [X(KNEE[0]), 16.5, 0.2], (t) => 2.5 - 0.5 * t + Math.sin(t * Math.PI) * 0.3, bone);
-    const sh = F.s(s1 > 0 ? 'shin_l' : 'shin_r');
-    sh.m.map.clear();
-    ell(sh, [X(KNEE[0]), 15.5, 0.4], [2.6, 2.3, 2.6], bone);
-    limbG(sh, [X(KNEE[0]), 14.5, 0.2], [X(4.6), 5, 0], (t) => 2.1 - 0.5 * t, bone);
-    limbG(sh, [X(KNEE[0] + 1.6), 14, -0.6], [X(5.6), 5.5, -0.6], () => 1.0, boneD); // fibula
-    // knee cop: a domed plate with a flared wing
-    ell(sh, [X(KNEE[0]), 15.5, 2.3], [2.8, 2.4, 1.5], iron, { fl: VF.METAL, keep: (_x, _y, lz) => lz > -0.2 });
-    rivet(sh, [X(KNEE[0]), 15.5, 3.8], [0, 0, 1], TRIM[0]);
-    // greave over the front of the shin
-    for (let y = 6; y <= 13; y++)
-      for (let a = -5; a <= 5; a++) {
-        const t = (a / 5) * 1.25;
-        const r = 2.6 - (13 - y) * 0.05;
-        sh.m.set(Math.floor(X(4.8) + Math.sin(t) * r), y, Math.floor(Math.cos(t) * r), y === 13 || y === 6 ? TRIM[1] : (iron(a, y, s1) as number), VF.METAL);
-      }
-    // the boot: iron-shod, toe-capped, with a thick sole
-    ell(sh, [X(4.8), 2.6, 0.8], [3.4, 2.7, 4.8], ironD, { fl: VF.METAL });
-    ell(sh, [X(4.8), 2.3, 4.6], [3.0, 2.2, 1.8], iron, { fl: VF.METAL });
-    for (let x = -3; x <= 3; x++) for (let z = -4; z <= 6; z++) if (sh.m.has(Math.floor(X(4.8)) + x, 0, z)) sh.m.set(Math.floor(X(4.8)) + x, 0, z, SOOT);
-    rivet(sh, [X(4.8), 3.2, 5.9], [0, 0.2, 1], TRIM[0]);
-    cutG(sh, (_x, y) => y < 0);
-  }
-
-  // ============================================================== arms: thick bones, knob joints, big fists
-  for (const s1 of [1, -1]) {
-    const X = (x: number) => s1 * x;
-    const a = F.s(s1 > 0 ? 'arm_l' : 'arm_r');
-    a.m.map.clear();
-    ell(a, [X(SH[0]), SH[1] - 0.5, 0], [3.0, 3.0, 3.0], bone);
-    limbG(a, [X(SH[0]), SH[1] - 1, 0], [X(EL[0]), EL[1] + 1.2, 0], (t) => 2.4 - 0.5 * t + Math.sin(t * Math.PI) * 0.4, bone);
-    ell(a, [X(EL[0]), EL[1] + 0.6, 0], [2.5, 2.0, 2.4], boneD);
-    const f = F.s(s1 > 0 ? 'fore_l' : 'fore_r');
-    f.m.map.clear();
-    ell(f, [X(EL[0]), EL[1] - 0.4, -0.4], [2.2, 2.0, 2.2], boneD); // olecranon
-    limbG(f, [X(EL[0] - 0.8), EL[1] - 1, 0.4], [X(EL[0] + 0.4), 24, 0.8], () => 1.45, bone); // radius
-    limbG(f, [X(EL[0] + 1), EL[1] - 1, -0.8], [X(EL[0] + 1.2), 24, -0.6], () => 1.3, boneD); // ulna
-    // iron vambrace with leather straps
-    for (let y = 25; y <= 30; y++)
-      for (let k = 0; k < 28; k++) {
-        const t = (k / 28) * Math.PI * 2;
-        const r = 2.9 + (y === 25 || y === 30 ? 0.4 : 0);
-        f.m.set(Math.floor(X(EL[0] + 0.3) + Math.cos(t) * r), y, Math.floor(Math.sin(t) * r), y === 27 ? LEATHER : y === 25 || y === 30 ? TRIM[1] : (ironD(k, y, s1) as number), y === 27 ? VF.SOLID : VF.METAL);
-      }
-    if (s1 > 0) {
-      // the shield fist: a knuckled bone fist round the grip
-      ell(f, [X(13.5), 21, 0.6], [2.9, 3.2, 2.8], bone);
-      for (let k = 0; k < 4; k++) ell(f, [X(12.2 + k * 0.9), 19.2, 2.2], [0.7, 0.8, 0.8], boneD); // knuckles
-      ell(f, [X(11), 22.4, 2.4], [0.9, 1.4, 0.9], bone); // thumb over the grip
-    }
-  }
-
-  // ============================================================== the gatling arm (right)
-  const gx = -13, gz = 0;
-  const gt = F.part('gatling', 'fore_r', [gx + 0.5, 25.5, gz + 0.5]);
-  cap(gt, [gx + 0.5, 27.5, gz + 0.5], [gx + 0.5, 15.5, gz + 0.5], 3.4, 3.1, iron, VF.METAL); // housing
-  for (const y of [26, 21, 16]) for (let k = 0; k < 32; k++) {
-    const t = (k / 32) * Math.PI * 2;
-    gt.m.set(Math.floor(gx + 0.5 + Math.cos(t) * 3.7), y, Math.floor(gz + 0.5 + Math.sin(t) * 3.7), TRIM[0], VF.METAL);
-  }
-  // crank box and the ammo drum on the outside, a cartridge belt feeding in
-  ell(gt, [gx - 2.6, 22, gz - 1.5], [1.8, 2.6, 2.2], ironD, { fl: VF.METAL });
-  cap(gt, [gx - 4.4, 21.5, gz - 2.2], [gx - 7.4, 21.5, gz - 2.2], 3.6, 3.6, (x, y, z) => ((Math.round(Math.atan2(y - 21.5, z + 2.2) * 4) & 1) ? TRIM[0] : TRIM[1]), VF.METAL);
-  ell(gt, [gx - 7.6, 21.5, gz - 2.2], [0.8, 1.6, 1.6], ironD, { fl: VF.METAL });
-  for (let i = 0; i < 7; i++) {
-    const t = i / 6;
-    const p: G = [gx - 4 + t * 2.2, 24.5 - Math.sin(t * Math.PI) * 1.4 + t * 1, gz + 2.2 + Math.sin(t * Math.PI) * 1.5];
-    ell(gt, p, [0.55, 0.9, 0.55], TRIM[2], { fl: VF.METAL });
-  }
-  for (const y of [28, 29]) for (let k = 0; k < 30; k++) {
-    const t = (k / 30) * Math.PI * 2;
-    gt.m.set(Math.floor(gx + 0.5 + Math.cos(t) * 3.1), y, Math.floor(gz + 0.5 + Math.sin(t) * 3.1), LEATHER);
-  }
-  const br = F.part('barrels', 'gatling', [gx + 0.5, 15, gz + 0.5]);
-  for (let k = 0; k < 6; k++) {
-    const t = (k / 6) * Math.PI * 2;
-    const bx = gx + 0.5 + Math.cos(t) * 2.1, bz = gz + 0.5 + Math.sin(t) * 2.1;
-    cap(br, [bx, 15, bz], [bx, 3.2, bz], 0.85, 0.8, (x, y) => (y <= 4 ? SOOT : y % 4 === 0 ? 0x8a8d94 : 0x5a5d64), VF.METAL);
-  }
-  cap(br, [gx + 0.5, 15, gz + 0.5], [gx + 0.5, 4, gz + 0.5], 0.9, 0.9, METAL.iron[1], VF.METAL);
-  for (const y of [11, 5]) ell(br, [gx + 0.5, y + 0.5, gz + 0.5], [3.4, 0.7, 3.4], y === 5 ? TRIM[1] : METAL.iron[0], { fl: VF.METAL });
-  F.sock('muzzle', 'gatling', [gx + 0.5, 2.5, gz + 0.5]);
-
-  // ============================================================== skull: cracked, a broken tooth (the helm hides most of it)
-  const hd = F.s('head');
-  for (const [x, y, z] of [[-4, 57, 4], [-3, 56, 5], [-3, 55, 5], [-2, 54, 6], [-4, 58, 3]] as G[]) if (hd.m.has(x, y, z)) hd.m.set(x, y, z, 0x4a3420);
-  const jw = F.s('jaw');
-  jw.m.forEach((x, y, z) => {
-    if (x === 1 && y >= 44 && z >= 5) jw.m.del(x, y, z);
-  });
-  F.sock('hs_skull', 'head', [0, 52, 1]);
-
-  // ============================================================== HELM (breakable)
-  const HC: G = [-0.5, 52.6, -0.2];
-  const hm = F.part('helm', 'head', [0, 46, 0]);
-  ell(hm, HC, [8.2, 8.6, 8.2], iron, { fl: VF.METAL, keep: (lx, ly, lz) => ly > -0.2 || lz < 0.15 });
-  ell(hm, HC, [7.0, 7.4, 7.0], 0, { carve: true });
-  // open the face under the brow band, keep a nasal bar
-  cutG(hm, (x, y, z) => z > HC[2] + 2.5 && y < 55.2 && y > 45 && !(Math.abs(x + 0.5) < 1.1 && y > 48.5));
-  // brow band and a crest fin down the middle
-  for (let k = -12; k <= 12; k++) {
-    const t = (k / 12) * 1.35;
-    for (const y of [55, 56]) hm.m.set(Math.floor(HC[0] + Math.sin(t) * 8.4), y, Math.floor(HC[2] + Math.cos(t) * 8.4), y === 56 ? TRIM[1] : (iron(k, y, 0) as number), VF.METAL);
-  }
-  for (let z = -8; z <= 6; z++) {
-    const top = Math.floor(HC[1] + 8.6 * Math.sqrt(Math.max(0, 1 - ((z - HC[2]) / 8.4) ** 2)));
-    for (let y = top; y <= top + 2 - (z < -5 ? 1 : 0); y++) hm.m.set(-1, y, z, ironD(-1, y, z) as number, VF.METAL).set(0, y, z, iron(0, y, z) as number, VF.METAL);
-  }
-  for (let k = -8; k <= 8; k += 2) {
-    const t = (k / 12) * 1.35;
-    rivet(hm, [HC[0] + Math.sin(t) * 8.9, 55.5, HC[2] + Math.cos(t) * 8.9], [Math.sin(t), 0, Math.cos(t)], TRIM[0]);
-  }
-  // the headlamp: a brass drum on the brow with a glowing lens
-  cap(hm, [-0.5, 58.5, 6.4], [-0.5, 58.5, 9.6], 2.4, 2.6, TRIM[0], VF.METAL);
-  ell(hm, [-0.5, 58.5, 9.9], [1.9, 1.9, 0.6], 0xfff0b0, { fl: VF.EMISSIVE | VF.GLOW });
-  ell(hm, [-0.5, 61.2, 7.6], [1.2, 0.8, 1.6], SOOT, { fl: VF.METAL }); // lamp chimney
-  F.sock('lamp', 'helm', [-0.5, 58.5, 10.4]);
-  // bent rail-spike horns
-  for (const s1 of [1, -1]) hornG(hm, [HC[0] + s1 * 7.4, 56.5, HC[2] - 1], [s1 * 1, 0.55, 0.15], 8.5, 1.5, (x, y, z) => (hash3(x, y, z) > 0.7 ? RUST : METAL.iron[1]), [s1 * -0.4, 1.3, 0], RUST_D);
-  rustStreaks(hm, 5);
-  F.sock('hs_helm', 'helm', [-0.5, 55, 0]);
-
-  // ============================================================== PAULDRONS (breakable): red-painted left, bare and cracked right
-  for (const s1 of [1, -1]) {
-    const name = s1 > 0 ? 'pauldron_l' : 'pauldron_r';
-    const pp = F.part(name, s1 > 0 ? 'arm_l' : 'arm_r', [s1 * SH[0], SH[1], 0]);
-    const plate: CSpec = s1 > 0 ? paintC(PAINT, 13) : ironC(IRON, 17, 0.55);
-    for (let i = 2; i >= 0; i--) {
-      const c: G = [s1 * (SH[0] + 0.6 + i * 0.5), SH[1] + 2.4 - i * 2.6, -0.2];
-      const r: G = [6.6 + i * 0.7, 4.4, 6.4 + i * 0.5];
-      ell(pp, c, r, i === 0 ? plate : s1 > 0 ? (i === 1 ? plate : ironD) : ironD, { fl: VF.METAL, keep: (lx, ly) => ly > -0.15 && s1 * lx > -0.62 });
-      ell(pp, c, [r[0] - 1.3, r[1] - 1.3, r[2] - 1.3], 0, { carve: true });
-      // the rolled lower edge of each lame
-      for (let k = 0; k < 36; k++) {
-        const t = (k / 36) * Math.PI * 2;
-        const lx = Math.cos(t);
-        if (s1 * lx < -0.6) continue;
-        const p: G = [c[0] + lx * r[0], c[1] - 0.2, c[2] + Math.sin(t) * r[2]];
-        pp.m.set(Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]), i === 0 ? TRIM[1] : METAL.iron[1], VF.METAL);
-        if (k % 4 === 0) rivet(pp, [p[0], p[1] + 0.9, p[2]], [lx, 0.3, Math.sin(t)], TRIM[0]);
-      }
-    }
-    // spike on the top lame
-    hornG(pp, [s1 * (SH[0] + 1.6), SH[1] + 6.2, -0.4], [s1 * 0.35, 1, -0.1], 5.5, 1.3, s1 > 0 ? METAL.iron[1] : RUST, [s1 * 0.2, 0.1, 0]);
-    if (s1 < 0) {
-      // the right pauldron is cracked through, a length of chain hangs off it
-      cutG(pp, (x, y, z) => Math.abs(x + 15.5 + (y - 41) * 0.35) < 0.7 && y > 38 && y < 46 && z > 0);
-      const chain: G[] = [];
-      for (let i = 0; i < 9; i++) chain.push([-(SH[0] + 6.2), SH[1] - 1 - i * 0.9, 3 - Math.sin(i * 0.5) * 1.5]);
-      lineG(pp, chain, (t: number) => (Math.floor(t * 9) % 2 ? METAL.iron[2] : METAL.iron[1]));
-    } else {
-      // brass band and a stencilled number plate on the red lame
-      ell(pp, [SH[0] + 6.4, SH[1] + 1.4, 1.6], [0.8, 1.6, 2.2], TRIM[0], { fl: VF.METAL });
-      ell(pp, [SH[0] + 6.9, SH[1] + 1.4, 1.6], [0.4, 0.8, 1.2], 0x1e1a1a);
-    }
-    rustStreaks(pp, 7 + s1);
-    F.sock(s1 > 0 ? 'hs_pl' : 'hs_pr', name, [s1 * (SH[0] + 1), SH[1] + 1.5, 0]);
-  }
-
-  // ============================================================== CHEST (breakable): boiler-plate cuirass with a firebox door
-  const ch = F.part('chest', 'torso', [0, 37, 0]);
-  const outer = (y: number) => {
-    const q = cage(y);
-    return { a: q.a + 1.6, f: q.f + 2.0, b: q.b, p: 2.3 };
-  };
-  sections(ch, 29, 43, outer, (x, y, z) => {
-    const q = outer(y + 0.5);
-    const zc = (q.f + q.b) / 2, zr = (q.f - q.b) / 2;
-    if (z + 0.5 < zc + zr * 0.1) return null; // front half only
-    const d = Math.pow(Math.abs(x + 0.5) / q.a, 2.3) + Math.pow(Math.abs(z + 0.5 - zc) / zr, 2.3);
-    if (d < 0.72) return null; // a shell
-    return y === 34 || y === 40 ? METAL.iron[1] : (iron(x, y, z) as number);
-  }, VF.METAL);
-  // rivets along the seams
-  for (const y of [34, 40, 43])
-    for (let x = -10; x <= 10; x += 3) {
-      let z = -99;
-      for (let k = 12; k > -2; k--) if (ch.m.has(x, y, k)) {
-        z = k;
+/** domed rivets: from each point march along dir to the surface of f and set a little dome there */
+function rivets(s: Sc, f: F, pts: V[], dir: V | ((p: V) => V), R: Ramp, r = 0.021) {
+  for (const p0 of pts) {
+    const d = nrm(typeof dir === 'function' ? dir(p0) : dir);
+    let p = sub(p0, mul(d, 0.25)), inside = false, hit: V | null = null;
+    for (let i = 0; i < 70; i++) {
+      const v = f(p[0], p[1], p[2]);
+      if (v < 0) inside = true;
+      else if (inside) {
+        hit = p;
         break;
       }
-      if (z > -99) rivet(ch, [x + 0.5, y + 0.5, z + 0.6], [0, 0, 1], TRIM[0]);
+      p = add(p, mul(d, VSD * 0.5));
     }
-  // firebox door: brass-rimmed round hatch, a glowing grate, hinges on the left, soot above
-  const fz = (() => {
-    for (let k = 14; k > 0; k--) if (ch.m.has(0, 37, k)) return k;
-    return 8;
-  })();
-  for (let x = -5; x <= 4; x++)
-    for (let y = 32; y <= 42; y++) {
-      const dx = x + 0.5, dy = y + 0.5 - 37;
-      const r = Math.hypot(dx, dy);
-      if (r > 4.6) continue;
-      const rim = r > 3.4;
-      const slot = !rim && Math.abs(dy) < 2.6 && (y % 2 === 0);
-      ch.m.set(x, y, fz + 1, rim ? (r > 4.1 ? TRIM[1] : TRIM[0]) : slot ? (hash3(x, y, 3) > 0.5 ? 0xffb040 : EMBER) : SOOT, slot ? VF.EMISSIVE | VF.GLOW : VF.METAL);
-    }
-  for (const y of [34, 40]) ell(ch, [-5.2, y + 0.5, fz + 1.2], [0.9, 0.9, 0.9], METAL.iron[1], { fl: VF.METAL });
-  ell(ch, [3.4, 37.5, fz + 2], [0.7, 1.4, 0.7], TRIM[2], { fl: VF.METAL }); // latch
-  for (let y = 42; y <= 44; y++) for (let x = -3; x <= 2; x++) if (ch.m.has(x, y, fz) || ch.m.has(x, y, fz - 1)) ch.m.set(x, y, ch.m.has(x, y, fz) ? fz : fz - 1, mix(SOOT, IRON, hash3(x, y, 1) * 0.4), VF.METAL);
-  // pressure gauge: a brass cup with a white face and a red needle near the red line
-  const gzF = fz;
-  ell(ch, [-6.5, 41.5, gzF], [1.9, 1.9, 1.0], TRIM[0], { fl: VF.METAL });
-  for (const [x, y] of [[-7, 41], [-7, 42], [-6, 41], [-6, 42], [-8, 41], [-6, 40], [-7, 40]] as [number, number][]) ch.m.set(x, y, gzF + 1, 0xeee6d2);
-  ch.m.set(-6, 42, gzF + 2, 0xc81e1e).set(-5, 43, gzF + 1, 0xc81e1e);
-  rustStreaks(ch, 11);
+    if (!hit) continue;
+    const c = sub(hit, mul(d, VSD * 0.3));
+    rast(s, boxAround(c, r + 0.03), ellF(c, [r, r, r]), (_x, _y, _z, n) => tone(R, n, 0.3), METAL);
+  }
+}
+const range = (a: number, b: number, step: number) => {
+  const o: number[] = [];
+  for (let v = a; v <= b + 1e-6; v += step) o.push(v);
+  return o;
+};
 
-  // ============================================================== SMOKESTACK (back): a soot-black balloon stack
-  const st = F.part('stack', 'torso', [3, 44, -12]);
-  tube(st, [[3, 43, -12.5], [3.3, 48, -13.4], [3.8, 53, -14.6]], (t) => 1.9 + t * 0.5, (t: number) => (t > 0.45 && t < 0.52 ? TRIM[0] : mix(SOOT, IRON, hash3(Math.floor(t * 20), 1, 2) * 0.3)), VF.METAL);
-  ell(st, [3.9, 55, -14.9], [3.6, 2.4, 3.6], SOOT, { fl: VF.METAL, keep: (_x, ly) => ly > -0.6 });
-  ell(st, [3.9, 55.6, -14.9], [2.5, 2.2, 2.5], 0, { carve: true });
-  for (let k = 0; k < 28; k++) {
-    const t = (k / 28) * Math.PI * 2;
-    st.m.set(Math.floor(3.9 + Math.cos(t) * 3.7), 56, Math.floor(-14.9 + Math.sin(t) * 3.7), TRIM[1], VF.METAL);
+/** a funnel: a tapering riveted tube along pts that flares into a capped stack, open at the top
+ *  with the fire showing inside; returns the top centre */
+function funnel(s: Sc, k: Kit, pts: V[], r0: number, r1: number, flare: number) {
+  const tube = loft(pts, (t) => lerp(r0, r1, t) + flare * Math.pow(sstep(0.78, 1, t), 1.5), (t) => lerp(r0, r1, t) + flare * Math.pow(sstep(0.78, 1, t), 1.5), { n: 2 });
+  const top = pts[pts.length - 1];
+  const dir = nrm(sub(top, pts[pts.length - 2]));
+  const mouth = cylF(sub(top, mul(dir, 0.08)), add(top, mul(dir, 0.05)), r1 + flare - 0.03);
+  const box = bbox(pts, r1 + flare + 0.06);
+  rast(s, box, (x, y, z) => smax(tube.f(x, y, z), -mouth(x, y, z), 0.01), (x, y, z, n) => {
+    const [t] = tube.at(x, y, z);
+    if (mouth(x, y, z) < VSD * 1.2) return dot(sub([x, y, z], top), dir) < -0.06 ? emb(0.7) : SOOT; // the fire down the flue
+    if (Math.abs(t - 0.22) < 0.03 || Math.abs(t - 0.7) < 0.025) return brassP(k.TR, n, x, y, z);
+    if (t > 0.97) return tone(k.TR, n, 0.2); // the lip
+    const c = ironP(k, n, x, y, z, 5);
+    return t > 0.75 ? mix(c, SOOT, 0.55) : t > 0.55 ? mix(c, SOOT, 0.25) : c;
+  }, fl(k));
+  const ring: V[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const u = nrm(cross(dir, [1, 0, 0.001])), v = cross(dir, u);
+    ring.push(add(L3(pts[0], pts[1], 0.6), add(mul(u, Math.cos(a) * 0.01), mul(v, Math.sin(a) * 0.01))));
   }
-  ell(st, [3.9, 54.6, -14.9], [2.1, 0.6, 2.1], EMBER, { fl: VF.EMISSIVE }); // the glow down the flue
-  F.sock('smoke', 'stack', [3.9, 57, -14.9]);
+  rivets(s, tube.f, ring, (p) => {
+    const c = L3(pts[0], pts[1], 0.6);
+    const q = sub(p, c);
+    return Math.hypot(q[0], q[1], q[2]) > 1e-4 ? q : [1, 0, 0];
+  }, k.TR, 0.018);
+  return top;
+}
 
-  // ============================================================== SHIELD (breakable): the cow-catcher, sculpted in the guard frame
-  // guard frame: elbow bent 90°, forearm pointing +Z at chest height, the shield standing in front of the fist.
-  const gs = new Sc(new VoxelModel('cowcatcher'), 1);
-  const SX = 8; // shield centre x (pulled in across the body)
-  const zB = 13; // back plate
-  // riveted backing plate
-  for (let x = -3; x <= 19; x++)
-    for (let y = 19; y <= 39; y++) {
-      const bottom = 18 + Math.abs(x + 0.5 - SX) * 0.55;
-      if (y < bottom) continue;
-      gs.m.set(x, y, zB, ironD(x, y, zB) as number, VF.METAL).set(x, y, zB - 1, METAL.iron[1], VF.METAL);
+// ====================================================================== build
+const memo = new Map<number, RigSpec>();
+export function ironcladRig(tier = 1): RigSpec {
+  const T = Math.max(1, Math.min(3, tier | 0));
+  let m = memo.get(T);
+  if (!m) memo.set(T, (m = buildIronclad(T)));
+  return m;
+}
+
+function buildIronclad(T: number): RigSpec {
+  const k: Kit = { IR: T >= 3 ? IRON3 : IRON1, TR: T >= 3 ? GOLD3 : BRASS, RD: T >= 3 ? RED3 : RED1, T };
+  const FL = fl(k);
+  const rb = new RBm(`ironclad_${T}`, VSD);
+
+  // ---------------------------------------------------------------- pelvis: hips, the riveted belt, tassets, the coupler
+  const pel = rb.pm('pelvis', undefined, P);
+  const hipF = Un(0.06, [ellF([0, 1.72, -0.02], [0.38, 0.2, 0.28]), ellF([0.24, 1.62, -0.02], [0.14, 0.14, 0.14]), ellF([-0.24, 1.62, -0.02], [0.14, 0.14, 0.14])]);
+  rast(pel, [[-0.5, 1.4, -0.4], [0.5, 1.95, 0.35]], hipF, (x, y, z, n) => boneP(n, x, y, z));
+  const beltF: F = (x, y, z) => Math.max((Math.hypot(x / 0.47, (z + 0.01) / 0.35) - 1) * 0.35, Math.abs(y - 1.87) - 0.085);
+  rast(pel, [[-0.55, 1.75, -0.42], [0.55, 2.0, 0.42]], beltF, (x, y, z, n) => {
+    const th = Math.atan2(x, z), a = th * 0.42;
+    if (Math.abs(y - 1.87) > 0.06) return tone(k.IR, n, 0.25);
+    return plate(k, n, x, y, z, a, y, [], [], 3);
+  }, FL);
+  rivets(pel, beltF, range(-Math.PI, Math.PI - 0.01, Math.PI / 14).map((t) => [Math.sin(t) * 0.3, 1.87, Math.cos(t) * 0.22] as V), (p) => [p[0], 0, p[2]], k.IR);
+  // the builder's plate for a buckle: a brass oval with a red field and an engraved rim
+  const buckle = ellF([0, 1.87, 0.36], [0.13, 0.09, 0.04]);
+  rast(pel, boxAround([0, 1.87, 0.36], 0.16), buckle, (x, y, z, n) => {
+    const r = Math.hypot(x / 0.13, (y - 1.87) / 0.09);
+    if (n[2] > 0.5 && r < 0.66) return r > 0.58 ? k.TR.dk : tone(k.RD, n, 0.2);
+    return brassP(k.TR, n, x, y, z);
+  }, FL);
+  // tassets: riveted plates hanging off the belt, flared out over the thighs
+  const tas: F[] = [boxF([0, 1.6, 0.34], [0.2, 0.2, 0.025], 0.02, [-0.28, 0, 0]), boxF([0, 1.6, -0.34], [0.22, 0.2, 0.025], 0.02, [0.28, 0, 0])];
+  for (const s of [1, -1]) tas.push(boxF([s * 0.45, 1.6, 0.0], [0.025, 0.2, 0.2], 0.02, [0, 0, s * 0.3]));
+  const TAS = Un(0, tas);
+  rast(pel, [[-0.62, 1.32, -0.48], [0.62, 1.82, 0.48]], TAS, (x, y, z, n) => {
+    const [a] = faceUV(x, y, z, n);
+    if (y < 1.43) return tone(k.TR, n, 0.15); // brass hem
+    return plate(k, n, x, y, z, a, y, [], [1.6], 9);
+  }, FL);
+  rivets(pel, TAS, [...range(-0.15, 0.15, RP).map((x) => [x, 1.73, 0.4] as V), ...range(-0.15, 0.15, RP).map((x) => [x, 1.73, -0.4] as V)], (p) => [0, 0.25, Math.sign(p[2])], k.IR);
+  // the coupler hook at the back
+  rast(pel, boxAround([0, 1.72, -0.5], 0.16), Un(0.02, [capF([0, 1.78, -0.36], [0, 1.78, -0.56], 0.045, 0.045), ellF([0, 1.73, -0.6], [0.06, 0.09, 0.05])]), (x, y, z, n) => ironP(k, n, x, y, z, 2, 0.1), FL);
+  rb.sockM('hs_pelvis', 'pelvis', [0, 1.7, -0.02]);
+
+  // ---------------------------------------------------------------- torso: ribs round the furnace heart, yoke, gorget, back boiler
+  const tor = rb.pm('torso', 'pelvis', W);
+  {
+    const ribs: F[] = [capF([0, 2.0, -0.28], [0, 2.86, -0.2], 0.06, 0.055), capF([0, 2.1, 0.32], [0, 2.66, 0.38], 0.04, 0.035)]; // spine, sternum
+    for (let i = 0; i < 6; i++) {
+      const yc = 2.12 + i * 0.11, rx = 0.36 + Math.sin((i / 5) * Math.PI * 0.8) * 0.08, rz = 0.3;
+      ribs.push((x, y, z) => {
+        const qz = z - 0.06, qy = y - yc + 0.12 * clamp(qz / rz, -1, 1);
+        const e = (Math.hypot(x / rx, qz / rz) - 1) * Math.min(rx, rz);
+        return Math.max(Math.hypot(e, qy) - 0.03, 0.07 - Math.abs(x) - (qz < 0 ? 1 : 0));
+      });
     }
-  // the V wedge of slanted bars
-  for (let x = -2; x <= 18; x += 2) {
-    const off = Math.abs(x + 0.5 - SX);
-    const yb = 18 + off * 0.55;
-    const zt = zB + 1.5, zb = zB + 3.4 + (11 - off) * 0.42;
-    cap(gs, [x + 0.5, 39, zt], [x + 0.5, yb, zb], x === SX ? 1.25 : 0.85, x === SX ? 1.1 : 0.75, ironC(METAL.iron[1], x, 0.45), VF.METAL);
+    rast(tor, [[-0.5, 1.95, -0.4], [0.5, 2.92, 0.45]], Un(0.02, ribs), (x, y, z, n) => boneP(n, x, y, z));
+    // the furnace heart: a knot of coal, crusted dark, burning through its cracks
+    rast(tor, boxAround(C, 0.3), ellF(C, [0.2, 0.24, 0.19]), (x, y, z) => {
+      const [d] = facets(x, y, z, 0.07);
+      const r = Math.hypot((x - C[0]) / 0.2, (y - C[1]) / 0.24, (z - C[2]) / 0.19);
+      return d < 0.012 ? emb(1 - r * 0.5) : r < 0.75 ? emb(0.4) : d < 0.022 ? EMB.deep : SOOT;
+    }, FL);
+    // the yoke to the shoulders and the riveted gorget round the neck
+    const yoke = Un(0.05, [capF([0.12, 2.86, -0.1], [0.82, 2.94, -0.06], 0.13, 0.11), capF([-0.12, 2.86, -0.1], [-0.82, 2.94, -0.06], 0.13, 0.11)]);
+    rast(tor, [[-1.0, 2.7, -0.3], [1.0, 3.12, 0.12]], yoke, (x, y, z, n) => ironP(k, n, x, y, z, 4), FL);
+    const gor: F = (x, y, z) => Math.hypot((Math.hypot(x, (z - 0.14) * 1.15) - 0.24), (y - 2.86) * 1.4) - 0.075;
+    rast(tor, [[-0.4, 2.7, -0.2], [0.4, 3.02, 0.5]], gor, (x, y, z, n) => ironP(k, n, x, y, z, 6, 0.1), FL);
+    rivets(tor, gor, range(0, Math.PI * 2 - 0.01, Math.PI / 8).map((t) => [Math.sin(t) * 0.3, 2.9, 0.14 + Math.cos(t) * 0.26] as V), (p) => [p[0], 0.6, p[2] - 0.14], k.IR, 0.018);
+    // neck vertebrae
+    rast(tor, [[-0.15, 2.75, 0.0], [0.15, 3.05, 0.45]], Un(0.02, [ellF([0, 2.84, 0.16], [0.08, 0.05, 0.08]), ellF([0, 2.92, 0.26], [0.075, 0.045, 0.075])]), (x, y, z, n) => boneP(n, x, y, z));
+    // the back boiler: a riveted drum with brass bands and a domed top
+    const boil = Un(0.03, [cylF([0, 1.98, -0.44], [0, 2.78, -0.46], 0.34), ellF([0, 2.78, -0.45], [0.34, 0.16, 0.34])]);
+    rast(tor, [[-0.4, 1.95, -0.85], [0.4, 3.0, -0.05]], boil, (x, y, z, n) => {
+      if (Math.abs(y - 2.08) < 0.035 || Math.abs(y - 2.66) < 0.035) return brassP(k.TR, n, x, y, z);
+      return plate(k, n, x, y, z, Math.atan2(x, z + 0.45) * 0.34, y, [0], [2.37], 11);
+    }, FL);
+    rivets(tor, boil, range(-0.9, 0.9, 0.17).map((t) => [Math.sin(Math.PI + t) * 0.3, 2.37, -0.45 + Math.cos(Math.PI + t) * 0.3] as V), (p) => [p[0], 0, p[2] + 0.45], k.IR);
   }
-  // braces across the bars
-  for (const y of [33, 26]) {
-    const pts: G[] = [];
-    for (let x = -2; x <= 18.5; x += 1) {
-      const off = Math.abs(x - SX);
-      const k = (39 - y) / Math.max(1, 39 - (18 + off * 0.55));
-      pts.push([x, y, zB + 1.5 + (zB + 3.4 + (11 - off) * 0.42 - zB - 1.5) * Math.min(1, k) + 0.6]);
-    }
-    tube(gs, pts, () => 0.7, TRIM[1], VF.METAL);
-  }
-  ell(gs, [SX + 0.5, 18.6, zB + 7.8], [1.3, 1.6, 1.3], TRIM[0], { fl: VF.METAL }); // brass tip
-  // red bumper beam with iron end caps, a brass stripe and the knuckle coupler
-  for (let x = -4; x <= 20; x++)
-    for (let y = 39; y <= 43; y++)
-      for (let z = zB - 1; z <= zB + 3; z++) {
-        const cap0 = x <= -3 || x >= 19;
-        gs.m.set(x, y, z, cap0 ? METAL.iron[1] : y === 41 && z === zB + 3 ? TRIM[0] : (paintC(PAINT, 21)(x, y, z) as number), VF.METAL);
+  rb.sockM('heart', 'torso', add(C, [0, 0, 0.16]));
+  rb.sockM('hs_heart', 'torso', C);
+  rb.sockM('hs_chest', 'torso', add(C, [0, 0.04, 0.32]));
+  rb.sockM('back', 'torso', [0, 2.45, -0.85]);
+
+  // ---------------------------------------------------------------- CHEST (plate): the firebox
+  const ch = rb.pm('chest', 'torso', C);
+  {
+    const box0 = boxF([0, 2.36, 0.1], [0.58, 0.46, 0.4], 0.15);
+    const chestF: F = (x, y, z) => box0(x * (1 + 0.16 * clamp((2.6 - y) / 0.7, 0, 1)), y, z);
+    const DX = 0.26, DY0 = 2.18, DY1 = 2.58, FZ = 0.5; // the door opening
+    const doorR = (x: number, y: number) => {
+      const qx = Math.abs(x) - DX + 0.06, qy = Math.abs(y - (DY0 + DY1) / 2) - (DY1 - DY0) / 2 + 0.06;
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.06;
+    };
+    rast(ch, [[-0.75, 1.85, -0.35], [0.75, 2.88, 0.58]], chestF, (x, y, z, n, d) => {
+      const dr = doorR(x, y);
+      if (dr < 0 && d < -0.06) {
+        // the fire behind the grate: white-hot at the heart of the box, red at the rim
+        const t = 1 - Math.hypot(x / DX, (y - (DY0 + DY1) / 2) / ((DY1 - DY0) / 2)) * 0.75;
+        return emb(clamp(t, 0, 1));
       }
-  for (const x of [-3, 19]) for (const y of [40, 42]) rivet(gs, [x + 0.5, y + 0.5, zB + 4], [0, 0, 1], TRIM[0]);
-  cap(gs, [SX + 0.5, 41, zB + 3.5], [SX + 0.5, 41, zB + 6.5], 1.4, 1.2, METAL.iron[1], VF.METAL);
-  ell(gs, [SX + 0.5, 41, zB + 7], [2.2, 1.6, 1.4], ironD, { fl: VF.METAL });
-  cutG(gs, (x, y, z) => x > SX - 0.2 && x < SX + 1.2 && y > 40.6 && z > zB + 6.6); // the knuckle's jaw
-  // dents and a bent bar
-  for (const [x, y] of [[2, 30], [15, 24], [11, 35]] as [number, number][]) gs.m.del(x, y, zB);
-  // straps behind, round the fist
-  for (let y = 30; y <= 34; y++) for (let x = 11; x <= 16; x++) if (y === 30 || y === 34 || x === 11 || x === 16) gs.m.set(x, y, zB - 2, LEATHER);
-  rustStreaks(gs, 23);
-  // rotate into the rest frame (forearm hanging): guard (x, y, z) → rest (x, 31 - z, y - 32) about the elbow (·, 32, 0)
-  const shd = F.part('shield', 'fore_l', [13.5, 20.5, 0.5]);
-  gs.m.forEach((x, y, z, c, f) => shd.m.set(x, 31 - z, y - 32, c, f));
-  F.sock('hs_shield', 'shield', [SX + 0.5, 31 - 16, 31 - 32]);
-  F.sock('shield_front', 'shield', [SX + 0.5, 31 - 22, 30 - 32]);
+      if (dr < 0.05 && n[2] > 0.5) return brassP(k.TR, n, x, y, z); // the brass door frame
+      const front = n[2] > Math.abs(n[0]) && n[2] > Math.abs(n[1]);
+      const a = front ? x : z, b = y;
+      let c = plate(k, n, x, y, z, a, b, front ? [-0.38, 0.38] : [-0.06], [2.08, 2.74], 13);
+      // the fire lights the iron round the door; soot blackens above it
+      if (front && dr < 0.16 && onR(k.IR, c)) c = mix(c, EMB.base, 0.32 * (1 - dr / 0.16));
+      if (front && y > DY1 && y < DY1 + 0.14 && Math.abs(x) < DX) c = mix(c, SOOT, 0.45 * (1 - (y - DY1) / 0.14));
+      return c;
+    }, FL);
+    carve(ch, [[-DX - 0.02, DY0 - 0.02, FZ - 0.12], [DX + 0.02, DY1 + 0.02, FZ + 0.2]], (x, y, z) => Math.max(doorR(x, y), FZ - 0.065 - z));
+    // grate bars across the opening
+    const bars: F[] = [];
+    for (const y of range(DY0 + 0.07, DY1 - 0.06, 0.085)) bars.push(capF([-DX + 0.01, y, FZ - 0.02], [DX - 0.01, y, FZ - 0.02], 0.022, 0.022));
+    for (const x of [-0.09, 0.09]) bars.push(capF([x, DY0 + 0.01, FZ - 0.03], [x, DY1 - 0.01, FZ - 0.03], 0.02, 0.02));
+    rast(ch, [[-DX, DY0, FZ - 0.08], [DX, DY1, FZ + 0.03]], Un(0.005, bars), (_x, _y, z, n) => (n[2] < 0 || z < FZ - 0.035 ? EMB.dk : tone(k.IR, n, -0.15)), FL);
+    // the door leaves, swung open on their hinges
+    for (const s of [1, -1]) {
+      const hinge: V = [s * (DX + 0.03), (DY0 + DY1) / 2, FZ + 0.01];
+      const ang = s * 1.05;
+      const R = rotM([0, ang, 0]);
+      const ctr = add(hinge, [R[0] * (-s * 0.15), 0, R[6] * (-s * 0.15)]);
+      const leaf = boxF(ctr, [0.15, 0.22, 0.018], 0.012, [0, ang, 0]);
+      rast(ch, boxAround(ctr, 0.3), leaf, (x, y, z, n) => {
+        const q = sub([x, y, z], ctr);
+        const u = q[0] * R[0] + q[2] * R[6];
+        if (Math.abs(Math.abs(y - ctr[1]) - 0.17) < 0.02 && Math.abs(u) < 0.13) return brassP(k.TR, n, x, y, z); // hinge straps
+        return plate(k, n, x, y, z, u, y, [], [], 17, 0.1);
+      }, FL);
+      rast(ch, boxAround(hinge, 0.28), Un(0, [capF(add(hinge, [0, 0.2, 0]), add(hinge, [0, -0.2, 0]), 0.026, 0.026)]), (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+    }
+    // brass gauges on the upper corners: a white face, ticks, a red needle near the red line, a glass glint
+    for (const s of [1, -1]) {
+      const gc: V = [s * 0.42, 2.66, FZ + 0.03];
+      const gF = cylF(add(gc, [0, 0, -0.06]), add(gc, [0, 0, 0.04]), 0.1);
+      rast(ch, boxAround(gc, 0.14), gF, (x, y, z, n) => {
+        const r = Math.hypot(x - gc[0], y - gc[1]);
+        if (n[2] > 0.7 && r < 0.075) {
+          const th = Math.atan2(x - gc[0], y - gc[1]);
+          const nd = s > 0 ? 0.9 : -0.4; // needle angle
+          if (Math.abs(wrapA(th - nd)) < 0.2 && r < 0.065) return 0xb81c14;
+          if (r < 0.016) return SOOT;
+          if (r > 0.062) return SOOT; // the bezel
+          if (r > 0.05 && th > 1.5 && th < 2.2) return 0xa82418; // the red line
+          if (r > 0.05 && frac((th + 3.2) / 0.5) < 0.2) return SOOT; // ticks
+          if (x - gc[0] < -0.03 && y - gc[1] > 0.03 && r < 0.06) return 0xfff6e0; // glass glint
+          return 0xcfc2a2;
+        }
+        return brassP(k.TR, n, x, y, z);
+      }, (c) => (c === 0xfff6e0 ? VF.SOLID | VF.EMISSIVE : FL(c)));
+    }
+    // the steam manifold: a brass pipe along the top front edge, down the flanks, with a red valve wheel
+    const pipe = Un(0.03, [capF([-0.52, 2.76, 0.44], [0.52, 2.76, 0.44], 0.03, 0.03), capF([0.56, 2.74, 0.4], [0.62, 2.05, 0.3], 0.03, 0.03), capF([-0.56, 2.74, 0.4], [-0.62, 2.05, 0.3], 0.03, 0.03)]);
+    rast(ch, [[-0.75, 1.95, 0.2], [0.75, 2.85, 0.55]], pipe, (x, y, z, n) => (Math.abs(x) > 0.5 && Math.abs(frac(y / 0.18) - 0.5) < 0.08 ? k.TR.dk : tone(k.TR, n, 0.15)), FL);
+    const vc: V = [0.66, 2.4, 0.38];
+    rast(ch, boxAround(vc, 0.12), (x, y, z) => {
+      const dy = y - vc[1], dz = z - vc[2], dx = x - vc[0];
+      const rr = Math.hypot(dy, dz), th = Math.atan2(dz, dy);
+      const rim = Math.max(Math.abs(rr - 0.075) - 0.014, Math.abs(dx) - 0.015);
+      const sp = Math.max(rr * Math.abs(Math.sin(th * 2)) - 0.01, rr - 0.075, Math.abs(dx) - 0.012);
+      const hub = Math.max(rr - 0.02, Math.abs(dx + 0.02) - 0.03);
+      return Math.min(rim, sp, hub);
+    }, (_x, _y, _z, n) => tone(k.RD, n, 0.15));
+    // the number plate over the door: a red oval with a brass rim and raised brass numerals (XIX)
+    const npc: V = [0, 2.66, FZ + 0.02];
+    rast(ch, boxAround(npc, 0.14), ellF(npc, [0.15, 0.065, 0.03]), (x, y, z, n) => {
+      const X = Math.floor((x + 0.15) / VSD), Y = Math.floor((npc[1] + 0.065 - y) / VSD);
+      const M = ['............', '.#.#.#.#.#..', '..#..#..#...', '..#..#..#...', '.#.#.#.#.#..'];
+      if (n[2] > 0.6 && Math.hypot(x / 0.15, (y - npc[1]) / 0.065) < 0.8) return M[Y]?.[X] === '#' ? k.TR.hi : tone(k.RD, n, 0.1);
+      return brassP(k.TR, n, x, y, z);
+    }, FL);
+    // rivet rows along the seams
+    const rv: V[] = [];
+    for (const y of [2.08, 2.74]) for (const x of range(-0.52, 0.52, RP)) if (!(y === 2.74 && Math.abs(x) < 0.2)) rv.push([x, y + 0.03, 0.1]);
+    for (const x of [-0.38, 0.38]) for (const y of range(2.12, 2.7, RP)) rv.push([x + 0.03, y, 0.1]);
+    rivets(ch, chestF, rv, [0, 0, 1], k.IR);
+    const rs: V[] = [];
+    for (const s of [1, -1]) for (const y of [2.08, 2.74]) for (const z of range(-0.22, 0.4, RP)) rs.push([s * 0.2, y + 0.03, z]);
+    rivets(ch, chestF, rs, (p) => [Math.sign(p[0]), 0, 0], k.IR);
+  }
+  rb.sockM('hs_chest_plate', 'chest', add(C, [0, 0, 0.3]));
 
-  // ============================================================== hit-sphere sockets on the body
-  F.sock('hs_pelvis', 'pelvis', [0, 24, -1]);
-  F.sock('hs_thigh_l', 'thigh_l', [HIP[0], 19.5, 0]);
-  F.sock('hs_thigh_r', 'thigh_r', [-HIP[0], 19.5, 0]);
-  F.sock('hand_l', 'fore_l', [13.5, 20.5, 0.5]);
+  // ---------------------------------------------------------------- head: the big bone skull, ember eyes, the jaw
+  const hd = rb.pm('head', 'torso', N);
+  const at = (q: V): V => add(N, q);
+  {
+    const skull = Un(0.05, [
+      ellF(at([0, 0.2, 0.0]), [0.24, 0.23, 0.27]), // cranium
+      capF(at([-0.19, 0.24, 0.2]), at([0.19, 0.24, 0.2]), 0.065, 0.065), // the heavy brow
+      ellF(at([0, 0.05, 0.24]), [0.16, 0.1, 0.11]), // maxilla
+      capF(at([0.21, 0.09, 0.08]), at([0.14, 0.07, 0.26]), 0.055, 0.045), // cheekbones
+      capF(at([-0.21, 0.09, 0.08]), at([-0.14, 0.07, 0.26]), 0.055, 0.045),
+      ellF(at([0, 0.06, -0.04]), [0.18, 0.13, 0.16]), // the skull base
+    ]);
+    const holes = Un(0.02, [ellF(at([0.1, 0.16, 0.3]), [0.075, 0.062, 0.08]), ellF(at([-0.1, 0.16, 0.3]), [0.075, 0.062, 0.08]), ellF(at([0, 0.08, 0.34]), [0.038, 0.06, 0.06])]);
+    rast(hd, [at([-0.35, -0.12, -0.32]), at([0.35, 0.48, 0.42])], (x, y, z) => smax(skull(x, y, z), -holes(x, y, z), 0.012), (x, y, z, n) => {
+      if (holes(x, y, z) < 0.02) return BONE.dk; // the socket rims
+      return boneP(n, x, y, z);
+    });
+    // upper teeth: square bone teeth along the maxilla, two capped in iron
+    for (let i = -4; i <= 4; i++) {
+      const a = i * 0.16;
+      const tc = at([Math.sin(a) * 0.15, -0.03, 0.2 + Math.cos(a) * 0.12]);
+      rast(hd, boxAround(tc, 0.06), boxF(tc, [0.024, 0.035, 0.02], 0.008, [0, a, 0]), (_x, _y, _z, n) => (i === -2 || i === 3 ? tone(STEEL, n, 0.2) : tone(BONE, n, 0.15)), (c) => (onR(STEEL, c) ? METAL : 0));
+    }
+    const jp = at([0, 0.03, 0.06]);
+    const jaw = rb.pm('jaw', 'head', jp);
+    const jawF = Un(0.04, [capF(at([0.18, 0.06, 0.05]), at([0.17, -0.09, 0.1]), 0.045, 0.05), capF(at([-0.18, 0.06, 0.05]), at([-0.17, -0.09, 0.1]), 0.045, 0.05), capF(at([0.16, -0.1, 0.12]), at([0, -0.14, 0.3]), 0.055, 0.06), capF(at([-0.16, -0.1, 0.12]), at([0, -0.14, 0.3]), 0.055, 0.06)]);
+    rast(jaw, [at([-0.3, -0.25, -0.05]), at([0.3, 0.12, 0.42])], jawF, (x, y, z, n) => boneP(n, x, y, z));
+    for (let i = -3; i <= 3; i++) {
+      const a = i * 0.2;
+      const tc = at([Math.sin(a) * 0.13, -0.07, 0.17 + Math.cos(a) * 0.11]);
+      rast(jaw, boxAround(tc, 0.06), boxF(tc, [0.022, 0.04, 0.02], 0.008, [0, a, 0]), (_x, _y, _z, n) => (i === 1 ? tone(STEEL, n, 0.2) : tone(BONE, n, 0.15)), (c) => (onR(STEEL, c) ? METAL : 0));
+    }
+    // ember eyes deep in the sockets
+    const ec = at([0.1, 0.16, 0.27]);
+    const eye = rb.pm('eye_l', 'head', ec);
+    rast(eye, boxAround(ec, 0.08), ellF(ec, [0.05, 0.042, 0.04]), (x, y, z) => {
+      const r = Math.hypot((x - ec[0]) / 0.05, (y - ec[1]) / 0.042);
+      if (z < ec[2] - 0.01) return EMB.deep;
+      return x - ec[0] > 0.012 && y - ec[1] > 0.01 && r < 0.6 ? EMB.core : emb(1.05 - r * 0.8);
+    }, FL);
+    rb.sockM('hs_skull', 'head', at([0, 0.15, 0.16]));
+    rb.sockM('eye_l', 'head', ec);
+    rb.sockM('eye_r', 'head', fx(ec, -1));
+    rb.sockM('mouth', 'jaw', at([0, -0.06, 0.3]));
+  }
 
-  finish(F, { skip: ['eye_l', 'eye_r'] });
+  // ---------------------------------------------------------------- HELM (plate): the smokebox, its door ring, the funnel horns
+  const hm = rb.pm('helm', 'head', at([0, 0.25, 0]));
+  {
+    const dome = ellF(at([0, 0.24, -0.02]), [0.35, 0.34, 0.38]);
+    const FC = at([0, 0.14, 0]);
+    const open: F = (x, y, z) => Math.max(Math.hypot(x - FC[0], y - FC[1]) - 0.265, N[2] + 0.06 - z);
+    const helmF: F = (x, y, z) => smax(Math.max(dome(x, y, z), at([0, -0.1, 0])[1] - y), -open(x, y, z), 0.02);
+    rast(hm, [at([-0.45, -0.15, -0.45]), at([0.45, 0.62, 0.45])], helmF, (x, y, z, n) => {
+      const q = sub([x, y, z], N);
+      return plate(k, n, x, y, z, Math.atan2(q[0], q[2] + 0.02) * 0.36, q[1], [Math.PI * 0.18, -Math.PI * 0.18, Math.PI * 0.36], [0.38], 21);
+    }, FL);
+    // the smokebox door ring, clamped with brass dogs: the visor round the skull face
+    const rz = N[2] + 0.24;
+    const ring: F = (x, y, z) => Math.hypot(Math.hypot(x - FC[0], y - FC[1]) - 0.285, (z - rz) * 1.2) - 0.045;
+    rast(hm, boxAround([FC[0], FC[1], rz], 0.38), ring, (x, y, z, n) => brassP(k.TR, n, x, y, z), FL);
+    const dogs: V[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      dogs.push([FC[0] + Math.sin(a) * 0.29, FC[1] + Math.cos(a) * 0.29, rz + 0.04]);
+    }
+    for (const d of dogs) rast(hm, boxAround(d, 0.05), ellF(d, [0.026, 0.026, 0.026]), (_x, _y, _z, n) => tone(k.IR, n, 0.3), METAL);
+    rivets(hm, dome, range(-1.2, 1.2, 0.2).map((t) => at([Math.sin(Math.PI + t) * 0.3, 0.38, -0.02 + Math.cos(Math.PI + t) * 0.3])), (p) => [p[0], 0.2, p[2] - at([0, 0, -0.02])[2]], k.IR);
+    // the funnel horns, sweeping up and out
+    for (const s of [1, -1]) funnel(hm, k, [at([s * 0.2, 0.42, -0.1]), at([s * 0.31, 0.58, -0.12]), at([s * 0.42, 0.74, -0.12]), at([s * 0.5, 0.86, -0.1])], 0.085, 0.065, 0.07);
+    // tier 2+: the extra funnel, tall on the crest
+    if (T >= 2) funnel(hm, k, [at([0, 0.5, -0.16]), at([0, 0.7, -0.2]), at([0, 0.9, -0.22]), at([0, 1.02, -0.22])], 0.095, 0.075, 0.09);
+    // the lamp: a small marker lamp on the ring (tiers 1-2), a big locomotive headlamp over the face (tier 3)
+    const big = T >= 3;
+    const lc = big ? at([0, 0.5, 0.14]) : at([0, 0.47, 0.22]);
+    const LR = big ? 0.13 : 0.055, LL = big ? 0.2 : 0.08;
+    const body = Un(0.02, [cylF(add(lc, [0, 0, -LL * 0.6]), add(lc, [0, 0, LL * 0.5]), LR), ...(big ? [boxF(add(lc, [0, -LR - 0.02, -0.02]), [0.05, 0.04, 0.08], 0.01)] : [])]);
+    rast(hm, boxAround(lc, LR + LL + 0.05), body, (x, y, z, n) => {
+      const r = Math.hypot(x - lc[0], y - lc[1]);
+      if (n[2] > 0.6 && r < LR * 0.78) return r < LR * 0.3 ? EMB.core : 0xfff0c8;
+      return brassP(k.TR, n, x, y, z);
+    }, (c) => (c === 0xfff0c8 ? GLOW : FL(c)));
+    if (big) {
+      // the hood over the lens and the number board on its top
+      const hood: F = (x, y, z) => Math.max(Math.abs(Math.hypot(x - lc[0], y - lc[1]) - LR - 0.015) - 0.012, y - lc[1] < 0.02 ? 1 : -1, Math.abs(z - lc[2] - LL * 0.55) - 0.05);
+      rast(hm, boxAround(lc, 0.3), hood, (_x, _y, _z, n) => tone(k.IR, n, 0.15), METAL);
+    }
+    rb.sockM('lamp', 'helm', add(lc, [0, 0, LL * 0.5 + 0.03]));
+    rb.sockM('hs_helm', 'helm', at([0, 0.3, 0]));
+  }
+
+  // ---------------------------------------------------------------- arms: bone under riveted bracers
+  const arm = rb.pm('arm_l', 'torso', S);
+  {
+    const hum = Un(0.04, [ellF(S, [0.13, 0.13, 0.13]), capF(add(S, [0.02, -0.08, 0]), add(E, [0, 0.06, 0]), 0.085, 0.07), ellF(add(E, [0, 0.02, 0]), [0.11, 0.075, 0.09])]);
+    rast(arm, bbox([S, E], 0.2), hum, (x, y, z, n) => boneP(n, x, y, z));
+    const brc = cylF(L3(S, E, 0.42), L3(S, E, 0.72), 0.11);
+    rast(arm, bbox([S, E], 0.2), brc, (x, y, z, n) => {
+      const t = (L3(S, E, 0.42)[1] - y) / (L3(S, E, 0.42)[1] - L3(S, E, 0.72)[1]);
+      return t < 0.12 || t > 0.88 ? brassP(k.TR, n, x, y, z) : ironP(k, n, x, y, z, 8);
+    }, FL);
+  }
+  // PAULDRON_L (plate): the cowcatcher shoulder
+  const pl = rb.pm('pauldron_l', 'arm_l', S);
+  {
+    const cap = ellF(add(S, [0.08, 0.08, 0]), [0.3, 0.24, 0.34]);
+    const capF0: F = (x, y, z) => Math.max(cap(x, y, z), S[1] - 0.12 - y);
+    rast(pl, boxAround(add(S, [0.08, 0.08, 0]), 0.42), capF0, (x, y, z, n) => plate(k, n, x, y, z, z, y, [], [S[1] + 0.12], 25), FL);
+    const top = (z: number): V => [S[0] - 0.04, S[1] + 0.32, z];
+    const apex = (z: number): V => [S[0] + 0.5, S[1] - 0.3, z * 0.22];
+    const bars: F[] = [];
+    for (const z of range(-0.34, 0.34, 0.085)) bars.push(capF(top(z), apex(z), Math.abs(z) > 0.3 ? 0.04 : 0.03, 0.026));
+    const BR = Un(0.01, bars);
+    rast(pl, boxAround(add(S, [0.22, 0, 0]), 0.62), BR, (x, y, z, n) => (Math.abs(z) > 0.3 ? tone(k.RD, n, 0.15) : ironP(k, n, x, y, z, 27, 0.1)), FL);
+    // the bumper beam along the top, red with a lined pinstripe, iron end caps
+    const beam = boxF(add(top(0), [0.0, 0.04, 0]), [0.08, 0.07, 0.42], 0.025);
+    rast(pl, boxAround(top(0), 0.5), beam, (x, y, z, n) => {
+      if (Math.abs(z) > 0.37) return ironP(k, n, x, y, z, 29, 0.1);
+      return liveryP(k, n, Math.min(0.37 - Math.abs(z), 0.07 - Math.abs(y - top(0)[1] - 0.04)));
+    }, FL);
+    rivets(pl, beam, [-0.4, 0.4].flatMap((z) => [[top(0)[0] + 0.03, top(0)[1] + 0.07, z], [top(0)[0] + 0.03, top(0)[1] + 0.01, z]] as V[]), [-1, 0, 0], k.TR);
+    rast(pl, boxAround(apex(0), 0.1), ellF(apex(0), [0.06, 0.07, 0.08]), (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+    rb.sockM('hs_pl', 'pauldron_l', add(S, [0.18, 0.06, 0]));
+  }
+  // left forearm (guard frame): bone, a riveted gauntlet, an iron fist on the shield's grip
+  const fore = rb.pm('fore_l', 'arm_l', E, [-Math.PI / 2, 0, 0]);
+  const WG: V = [E[0] + 0.02, E[1], E[2] + 0.7]; // the wrist in the guard frame
+  {
+    const bones = Un(0.03, [ellF(E, [0.1, 0.09, 0.09]), capF(add(E, [0.03, 0, 0.04]), add(WG, [0.03, 0, 0]), 0.05, 0.045), capF(add(E, [-0.03, 0, 0.04]), add(WG, [-0.03, 0, 0]), 0.045, 0.04)]);
+    const gaunt = cylF(L3(E, WG, 0.38), add(WG, [0, 0, 0.02]), 0.105);
+    const fist = Un(0.04, [ellF(add(WG, [0, -0.01, 0.12]), [0.11, 0.12, 0.12]), ...[0, 1, 2, 3].map((i) => capF(add(WG, [-0.075 + i * 0.05, 0.05, 0.2]), add(WG, [-0.075 + i * 0.05, -0.07, 0.22]), 0.035, 0.035))]);
+    const box: Box = [[0.7, 1.4, -0.5], [1.4, 2.6, 0.4]];
+    const G = (f: F): F => (x, y, z) => f(...toGuard(x, y, z));
+    rast(fore, box, G(bones), (x, y, z, n) => boneP(nGuard(n), ...toGuard(x, y, z)));
+    rast(fore, box, G(gaunt), (x, y, z, n) => {
+      const g = toGuard(x, y, z), ng = nGuard(n);
+      const t = (g[2] - L3(E, WG, 0.38)[2]) / (WG[2] + 0.02 - L3(E, WG, 0.38)[2]);
+      return t > 0.85 || t < 0.08 ? brassP(k.TR, ng, ...g) : plate(k, ng, ...g, Math.atan2(g[0] - E[0], g[1] - E[1]) * 0.1, g[2], [], [], 31);
+    }, FL);
+    rast(fore, box, G(fist), (x, y, z, n) => ironP(k, nGuard(n), ...toGuard(x, y, z), 33, 0.1), FL);
+    rb.sockM('hand_l', 'fore_l', fromGuard(add(WG, [0, 0, 0.12])));
+  }
+  // SHIELD (plate): the cowcatcher, sculpted in the guard frame
+  const shd0 = rb.pm('shield', 'fore_l', fromGuard(add(WG, [0, 0, 0.12])));
+  {
+    const XC = 0.98, ZB = 0.92, YT = 2.58, YB = 1.6, HW = 0.5;
+    const wing = T >= 3 ? 0.26 : 0;
+    const bot = (x: number): V => [x, YB + Math.abs(x - XC) * 0.35, ZB + 0.32 * (1 - Math.min(1, Math.abs(x - XC) / (HW + wing)))];
+    const bars: F[] = [];
+    for (const x of range(XC - HW - wing, XC + HW + wing, 0.09)) {
+      const ww = Math.abs(x - XC) > HW;
+      bars.push(capF([x, ww ? YT - 0.2 : YT - 0.02, ZB + 0.02], bot(x), Math.abs(x - XC) < 0.05 ? 0.042 : 0.03, 0.026));
+    }
+    const back: F = (x, y, z) => Math.max(Math.abs(x - XC) - HW, Math.abs(z - (ZB - 0.03)) - 0.025, y - YT, YB + Math.abs(x - XC) * 0.35 - y);
+    const beam = boxF([XC, YT + 0.05, ZB + 0.02], [HW + 0.08 + wing * 0.6, 0.07, 0.08], 0.025);
+    const coup = Un(0.02, [capF([XC, YT + 0.05, ZB + 0.08], [XC, YT + 0.05, ZB + 0.22], 0.045, 0.04), ellF([XC, YT + 0.05, ZB + 0.25], [0.08, 0.06, 0.05])]);
+    const tip = ellF(bot(XC), [0.06, 0.07, 0.07]);
+    const box: Box = [[-0.3, 0.6, -1.0], [1.8, 2.6, 0.6]];
+    const G = (f: F): F => (x, y, z) => f(...toGuard(x, y, z));
+    rast(shd0, box, G(back), (x, y, z, n) => {
+      const g = toGuard(x, y, z);
+      return plate(k, nGuard(n), ...g, g[0], g[1], [XC], [2.1], 41);
+    }, FL);
+    rast(shd0, box, G(Un(0.01, bars)), (x, y, z, n) => {
+      const g = toGuard(x, y, z);
+      return Math.abs(g[0] - XC) < 0.05 ? tone(k.RD, nGuard(n), 0.15) : ironP(k, nGuard(n), ...g, 43, 0.12);
+    }, FL);
+    rast(shd0, box, G(beam), (x, y, z, n) => {
+      const g = toGuard(x, y, z);
+      return liveryP(k, nGuard(n), Math.min(HW + 0.08 + wing * 0.6 - Math.abs(g[0] - XC), 0.07 - Math.abs(g[1] - YT - 0.05)));
+    }, FL);
+    rast(shd0, box, G(Un(0, [coup, tip])), (x, y, z, n) => brassP(k.TR, nGuard(n), ...toGuard(x, y, z)), METAL);
+    const rv: V[] = [];
+    for (const x of range(XC - HW + 0.04, XC + HW - 0.04, 0.1)) rv.push(fromGuard([x, YT - 0.06, ZB - 0.1]));
+    rivets(shd0, G(back), rv, fromGuard([0, 0, 1]).map((v, i) => v - fromGuard([0, 0, 0])[i]) as V, k.IR);
+    // the straps round the fist behind
+    rast(shd0, box, G(boxF([WG[0], WG[1], ZB - 0.07], [0.14, 0.05, 0.02], 0.01)), (_x, _y, _z, n) => tone({ hi: 0x6a4630, lt: 0x56382a, base: 0x44291c, sh: 0x2e1c12, dk: 0x1a0f08 }, nGuard(n)));
+    rb.sockM('hs_shield', 'shield', fromGuard([XC, 2.1, ZB + 0.12]));
+    rb.sockM('shield_front', 'shield', fromGuard([XC, YB + 0.1, ZB + 0.36]));
+  }
+  // right forearm: bone in a riveted sleeve; the gatling
+  const Er = fx(E, -1), WRr = fx(WR, -1);
+  const foreR = rb.pm('fore_r', 'arm_r', Er, [-0.25, 0, 0]);
+  {
+    const bones = Un(0.03, [ellF(Er, [0.1, 0.09, 0.09]), capF(add(Er, [0.03, -0.04, 0]), add(WRr, [0.03, 0.06, 0]), 0.05, 0.045), capF(add(Er, [-0.03, -0.04, 0]), add(WRr, [-0.03, 0.06, 0]), 0.045, 0.04)]);
+    rast(foreR, bbox([Er, WRr], 0.18), bones, (x, y, z, n) => boneP(n, x, y, z));
+    const sleeve = cylF(L3(Er, WRr, 0.45), add(WRr, [0, 0.04, 0]), 0.1);
+    rast(foreR, bbox([Er, WRr], 0.18), sleeve, (x, y, z, n) => (Math.abs(y - L3(Er, WRr, 0.5)[1]) < 0.03 ? brassP(k.TR, n, x, y, z) : ironP(k, n, x, y, z, 35)), FL);
+  }
+  const gat = rb.pm('gatling', 'fore_r', add(WRr, [0, 0.04, 0]));
+  {
+    const drum = cylF(add(WRr, [0, 0.06, 0]), add(WRr, [0, -0.28, 0]), 0.15);
+    rast(gat, boxAround(add(WRr, [0, -0.1, 0]), 0.26), drum, (x, y, z, n) => {
+      const h = y - WRr[1];
+      if (Math.abs(h - 0.03) < 0.025 || Math.abs(h + 0.25) < 0.025) return brassP(k.TR, n, x, y, z);
+      return plate(k, n, x, y, z, Math.atan2(x - WRr[0], z - WRr[2]) * 0.15, y, [], [WRr[1] - 0.11], 37);
+    }, FL);
+    rivets(gat, drum, range(0, Math.PI * 2 - 0.01, Math.PI / 6).map((t) => add(WRr, [Math.sin(t) * 0.1, -0.08, Math.cos(t) * 0.1])), (p) => [p[0] - WRr[0], 0, p[2] - WRr[2]], k.IR);
+    // the ammunition hopper on its front, the crank on its outer side
+    const hop = boxF(add(WRr, [0, -0.08, 0.2]), [0.08, 0.11, 0.07], 0.02);
+    rast(gat, boxAround(add(WRr, [0, -0.08, 0.2]), 0.16), hop, (x, y, z, n) => (n[2] > 0.6 && Math.abs(y - WRr[1] + 0.08) < 0.08 && Math.abs(x - WRr[0]) < 0.055 ? liveryP(k, n, 0.055 - Math.abs(x - WRr[0])) : ironP(k, n, x, y, z, 39, 0.1)), FL);
+    const crank = Un(0.01, [capF(add(WRr, [-0.15, -0.1, 0]), add(WRr, [-0.21, -0.1, 0]), 0.03, 0.025), capF(add(WRr, [-0.21, -0.1, 0]), add(WRr, [-0.21, -0.22, 0.06]), 0.02, 0.02), capF(add(WRr, [-0.21, -0.22, 0.06]), add(WRr, [-0.27, -0.22, 0.06]), 0.022, 0.022)]);
+    rast(gat, boxAround(add(WRr, [-0.2, -0.15, 0.03]), 0.14), crank, (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+    rb.sockM('muzzle', 'gatling', add(WRr, [0, -1.0, 0]));
+  }
+  const brl = rb.pm('barrels', 'gatling', add(WRr, [0, -0.28, 0]));
+  {
+    const bs: F[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const o: V = [Math.sin(a) * 0.075, 0, Math.cos(a) * 0.075];
+      bs.push(capF(add(WRr, [o[0], -0.26, o[2]]), add(WRr, [o[0], -0.98, o[2]]), 0.032, 0.03));
+    }
+    bs.push(cylF(add(WRr, [0, -0.28, 0]), add(WRr, [0, -0.96, 0]), 0.03));
+    const bands = Un(0, [cylF(add(WRr, [0, -0.5, 0]), add(WRr, [0, -0.55, 0]), 0.125), cylF(add(WRr, [0, -0.88, 0]), add(WRr, [0, -0.93, 0]), 0.125)]);
+    rast(brl, [add(WRr, [-0.16, -1.0, -0.16]), add(WRr, [0.16, -0.24, 0.16])], Un(0.005, bs), (x, y, z, n) => {
+      if (n[1] < -0.7) return Math.hypot(x - WRr[0], z - WRr[2]) > 0.06 && Math.hypot(x - WRr[0], z - WRr[2]) < 0.09 ? SOOT : tone(STEEL, n, 0.1); // the bores
+      return frac((y - WRr[1]) / 0.12) < 0.08 ? STEEL.sh : tone(STEEL, n, 0.05);
+    }, METAL);
+    rast(brl, [add(WRr, [-0.16, -1.0, -0.16]), add(WRr, [0.16, -0.24, 0.16])], bands, (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+  }
+  // PAULDRON_R (plate): the boiler steam dome with its brass casing and a whistle
+  const pr = rb.pm('pauldron_r', 'arm_r', fx(S, -1));
+  {
+    const Sr = fx(S, -1);
+    const dome = Un(0.04, [ellF(add(Sr, [-0.08, 0.1, 0]), [0.32, 0.27, 0.36]), ellF(add(Sr, [-0.08, 0.34, 0]), [0.17, 0.13, 0.17])]);
+    const domeF: F = (x, y, z) => Math.max(dome(x, y, z), Sr[1] - 0.12 - y);
+    rast(pr, boxAround(add(Sr, [-0.08, 0.15, 0]), 0.45), domeF, (x, y, z, n) => {
+      const q = sub([x, y, z], add(Sr, [-0.08, 0, 0]));
+      if (q[1] > 0.3) return Math.abs(q[1] - 0.33) < 0.012 ? k.TR.dk : brassP(k.TR, n, x, y, z); // the brass casing
+      if (Math.abs(q[1] - 0.06) < 0.03) return brassP(k.TR, n, x, y, z);
+      return plate(k, n, x, y, z, Math.atan2(q[0], q[2]) * 0.3, q[1], [], [0.2], 45);
+    }, FL);
+    rivets(pr, dome, range(0, Math.PI * 2 - 0.01, Math.PI / 9).map((t) => add(Sr, [-0.08 + Math.sin(t) * 0.25, 0.2, Math.cos(t) * 0.28])), (p) => [p[0] - Sr[0] + 0.08, 0.3, p[2] - Sr[2]], k.IR);
+    const wh = Un(0.015, [capF(add(Sr, [-0.08, 0.44, 0]), add(Sr, [-0.08, 0.62, 0]), 0.025, 0.022), ellF(add(Sr, [-0.08, 0.66, 0]), [0.045, 0.06, 0.045]), capF(add(Sr, [-0.08, 0.54, 0]), add(Sr, [-0.15, 0.54, 0]), 0.012, 0.012)]);
+    rast(pr, boxAround(add(Sr, [-0.08, 0.56, 0]), 0.16), wh, (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+    rb.sockM('hs_pr', 'pauldron_r', add(Sr, [-0.18, 0.06, 0]));
+  }
+
+  // ---------------------------------------------------------------- the stack (back): a balloon stack off the boiler
+  const st = rb.pm('stack', 'torso', [0.16, 2.92, -0.48]);
+  const stTop = funnel(st, k, [[0.16, 2.88, -0.48], [0.18, 3.2, -0.52], [0.2, 3.46, -0.56], [0.21, 3.66, -0.58]], 0.11, 0.12, 0.13);
+  rb.sockM('smoke', 'stack', add(stTop, [0, 0.12, 0]));
+
+  // ---------------------------------------------------------------- legs: piston legs
+  const thigh = rb.pm('thigh_l', 'pelvis', H);
+  {
+    const fem = Un(0.04, [ellF(H, [0.12, 0.12, 0.12]), capF(add(H, [0.02, -0.06, 0]), add(K, [0, 0.08, 0]), 0.095, 0.08), ellF(add(K, [0, 0.07, 0]), [0.12, 0.08, 0.1])]);
+    rast(thigh, bbox([H, K], 0.24), fem, (x, y, z, n) => boneP(n, x, y, z));
+    // the cuisse: the front-outer half of a fat riveted capsule
+    const cu0 = capF(add(H, [0.03, -0.1, 0.03]), add(K, [0.01, 0.2, 0.04]), 0.175, 0.14);
+    const fr = nrm([0.55, 0, 0.83]);
+    const cuisse: F = (x, y, z) => Math.max(cu0(x, y, z), -dot(sub([x, y, z], L3(H, K, 0.5)), fr) - 0.02);
+    rast(thigh, bbox([H, K], 0.26), cuisse, (x, y, z, n) => {
+      if (dot(n, fr) < -0.3) return tone(k.IR, n, -0.1);
+      return plate(k, n, x, y, z, Math.atan2(x - H[0], z - H[2]) * 0.16, y, [], [1.3], 51);
+    }, FL);
+    rivets(thigh, cuisse, range(-0.6, 1.4, 0.24).map((t) => [H[0] + Math.sin(t) * 0.1, 1.3, H[2] + 0.03 + Math.cos(t) * 0.1] as V), (p) => [p[0] - H[0], 0, p[2] - H[2]], k.IR);
+    // the steam cylinder on the outer thigh: brass flanges bolted round, its rod driving the knee wheel
+    const cy0: V = [H[0] + 0.21, 1.56, 0.06], cy1: V = [H[0] + 0.21, 1.26, 0.06];
+    const cyl = Un(0.01, [cylF(cy0, cy1, 0.12), cylF(add(cy0, [0, 0.02, 0]), add(cy0, [0, -0.03, 0]), 0.145), cylF(add(cy1, [0, 0.03, 0]), add(cy1, [0, -0.02, 0]), 0.145)]);
+    rast(thigh, boxAround(L3(cy0, cy1, 0.5), 0.3), cyl, (x, y, z, n) => {
+      if (Math.hypot(x - cy0[0], z - cy0[2]) > 0.125) return brassP(k.TR, n, x, y, z);
+      return plate(k, n, x, y, z, Math.atan2(x - cy0[0], z - cy0[2]) * 0.12, y, [], [1.41], 53);
+    }, FL);
+    for (const yy of [cy0[1] - 0.005, cy1[1] + 0.005]) rivets(thigh, cyl, range(0, Math.PI * 2 - 0.01, Math.PI / 5).map((t) => [cy0[0] + Math.sin(t) * 0.13, yy, cy0[2] + Math.cos(t) * 0.13] as V), [0, yy > 1.4 ? 1 : -1, 0], k.TR, 0.016);
+    const rod = capF(add(cy1, [0, -0.02, 0]), add(K, [0.25, 0.11, 0.06]), 0.026, 0.026);
+    rast(thigh, bbox([cy1, K], 0.2), rod, (_x, _y, _z, n) => tone(STEEL, n, 0.2), METAL);
+    rb.sockM('hs_thigh_l', 'thigh_l', L3(H, K, 0.45));
+  }
+  const shin = rb.pm('shin_l', 'thigh_l', K);
+  {
+    const tib = Un(0.04, [ellF(K, [0.11, 0.1, 0.11]), capF(add(K, [0, -0.06, 0]), add(A, [0, 0.06, 0]), 0.085, 0.065)]);
+    rast(shin, bbox([K, A], 0.2), tib, (x, y, z, n) => boneP(n, x, y, z));
+    const gr0 = capF(add(K, [0, -0.1, 0.02]), add(A, [0, 0.14, 0.02]), 0.15, 0.12);
+    const fr = nrm([0.3, 0, 0.95]);
+    const greave: F = (x, y, z) => Math.max(gr0(x, y, z), -dot(sub([x, y, z], L3(K, A, 0.5)), fr) - 0.02);
+    rast(shin, bbox([K, A], 0.22), greave, (x, y, z, n) => {
+      if (dot(n, fr) < -0.3) return tone(k.IR, n, -0.1);
+      return plate(k, n, x, y, z, Math.atan2(x - K[0], z - K[2]) * 0.14, y, [], [0.66], 55);
+    }, FL);
+    rivets(shin, greave, range(0.75, 0.95, 0.1).map((y) => [K[0], y, K[2] + 0.05] as V), [0.3, 0, 0.95], k.IR);
+    // the drive wheel on the outer knee: a red spoked wheel, steel tyre, brass hub and crank pin, iron counterweight
+    const Kw: V = add(K, [0.2, -0.01, 0.0]);
+    const wheel: F = (x, y, z) => {
+      const dx = x - Kw[0], dy = y - Kw[1], dz = z - Kw[2];
+      const rr = Math.hypot(dy, dz), th = Math.atan2(dz, dy);
+      const rim = Math.max(Math.abs(rr - 0.235) - 0.032, Math.abs(dx) - 0.04);
+      const th0 = Math.round(th / (Math.PI / 5)) * (Math.PI / 5);
+      const sp = Math.max(rr * Math.abs(Math.sin(th - th0)) - 0.02, rr - 0.22, Math.abs(dx) - 0.022);
+      const hub = Math.max(rr - 0.07, Math.abs(dx) - 0.06);
+      const cw = Math.max(Math.abs(rr - 0.14) - 0.06, Math.abs(wrapA(th - Math.PI)) * rr - 0.1, Math.abs(dx) - 0.03);
+      return Math.min(rim, sp, hub, cw);
+    };
+    const pin = capF(add(Kw, [0.03, 0.11, 0.06]), add(Kw, [0.09, 0.11, 0.06]), 0.026, 0.026);
+    rast(shin, boxAround(Kw, 0.3), wheel, (x, y, z, n) => {
+      const rr = Math.hypot(y - Kw[1], z - Kw[2]);
+      if (rr > 0.25) return tone(STEEL, n, 0.15); // the tyre
+      if (rr < 0.07) return brassP(k.TR, n, x, y, z);
+      if (rr > 0.08 && rr < 0.2 && Math.abs(wrapA(Math.atan2(z - Kw[2], y - Kw[1]) - Math.PI)) * rr < 0.1) return ironP(k, n, x, y, z, 57);
+      return rr > 0.2 && Math.abs(rr - 0.212) < 0.008 ? k.TR.lt : tone(k.RD, n, 0.1);
+    }, FL);
+    rast(shin, boxAround(Kw, 0.2), pin, (x, y, z, n) => brassP(k.TR, n, x, y, z), METAL);
+    // the iron-shod boot: a heavy riveted shoe, a brass toe cap, a sole plate
+    const boot = Un(0.05, [boxF([A[0], 0.16, A[2] + 0.08], [0.16, 0.15, 0.26], 0.07), ellF([A[0], 0.13, A[2] + 0.32], [0.16, 0.13, 0.15]), capF(add(A, [0, 0.12, 0]), add(A, [0, -0.1, -0.02]), 0.13, 0.14)]);
+    const bootF: F = (x, y, z) => Math.max(boot(x, y, z), -y);
+    rast(shin, [[A[0] - 0.24, 0, A[2] - 0.25], [A[0] + 0.24, 0.52, A[2] + 0.52]], bootF, (x, y, z, n) => {
+      if (y < 0.045) return tone(k.IR, n, -0.25); // the sole plate
+      if (z > A[2] + 0.26 && y < 0.24) return brassP(k.TR, n, x, y, z);
+      return plate(k, n, x, y, z, x + z, y, [], [0.18], 59);
+    }, FL);
+    rivets(shin, bootF, range(-0.12, 0.3, RP).flatMap((z) => [[A[0] + 0.1, 0.06, A[2] + z], [A[0] - 0.1, 0.06, A[2] + z]] as V[]), (p) => [Math.sign(p[0] - A[0]), 0, 0], k.IR, 0.018);
+  }
+
+  // ---------------------------------------------------------------- symmetry, sockets, meta
+  rb.mirrorLR();
+  rb.sockM('hs_thigh_r', 'thigh_r', fx(L3(H, K, 0.45), -1));
   let top = 0;
-  for (const n of ['helm', 'stack', 'pauldron_l', 'pauldron_r']) F.m(n).forEach((_x, y) => (top = Math.max(top, y + 1)));
-  const spec = F.build(`ironclad_${T}`, figMeta(F, 'ironclad', {
+  for (const p of rb.parts) p.model.forEach((_x, y) => void (top = Math.max(top, y + 1)));
+  const spec = rb.build({});
+  parentsFirst(spec);
+  spec.meta = {
+    kind: 'ironclad',
     tier: T,
     boss: true,
-    height: top * F.vs,
-    radius: 0.62,
+    height: +(top * VSD).toFixed(2),
+    radius: 0.85,
+    headY: at([0, 0.16, 0])[1],
+    eyes: 'voxel',
     defaultExpression: 'angry',
     expressions: defaultExpressions(BOSS_EXPR),
     plates: ['helm', 'pauldron_l', 'pauldron_r', 'chest', 'shield'],
-  }));
-  // the shield arm stands in guard: elbow bent 90° (the cow-catcher upright in front)
-  const fl = spec.parts.find((p) => p.name === 'fore_l');
-  if (fl) fl.rest = [-Math.PI / 2, 0, 0];
-  const fr = spec.parts.find((p) => p.name === 'fore_r');
-  if (fr) fr.rest = [-0.25, 0, 0];
-  return rescaleRig(spec, IRONCLAD_VS);
+  };
+  return spec;
+}
+
+/** Rig.ts wires each part to a parent built before it: put parents first (stable) */
+function parentsFirst(spec: RigSpec) {
+  const done = new Set<string>(), out: typeof spec.parts = [];
+  let left = [...spec.parts];
+  while (left.length) {
+    const next = left.filter((p) => !p.parent || done.has(p.parent));
+    if (!next.length) throw new Error('ironclad: a part has no parent');
+    for (const p of next) (out.push(p), done.add(p.name));
+    left = left.filter((p) => !done.has(p.name));
+  }
+  spec.parts = out;
 }

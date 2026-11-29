@@ -91,11 +91,13 @@ export class Ironclad extends Boss {
     super(d, tier >= 3 ? 'ironclad_3' : tier === 2 ? 'ironclad_2' : 'ironclad', { name: 'The Ironclad', title: 'Last Train Out of the Duat', hp: 3200 * tier, scale: 1, eyes: ['glow', 0xff7a1e] });
     const P = (name: string, label: string, socket: string, r: number, share: number): Plate => ({ name, label, socket, r, hp: 3200 * tier * share, max: 3200 * tier * share, broken: false });
     this.plates = [
-      P('helm', 'HELM', 'hs_helm', 0.66, 0.07),
-      P('pauldron_l', 'PAULDRON', 'hs_pl', 0.62, 0.075),
-      P('pauldron_r', 'PAULDRON', 'hs_pr', 0.62, 0.075),
-      P('chest', 'BOILER PLATE', 'hs_chest', 0.86, 0.11),
-      P('shield', 'COW-CATCHER', 'hs_shield', 0.95, 0.13),
+      // radii fit the true-size rig (models/enemies/ironclad.ts): smokebox helm, cowcatcher and steam-dome
+      // pauldrons, the firebox, the cowcatcher shield
+      P('helm', 'HELM', 'hs_helm', 0.55, 0.07),
+      P('pauldron_l', 'PAULDRON', 'hs_pl', 0.5, 0.075),
+      P('pauldron_r', 'PAULDRON', 'hs_pr', 0.5, 0.075),
+      P('chest', 'FIREBOX', 'hs_chest', 0.8, 0.11),
+      P('shield', 'COW-CATCHER', 'hs_shield', 0.72, 0.13),
     ];
     // weak multipliers by part tag (the base takeDamage reads these); positions come from sockets (see hitTest)
     this.hitSpheres = [
@@ -679,16 +681,17 @@ export class Ironclad extends Boss {
     const out: Sphere[] = [];
     for (const p of this.plates) if (!p.broken) out.push({ socket: p.socket, r: p.r, part: 'plate:' + p.name, plate: p });
     const helm = this.plate('helm')!, chest = this.plate('chest')!;
-    out.push({ socket: 'hs_skull', r: helm.broken ? 0.55 : 0.3, part: helm.broken ? 'skull' : 'bone', weak: helm.broken ? 1.8 : 1.3 });
+    // the skull face shows through the smokebox ring even with the helm on
+    out.push({ socket: 'hs_skull', r: helm.broken ? 0.42 : 0.26, part: helm.broken ? 'skull' : 'bone', weak: helm.broken ? 1.8 : 1.3 });
     if (chest.broken) {
-      out.push({ socket: 'hs_heart', r: 0.5, part: 'heart', weak: 2.4 });
-      out.push({ socket: 'hs_chest', r: 0.95, part: 'ribs', weak: 1.25 });
-    } else out.push({ socket: 'hs_heart', r: 0.75, part: 'torso' });
-    if (this.plate('pauldron_l')!.broken) out.push({ socket: 'hs_pl', r: 0.45, part: 'bone' });
-    if (this.plate('pauldron_r')!.broken) out.push({ socket: 'hs_pr', r: 0.45, part: 'bone' });
-    out.push({ socket: 'hs_pelvis', r: 0.75, part: 'torso' });
-    out.push({ socket: 'hs_thigh_l', r: 0.42, part: 'bone' });
-    out.push({ socket: 'hs_thigh_r', r: 0.42, part: 'bone' });
+      out.push({ socket: 'hs_heart', r: 0.4, part: 'heart', weak: 2.4 });
+      out.push({ socket: 'hs_chest', r: 0.8, part: 'ribs', weak: 1.25 });
+    } else out.push({ socket: 'hs_heart', r: 0.72, part: 'torso' });
+    if (this.plate('pauldron_l')!.broken) out.push({ socket: 'hs_pl', r: 0.38, part: 'bone' });
+    if (this.plate('pauldron_r')!.broken) out.push({ socket: 'hs_pr', r: 0.38, part: 'bone' });
+    out.push({ socket: 'hs_pelvis', r: 0.62, part: 'torso' });
+    out.push({ socket: 'hs_thigh_l', r: 0.32, part: 'bone' });
+    out.push({ socket: 'hs_thigh_r', r: 0.32, part: 'bone' });
     return out;
   }
 
