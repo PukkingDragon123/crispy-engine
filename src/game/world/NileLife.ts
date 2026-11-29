@@ -335,10 +335,11 @@ export class NileLife {
     this.layoutStatics();
     this.spawnFloaters();
     ctx.engine.onAfterUpdate.push(this.hook);
-    this.off.push(ctx.events.on('explosion', (p: { x: number; z: number }, r: number) => this.danger.push({ x: p.x, z: p.z, r: Math.max(18, (r ?? 3) * 6), t: this.time, hard: true })));
+    (window as unknown as { __nileLife: NileLife }).__nileLife = this; // dev handle (headless checks)
+    this.off.push(ctx.events.on('explosion', (p: { x: number; z: number }, r: number) => this.danger.push({ x: p.x, z: p.z, r: Math.max(16, (r ?? 3) * 5), t: this.time, hard: true })));
     this.off.push(ctx.events.on('shot', () => {
       const p = this.player().pos;
-      this.danger.push({ x: p.x, z: p.z, r: 24, t: this.time, hard: false });
+      this.danger.push({ x: p.x, z: p.z, r: 16, t: this.time, hard: false });
     }));
     console.log(`[nile] life: ${this.sites.length} scenes, ${this.figs.length} workers, ${this.boats.length} boats, ${this.birds.length} birds, ${this.hippos.length} hippos, ${nile.river.rocks.length} rocks in ${(performance.now() - t0).toFixed(0)} ms`);
   }
@@ -539,16 +540,19 @@ export class NileLife {
         st.prog = rnd.next() * st.len * 0.6;
         for (let i = 0; i < 10; i++) {
           const side = i % 2 ? 1 : -1;
-          const f = this.fig(st, 'haul', side * (0.9 + 0.35 + Math.floor(i / 2) * 0.24), 7 + Math.floor(i / 2) * 3.6, 0);
-          f.bx = side * (0.9 + 0.2 + Math.floor(i / 2) * 0.24);
-          f.bz = 7 + Math.floor(i / 2) * 3.6;
+          // each hauler walks just outside his tow rope (the ropes splay out ahead of the sledge)
+          const z = 7 + Math.floor(i / 2) * 3.6;
+          const ropeX = 0.55 * (1 + (1.2 * (z - 2.8)) / 22);
+          const f = this.fig(st, 'haul', side * (ropeX + 0.34), z, 0);
+          f.bx = side * (ropeX + 0.34);
+          f.bz = z;
         }
         const pour = this.fig(st, 'pour', 0, 0, 0, false, [{ id: 'jar', hand: 'hand_r' }]);
-        pour.bx = 0;
-        pour.bz = 2.35;
+        pour.bx = 0.15;
+        pour.bz = 1.45;
         const clap = this.fig(st, 'clap', 0, 0);
-        clap.bx = 0.45;
-        clap.bz = 1.6;
+        clap.bx = 0;
+        clap.bz = 0.62;
         for (const sd of [-1, 1]) {
           const j = this.fig(st, 'jarman', 0, 0, 0, false, [{ id: 'jar', hand: 'hand_l' }]);
           j.bx = sd * 2.3;
@@ -781,8 +785,10 @@ export class NileLife {
     this.danger = this.danger.filter((d) => now - d.t < 4);
     for (const st of this.sites) {
       if (st.dist > 260) continue;
+      // a fight close by makes them duck; one on top of them (or a blast) sends them running.
+      // Further off they keep working: the river goes on living round the hunter's war.
       let lvl = 0, tx = st.tx, tz = st.tz;
-      let best = 34;
+      let best = 22;
       for (const e of list) {
         if (!e.alive) continue;
         const d = Math.hypot(e.pos.x - st.s.x, e.pos.z - st.s.z);
@@ -792,13 +798,13 @@ export class NileLife {
           tz = e.pos.z;
         }
       }
-      if (best < 34) lvl = best < 15 ? 2 : 1;
+      if (best < 22) lvl = best < 10 ? 2 : 1;
       for (const d of this.danger) {
         const dd = Math.hypot(d.x - st.s.x, d.z - st.s.z);
         if (dd < d.r) {
           const hard = d.hard && dd < d.r * 0.6 && now - d.t < 1.5;
           lvl = Math.max(lvl, hard ? 2 : 1);
-          if (hard || best >= 34) {
+          if (hard || best >= 22) {
             tx = d.x;
             tz = d.z;
           }
@@ -1325,15 +1331,16 @@ export class NileLife {
         f.y = this.ground(f.x, f.z);
         f.yaw = st.s.yaw;
         if (moving) {
+          // both hands on the rope at the inner side, leaning hard into it
           ps.drop -= walk(ps, st.clock * 2.6 * 1.6 + f.seed * 0.3, 0.7);
-          ps.a('torso', 0.62);
-          ps.a('head', -0.4);
-          ps.pitch = 0.12;
-          const sd = f.bx > 0 ? 'l' : 'r';
-          ps.a('arm_' + sd, -2.6, 0, sd === 'l' ? -0.25 : 0.25);
-          ps.a('fore_' + sd, -1.9);
-          ps.a(sd === 'l' ? 'arm_r' : 'arm_l', -0.9);
-          ps.a(sd === 'l' ? 'fore_r' : 'fore_l', -1.0);
+          ps.a('torso', 0.55, f.bx > 0 ? 0.25 : -0.25);
+          ps.a('head', -0.45);
+          ps.pitch = 0.1;
+          const inner = f.bx > 0 ? -1 : 1;
+          ps.lr('arm', -0.75, 0, 0);
+          ps.a('arm_l', 0, 0, inner > 0 ? 0.05 : -0.35);
+          ps.a('arm_r', 0, 0, inner > 0 ? 0.35 : -0.05);
+          ps.lr('fore', -0.45);
         } else {
           // resting: hands on the knees, catching breath
           ps.a('torso', 0.7 + 0.04 * Math.sin(st.clock * 3 + f.seed * 9));
@@ -1351,8 +1358,7 @@ export class NileLife {
           const p = this.local(st, f.bx, st.prog + f.bz);
           f.x = p.x;
           f.z = p.z;
-          const onSledge = f.role === 'pour' || f.role === 'clap';
-          f.y = this.ground(f.x, f.z) + (onSledge ? 0.38 : 0);
+          f.y = this.ground(f.x, f.z) + (f.role === 'pour' ? 0.37 : f.role === 'clap' ? 0.88 : 0);
           f.yaw = st.s.yaw;
           const moving = st.rest <= 0 && st.danger === 0;
           if (f.role === 'pour') {

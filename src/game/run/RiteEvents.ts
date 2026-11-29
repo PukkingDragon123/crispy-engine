@@ -194,11 +194,20 @@ function canopicSet(k: StageSetKit) {
   const braz = [s.prop('rite_brazier', -1.25, -0.35, { yaw: 0.4 }), s.prop('rite_brazier', 1.3, -0.4, { yaw: -0.4 })];
   const priest = s.shadowFig('man', 0.85, 0.05, { yaw: -0.3, pose: P.present });
   s.speak(priest, 'anubis', { near: 2.6 });
+  // his assistant kneels at the bed, winding linen round the dead man's feet
+  const aide = s.shadowFig('man', -2.2, 0.0, { yaw: Math.PI * 0.85, look: 0.2, height: 1.7, pose: { ...SHADOW_POSES.kneel, torso: [0.45, 0, 0], head: [0.3, 0, 0], arm_l: [-1.1, 0, 0.15], fore_l: [-0.7, 0, 0], arm_r: [-1.0, 0, -0.15], fore_r: [-0.8, 0, 0] } });
+  kneelFig(aide);
+  if (aide) aide.anim = (f, t) => {
+    f.rot('fore_l', Math.sin(t * 3) * 0.3, 0, Math.cos(t * 3) * 0.2);
+    f.rot('fore_r', -Math.sin(t * 3) * 0.3, 0, -Math.cos(t * 3) * 0.2);
+  };
+  s.prop('rite_scroll_jar', -3.3, -1.1, { scale: 0.8, yaw: 1 });
+  s.prop('rite_sherds', 1.9, 0.3);
   s.every(0.12, () => {
     for (const b of braz) if (b) {
       const p = b.position.clone().add(new THREE.Vector3(0, 0.86, 0));
-      s.flame(p, 0.1);
-      if (Math.random() < 0.4) s.embers(p, 1);
+      s.flame(p, 0.17);
+      if (Math.random() < 0.5) s.embers(p, 2);
       if (Math.random() < 0.25) s.smoke(p.add(new THREE.Vector3(0, 0.3, 0)), 1, [0xa8a098, 0x8a827a], 0.35);
     }
   });
@@ -797,7 +806,7 @@ const medusa: TrailEvent = {
   minWave: 6,
   stage: () => ({
     set: medusaSet,
-    presenter: 'sand',
+    presenter: 'items',
     lines: [
       { text: 'Walk through my garden, hunter. Keep your eyes on the sand. They all looked. Every one of them looked.' },
       { who: 'sundown', text: "I've got eyes in the back of my skull, lady." },

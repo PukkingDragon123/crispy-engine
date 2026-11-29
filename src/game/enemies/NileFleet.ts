@@ -39,11 +39,13 @@ const SPLINTER = [0x8a4a2a, 0x6a3a1e, 0xa86a3a, 0xc8b064, 0x5a3a1e];
 const REEDS = [0xb8a248, 0x9a8a38, 0xd2bc62, 0x5a3a1e];
 
 /** what the fleet needs from the water (NileWater / FlatWater fit) */
+const FLOW_TMP = { x: 0, z: 0 };
 interface WaterLike {
   heightAt(x: number, z: number): number;
   isWater?(x: number, z: number, minDepth?: number): boolean;
   wake?(x: number, z: number, vx: number, vz: number, size?: number): void;
   splash?(x: number, z: number, size?: number): void;
+  flowAt?(x: number, z: number, out?: { x: number; z: number }): { x: number; z: number };
 }
 interface RiverHitLike {
   u: number;
@@ -688,9 +690,13 @@ export class Hull implements ExternalTarget, Mount {
     const sharp = Math.abs(wrap(pick - this.yaw));
     const target = topSpeed * (1 - clamp(sharp / 1.6, 0, 0.6));
     this.speed = damp(this.speed, target, this.kind === 'reed' ? 1.4 : this.kind === 'flagship' ? 0.45 : 0.6, dt);
-    const nx = this.pos.x + Math.sin(this.yaw) * this.speed * dt, nz = this.pos.z + Math.cos(this.yaw) * this.speed * dt;
+    // the river's current carries every hull (lighter reed boats more than the flagship)
+    const cur = this.fleet.water?.flowAt?.(this.pos.x, this.pos.z, FLOW_TMP);
+    const drift = this.kind === 'flagship' ? 0.35 : this.kind === 'reed' ? 0.8 : 0.55;
+    const cx = cur ? cur.x * drift : 0, cz = cur ? cur.z * drift : 0;
+    const nx = this.pos.x + (Math.sin(this.yaw) * this.speed + cx) * dt, nz = this.pos.z + (Math.cos(this.yaw) * this.speed + cz) * dt;
     if (this.navigable(nx, nz) || (!ok && !this.fleet.water)) {
-      this.vel.set(Math.sin(this.yaw) * this.speed, 0, Math.cos(this.yaw) * this.speed);
+      this.vel.set(Math.sin(this.yaw) * this.speed + cx, 0, Math.cos(this.yaw) * this.speed + cz);
       this.pos.x = nx;
       this.pos.z = nz;
     } else {

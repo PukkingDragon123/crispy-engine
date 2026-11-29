@@ -217,16 +217,22 @@ export class TrailEvents {
     // debug: ?event=<id> plays that encounter a few seconds into the ride
     const want = new URLSearchParams(location.search).get('event');
     if (want) {
-      let tries = 0;
-      const go = () => {
-        if (!d.ctx.world.group.parent) return;
-        if (d.choice.active || !d.player.alive) {
-          if (++tries < 20) d.ctx.engine.tweens.after(1, go, true);
-          return;
-        }
+      // (a per-frame poll, not a tween: the engine clears its tweens when this scene goes live)
+      const eng = d.ctx.engine;
+      let t = 0;
+      const stop = () => {
+        const i = eng.onAfterUpdate.indexOf(poll);
+        if (i >= 0) eng.onAfterUpdate.splice(i, 1);
+      };
+      const poll = (_dt: number, rdt: number) => {
+        if (!d.ctx.world.group.parent || t > 60) return stop();
+        if ((eng.current as { scene?: unknown } | null)?.scene !== d.ctx.scene) return;
+        t += rdt;
+        if (t < 4 || d.choice.active || !d.player.alive) return;
+        stop();
         void this.play(want);
       };
-      d.ctx.engine.tweens.after(4, go, true);
+      eng.onAfterUpdate.push(poll);
     }
   }
   private pool(wave: number) {

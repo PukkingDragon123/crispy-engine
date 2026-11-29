@@ -1158,28 +1158,38 @@ export function gorgonHairRig(): RigSpec {
     ell(rb.sc('crown'), [0, 0.0, -0.01], [0.085, 0.04, 0.09], 0x1a1616);
     const sc: CSpec = (i, j, k) => ((i + j + k) % 3 === 0 ? 0x4a7a3a : (i + k) % 4 === 0 ? 0x2a4a22 : 0x6a8a3a);
     for (let n = 0; n < HAIR_SNAKES; n++) {
-      const a = (n / HAIR_SNAKES) * Math.PI * 1.6 - Math.PI * 0.8;
-      const dir: M3 = [Math.sin(a), 0.5, Math.cos(a) * 0.6 - 0.4];
-      let base: M3 = [Math.sin(a) * 0.06, 0.02, Math.cos(a) * 0.05 - 0.02];
+      // the serpents fan out round the back of the head and arch over, each curling a different way
+      const a = (n / (HAIR_SNAKES - 1)) * Math.PI * 1.3 - Math.PI * 0.65;
+      const curl = (n % 2 ? 1 : -1) * 0.5;
+      let dir: M3 = [Math.sin(a) * 0.9, 0.75, -0.35 - Math.cos(a) * 0.45];
+      let base: M3 = [Math.sin(a) * 0.055, 0.025, -Math.cos(a) * 0.05 - 0.01];
       let parent = 'crown';
       for (let g = 1; g <= 3; g++) {
         const nm = `s${n}_${g}`;
         const p = rb.pm(nm, parent, base);
-        const L = 0.07 - g * 0.008;
-        const top: M3 = [base[0] + dir[0] * L, base[1] + dir[1] * L + 0.02, base[2] + dir[2] * L];
-        cap(p, base, top, 0.014 - g * 0.002, 0.012 - g * 0.002, sc);
+        const L = 0.085 - g * 0.01;
+        const top: M3 = [base[0] + dir[0] * L, base[1] + dir[1] * L, base[2] + dir[2] * L];
+        const mid = add3(lerp3(base, top, 0.5), [curl * 0.012, 0.008, 0]);
+        tube(p, [base, mid, top], (t) => 0.016 - g * 0.0025 - t * 0.002, sc);
         base = top;
         parent = nm;
+        // each segment bends further down and outward: the S of a rearing snake
+        dir = [dir[0] * 1.1 + curl * 0.2, dir[1] - 0.45, dir[2] - 0.15];
+        const l = Math.hypot(dir[0], dir[1], dir[2]);
+        dir = [dir[0] / l, dir[1] / l, dir[2] / l];
       }
       const h = rb.pm(`s${n}_h`, parent, base);
-      const hc = add3(base, [dir[0] * 0.02, 0.012, dir[2] * 0.02]);
-      ell(h, hc, [0.016, 0.012, 0.024], sc, { rot: [0, a, 0] });
+      // the head rears back up at the end, mouth toward whoever looks
+      const hd: M3 = [dir[0] * 0.5, 0.6, dir[2] * 0.5 - 0.5];
+      const hc = add3(base, [hd[0] * 0.022, hd[1] * 0.022, hd[2] * 0.022]);
+      const ya = Math.atan2(hd[0], hd[2]);
+      ell(h, hc, [0.017, 0.012, 0.026], sc, { rot: [-0.5, ya, 0] });
       for (const sx of [1, -1]) {
-        const e = add3(hc, [Math.cos(a) * sx * 0.012, 0.006, -Math.sin(a) * sx * 0.012]);
+        const e = add3(hc, [Math.cos(ya) * sx * 0.012, 0.007, -Math.sin(ya) * sx * 0.012]);
         ell(h, e, [0.005, 0.005, 0.005], 0xe8c020, { fl: EMIT });
-        ell(h, add3(e, [0, 0, 0.001]), [0.002, 0.004, 0.002], 0x0a0808);
+        ell(h, add3(e, [Math.sin(ya) * 0.002, 0, Math.cos(ya) * 0.002]), [0.002, 0.004, 0.002], 0x0a0808);
       }
-      tube(h, [add3(hc, [Math.sin(a) * 0.02, -0.004, Math.cos(a) * 0.02]), add3(hc, [Math.sin(a) * 0.04, -0.006, Math.cos(a) * 0.04])], () => 0.002, 0xc8281e);
+      tube(h, [add3(hc, [Math.sin(ya) * 0.024, -0.004, Math.cos(ya) * 0.024]), add3(hc, [Math.sin(ya) * 0.042, -0.002, Math.cos(ya) * 0.042])], () => 0.002, 0xc8281e);
     }
     return rb.build({ snakes: HAIR_SNAKES });
   });

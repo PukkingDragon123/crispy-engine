@@ -115,7 +115,7 @@ const tone3 = (a: number, b: number, c: number, nz: Noise, sc: number) => (x: nu
 };
 
 // ====================================================================== rocks
-const GRANITE = { base: 0x9a7e74, pink: 0xc4927e, mica: 0x3e3638, quartz: 0xd6cec4, varnish: 0x3a2b25, varnish2: 0x4e3a30, fresh: 0xb08e80 };
+const GRANITE = { base: 0x8a8284, pink: 0xb48c84, mica: 0x2e2a2e, quartz: 0xd2ccc8, varnish: 0x262224, varnish2: 0x3a3234, fresh: 0xa89490 };
 const BOULDER = { base: 0xa69680, dark: 0x7e705c, hi: 0xc8b89e, algae: 0x5e6648, silt: 0xb4a284 };
 /** size classes of the rock models (base radius, m) */
 export const ROCK_SIZES = [1.2, 2.4, 4.4];
@@ -157,9 +157,9 @@ export function riverRock(shape: number, R: number, sy: number, kind: 0 | 1 | 2,
         }
         if (shape === 4) {
           // the ledge slab: flat-topped, stepped along its bedding joints
-          const st = Math.max(3, H * 0.28);
-          h = Math.min(h * 1.6, H) ;
-          h = Math.floor(h / st) * st + st * 0.85 * smooth01((h % st) / st);
+          const st = Math.max(3, H * 0.34);
+          h = Math.min(h * 1.5, H);
+          h = Math.floor(h / st) * st + st * smooth01(Math.min(1, ((h % st) / st) * 1.6));
         }
         if (shape === 2) {
           // the split boulder: a joint cleft through the middle, one half slumped
@@ -521,11 +521,11 @@ const SANDSTONE = { base: 0xd4b088, hi: 0xe6c8a0, shade: 0xb08c66, dark: 0x8a6a4
 /** construction-site layout (m, site space, +z toward the river) */
 export const WORKS = {
   /** the ramp's foot and head (x, y, z): carriers walk it */
-  rampFoot: [-9.5, 0, 6.5] as V3,
-  rampHead: [-9.5, 5.6, -1.6] as V3,
+  rampFoot: [-4.6, 0, 6.5] as V3,
+  rampHead: [-4.6, 5.4, -1.6] as V3,
   /** where the masons dress blocks, where the levers rock a block */
   masons: [[3.2, 0, 5.0], [5.6, 0, 4.2], [7.6, 0, 6.2]] as V3[],
-  lever: [-2.5, 0, 6.0] as V3,
+  lever: [-0.6, 0, 8.4] as V3,
   /** the scaffold's platform (a worker stands on it) */
   deck: [4.5, 3.1, -1.0] as V3,
   pylon: { x: 0, z: -4.2, hx: 9, hz: 2.6 },
@@ -640,7 +640,8 @@ export function towRopes(len = 22): NM {
     const pts: V3[] = [];
     for (let i = 0; i <= 22; i++) {
       const t = i / 22, z = 2.8 + t * len;
-      pts.push([sx + sx * t * 1.2, 0.85 - 0.25 * Math.sin(t * Math.PI * 7) * 0.1 - t * 0.05, z]);
+      // up from the tow bars to the haulers' hands, a slight sag between them
+      pts.push([sx + sx * t * 1.2, i === 0 ? 0.45 : 1.02 - 0.035 * Math.abs(Math.sin(t * Math.PI * 5.5)), z]);
     }
     b.cord(pts, 0.03, ROPE.a, ROPE.b);
   }

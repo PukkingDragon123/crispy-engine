@@ -88,7 +88,8 @@ const PLATE_S = 7, PLATE_U = 4.5;
 const vert = /* glsl */ `
 attribute vec4 aRiv;   // s, u, amp, bed depth
 attribute vec3 aFlow;  // flow x, z, standing-wave share
-attribute vec4 aRk;    // the nearest rock's flow frame: along, across (m), radius, speed into it
+attribute vec4 aRk;    // the nearest rock: centre x, z, radius, speed of the current into it
+attribute vec2 aRkT;   // its flow direction
 attribute float aUn;   // across the channel / half width (signed)
 uniform float uWaveT;
 uniform vec4 uSw1; // l1 c1 a1 l0
@@ -99,7 +100,8 @@ varying vec4 vRiv;
 varying vec3 vFlow;
 varying vec3 vN;
 varying float vCrest;
-varying vec4 vRk;
+flat varying vec4 vRk;
+flat varying vec2 vRkT;
 varying float vUn;
 ${BURN_GLSL}
 ${FLOW_GLSL}
@@ -137,6 +139,7 @@ void main(){
   vCrest = amp > 0.001 ? h / (amp * (uSw1.z + uSw2.x * aFlow.z) + 0.12) : 0.0;
   vCrest = max(vCrest, hd * 2.2);
   vRk = aRk;
+  vRkT = aRkT;
   vUn = aUn;
   p.y += (h + hd) * fade;
   vec4 w = modelMatrix * vec4(p, 1.0);
@@ -159,7 +162,8 @@ varying vec4 vRiv;
 varying vec3 vFlow;
 varying vec3 vN;
 varying float vCrest;
-varying vec4 vRk;
+flat varying vec4 vRk;
+flat varying vec2 vRkT;
 varying float vUn;
 ${BURN_GLSL}
 uniform vec4 uVort[${MAX_VORT}];
@@ -250,7 +254,7 @@ void main(){
   // seam lines: broken foam where the fast channel shears past the slack water by the banks
   float un = abs(vUn);
   float seam = abs(un - 0.66 - 0.05 * sin(vRiv.x * 0.045 + uTime * 0.25 + sign(vUn) * 2.0));
-  if (seam < 0.006 + 0.008 * sk && spd > 0.7 && vn(vec2(vRiv.x * 0.22 - uTime * spd * 0.35, vUn * 7.0)) > 0.42) foam = 1.0;
+  if (seam < 0.004 + 0.004 * sk && spd > 0.7 && vn(vec2(vRiv.x * 0.22 - uTime * spd * 0.35, vUn * 7.0)) > 0.55) foam = 1.0;
   // rapids: white water breaking on the standing waves, the troughs between them churned
   float stand = vFlow.z;
   if (stand > 0.05) {
@@ -260,7 +264,8 @@ void main(){
   // rocks in the stream: a collar of foam hugging the stone (fatter on its upstream face),
   // churned water streaming off in its wake, eddy lines peeling off both flanks
   if (vRk.z > 0.01) {
-    float Rr = vRk.z, ra = vRk.x, rb = vRk.y, rsp = vRk.w;
+    vec2 rq = px - vRk.xy;
+    float Rr = vRk.z, ra = dot(rq, vRkT), rb = dot(rq, vec2(-vRkT.y, vRkT.x)), rsp = vRk.w;
     float rr = length(vec2(ra, rb));
     float rd = rr - Rr;
     float rk = clamp(rsp / 3.0, 0.0, 1.4);
@@ -271,10 +276,10 @@ void main(){
       float lw = exp(-(rb / wd) * (rb / wd)) * smoothstep(Rr * 0.3, Rr * 1.1, ra) * exp(-(ra - Rr) / (4.5 * Rr));
       vec2 wq = vec2((ra - uTime * rsp * 0.9) * 0.5, rb * 1.7 / Rr);
       float wv = vn(wq) * 0.6 + vn(wq * 2.3 + 4.1) * 0.4;
-      if (wv > 0.9 - lw * 0.55 * rk) foam = 1.0;
-      else if (wv > 0.86 - lw * 0.55 * rk) ink = max(ink, 1.0 - foam);
+      if (wv > 0.9 - lw * 0.4 * min(rk, 1.0)) foam = 1.0;
+      else if (wv > 0.87 - lw * 0.4 * min(rk, 1.0)) ink = max(ink, 1.0 - foam);
       float el = abs(abs(rb) - wd * 0.95);
-      if (el < 0.05 + 0.06 * rk && ra < Rr * 9.0 * (0.4 + rk) && vn(vec2(ra * 0.6 - uTime * rsp * 0.6, rb * 0.5)) > 0.38) foam = 1.0;
+      if (el < 0.04 + 0.04 * rk && ra < Rr * 7.0 * (0.4 + min(rk, 1.0)) && vn(vec2(ra * 0.6 - uTime * rsp * 0.6, rb * 0.5)) > 0.48) foam = 1.0;
     }
   }
   // whirlpools: spiral arms of foam wound into the funnel; surge waves: foam on the crests
@@ -630,7 +635,7 @@ export class NileWater implements WaterSurface {
     const level = (ox: number, oz: number, wetC: Uint8Array, bedC: Float32Array, step: number) => {
       const Gs = G / step;
       const vid = new Int32Array((Gs + 1) * (Gs + 1)).fill(-1);
-      const pos: number[] = [], riv: number[] = [], flo: number[] = [], rka: number[] = [], una: number[] = [], idx: number[] = [];
+      const pos: number[] = [], riv: number[] = [], flo: number[] = [], rka: number[] = [], rkt: number[] = [], una: number[] = [], idx: number[] = [];
       const vtx = (i: number, j: number) => {
         const k = i + j * (Gs + 1);
         if (vid[k] >= 0) return vid[k];
@@ -649,10 +654,13 @@ export class NileWater implements WaterSurface {
         flo.push(ro ? ro.fx : p.fx, ro ? ro.fz : p.fz, p.stand);
         const rk = this.flow.nearestRock(x, z);
         if (rk) {
-          const dx = x - rk.x, dz = z - rk.z;
           const sub = Math.min(1, Math.max(0.3, (rk.top - L + 0.3) / 0.6 + 0.3));
-          rka.push(dx * rk.tx + dz * rk.tz, dx * -rk.tz + dz * rk.tx, rk.r, rk.sp * sub);
-        } else rka.push(0, 0, 0, 0);
+          rka.push(rk.x, rk.z, rk.r, rk.sp * sub);
+          rkt.push(rk.tx, rk.tz);
+        } else {
+          rka.push(0, 0, 0, 0);
+          rkt.push(1, 0);
+        }
         una.push(h ? h.u / Math.max(1, h.hw) : 0);
         return vid[k];
       };
@@ -669,6 +677,7 @@ export class NileWater implements WaterSurface {
       g.setAttribute('aRiv', new THREE.Float32BufferAttribute(riv, 4));
       g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flo, 3));
       g.setAttribute('aRk', new THREE.Float32BufferAttribute(rka, 4));
+      g.setAttribute('aRkT', new THREE.Float32BufferAttribute(rkt, 2));
       g.setAttribute('aUn', new THREE.Float32BufferAttribute(una, 1));
       g.setIndex(idx);
       g.boundingBox = new THREE.Box3(new THREE.Vector3(-TILE / 2, -1.5, -TILE / 2), new THREE.Vector3(TILE / 2, 1.5, TILE / 2));

@@ -943,10 +943,12 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
     if (bed > L + 0.25 || bed < L - 4) return false;
     if (!rocks.every((o) => Math.hypot(o.x - x, o.z - z) > o.scale * 0.8 + r * 0.8 + 0.6)) return false;
     if (!placers[zn.index].free(x, z, r * 0.5)) return false;
-    const v = variant >= 0 ? variant : Math.min(ROCK_SHAPES.length - 1, Math.floor(rng.range(0, ROCK_SHAPES.length)));
-    const sh = ROCK_SHAPES[v];
+    let v = variant >= 0 ? variant : Math.min(ROCK_SHAPES.length - 1, Math.floor(rng.range(0, ROCK_SHAPES.length)));
     const y = bed - 0.35;
-    const sy = clamp((L + emerge - y) / (sh.h * r), 0.7, 2.4);
+    // a low slab or whaleback stretched tall reads as a crate: deep water gets the domes and teeth
+    if ((v === 4 || v === 0) && (L + emerge - y) / (ROCK_SHAPES[v].h * r) > 1.3) v = rng.chance(0.5) ? 1 : 5;
+    const sh = ROCK_SHAPES[v];
+    const sy = clamp((L + emerge - y) / (sh.h * r), 0.7, 1.9);
     const top = y + sh.h * r * sy;
     const f = (L - y) / (top - y);
     const rw = f >= 1 ? r * 0.35 : r * rockProfile(f) * (1 + (sh.ex - 1) * 0.45);
