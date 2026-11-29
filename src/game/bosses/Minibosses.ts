@@ -411,16 +411,22 @@ export class Sunroller extends Boss {
   private ballHp = 1;
   private ballMax = 1;
   private stunned = 0;
+  /** how far in front of its centre the beetle's clypeus reaches (rig meta.reach): the ball rides just beyond */
+  private reach = 1.4;
   constructor(d: BossDeps, tier = 1) {
-    super(d, 'sunroller', { name: 'The Sunroller', title: 'Khepri\'s Wayward Son', hp: 2600 * tier, eyes: ['organic', 0x2a1408] });
-    this.hitSpheres = [{ node: 'body', r: 1.3, part: 'body', offset: [0, 0.3, 0] }, { node: 'head', r: 0.6, part: 'head', weak: 1.6 }];
+    super(d, 'sunroller', { name: 'The Sunroller', title: 'Khepri\'s Wayward Son', hp: 2600 * tier, eyes: ['glow', 0xffa040] });
+    // the rig is built at its true size (about 4 m, bigger than its ball): hit spheres and reach come from its meta
+    const meta = this.rig.geo.spec.meta;
+    const hit = meta?.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length ? hit : [{ node: 'body', r: 1.3, part: 'body', offset: [0, 0.3, 0] }, { node: 'head', r: 0.6, part: 'head', weak: 1.6 }];
+    this.reach = (meta?.reach as number) ?? this.reach;
     this.armor = 55;
     this.ballMax = this.ballHp = 500 * tier;
     const sm = modelEntry('sun_ball')?.() as any;
     if (sm?.model) {
-      const geo = buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: 'center' });
+      const geo = buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'center' });
       geo.computeBoundingSphere();
-      this.ballR = geo.boundingSphere!.radius * 0.9;
+      this.ballR = sm.radius ?? geo.boundingSphere!.radius * 0.9;
       const mesh = new THREE.Mesh(geo, makeVoxelMaterial());
       mesh.castShadow = true;
       this.ball.add(mesh);
@@ -434,7 +440,7 @@ export class Sunroller extends Boss {
 
   place(x: number, z: number, yaw = 0) {
     super.place(x, z, yaw);
-    this.ballPos.set(x + Math.sin(yaw) * 3, 0, z + Math.cos(yaw) * 3);
+    this.ballPos.set(x + Math.sin(yaw) * (this.reach + this.ballR), 0, z + Math.cos(yaw) * (this.reach + this.ballR));
   }
 
   hitTest(o: THREE.Vector3, d: THREE.Vector3, maxT: number): RayHit | null {
@@ -483,7 +489,7 @@ export class Sunroller extends Boss {
       this.ballMax = Math.round(this.ballMax * 1.2);
       this.ballHp = this.ballMax;
       this.ball.visible = true;
-      this.ballPos.set(this.pos.x + Math.sin(this.yaw) * 3, 0, this.pos.z + Math.cos(this.yaw) * 3);
+      this.ballPos.set(this.pos.x + Math.sin(this.yaw) * (this.reach + this.ballR), 0, this.pos.z + Math.cos(this.yaw) * (this.reach + this.ballR));
       this.ballVel.set(0, 0, 0);
       this.setExpr('angry');
       ctx.sfx('dung_roll_loop', this.pos, 1);
@@ -503,7 +509,7 @@ export class Sunroller extends Boss {
         const pp = this.playerPos();
         const dx = pp.x - this.ballPos.x, dz = pp.z - this.ballPos.z;
         const dl = Math.hypot(dx, dz) || 1;
-        const behind = { x: this.ballPos.x - (dx / dl) * (this.ballR + 1.4), z: this.ballPos.z - (dz / dl) * (this.ballR + 1.4) };
+        const behind = { x: this.ballPos.x - (dx / dl) * (this.ballR + this.reach - 0.1), z: this.ballPos.z - (dz / dl) * (this.ballR + this.reach - 0.1) };
         this.moveTarget = new THREE.Vector3(behind.x, 0, behind.z);
         this.moveSpeed = 9 + this.phase * 2.5;
         if (rnd.chance(0.12 + this.phase * 0.05)) {
@@ -532,7 +538,13 @@ export class Sunroller extends Boss {
     const pp = this.player.pos;
     const bdx = this.ballPos.x - this.pos.x, bdz = this.ballPos.z - this.pos.z;
     const bd = Math.hypot(bdx, bdz) || 1;
-    if (bd < this.ballR + 2.2 && this.stunned <= 0) {
+    // the ball never sinks into the beetle (a charge can end on top of it): shove it clear
+    const minGap = this.reach + this.ballR * 0.88;
+    if (bd < minGap) {
+      this.ballPos.x = this.pos.x + (bdx / bd) * minGap;
+      this.ballPos.z = this.pos.z + (bdz / bd) * minGap;
+    }
+    if (bd < this.ballR + this.reach + 0.8 && this.stunned <= 0) {
       const tx = pp.x - this.ballPos.x, tz = pp.z - this.ballPos.z;
       const tl = Math.hypot(tx, tz) || 1;
       const acc = 9 + this.phase * 3;
@@ -579,9 +591,14 @@ export class Sunroller extends Boss {
     const w = this.anim.walk;
     const st = clamp(sp / 4, 0.2, 1.2);
     for (let i = 1; i <= 3; i++) {
+      // a tripod gait: the femur swings at the coxa, the tibia lifts on the way forward and plants
       const l = n['leg_l' + i], r = n['leg_r' + i];
-      if (l) l.rotation.set(Math.sin(w + i * 2.1) * 0.4 * st, 0, 0);
-      if (r) r.rotation.set(Math.sin(w + i * 2.1 + Math.PI) * 0.4 * st, 0, 0);
+      const pl = w + i * 2.1, pr = pl + Math.PI;
+      if (l) l.rotation.set(Math.sin(pl) * 0.32 * st, Math.sin(pl) * 0.12 * st, Math.max(0, Math.cos(pl)) * 0.16 * st);
+      if (r) r.rotation.set(Math.sin(pr) * 0.32 * st, -Math.sin(pr) * 0.12 * st, -Math.max(0, Math.cos(pr)) * 0.16 * st);
+      const tl = n['tib_l' + i], tr = n['tib_r' + i];
+      if (tl) tl.rotation.set(0, 0, -Math.max(0, Math.cos(pl)) * 0.22 * st);
+      if (tr) tr.rotation.set(0, 0, Math.max(0, Math.cos(pr)) * 0.22 * st);
     }
     const dizzy = this.stunned > 0;
     if (n['head']) n['head'].rotation.set(dizzy ? Math.sin(this.t * 7) * 0.2 : 0, dizzy ? Math.sin(this.t * 5) * 0.4 : Math.sin(this.t) * 0.1, 0);

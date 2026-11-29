@@ -15,12 +15,13 @@
 //   Eight Days a Week          (drums)  eight beats, a marked ring at you on every other one
 //   With a Little Help from My Friends   a member down too long gets helped back up
 // Magical Mystery Tour: all four down, they rise, spiral, flash and assemble into
-// THE SCARAB COLOSSUS (gold, lapis and bronze), which fights with:
+// THE SCARAB COLOSSUS (Khepri's war colossus in lapis, gold and bronze, the sun disc held aloft
+// between its forelegs), which fights with:
 //   Maxwell's Silver Hammer    the silver fist on a following ring, bang, bang
 //   Hammer to Fall             (Queen) both fists down a marked wedge, a shock line
 //   Dig a Pony                 it digs in, a ripple hunts you, it erupts under the mark
 //   A Day in the Life          the chest disc winds up, then a two-armed spiral
-//   For Those About to Rock    (AC/DC) the shoulder guns salute: marked mortar rings
+//   For Those About to Rock    (AC/DC) the drum chest fires a salute: marked mortar rings
 //   Kashmir                    (Led Zeppelin) a march, every stomp a ring
 //   Welcome to the Machine     (Pink Floyd) at a quarter life: elytra open, it overclocks
 // Death (All You Need Is Love): it kneels, sheds plates and melts away; the four fly
@@ -33,6 +34,7 @@ import { resolveHit } from '../../combat/Damage';
 import { buildRigGeo, cachedRigGeo, RigInstance, RigSpec } from '../../../engine/voxel/Rig';
 import { modelEntry } from '../../models/lookup';
 import { RigEyes } from '../../fx/FaceFx';
+import type { HitSphere } from '../Boss';
 import { song, stinger, socketAt } from './MusicFx';
 import { clamp, damp, dampAngle, rnd } from '../../../engine/math/rand';
 
@@ -76,6 +78,14 @@ export class Beetles extends Boss {
   private haste = 1;
   private mechAnim = { lift: 0, slamL: 0, slamR: 0, dig: 0, disc: 0, kneel: 0, elytra: 0, cannon: 0, grow: 1, step: 0 };
   private hammerUp = 0;
+  // the band rig's measures (models/enemies/music/beetles.ts meta): hip height, the drop onto the
+  // drummer's stool, the hip height lying on the back, and the member hit spheres [height, radius]
+  private hipY = 16 / 30;
+  private sitDrop = 0.12;
+  private lieY = 0.48;
+  private bandH = 1.6;
+  private hitBody: [number, number] = [0.8, 0.62];
+  private hitHead: [number, number] = [1.32, 0.36];
 
   constructor(d: BossDeps, tier = 1) {
     super(d, 'beetles_band', { name: 'The Beetles', title: "Khepri's Fab Four", hp: 3000 * tier, scale: 1, eyes: ['organic', 0x1a1408] });
@@ -88,7 +98,14 @@ export class Beetles extends Boss {
     this.gold = 150 * tier;
     this.statusRes = { stun: 0.5 };
     this.radius = 6;
-    this.height = 1.6;
+    const bm = this.band.geo.spec.meta ?? {};
+    this.hipY = (bm.hipY as number) ?? this.hipY;
+    this.sitDrop = (bm.sitDrop as number) ?? this.sitDrop;
+    this.lieY = (bm.lieY as number) ?? this.lieY;
+    this.bandH = (bm.height as number) ?? this.bandH;
+    this.hitBody = (bm.hit?.body as [number, number]) ?? this.hitBody;
+    this.hitHead = (bm.hit?.head as [number, number]) ?? this.hitHead;
+    this.height = this.bandH;
     // the colossus they become (built now, so the transformation never hitches)
     const cached = cachedRigGeo('boss:beetles_colossus');
     const spec = (cached?.spec ?? modelEntry('beetles_colossus')?.()) as RigSpec;
@@ -115,7 +132,7 @@ export class Beetles extends Boss {
   private slot(i: number, out: THREE.Vector3) {
     if (i === 3) return out.set(this.pos.x, 0, this.pos.z);
     const a = this.spin + (i / 3) * Math.PI * 2;
-    return out.set(this.pos.x + Math.cos(a) * 5.2, 0, this.pos.z + Math.sin(a) * 5.2);
+    return out.set(this.pos.x + Math.cos(a) * 6.4, 0, this.pos.z + Math.sin(a) * 6.4);
   }
   private up() {
     return this.m.filter((m) => m.down <= 0 && m.visible);
@@ -125,7 +142,7 @@ export class Beetles extends Boss {
     const next = (this.beatN + 1 + k) * BEAT;
     await this.waitRaw(Math.max(0.01, next - this.beatT));
   }
-  private memberAt(m: Member, out: THREE.Vector3, h = 0.9) {
+  private memberAt(m: Member, out: THREE.Vector3, h = 1.4) {
     return out.set(m.pos.x, this.ground(m.pos.x, m.pos.z) + m.air + h, m.pos.z);
   }
 
@@ -141,7 +158,7 @@ export class Beetles extends Boss {
     const ux = dx / dl, uz = dz / dl, sx = uz, sz = -ux;
     for (const m of this.m) m.script = true;
     // the four land in a row across the hunter's view
-    const row = (i: number) => new THREE.Vector3(bx + sx * (i - 1.5) * 2.2, 0, bz + sz * (i - 1.5) * 2.2);
+    const row = (i: number) => new THREE.Vector3(bx + sx * (i - 1.5) * 3.0, 0, bz + sz * (i - 1.5) * 3.0);
     const start = (i: number) => new THREE.Vector3(bx + ux * 40 + sx * (i - 1.5) * 6, 0, bz + uz * 40 + sz * (i - 1.5) * 6);
     // 1) out of the sun: four buzzing specks glide in
     const wide = new THREE.Vector3(pp.x - ux * 5 + sx * 2.5, 0, pp.z - uz * 5 + sz * 2.5);
@@ -169,9 +186,9 @@ export class Beetles extends Boss {
     }
     ctx.sfx('board_land', this.pos, 0.8, 1.2);
     // 2) the walk: single file across the sand
-    const side = new THREE.Vector3(bx - sx * 9 + ux * 3, 0, bz - sz * 9 + uz * 3);
-    side.y = this.ground(side.x, side.z) + 0.9;
-    cam.setCine({ pos: side, look: new THREE.Vector3(bx, g + 1.1, bz), fov: 40 });
+    const side = new THREE.Vector3(bx - sx * 12 + ux * 3, 0, bz - sz * 12 + uz * 3);
+    side.y = this.ground(side.x, side.z) + 1.4;
+    cam.setCine({ pos: side, look: new THREE.Vector3(bx, g + 1.6, bz), fov: 40 });
     const walkT = 2.4;
     const from = this.m.map((m) => m.pos.clone());
     for (let t = 0; t < walkT; t += 0.05) {
@@ -190,8 +207,8 @@ export class Beetles extends Boss {
     ctx.fx.sandBurst({ x: bx, y: g, z: bz }, 1.2);
     const dr = this.m[3];
     this.root.updateMatrixWorld(true);
-    const head = this.memberAt(dr, new THREE.Vector3(), 1.2);
-    cam.setCine({ pos: new THREE.Vector3(head.x - ux * 3.6 + sx * 1.4, head.y + 0.3, head.z - uz * 3.6 + sz * 1.4), look: head, fov: 42 });
+    const head = this.memberAt(dr, new THREE.Vector3(), this.bandH - this.sitDrop - 0.35);
+    cam.setCine({ pos: new THREE.Vector3(head.x - ux * 5.4 + sx * 2, head.y + 0.4, head.z - uz * 5.4 + sz * 2), look: head, fov: 42 });
     this.taunt('One, two, three, four!', '#ffe08a');
     for (let k = 0; k < 4; k++) {
       await this.onBeat();
@@ -306,7 +323,7 @@ export class Beetles extends Boss {
   // ------------------------------------------------------------------ the band's songs
   /** a member's song: the title over him, the HUD and barks hear it */
   private memberSong(m: Member, title: string) {
-    const pos = this.memberAt(m, new THREE.Vector3(), 2.1);
+    const pos = this.memberAt(m, new THREE.Vector3(), this.bandH + 0.45);
     this.d.enemies.callout(title, pos, 'boss');
     this.ctx.events.emit('enemySkill', { title, enemy: this, pos, tier: 'boss' });
     this.ctx.toast(title.toUpperCase(), '#ffd070', `The Beatles, ${NAMES[m.i].toLowerCase()}`);
@@ -351,7 +368,7 @@ export class Beetles extends Boss {
       m.walk += 1.4;
       ctx.fx.sandSpray({ x: m.pos.x, y: this.ground(m.pos.x, m.pos.z), z: m.pos.z }, { x: -dx / dl, y: 0.6, z: -dz / dl }, 1.6);
       const pl = this.player.pos;
-      if (!hit && Math.hypot(pl.x - m.pos.x, pl.z - m.pos.z) < 1.7 && pl.y < this.ground(pl.x, pl.z) + 2) {
+      if (!hit && Math.hypot(pl.x - m.pos.x, pl.z - m.pos.z) < 2.0 && pl.y < this.ground(pl.x, pl.z) + 2.4) {
         hit = true;
         this.player.takeHit({ base: 20 * this.dmgK, kind: 'phys', source: 'contact', knock: 11 }, m.pos.clone());
       }
@@ -402,8 +419,8 @@ export class Beetles extends Boss {
     let bt = maxT;
     for (const m of this.m) {
       if (!m.visible) continue;
-      for (const [h, r, tag] of [[0.8, 0.62, ''], [1.32, 0.36, 'h']] as [number, number, string][]) {
-        const c = this.memberAt(m, _v, m.down > 0 ? 0.3 : h);
+      for (const [h, r, tag] of [[this.hitBody[0], this.hitBody[1], ''], [this.hitHead[0], this.hitHead[1], 'h']] as [number, number, string][]) {
+        const c = this.memberAt(m, _v, m.down > 0 ? this.lieY : h);
         const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
         const b = ox * d.x + oy * d.y + oz * d.z;
         const disc = b * b - (ox * ox + oy * oy + oz * oz - r * r);
@@ -439,7 +456,7 @@ export class Beetles extends Boss {
       }
     }
     if (!m) return 0;
-    const pp = point ?? this.memberAt(m, new THREE.Vector3(), 0.9);
+    const pp = point ?? this.memberAt(m, new THREE.Vector3());
     if (m.down > 0) {
       this.ctx.fx.hit(pp, { x: 0, y: 1, z: 0 }, 'chitin', 0.5);
       return 0;
@@ -485,7 +502,7 @@ export class Beetles extends Boss {
         this.hp = Math.min(this.maxHp, this.hp + back);
         song(this, 'With a Little Help from My Friends', 'The Beatles', '#ffd070');
         this.ctx.sfx('heal', m.pos, 0.8, 1.2);
-        this.ctx.particles.emit({ pos: this.memberAt(m, _v, 0.8), count: 14, spread: 1.6, up: 2, life: [0.6, 1.1], size: [0.14, 0.04], sprite: 'star4', color: GOLDC, additive: true, drag: 1.2 });
+        this.ctx.particles.emit({ pos: this.memberAt(m, _v), count: 14, spread: 1.6, up: 2, life: [0.6, 1.1], size: [0.14, 0.04], sprite: 'star4', color: GOLDC, additive: true, drag: 1.2 });
       }
     }
   }
@@ -528,7 +545,7 @@ export class Beetles extends Boss {
         m.pos.set(from[m.i].x * (1 - e) + (bx + Math.cos(a) * R) * e, 0, from[m.i].z * (1 - e) + (bz + Math.sin(a) * R) * e);
         m.air = e * 6.5;
         m.yaw = a + Math.PI / 2;
-        if (rnd.chance(0.5)) ctx.particles.emit({ pos: this.memberAt(m, _v, 0.6), count: 1, spread: 0.3, life: [0.5, 0.9], size: [0.12, 0.03], sprite: 'star4', color: GOLDC, additive: true });
+        if (rnd.chance(0.5)) ctx.particles.emit({ pos: this.memberAt(m, _v, 1.1), count: 1, spread: 0.3, life: [0.5, 0.9], size: [0.12, 0.03], sprite: 'star4', color: GOLDC, additive: true });
       }
       look.y = g + 3 + e * 5;
       await this.waitRaw(0.05);
@@ -543,9 +560,10 @@ export class Beetles extends Boss {
     this.rig = this.mech;
     this.eyes = new RigEyes(this.mech, 'glow', 0xffc040);
     this.mechAnim.grow = 0.25;
-    this.height = 8.8;
-    this.radius = 3.4;
-    this.hitSpheres = [
+    const mm = this.mech.geo.spec.meta ?? {};
+    this.height = (mm.height as number) ?? 10;
+    this.radius = (mm.radius as number) ?? 2.3;
+    this.hitSpheres = (mm.hit as HitSphere[] | undefined) ?? [
       { node: 'torso', offset: [0, 1.2, 0.2], r: 2.0, part: 'torso' },
       { node: 'disc', offset: [0, 0.05, 0.12], r: 0.85, part: 'disc', weak: 2.2 },
       { node: 'head', offset: [0, 0.4, 0.3], r: 1.1, part: 'head', weak: 1.8 },
@@ -688,7 +706,8 @@ export class Beetles extends Boss {
       a0 += dirn * 0.23;
       for (let k = 0; k < arms; k++) {
         const a = a0 + (k / arms) * Math.PI * 2;
-        this.d.enemies.proj.spawn({ kind: 'curse', x: from.x, y: Math.max(from.y - 3.5, this.ground() + 1.1), z: from.z, vx: Math.sin(a) * 9, vy: 0, vz: Math.cos(a) * 9, dmg: 9 * this.dmgK, sourceId: this.id, life: 3.2 });
+        // the sun disc is held high overhead: its spiral leaves at the hunter's height under it
+        this.d.enemies.proj.spawn({ kind: 'curse', x: from.x, y: this.ground() + 1.2, z: from.z, vx: Math.sin(a) * 9, vy: 0, vz: Math.cos(a) * 9, dmg: 9 * this.dmgK, sourceId: this.id, life: 3.2 });
       }
       await this.waitRaw(0.12);
     }
@@ -837,7 +856,7 @@ export class Beetles extends Boss {
         m.air += (2 + m.i * 0.6) / 30 * (1 + t * 3);
         m.pos.x -= ux * 0.12;
         m.pos.z -= uz * 0.12;
-        if (rnd.chance(0.4)) ctx.particles.emit({ pos: this.memberAt(m, _v, 0.6), count: 1, spread: 0.2, life: [0.5, 0.9], size: [0.14, 0.03], sprite: 'star4', color: GOLDC, additive: true });
+        if (rnd.chance(0.4)) ctx.particles.emit({ pos: this.memberAt(m, _v, 1.1), count: 1, spread: 0.2, life: [0.5, 0.9], size: [0.14, 0.03], sprite: 'star4', color: GOLDC, additive: true });
       }
       bfx.y = Math.max(0, (t - 0.8) / 0.8);
       await w(1 / 30);
@@ -880,7 +899,7 @@ export class Beetles extends Boss {
         m.yaw = dampAngle(m.yaw, Math.atan2(pp.x - m.pos.x, pp.z - m.pos.z), 5, dt);
         // contact: a member you ride into hurts you (or you bowl it over at speed)
         m.contact -= dt;
-        if (this.alive && !this.invulnerable && m.contact <= 0 && Math.hypot(pp.x - m.pos.x, pp.z - m.pos.z) < 0.85 && Math.abs(pp.y - this.ground(m.pos.x, m.pos.z)) < 1.6) {
+        if (this.alive && !this.invulnerable && m.contact <= 0 && Math.hypot(pp.x - m.pos.x, pp.z - m.pos.z) < 1.15 && Math.abs(pp.y - this.ground(m.pos.x, m.pos.z)) < 2.4) {
           m.contact = 1;
           if (this.player.speed > 14) this.takeDamage({ base: this.player.speed * 1.2, kind: 'phys', source: 'board', knock: 0, tags: [`m${m.i}`] });
           else this.player.takeHit({ base: 10 * this.dmgK, kind: 'phys', source: 'contact', knock: 9 }, m.pos.clone());
@@ -926,8 +945,15 @@ export class Beetles extends Boss {
       const moving = m.script && !m.fly;
       const walkAmp = moving ? 1 : clamp(m.spd / 2.5, 0, 1);
       // the body: placed on the sand (rig space is world-aligned here: yaw 0)
-      const lieY = down ? 0.28 : 0;
-      body.position.set(m.pos.x - this.pos.x, g - gy + m.air + 16 / 30 + (down ? lieY - 16 / 30 + 0.2 : bob * 0.05 * (sit ? 0.4 : 1) - (sit ? 0.12 : 0)), m.pos.z - this.pos.z);
+      body.position.set(m.pos.x - this.pos.x, g - gy + m.air + (down ? this.lieY : this.hipY + bob * 0.08 * (sit ? 0.4 : 1) - (sit ? this.sitDrop : 0)), m.pos.z - this.pos.z);
+      if (m.i === 3) {
+        // the kit stands on the sand under the drummer, whatever happens to him
+        const kit = n['b3_kit'];
+        if (kit) {
+          kit.position.set(m.pos.x - this.pos.x, g - gy, m.pos.z - this.pos.z);
+          kit.rotation.set(0, m.yaw, 0);
+        }
+      }
       body.rotation.set(down ? -Math.PI / 2 - 0.25 : m.bow * 0.75 - hitK * 0.3 + (m.fly ? 0.35 : 0), m.yaw, down ? Math.sin(t * 9 + m.i) * 0.12 : Math.sin(t * 1.3 + m.i) * 0.03);
       const torso = n[P + 'torso'], head = n[P + 'head'];
       if (torso) torso.rotation.set(m.bow * 0.3 + bob * 0.04, Math.sin(ph * Math.PI * 2) * 0.06, 0);
@@ -970,11 +996,11 @@ export class Beetles extends Boss {
       } else if (m.i === 0 || m.i === 2) {
         // right-handed: the left hand frets up the neck, the right strums the body
         arm('l', -0.85 + Math.sin(t * 2.2) * 0.08, 0.55, -0.9);
-        arm('r', -0.5 + strum * 0.22, -0.1, -0.6 + strum * 0.35);
+        arm('r', -0.5 + strum * 0.22, 0.3, -0.6 + strum * 0.35);
       } else if (m.i === 1) {
         // the bass is played left-handed
         arm('r', -0.85 + Math.sin(t * 2.2) * 0.08, -0.55, -0.9);
-        arm('l', -0.5 + strum * 0.22, 0.1, -0.6 + strum * 0.35);
+        arm('l', -0.5 + strum * 0.22, -0.3, -0.6 + strum * 0.35);
       } else {
         // the drummer: alternating sticks on the beat, a crash on the bar
         const hitL = Math.max(0, Math.sin(ph * Math.PI * 2)), hitR = Math.max(0, -Math.sin(ph * Math.PI * 2));
@@ -1034,6 +1060,13 @@ export class Beetles extends Boss {
       n.head.rotation.set(kneel * 0.5 + Math.sin(t * 1.3) * 0.04 + hitK * 0.2, clamp(ly, -0.6, 0.6), Math.sin(t * 0.9) * 0.04);
     }
     if (n.disc) n.disc.rotation.z += dt * (0.6 + A.disc * 12);
+    // the forelegs that hold the sun aloft: they breathe with it and heave it up as it winds
+    for (const s of ['l', 'r']) {
+      const sg = s === 'l' ? 1 : -1;
+      const sa = n['sunarm_' + s], sf = n['sunfore_' + s];
+      if (sa) sa.rotation.set(-A.disc * 0.12 + Math.sin(t * 1.4) * 0.03 + kneel * 0.3, 0, sg * (Math.sin(t * 1.1 + sg) * 0.02 - A.disc * 0.04));
+      if (sf) sf.rotation.set(A.disc * 0.1 - Math.sin(t * 1.4) * 0.025, 0, 0);
+    }
   }
 
   dispose() {

@@ -262,7 +262,6 @@ export function realScarabRig(o: BeetleOpts = {}): RigSpec {
 export { SCARAB_VS, Sc, cut };
 
 // ============================================================ variants on the realistic beetle
-import { VoxelModel } from '../../../../engine/voxel/VoxelModel';
 
 /** Tick-Tock Scarab: a blue-black dung beetle with a cast-iron bomb lashed to its back (wind-up key, lit fuse) */
 export function realBombScarabRig(o: BeetleOpts = {}): RigSpec {
@@ -367,105 +366,4 @@ export function realGoldenScarabRig(o: BeetleOpts = {}): RigSpec {
       : undefined,
     meta: { height: 0.6 },
   });
-}
-
-const BOSS_VS = 1 / 36;
-/** the Sunroller: a battle-scarred giant dung beetle (boss) */
-export function realSunrollerRig(): RigSpec {
-  return realBeetleRig({
-    name: 'sunroller',
-    vs: BOSS_VS,
-    len: 2.7,
-    shell: chitin(0x1c1612, 0x6a4a2a, BOSS_VS, 41, { punct: 0.05, cell: 0.25 }),
-    under: 0x18120e,
-    leg: 0x1e1814,
-    claw: 0x4a2c18,
-    horn: 1.3,
-    pronHorns: true,
-    scars: true,
-    sunDisk: 0.5,
-    boss: true,
-    dungCrust: true,
-    wide: 1.05,
-    extra: (rb, u, bodyY) => {
-      // a battered cowboy hat speared on its horn (old design quirk)
-      const hc: M3 = [0, bodyY + u(0.2), u(0.42)];
-      const head = rb.pm('hat', 'head', hc); // its own part: it bounces
-      const felt = (x: number, y: number, z: number) => mulRGB(0x6a4a30, 0.9 + hash3(x, y, z) * 0.12);
-      for (let k = 0; k < 3; k++) ell(head, [hc[0], hc[1] + k * VS_SUN, hc[2]], [u(0.13), VS_SUN, u(0.11)], felt);
-      ell(head, [hc[0], hc[1] + u(0.045), hc[2]], [u(0.065), u(0.04), u(0.055)], felt);
-      lumpy(head.m, 3, 1, 8, 0.4); // crumpled felt
-      paint(head, (_x, y) => Math.abs(y - (hc[1] + u(0.02))) < VS_SUN * 0.8, 0x3a2416);
-      cut(head, (x, y, z) => Math.hypot(x - u(0.08), z - hc[2]) < u(0.03) && Math.abs(y - hc[1]) < VS_SUN * 3); // a bullet hole
-    },
-    meta: { height: 2.0 },
-  });
-}
-const VS_SUN = BOSS_VS;
-
-/** the burning sun-ball: an irregular packed-dung mass with straw, pebbles, a bone and glowing ember fissures */
-function sunBallParts(): RBm {
-  const VS = 1 / 28;
-  const R = 1.55;
-  const rb = new RBm('sun_ball', VS);
-  const dc = dung(0x5a3e22, VS, 9);
-  const fiss = (x: number, y: number, z: number) => {
-    const n = noise.n3(x * VS * 2.2, y * VS * 2.2, z * VS * 2.2);
-    if (Math.abs(n) < 0.04) return mix(0xff8a2a, 0xffc860, hash3(x, y, z));
-    if (Math.abs(n) < 0.075) return 0x2a140a;
-    return dc(x, y, z);
-  };
-  const C: M3 = [0, R, 0];
-  const core = rb.pm('core', undefined, C);
-  // not a sphere: several overlapping packed clods of different sizes
-  const clods: [number, number, number, number][] = [[0, 0, 0, 1.25], [0.45, 0.25, 0.2, 0.95], [-0.4, -0.15, 0.35, 0.9], [0.1, 0.45, -0.4, 0.85], [-0.25, 0.35, -0.2, 0.8], [0.3, -0.4, -0.25, 0.85]];
-  for (const [x, y, z, r] of clods) ell(core, [C[0] + x, C[1] + y, C[2] + z], [r, r * 0.92, r * 1.04], fiss, { keep: (lx, ly, lz) => lx * lx + ly * ly + lz * lz > 0.7 });
-  lumpy(core.m, 6, 2, 3, 0.28);
-  lumpy(core.m, 3, 1, 9, 0.4);
-  // protruding lumps that wobble as it rolls (their own parts)
-  const lumps: M3[] = [[0.95, 0.5, 0.6], [-1.05, 0.3, -0.4], [0.2, 1.3, 0.5], [-0.3, -0.2, 1.2], [0.6, -0.6, -1.0]];
-  lumps.forEach((o, i) => {
-    const p: M3 = [C[0] + o[0], C[1] + o[1], C[2] + o[2]];
-    const l = rb.pm(`lump_${i + 1}`, 'core', p);
-    ell(l, p, [0.32, 0.26, 0.3], fiss);
-    lumpy(l.m, 3, 2, 20 + i, 0.3);
-  });
-  // a bleached cattle bone and straw tufts stuck in the dung (parts)
-  const bp: M3 = [C[0] + 0.9, C[1] + 0.95, C[2] - 0.2];
-  const bone = rb.pm('bone', 'core', bp);
-  tube(bone, [[bp[0] - 0.2, bp[1] - 0.2, bp[2]], bp, [bp[0] + 0.35, bp[1] + 0.32, bp[2] + 0.05]], () => 0.07, 0xe8dcc0);
-  for (const e of [[bp[0] + 0.38, bp[1] + 0.36, bp[2] + 0.07], [bp[0] + 0.32, bp[1] + 0.4, bp[2] + 0.02]] as M3[]) ell(bone, e, [0.09, 0.07, 0.08], 0xf0e6cc);
-  lumpy(bone.m, 2, 1, 4, 0.5);
-  for (let k = 0; k < 4; k++) {
-    const a = hash3(k, 4, 1) * Math.PI * 2, e = (hash3(k, 5, 1) - 0.5) * 2.2;
-    const n: M3 = [Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)];
-    const sp: M3 = [C[0] + n[0] * R * 1.02, C[1] + n[1] * R * 1.02, C[2] + n[2] * R * 1.02];
-    const st = rb.pm(`straw_${k + 1}`, 'core', sp);
-    for (let f = 0; f < 6; f++) st.line(sp, [sp[0] + n[0] * 0.35 + (hash3(k, f, 2) - 0.5) * 0.3, sp[1] + n[1] * 0.35 + (hash3(k, f, 3) - 0.5) * 0.3, sp[2] + n[2] * 0.35 + (hash3(k, f, 4) - 0.5) * 0.3], f & 1 ? 0xd8c080 : 0xb8a060);
-  }
-  // pebbles
-  tubercles(core, 18, 0.05, 0x8a8478, () => true, 11);
-  // embers glow a little
-  for (const p of rb.parts) {
-    const glow: [number, number, number, number][] = [];
-    p.model.forEach((x, y, z, c) => {
-      if ((c >> 16) > 0xe0 && ((c >> 8) & 255) > 0x70) glow.push([x, y, z, c]);
-    });
-    for (const [x, y, z, c] of glow) p.model.set(x, y, z, c, VF.EMISSIVE);
-  }
-  return rb;
-}
-
-/** rigged sun-ball (core + wobbling lumps, bone and straw parts) */
-export function realSunBallRig(): RigSpec {
-  const rb = sunBallParts();
-  return rb.build({ height: 3.1, radius: 1.6, kind: 'ball' });
-}
-
-/** static sun-ball (all parts merged) for code that wants a single model */
-export function realSunBallModel(): { model: VoxelModel; voxelSize: number; radius: number } {
-  const rb = sunBallParts();
-  const m = new VoxelModel('sun_ball');
-  for (const p of rb.parts) p.model.forEach((x, y, z, c, f) => m.set(x, y, z, c, f));
-  return { model: m, voxelSize: rb.voxelSize, radius: 1.55 };
 }
