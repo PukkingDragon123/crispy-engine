@@ -1,6 +1,6 @@
-// BOSS-HD pass: high-resolution rebuilds of the three weakest live bosses, sculpted in metres on a
+// BOSS-HD pass: high-resolution rebuilds of two of the weakest live bosses, sculpted in metres on a
 // 1/54 m grid (2.5-2.7x finer than the old 1/20-1/22 figures) with tapered anatomy, cloth folds,
-// structured material texture (leather, felt, linen wraps, fur, metals) under the renderer's
+// structured material texture (leather, felt, linen wraps, metals) under the renderer's
 // pixel-art detail layer, and the wear pass (models/wear.ts) on every part.
 //  - The Dust Marshal (Marshal Wade Calloway, tiers 1-3): a human lawman, so a fully black,
 //    featureless shadow figure (as shadowHuman.ts) whose western silhouette tells who he is: a wide
@@ -12,15 +12,12 @@
 //  - Pharaoh Nekh-Amun: a gaunt mummy king in layered linen wraps, a dried face with shrivelled
 //    eyes burning cold blue, a striped nemes with a rearing uraeus, a braided false beard, a beaded
 //    usekh collar, a heart scarab, a pleated shendyt, gold armlets, the crook and his own coffin lid.
-//  - Sethos forms 1-2: the Set animal (long down-curved snout, tall flat-topped ears, fur), modelled
-//    glowing eyes; form 1 the outlaw god (hat with ear holes, coat, vest, red neckerchief, irons, a
-//    wanted poster in the belt), form 2 the warlord (black fur, gold lamellar cuirass, spiked
-//    pauldrons, vambraces, armoured kilt, gold revolvers).
+//  (Sethos, all three forms, moved to enemies/sethos.ts: one SDF sculpt per the art rules in CONTRACT.md.)
 // Every rig part name, the joints the boss scripts read (pelvis, torso, head, hands, guns, weapon,
 // shield), the sockets and the meta sizes match the old figures, so the fights are unchanged.
 import type { RigSpec } from '../../../engine/voxel/Rig';
 import { RBm, Sc, type M3, VF, mix, mulRGB, hash3, noise, wrapsM, hornM } from './real/sculpt';
-import { ell, cap, tube, paint, cut, fur, leather as hide } from './real/rk';
+import { ell, cap, tube, paint, cut, leather as hide } from './real/rk';
 import { weather, WEAR_ENEMY } from '../wear';
 import { goldM, silverM, steelM, n3, fbm, pick, hollow } from '../hdkit';
 import { leather, ropeMat, rustedIron, brass, linen } from '../materials';
@@ -89,13 +86,6 @@ const FIG = (k: number): BJ => ({
   sh: [0.364, 1.932, -0.01], el: [0.372, 1.5, -0.03], wr: [0.392, 1.075, -0.005], hand: [0.409, 0.977, 0],
   hip: [0.182, 1.091, 0], kn: [0.172, 0.6, 0.02], an: [0.168, 0.145, -0.02],
 });
-/** Sethos's layout (old 1/20 joints, centred) */
-const SETJ: BJ = {
-  k: 1.45,
-  pelvis: [0, 1.05, 0], waist: [0, 1.2, -0.025], neck: [0, 1.9, -0.1],
-  sh: [0.375, 1.6, -0.01], el: [0.38, 1.25, -0.02], wr: [0.395, 0.9, 0.0], hand: [0.4, 0.825, 0.025],
-  hip: [0.175, 1.0, 0], kn: [0.17, 0.56, 0.02], an: [0.165, 0.13, -0.02],
-};
 const waistY = (J: BJ) => J.hip[1] + 0.13 * J.k;
 const chestY = (J: BJ) => J.sh[1] - 0.14 * J.k;
 
@@ -814,195 +804,4 @@ function buildPharaoh(): RigSpec {
   return spec;
 }
 
-// ====================================================================== SETHOS (forms 1-2)
-function setHead(rb: RBm, hd: Sc, jaw: Sc, N: M3, furC: C, dark: number, gold: C, form: number) {
-  // long narrow skull, heavy brow, a long snout curving down at the tip, tall flat-topped ears
-  const P = (x: number, y: number, z: number): M3 => [N[0] + x, N[1] + y - 0.1, N[2] + z];
-  ell(hd, P(0, 0.44, -0.05), [0.17, 0.18, 0.22], furC); // cranium
-  ell(hd, P(0, 0.34, 0.08), [0.14, 0.14, 0.14], furC); // face mass
-  ell(hd, P(0, 0.2, -0.06), [0.12, 0.16, 0.14], furC); // throat / back of the jaw
-  for (const sx of [1, -1]) {
-    ell(hd, P(sx * 0.1, 0.33, 0.1), [0.06, 0.06, 0.08], furC); // cheek
-    ell(hd, P(sx * 0.075, 0.45, 0.17), [0.075, 0.03, 0.06], furC, { rot: [0, 0, sx * 0.25] }); // heavy brow
-  }
-  const snout: M3[] = [P(0, 0.34, 0.14), P(0, 0.33, 0.32), P(0, 0.305, 0.5), P(0, 0.27, 0.63), P(0, 0.22, 0.71)];
-  for (let i = 0; i < 24; i++) {
-    const t = i / 23;
-    const g = Math.min(snout.length - 1.001, t * (snout.length - 1)), si = Math.floor(g), f = g - si;
-    const c = L3(snout[si], snout[si + 1], f);
-    ell(hd, c, [0.07 - t * 0.036, 0.08 - t * 0.042, 0.05], furC);
-  }
-  ell(hd, P(0, 0.235, 0.725), [0.036, 0.03, 0.03], 0x1a1414); // nose pad
-  for (const sx of [1, -1]) ell(hd, P(sx * 0.016, 0.232, 0.752), [0.008, 0.008, 0.01], 0x050404);
-  // fangs down from the upper lip
-  for (const sx of [1, -1]) cap(hd, P(sx * 0.03, 0.23, 0.6), P(sx * 0.029, 0.165, 0.62), 0.012, 0.004, 0xf0e2c4);
-  for (let i = 0; i < 6; i++) for (const sx of [1, -1]) ell(hd, P(sx * 0.04, 0.22 - i * 0.004, 0.3 + i * 0.05), [0.006, 0.012, 0.01], 0xe6d6b4);
-  // the jaw: a long lower mandible with teeth
-  tube(jaw, [P(0, 0.2, 0.08), P(0, 0.175, 0.3), P(0, 0.165, 0.5), P(0, 0.17, 0.62)], (t) => 0.058 - t * 0.032, furC);
-  for (let i = 0; i < 6; i++) for (const sx of [1, -1]) ell(jaw, P(sx * 0.032, 0.19 + i * 0.002, 0.32 + i * 0.045), [0.006, 0.01, 0.009], 0xe6d6b4);
-  ell(jaw, P(0, 0.15, 0.45), [0.03, 0.02, 0.12], mix(dark, 0x5a1a14, 0.5)); // tongue / mouth floor
-  // ears: tall, cupped, flaring into the square truncated tops of the Set animal
-  for (const sx of [1, -1]) {
-    for (let t = 0; t <= 1; t += 0.015) {
-      const y = 0.42 + t * 0.75, x = sx * (0.1 + t * 0.06), z = -0.12 - t * 0.04;
-      const w = t > 0.82 ? 0.075 : 0.045 + t * 0.01, d = 0.035 - t * 0.012;
-      ell(hd, [N[0] + x, N[1] + y, N[2] + z], [w, VS * 0.7, d], (xx, yy, zz) => {
-        const lz = (zz + 0.5) * VS - (N[2] + z);
-        return lz > d * 0.3 && t < 0.82 && Math.abs((xx + 0.5) * VS - (N[0] + x)) < w * 0.55 ? mix(dark, 0x6a2018, 0.4) : (typeof furC === 'number' ? furC : (furC(xx, yy, zz) as number));
-      });
-    }
-    ell(hd, P(sx * 0.16, 1.17, -0.16), [0.078, 0.012, 0.04], form === 2 ? gold : furC, form === 2 ? { fl: VF.METAL } : {}); // the flat crest
-    if (form === 2) ring(hd, P(sx * 0.12, 0.7, -0.13), 0.05, 0.04, 0.04, VS * 2, gold, { fl: VF.METAL });
-  }
-  // eye sockets under the brow, modelled glowing eyes, brows
-  const eyeC = P(0.09, 0.4, 0.15);
-  for (const sx of [1, -1]) ell(hd, [sx * eyeC[0], eyeC[1], eyeC[2] + 0.01], [0.04, 0.028, 0.03], 0, { carve: true });
-  for (const sx of [1, -1]) ell(hd, [sx * eyeC[0], eyeC[1], eyeC[2] - 0.012], [0.04, 0.028, 0.02], 0x120808);
-  eyeball(rb, "eye_l", eyeC, 0.034, 0xe8d8b8, 0xff4a1a, 0x140404, { glow: true, slit: true, lid: dark });
-  const browC = P(0.085, 0.442, 0.2);
-  const bL = rb.pm('brow_l', 'head', browC);
-  ell(bL, browC, [0.05, 0.014, 0.025], dark, { rot: [0, 0, -0.25] });
-  return { eyeC, browC, P };
-}
-export function sethosHD(form: 1 | 2): RigSpec {
-  return once('sethos' + form, () => buildSethos(form));
-}
-function buildSethos(form: 1 | 2): RigSpec {
-  const J = SETJ, k = J.k;
-  const rb = new RBm(`sethos_${form}`, VS);
-  const base = form === 1 ? 0xb0322a : 0x1e1a1e, light = form === 1 ? 0xd05a40 : 0x3a343c, dark = form === 1 ? 0x5a1410 : 0x0c0a0e;
-  const furC = fur(base, light, dark, VS, form * 3, 'y');
-  anatomy(rb, J, furC, 0.95);
-  const pel = rb.sc('pelvis'), tor = rb.sc('torso'), hd = rb.sc('head');
-  const arm = rb.sc('arm_l'), fore = rb.sc('fore_l'), th = rb.sc('thigh_l'), shn = rb.sc('shin_l');
-  const g0 = GOLD(form + 4);
-  const black = inkM([0x141216, 0x1c1a20, 0x26232a], 3);
-  const cy = chestY(J), wy = waistY(J), sy = J.sh[1];
-  const jaw = rb.pm('jaw', 'head', [0, 2.0, -0.02]);
-  const { eyeC, browC, P } = setHead(rb, hd, jaw, J.neck, furC, dark, g0, form);
-  cap(tor, [0, J.sh[1] - 0.05, -0.03], [0, J.neck[1] + 0.05, -0.05], 0.11, 0.085, furC); // a furred neck
-  const lea = LEA(0x4a2c1a, 5), lea2 = LEA(0x2e1c12, 8);
-  if (form === 1) {
-    // vest, red neckerchief, long coat body with lapels, shoulder yoke
-    ell(tor, [0, cy, -0.01], [0.17 * k, 0.17 * k, 0.12 * k], black);
-    drape(tor, { top: sy + 0.03, bot: wy - 0.03, c: [0, -0.01], r0: [0.17 * k, 0.12 * k], r1: [0.19 * k, 0.14 * k], col: black, folds: 7, fold: 0.03, seed: 4, skip: (a, t) => Math.abs(a) < 0.4 + t * 0.15, hem: 0 });
-    for (let b = 0; b < 4; b++) ell(tor, [-0.03 * k, cy + 0.06 * k - b * 0.06 * k, 0.128 * k], [0.008 * k, 0.008 * k, 0.006 * k], g0, { fl: VF.METAL });
-    for (const sx of [1, -1]) tube(tor, [[sx * 0.05 * k, sy + 0.05 * k, 0.08 * k], [sx * 0.09 * k, sy - 0.04 * k, 0.13 * k], [sx * 0.11 * k, cy - 0.06 * k, 0.13 * k]], (t) => (0.03 - t * 0.012) * k, black);
-    const red = (x: number, y: number, z: number) => (n3(x * 0.2, y * 0.2, z * 0.2, 2) > 0.3 ? 0xc0342a : n3(x * 0.2, y * 0.2, z * 0.2, 2) < -0.4 ? 0x7a1812 : 0xa8261a);
-    ring(tor, [0, sy + 0.08, 0.0], 0.13, 0.13, 0.06, VS * 2, red);
-    ell(tor, [0, sy + 0.02, 0.14], [0.05, 0.04, 0.035], red);
-    for (let y = cy + 0.02; y < sy + 0.02; y += VS * 0.9) { const w = ((y - cy - 0.02) / (sy - cy)) * 0.1; tor.box([-w, y, 0.13 * k - 0.02], [w, y + VS, 0.14 * k], red); }
-    drape(tor, { top: sy + 0.16, bot: sy + 0.03, c: [0, -0.03], r0: [0.115, 0.11], r1: [0.15, 0.14], col: black, thick: 2, folds: 5, fold: 0.04, seed: 5, skip: (a) => Math.abs(a) < 0.62, hem: 0 }); // turned-up collar
-    drape(tor, { top: sy + 0.08, bot: sy - 0.14, c: [0, -0.01], r0: [0.13, 0.11], r1: [J.sh[0] + 0.12, 0.2], pow: 0.7, col: black, thick: 2, folds: 10, fold: 0.05, seed: 8, skip: (a, t) => Math.abs(a) < 0.4 + t * 0.2, hem: 0.03 });
-    sleeve(arm, A3(J.sh, [0.004, 0.02, 0]), J.el, 0.09, 0.075, black, { folds: 3, amp: 0.1, seed: 2 });
-    sleeve(fore, J.el, L3(J.el, J.wr, 0.84), 0.078, 0.066, black, { folds: 4, amp: 0.12, seed: 4 });
-    cap(fore, L3(J.el, J.wr, 0.74), L3(J.el, J.wr, 0.88), 0.078, 0.08, 0x26232a);
-  } else {
-    // gold lamellar cuirass with black lacquer bands and a red stone; spiked pauldrons; vambraces
-    ell(tor, [0, cy, -0.005], [0.172 * k, 0.17 * k, 0.122 * k], (x, y, z) => {
-      const row = Math.floor(y / 3), col = Math.floor((x + (row & 1) * 1.5) / 3);
-      return row % 4 === 0 ? 0x141216 : (hash3(col, row, 1) < 0.15 ? 0xa8701c : (g0(x, y, z) as number));
-    }, { fl: VF.METAL, keep: (_lx, ly) => ly > -0.95 });
-    const gz = fz(tor, 0, cy, 0.17);
-    ell(tor, [0, cy, gz], [0.045, 0.055, 0.018], g0, { fl: VF.METAL });
-    ell(tor, [0, cy, gz + 0.012], [0.03, 0.04, 0.016], 0xc81a14, { fl: VF.EMISSIVE });
-    for (let i = 3; i >= 0; i--) {
-      // overlapping domed lames, each a shell with a black-lacquered rim and a raised gold edge
-      const c: M3 = [J.sh[0] + 0.02 + i * 0.028, sy + 0.045 - i * 0.06, -0.01];
-      const r: M3 = [0.15 - i * 0.012, 0.085, 0.165 - i * 0.012];
-      ell(arm, c, r, (x, y, z) => {
-        const ly = ((y + 0.5) * VS - c[1]) / r[1];
-        return ly < -0.05 ? 0x141216 : ly < 0.08 ? 0xa8701c : (g0(x, y, z) as number);
-      }, { rot: [0, 0, -0.35 - i * 0.08], keep: (lx, ly, lz) => ly > -0.25 && lx * lx + ly * ly + lz * lz > 0.62 });
-    }
-    arm.m.forEach((x, y, z, c, f) => { if (c !== 0x141216 && (x + 0.5) * VS > J.sh[0] - 0.02 && (y + 0.5) * VS > sy - 0.25) arm.m.set(x, y, z, c, f | VF.METAL); });
-    for (let i = 0; i < 4; i++) {
-      const a = -0.5 + i * 0.4;
-      const b0: M3 = [J.sh[0] + 0.05, sy + 0.08 - i * 0.012, Math.sin(a) * 0.1];
-      cap(arm, b0, A3(b0, [0.1, 0.1 - i * 0.015, Math.sin(a) * 0.06]), 0.024, 0.004, g0, VF.METAL); // spikes
-    }
-    cap(fore, L3(J.el, J.wr, 0.3), L3(J.el, J.wr, 0.85), 0.06, 0.05, (x, y, z) => ((y % 7) < 1 ? 0x141216 : (g0(x, y, z) as number)), VF.METAL);
-    ring(arm, L3(J.sh, J.el, 0.6), 0.055, 0.055, 0.05, VS * 2, g0, { fl: VF.METAL });
-  }
-  fist(fore, J.hand, 1, k, furC, { claw: 0x1a1214 });
-  // pelvis: trousers, gun belt, holsters; form 1 a wanted poster and skull charms, form 2 armoured strips
-  ell(pel, [0, J.hip[1] + 0.06, 0], [0.16 * k, 0.12 * k, 0.11 * k], black);
-  const by = J.hip[1] + 0.11;
-  ring(pel, [0, by, -0.01], 0.172 * k, 0.122 * k, 0.05 * k, VS * 2, lea, { tilt: 0.01 });
-  const bk: M3 = [0, by, fz(pel, 0, by, 0.2) - 0.01];
-  pel.rbox(A3(bk, [-0.05, -0.035, -0.01]), A3(bk, [0.05, 0.035, 0.012]), 0.01, g0, VF.METAL);
-  ell(pel, A3(bk, [0, 0, 0.016]), [0.02, 0.02, 0.006], form === 2 ? 0xc81a14 : 0x141216, { fl: form === 2 ? VF.EMISSIVE : VF.METAL });
-  for (const sx of [1, -1]) {
-    const top: M3 = [sx * 0.21 * k, by - 0.01, 0.02 * k], bot: M3 = [sx * 0.235 * k, by - 0.3 * k, 0.06 * k];
-    tube(pel, [top, L3(top, bot, 0.5), bot], (t) => (0.042 - t * 0.02) * k, lea2);
-    for (let t = 0; t <= 1; t += 0.05) pel.dot(A3(L3(top, bot, t), [sx * 0.008 * k, 0, 0.04 * k - t * 0.018 * k]), 0xc8a878);
-  }
-  if (form === 1) {
-    // a folded wanted poster tucked in the belt: aged paper with printed rows, torn corner
-    const paper = linen({ seed: 9, tone: 0xe2d2a8, stains: 0.5, heavy: true });
-    const pz0 = fz(pel, 0.13, by, 0.2);
-    for (let y = by - 0.1; y < by + 0.06; y += VS * 0.9)
-      for (let x = 0.07; x < 0.2; x += VS * 0.9) {
-        if (y > by + 0.03 && x > 0.17) continue;
-        const ii = pel.i(x), jj = pel.i(y), kk = pel.i(pz0 - (x - 0.07) * 0.25 - Math.max(0, by - 0.03 - y) * 0.15);
-        const row = Math.floor((by + 0.05 - y) / (VS * 2));
-        const ink = row > 0 && row % 2 === 0 && x > 0.085 && x < 0.19 - (row % 3) * 0.02;
-        pel.m.set(ii, jj, kk, ink ? 0x3a2a1c : (paper(ii, jj, kk) as number));
-        pel.m.set(ii, jj, kk - 1, paper(ii, jj, kk - 1) as number);
-      }
-    for (const x of [-0.12, -0.07]) {
-      const c: M3 = [x, by - 0.07, fz(pel, x, by - 0.07, 0.2) + 0.012];
-      ell(pel, c, [0.022, 0.024, 0.02], 0xe8d8b4);
-      for (const sx of [1, -1]) ell(pel, A3(c, [sx * 0.009, 0.004, 0.016]), [0.006, 0.007, 0.005], 0x241a14);
-      ell(pel, A3(c, [0, -0.018, 0.012]), [0.012, 0.005, 0.006], 0xd0c09c);
-      pel.line(A3(c, [0, 0.025, 0]), [x, by - 0.02, c[2] - 0.01], 0x6a5040);
-    }
-  } else {
-    for (let i = 0; i < 9; i++) {
-      const a = -1.1 + i * 0.275;
-      const p: M3 = [Math.sin(a) * 0.2 * k, by - 0.05, Math.cos(a) * 0.15 * k];
-      cap(pel, p, A3(p, [Math.sin(a) * 0.04, -0.26, Math.cos(a) * 0.04]), 0.035, 0.03, (x, y, z) => ((y % 6) < 1 ? 0x141216 : (g0(x, y, z) as number)), VF.METAL);
-    }
-  }
-  // legs: trousers, tall boots with gold spurs (form 2 adds greaves)
-  sleeve(th, J.hip, J.kn, 0.094 * k, 0.068 * k, black, { folds: 3, amp: 0.08, seed: 7 });
-  const bootC = inkM([0x141010, 0x1c1614, 0x261e1a], 6);
-  boot(shn, J, k, bootC, 0x3a2a20, 0x0e0a08, { spur: g0, top: J.kn[1] - 0.02 });
-  sleeve(shn, J.kn, L3(J.kn, J.an, 0.15), 0.07 * k, 0.066 * k, black, { folds: 2, amp: 0.06 });
-  if (form === 2) cap(shn, A3(L3(J.kn, J.an, 0.1), [0, 0, 0.05]), A3(L3(J.kn, J.an, 0.7), [0, 0, 0.05]), 0.05, 0.04, (x, y, z) => ((y % 8) < 1 ? 0x141216 : (g0(x, y, z) as number)), VF.METAL);
-  // guns
-  const gun = rb.pm('gun_l', 'fore_l', J.hand);
-  const muzzle = revolver(gun, J.hand, 1.75, form === 2 ? GOLD(11) : steelM(5, 1), form === 2 ? 0x6e4610 : 0x2e3036, form === 2 ? 0x141216 : 0xe8dcc0, form === 2 ? 0xc81a14 : 0xd49a2a, 0.46);
-  if (form === 1) {
-    const hat = rb.pm('hat', 'head', [0, 2.4, 0]);
-    const brimY = J.neck[1] + 0.47;
-    westernHat(hat, [0, brimY, -0.04], { rx: 0.55, rz: 0.52, crown: [0.2, 0.25], ch: 0.26, curl: 0.12, felt: inkM([0x100e10, 0x181618, 0x201d20], 7), band: 0xa8261a, bandH: 0.05, bind: 0x201d20, holes: [[0.13, brimY + 0.1, -0.15], [-0.13, brimY + 0.1, -0.15]] });
-    for (let i = 1; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      concho(hat, [Math.sin(a) * 0.205, brimY + 0.03, -0.04 + Math.cos(a) * 0.255], 0.016, [Math.sin(a), 0, Math.cos(a)], g0);
-    }
-  }
-  rb.mirrorLR();
-  const hr: M3 = [-J.hand[0], J.hand[1], J.hand[2]];
-  rb.sockM('hand_l', 'fore_l', J.hand);
-  rb.sockM('hand_r', 'fore_r', hr);
-  rb.sockM('gun_l_muzzle', 'gun_l', muzzle);
-  rb.sockM('gun_r_muzzle', 'gun_r', [-muzzle[0], muzzle[1], muzzle[2]]);
-  rb.sockM('head_top', 'head', P(0, 1.35, -0.0));
-  rb.sockM('back', 'torso', [0, cy, -0.2]);
-  rb.sockM('shoulder_l', 'torso', [J.sh[0], sy + 0.09, -0.01]);
-  rb.sockM('shoulder_r', 'torso', [-J.sh[0], sy + 0.09, -0.01]);
-  rb.sockM('hip_r', 'pelvis', [-0.3, J.hip[1] + 0.05, 0.02]);
-  rb.sockM('chest', 'torso', [0, cy, 0.19]);
-  rb.sockM('eye_l', 'head', eyeC);
-  rb.sockM('eye_r', 'head', [-eyeC[0], eyeC[1], eyeC[2]]);
-  rb.sockM('mouth', 'jaw', P(0, 0.17, 0.62));
-  rb.sockM('cape_anchor', 'torso', [0, sy + 0.08, -0.2]);
-  const spec = rb.build(figMetaHD(J, {
-    kind: 'sethos', form, boss: true, height: 3.15, radius: 0.51, headY: eyeC[1], eye: eyeC, brow: browC, jaw: [0, 2.0, -0.02],
-    defaultExpression: 'smug', cloth: { cape: form === 1 ? [0xa8261a, 0x5a0e0a, 0x2a2e3a] : [0x3a3e48, 0x1a1c22, 0xa8261a] },
-  }));
-  wearAll(spec, { ...WEAR_ENEMY, dust: 0.1, seed: 80 + form }, Math.round(0.16 / VS));
-  return spec;
-}
 void pick;

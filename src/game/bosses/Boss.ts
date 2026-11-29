@@ -91,6 +91,8 @@ export abstract class Boss implements ExternalTarget {
   protected moveTarget: THREE.Vector3 | null = null;
   protected moveSpeed = 0;
   scale = 1;
+  /** cloth cape width at the anchor (m) */
+  private capeW = 0.9;
 
   constructor(public d: BossDeps, rigKey: string, opts: { name: string; title: string; hp: number; scale?: number; eyes?: [EyeStyle, number] }) {
     this.name = opts.name;
@@ -113,10 +115,13 @@ export abstract class Boss implements ExternalTarget {
     d.ctx.scene.add(this.root);
     // cloth cape
     const cc = spec.meta?.cloth?.cape as number[] | undefined;
+    // a rig built at its true size can give its cape's [width, length] in metres (meta.cloth.capeSize)
+    const cs = spec.meta?.cloth?.capeSize as [number, number] | undefined;
+    this.capeW = (cs?.[0] ?? 0.9) * this.scale;
     const anchor = this.rig.sockets['cape_anchor'];
     if (cc && anchor) {
       const W = 7;
-      const cape = new Cloth({ w: W, h: 12, width: 0.9 * this.scale, length: 1.5 * this.scale, colors: cc, pattern: 'cape', fray: 0.35, stiffness: 0.9, drag: 2 });
+      const cape = new Cloth({ w: W, h: 12, width: this.capeW, length: (cs?.[1] ?? 1.5) * this.scale, colors: cc, pattern: 'cape', fray: 0.35, stiffness: 0.9, drag: 2 });
       cape.groundAt = (x, z) => d.ctx.world.groundAt(x, z);
       d.cloth.add(cape);
       this.cape = cape;
@@ -475,7 +480,7 @@ export abstract class Boss implements ExternalTarget {
       a.getWorldPosition(p);
       const side = new THREE.Vector3(1, 0, 0).applyQuaternion(a.getWorldQuaternion(new THREE.Quaternion()));
       const W = this.cape.anchors.length;
-      for (let i = 0; i < W; i++) this.cape.anchors[i].copy(p).addScaledVector(side, (i / (W - 1) - 0.5) * 0.9 * this.scale);
+      for (let i = 0; i < W; i++) this.cape.anchors[i].copy(p).addScaledVector(side, (i / (W - 1) - 0.5) * this.capeW);
       this.cape.wind.set(this.ctx.world.sa.wind.x * 3 - this.vel.x, 0.5, this.ctx.world.sa.wind.z * 3 - this.vel.z);
     }
     // contact damage

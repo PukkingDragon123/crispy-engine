@@ -13,18 +13,17 @@
 //  form 3, the storm god (~12 m): the same head and body in cracked red stone and gold, lightning
 //    in the eyes, the was-sceptre as a lightning rod, the lower body a sand vortex, storm ribbons.
 // Every form is sculpted once on the same design grid (signed distance fields in form-1 metres,
-// rasterised at 1/50 design m) and the rig's voxel size scales it, so all three share one grid
+// rasterised at 1/48 design m) and the rig's voxel size scales it, so all three share one grid
 // density and finish. Part names, sockets and meta follow the boss contract (bosses/Sethos.ts).
 import type { RigSpec } from '../../../engine/voxel/Rig';
 import { RBm, Sc, type M3, VF, mix, mulRGB } from './real/sculpt';
-import { hollow } from './real/rk';
 import { defaultExpressions } from '../toon/humanoid';
 
 type V = M3;
 type F = (x: number, y: number, z: number) => number;
 type Paint = (x: number, y: number, z: number, n: V, d: number) => number | null;
 
-const VSD = 1 / 50; // the design grid (form-1 metres)
+const VSD = 1 / 48; // the design grid (form-1 metres)
 const EXPR = ['neutral', 'angry', 'enraged', 'hurt', 'laugh', 'smug', 'stunned', 'defeated'];
 
 // ====================================================================== maths
@@ -241,8 +240,9 @@ function grad(f: F, x: number, y: number, z: number, e: number): V {
   return [gx / l, gy / l, gz / l];
 }
 /** fill every voxel of `box` inside f with paint(p, surface normal, depth); fl = voxel flags.
- *  Works in 4x4x4 blocks: a block whose centre is clearly outside, or deep inside (the hollow
- *  core every big part loses anyway), is skipped without touching its voxels. */
+ *  Works in 4x4x4 blocks: a block whose centre is clearly outside is skipped, and one deep inside
+ *  is filled solid in one colour without evaluating f per voxel. Parts stay solid on purpose: a
+ *  hollowed part leaves sealed cavities whose walls the mesher still turns into hidden triangles. */
 function rast(s: Sc, box: Box, f: F, paint: Paint, fl: number | ((c: number, x: number, y: number, z: number) => number) = 0, only?: (x: number, y: number, z: number) => boolean) {
   const vs = s.vs, B = 4, bR = 2.6 * vs * 1.25 + vs * 0.5;
   const [lo, hi] = box;
@@ -251,7 +251,16 @@ function rast(s: Sc, box: Box, f: F, paint: Paint, fl: number | ((c: number, x: 
     for (let bj = j0; bj <= j1; bj += B)
       for (let bk = k0; bk <= k1; bk += B) {
         const dc = f((bi + 2) * vs, (bj + 2) * vs, (bk + 2) * vs);
-        if (dc > bR || dc < -bR - 0.16) continue;
+        if (dc > bR) continue;
+        if (dc < -bR - 0.16) {
+          const c = paint((bi + 2) * vs, (bj + 2) * vs, (bk + 2) * vs, [0, 1, 0], dc);
+          if (c === null) continue;
+          const flags = typeof fl === 'number' ? fl : fl(c, (bi + 2) * vs, (bj + 2) * vs, (bk + 2) * vs);
+          for (let i = bi; i < Math.min(bi + B, i1 + 1); i++)
+            for (let j = bj; j < Math.min(bj + B, j1 + 1); j++)
+              for (let k = bk; k < Math.min(bk + B, k1 + 1); k++) if (!only || only((i + 0.5) * vs, (j + 0.5) * vs, (k + 0.5) * vs)) s.m.set(i, j, k, c, flags || undefined);
+          continue;
+        }
         for (let i = bi; i < Math.min(bi + B, i1 + 1); i++) {
           const x = (i + 0.5) * vs;
           for (let j = bj; j < Math.min(bj + B, j1 + 1); j++) {
@@ -295,6 +304,31 @@ const boxAround = (c: V, r: number | V): Box => {
   return [sub(c, R), add(c, R)];
 };
 
+/** integer hash -> 0..1 */
+function ihash(x: number, y: number, z: number) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+/** shattered-statue facets: [distance to the nearest fracture, the facet's hash] */
+function facets(x: number, y: number, z: number, cell: number): [number, number] {
+  const gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell);
+  let d1 = Infinity, d2 = Infinity, id = 0;
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++)
+      for (let k = -1; k <= 1; k++) {
+        const h = ihash(gx + i, gy + j, gz + k);
+        const px = (gx + i + 0.15 + 0.7 * h) * cell, py = (gy + j + 0.15 + 0.7 * frac(h * 7.13)) * cell, pz = (gz + k + 0.15 + 0.7 * frac(h * 13.7)) * cell;
+        const d = (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2;
+        if (d < d1) {
+          d2 = d1;
+          d1 = d;
+          id = h;
+        } else if (d < d2) d2 = d;
+      }
+  return [(Math.sqrt(d2) - Math.sqrt(d1)) / 2, id];
+}
+
 // ====================================================================== palette (3-4 main colours + one accent)
 interface Ramp {
   hi: number;
@@ -303,20 +337,22 @@ interface Ramp {
   sh: number;
   dk: number;
 }
-const FUR: Ramp = { hi: 0xe27848, lt: 0xc9502f, base: 0xa83a22, sh: 0x7a2616, dk: 0x4a150c }; // desert red
-const STONE: Ramp = { hi: 0xcf6a48, lt: 0xb24c32, base: 0x913626, sh: 0x66231a, dk: 0x34100b }; // red granite (form 3)
+const FUR: Ramp = { hi: 0xc85a38, lt: 0xb04028, base: 0x942d1c, sh: 0x681c12, dk: 0x3e0f09 }; // desert red
+const STONE: Ramp = { hi: 0xb8664c, lt: 0x9c4a36, base: 0x7e3628, sh: 0x58241b, dk: 0x2a0f0b }; // red granite (form 3)
+const LAC: Ramp = { hi: 0xd8503e, lt: 0xae2c22, base: 0x8a1d18, sh: 0x5c1210, dk: 0x320808 }; // crimson lacquer (form 2)
+const DUST: Ramp = { hi: 0xe0b07a, lt: 0xc48a58, base: 0xa0663e, sh: 0x744528, dk: 0x4a2a18 }; // Set-red storm sand
 const BLK: Ramp = { hi: 0x4e4646, lt: 0x3a3333, base: 0x282223, sh: 0x1a1617, dk: 0x0e0b0c };
 const GLD: Ramp = { hi: 0xffe39a, lt: 0xf2c55a, base: 0xd69c2e, sh: 0x9c661a, dk: 0x5c380c };
 const STL: Ramp = { hi: 0x9aa0aa, lt: 0x6e737c, base: 0x4c5058, sh: 0x30333a, dk: 0x1a1c20 };
-const SAND: Ramp = { hi: 0xf0d6a2, lt: 0xdcb47a, base: 0xc09058, sh: 0x8e6238, dk: 0x5a3a20 };
 const TEAL = { core: 0xe6fffb, hi: 0x9ff8ec, base: 0x34dcc8, dk: 0x127a72 };
 const IVORY = { hi: 0xfbf2dc, base: 0xe9dbbb, sh: 0xc4b28c };
-const NOSE = 0x141011, MOUTH = 0x4e1210, EAR_IN = 0x2c0e0b, LINING = 0x3c100d, ENAMEL = 0xb8241a;
+const NOSE = 0x141011, MOUTH = 0x4e1210, EAR_IN = 0x52140e, LINING = 0x4a120f, ENAMEL = 0xb8241a;
+const COAT: Ramp = { hi: 0x5c4f4a, lt: 0x463b37, base: 0x332a28, sh: 0x221b1a, dk: 0x120e0d };
 /** the painted light: a soft key from the upper front, used only to group values into planes */
 const LD = nrm([0.25, 0.9, 0.42]);
 function tone(r: Ramp, n: V, bias = 0) {
   const l = dot(n, LD) + bias;
-  return l > 0.72 ? r.hi : l > 0.36 ? r.lt : l < -0.42 ? r.sh : r.base;
+  return l > 0.9 ? r.hi : l > 0.52 ? r.lt : l < -0.4 ? r.sh : r.base;
 }
 const metal = (r: Ramp) => (_x: number, _y: number, _z: number, n: V) => tone(r, n, 0.08);
 const METAL = VF.SOLID | VF.METAL;
@@ -387,13 +423,13 @@ function pelvisF(J: Fig): F {
   }
   return Un(0.06, fs);
 }
-const deltF = (J: Fig, s = 1) => ellF(add(fx(J.S, s), [s * 0.07, 0.02, 0]), [0.22, 0.21, 0.23]);
+const deltF = (J: Fig, s = 1) => ellF(add(fx(J.S, s), [s * 0.05, 0.02, 0]), [0.19, 0.18, 0.2]);
 function armF(J: Fig): F {
   const { S, E } = J;
-  return Un(0.05, [deltF(J), capF(S, E, 0.18, 0.13), ellF(add(L3(S, E, 0.45), [0, 0, 0.05]), [0.14, 0.24, 0.14]), ellF(add(L3(S, E, 0.5), [0.02, 0, -0.06]), [0.13, 0.22, 0.12])]);
+  return Un(0.05, [deltF(J), capF(S, E, 0.155, 0.112), ellF(add(L3(S, E, 0.42), [0, 0, 0.045]), [0.12, 0.22, 0.115]), ellF(add(L3(S, E, 0.5), [0.015, 0, -0.05]), [0.11, 0.2, 0.1])]);
 }
 function foreF(J: Fig, E: V, Wr: V): F {
-  return Un(0.05, [ellF(E, [0.13, 0.13, 0.13]), capF(E, Wr, 0.145, 0.095), ellF(add(L3(E, Wr, 0.25), [0.01, 0, 0.02]), [0.15, 0.2, 0.14])]);
+  return Un(0.05, [ellF(E, [0.11, 0.11, 0.11]), capF(E, Wr, 0.125, 0.085), ellF(add(L3(E, Wr, 0.25), [0.01, 0, 0.02]), [0.13, 0.19, 0.12])]);
 }
 function thighF(J: Fig): F {
   const { H, K } = J;
@@ -424,6 +460,7 @@ interface HeadSet {
   snout: Loft;
   eye: (s: number) => V; // eye centre (head-local)
   earL: (s: number) => Loft; // ear lofts (head-local)
+  earTop: number;
   brow: (s: number) => [V, V];
   cup: (s: number) => Loft;
 }
@@ -431,12 +468,12 @@ function headSet(J: Fig): HeadSet {
   const N = J.N, pitch = J.pitch;
   const loc = toLocal(N, [pitch, 0, 0]);
   const wld = toWorld(N, [pitch, 0, 0]);
-  const eye = (s: number): V => [s * 0.13, 0.195, 0.33];
+  const eye = (s: number): V => [s * 0.126, 0.195, 0.336];
   const brow = (s: number): [V, V] => [[s * 0.215, 0.29, 0.29], [s * 0.03, 0.255, 0.395]];
   const snout = loft(
     [[0, 0.16, 0.27], [0, 0.155, 0.47], [0, 0.14, 0.65], [0, 0.105, 0.8], [0, 0.045, 0.91], [0, -0.015, 0.955]],
-    (t) => lerp(0.135, 0.066, Math.pow(t, 0.85)),
-    (t) => lerp(0.118, 0.06, Math.pow(t, 1.1)),
+    (t) => lerp(0.14, 0.07, Math.pow(t, 0.9)),
+    (t) => lerp(0.125, 0.074, Math.pow(t, 1.3)),
     { n: 2.8, wedge: 0.18 },
   );
   const cranE = ellF([0, 0.2, 0.05], [0.22, 0.19, 0.26]);
@@ -448,35 +485,33 @@ function headSet(J: Fig): HeadSet {
     parts.push(ellF([s * 0.13, 0.2, 0.285], [0.09, 0.075, 0.075])); // orbit
     const [bo, bi] = brow(s);
     parts.push(capF(bo, bi, 0.046, 0.04)); // brow shelf
-    lips.push(loft([[s * 0.095, 0.058, 0.22], [s * 0.1, 0.035, 0.42], [s * 0.086, 0.012, 0.64], [s * 0.062, -0.02, 0.84], [s * 0.04, -0.035, 0.92]], () => 0.034, (t) => lerp(0.06, 0.04, t)).f);
+    lips.push(loft([[s * 0.098, 0.055, 0.22], [s * 0.104, 0.03, 0.42], [s * 0.09, 0.006, 0.64], [s * 0.066, -0.026, 0.84], [s * 0.042, -0.042, 0.92]], () => 0.036, (t) => lerp(0.066, 0.048, t)).f);
   }
   const skull = Un(0.05, parts);
-  const muzzle = Un(0.03, [snout.f, ...lips, ellF([0, 0.008, 0.965], [0.058, 0.05, 0.044])]);
+  const muzzle = Un(0.03, [snout.f, ...lips, ellF([0, 0.01, 0.962], [0.05, 0.045, 0.04])]);
   const local: F = (x, y, z) => smin(skull(x, y, z), muzzle(x, y, z), 0.07);
-  const jawLoft = loft([[0, -0.005, 0.1], [0, -0.045, 0.34], [0, -0.055, 0.58], [0, -0.05, 0.78], [0, -0.04, 0.9]], (t) => lerp(0.155, 0.052, t), (t) => lerp(0.085, 0.042, t), { n: 2.4, wedge: -0.12 });
+  const jawLoft = loft([[0, -0.012, 0.1], [0, -0.058, 0.34], [0, -0.072, 0.58], [0, -0.07, 0.78], [0, -0.06, 0.9]], (t) => lerp(0.16, 0.058, t), (t) => lerp(0.098, 0.054, t), { n: 2.4, wedge: -0.12 });
   const jawLocal = Un(0.04, [jawLoft.f, ellF([0.135, 0.0, 0.1], [0.075, 0.105, 0.12]), ellF([-0.135, 0.0, 0.1], [0.075, 0.105, 0.12])]);
+  const EAR: V[] = [[0.12, 0.3, -0.03], [0.16, 0.55, -0.06], [0.2, 0.8, -0.085], [0.238, 1.03, -0.1]];
+  const EAR_TOP = 0.985;
+  const earW = (t: number) => (t < 0.5 ? lerp(0.125, 0.074, sstep(0, 0.5, t)) : t < 0.7 ? lerp(0.074, 0.08, (t - 0.5) / 0.2) : lerp(0.08, 0.14, Math.pow((t - 0.7) / 0.3, 1.6)));
   const earL = (s: number) => {
-    const yaw = 0.28;
-    return loft(
-      [[s * 0.125, 0.3, -0.035], [s * 0.15, 0.6, -0.065], [s * 0.185, 0.88, -0.095], [s * 0.215, 1.1, -0.115]],
-      (t) => (t < 0.55 ? lerp(0.115, 0.082, t / 0.55) : t < 0.78 ? lerp(0.082, 0.088, (t - 0.55) / 0.23) : lerp(0.088, 0.12, Math.pow((t - 0.78) / 0.22, 1.3))),
-      (t) => lerp(0.08, 0.026, Math.pow(t, 0.8)),
-      { ref: [Math.cos(yaw), 0, -s * Math.sin(yaw)], n: 3.2 },
-    );
+    const yaw = 0.36;
+    return loft(EAR.map((p) => fx(p, s)), earW, (t) => lerp(0.088, 0.03, Math.pow(t, 0.75)), { ref: [Math.cos(yaw), 0, -s * Math.sin(yaw)], n: 4 });
   };
   const cup = (s: number) => {
-    const yaw = 0.28;
+    const yaw = 0.36;
     const fwd: V = [s * Math.sin(yaw), 0, Math.cos(yaw)];
-    const base: V[] = [[s * 0.125, 0.3, -0.035], [s * 0.15, 0.6, -0.065], [s * 0.185, 0.88, -0.095], [s * 0.215, 1.1, -0.115]];
-    const off = [0.048, 0.036, 0.026, 0.02];
+    const off = [0.076, 0.056, 0.042, 0.034];
     return loft(
-      base.map((p, i) => add(p, mul(fwd, off[i]))),
-      (t) => (t < 0.55 ? lerp(0.072, 0.052, t / 0.55) : t < 0.78 ? 0.054 : lerp(0.054, 0.07, (t - 0.78) / 0.22)),
-      (t) => lerp(0.05, 0.016, Math.pow(t, 0.8)),
-      { ref: [Math.cos(yaw), 0, -s * Math.sin(yaw)], n: 2.6 },
+      EAR.map((p, i) => add(fx(p, s), mul(fwd, off[i]))),
+      (t) => earW(Math.min(t, 0.82)) * 0.56,
+      (t) => lerp(0.05, 0.018, Math.pow(t, 0.8)),
+      { ref: [Math.cos(yaw), 0, -s * Math.sin(yaw)], n: 2.4 },
     );
   };
   return {
+    earTop: EAR_TOP,
     N,
     pitch,
     loc,
@@ -506,7 +541,7 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   const Jp = wld([0, 0.035, 0.1]);
   const jaw = rb.pm('jaw', 'head', Jp);
   const box: Box = [add(J.N, [-0.32, -0.32, -0.36]), add(J.N, [0.32, 0.52, 1.12])];
-  const socks = [1, -1].map((s) => ellF(add(HS.eye(s), [0, 0, 0.012]), [0.064, 0.034, 0.05], [0, s * 0.42, s * 0.2]));
+  const socks = [1, -1].map((s) => ellF(add(HS.eye(s), [0, 0, 0.012]), [0.076, 0.042, 0.054], [0, s * 0.42, s * 0.2]));
   const sock = (s: number) => socks[s > 0 ? 0 : 1];
   const kohl = [1, -1].map((s) => {
     const e = HS.eye(s);
@@ -516,12 +551,9 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   // a pale chin, darker throat; the skull top and the snout bridge catch the light
   const furPaint = (q: V, n: V): number => {
     let c = tone(R, n, 0.04);
-    const tip = sstep(0.8, 0.93, q[2]);
+    const tip = sstep(0.84, 0.94, q[2]);
     if (tip > 0) c = mix(c, tip > 0.6 ? NOSE : R.dk, tip > 0.6 ? Math.min(1, (tip - 0.6) * 2.6) : tip * 1.2);
     if (q[1] < -0.02 && q[2] > 0.05 && n[1] < -0.3) c = mix(c, R.sh, 0.5);
-    // the cheek sweep: one darker stroke from the mouth corner back under the ear
-    const cs = Math.abs(Math.abs(q[0]) - 0.19) < 0.05 && Math.abs(q[1] - (0.06 + (0.22 - q[2]) * 0.25)) < 0.022 && q[2] < 0.22 && q[2] > -0.02;
-    if (cs) c = R.sh;
     return c;
   };
   // ---------------------------------------------------------------- skull
@@ -529,7 +561,7 @@ function buildHead(rb: RBm, J: Fig, form: number) {
     const q = loc(x, y, z);
     const dj = HS.jaw(x, y, z);
     if (dj < 0.035) return d > -0.03 && n[1] > -0.6 ? NOSE : MOUTH; // black lip line outside, mouth inside
-    if (q[2] > 0.9 && Math.abs(q[0]) < 0.07 && q[1] < 0.06) return NOSE;
+    if (q[2] > 0.92 && Math.abs(q[0]) < 0.06 && q[1] < 0.055) return NOSE;
     return furPaint(q, n);
   });
   // eye sockets: carve, then ring them in kohl with a tail sweeping back (Egyptian eye line)
@@ -545,17 +577,18 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   // the grin: a line of ivory teeth under the pulled-back lip, then the great upper fangs
   for (const s of [1, -1]) {
     // teeth peek out one row under the black lip, from the mouth corner to the fangs
-    for (let z = 0.3; z <= 0.72; z += 0.036) {
+    for (let z = 0.6; z <= 0.73; z += 0.042) {
       const u = (z - 0.3) / 0.42;
-      const xl = lerp(0.128, 0.104, u), yl = lerp(-0.012, -0.048, u);
+      const xl = lerp(0.132, 0.11, u), yl = lerp(-0.02, -0.058, u);
       const tf = ellF([s * xl, yl, z], [0.013, 0.02, 0.014]);
       rast(hd, boxAround(wld([s * xl, yl, z]), 0.05), (x, y, z2) => {
         const q = loc(x, y, z2);
         return tf(q[0], q[1], q[2]);
       }, (_x, _y, _z, n) => (n[1] < -0.2 ? IVORY.sh : IVORY.base));
     }
-    const f0: V = [s * 0.09, 0.0, 0.79], f1: V = [s * 0.085, -0.14, 0.805];
-    const fang = capF(f0, f1, 0.027, 0.005);
+    const f0: V = [s * 0.094, -0.01, 0.78], fm: V = [s * 0.092, -0.075, 0.795], f1: V = [s * 0.083, -0.13, 0.785];
+    const fa = capF(f0, fm, 0.03, 0.018), fb = capF(fm, f1, 0.018, 0.004);
+    const fang: F = (x, y, z) => Math.min(fa(x, y, z), fb(x, y, z));
     rast(hd, boxAround(wld(L3(f0, f1, 0.5)), 0.12), (x, y, z) => {
       const q = loc(x, y, z);
       return fang(q[0], q[1], q[2]);
@@ -591,7 +624,7 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   const e = HS.eye(1);
   const eyeC = wld(e);
   const eye = rb.pm('eye_l', 'head', eyeC);
-  const eR = ellF(e, [0.056, 0.03, 0.04], [0, 0.42, 0.2]);
+  const eR = ellF(e, [0.068, 0.037, 0.042], [0, 0.42, 0.2]);
   const eL = toLocal(e, [0, 0.42, 0.2]);
   rast(eye, boxAround(eyeC, 0.09), (x, y, z) => {
     const q = loc(x, y, z);
@@ -600,9 +633,9 @@ function buildHead(rb: RBm, J: Fig, form: number) {
     const q = loc(x, y, z);
     const l = eL(q[0], q[1], q[2]);
     if (l[2] < 0.0) return TEAL.dk;
-    if (Math.abs(l[0]) < 0.009 && Math.abs(l[1]) < 0.024) return 0x041a18; // slit pupil
-    if (l[0] > 0.02 && l[1] > 0.008) return TEAL.core; // catch-light
-    return Math.hypot(l[0] / 0.056, l[1] / 0.03) < 0.62 ? TEAL.hi : TEAL.base;
+    if (Math.abs(l[0]) < 0.01 && Math.abs(l[1]) < 0.03) return 0x041a18; // slit pupil
+    if (l[0] > 0.024 && l[0] < 0.05 && l[1] > 0.01) return TEAL.core; // catch-light
+    return Math.hypot(l[0] / 0.068, l[1] / 0.037) < 0.6 ? TEAL.hi : TEAL.base;
   }, (c) => (c === 0x041a18 ? VF.SOLID : GLOW));
   // ---------------------------------------------------------------- brows: dark fur tufts riding the brow shelf
   const [bo, bi] = HS.brow(1);
@@ -621,22 +654,22 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   });
   // ---------------------------------------------------------------- ears: tall, thick-rooted, pinched, flat-topped, cupped
   const ear = HS.earL(1), cup = HS.cup(1);
-  const earBase = wld([0.125, 0.3, -0.035]);
+  const earBase = wld([0.12, 0.3, -0.03]);
   const es = rb.pm('ear_l', 'head', earBase);
-  const tipCol = form === 1 ? BLK : GLD;
   rast(es, [add(J.N, [-0.05, 0.1, -0.35]), add(J.N, [0.42, 1.2, 0.2])], (x, y, z) => {
     const q = loc(x, y, z);
-    return smax(ear.f(q[0], q[1], q[2]), -cup.f(q[0], q[1], q[2]), 0.012);
+    return Math.max(smax(ear.f(q[0], q[1], q[2]), -cup.f(q[0], q[1], q[2]), 0.012), q[1] - HS.earTop);
   }, (x, y, z, n) => {
     const q = loc(x, y, z);
     const [t] = ear.at(q[0], q[1], q[2]);
-    if (t > 0.9) return form === 1 ? tone(tipCol, n) : tone(GLD, n, 0.1);
-    if (form !== 1 && t < 0.13 && t > 0.05) return tone(GLD, n, 0.1); // gold cuff at the root
-    if (cup.f(q[0], q[1], q[2]) < 0.02) {
+    if (q[1] > HS.earTop - 0.02 && n[1] > 0.5) return form === 1 ? R.hi : tone(GLD, n, 0.2); // the flat top catches the sky
+    if (form !== 1 && t > 0.93) return tone(GLD, n, 0.1); // gold tip caps
+    if (form !== 1 && t < 0.14 && t > 0.06) return tone(GLD, n, 0.1); // gold cuff at the root
+    if (cup.f(q[0], q[1], q[2]) < 0.016) {
       const [ct] = cup.at(q[0], q[1], q[2]);
-      return ct > 0.12 && ct < 0.86 ? (form === 3 ? STONE.dk : EAR_IN) : R.sh;
+      return ct > 0.08 && ct < 0.8 ? (form === 3 ? STONE.dk : EAR_IN) : R.sh;
     }
-    return tone(R, n, 0.06);
+    return n[1] < -0.35 ? R.sh : dot(n, LD) > 0.6 ? R.lt : R.base;
   }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh || c === GLD.dk ? METAL : 0));
   return { HS, eyeC, browC, jawP: Jp, earBase };
 }
@@ -674,7 +707,6 @@ function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { gold: boolean; L: number }
     [Math.min(g[0], tip[0]) - 0.3, Math.min(g[1], tip[1]) - 0.3, Math.min(g[2], tip[2]) - 0.3],
     [Math.max(g[0], tip[0]) + 0.3, Math.max(g[1], tip[1]) + 0.3, Math.max(g[2], tip[2]) + 0.3],
   ];
-  const isTrim = (c: number) => c === trim.hi || c === trim.lt || c === trim.base || c === trim.sh;
   // grip panels and butt cap
   rast(s, bx, capF(add(J0, mul(ga, 0.02)), add(J0, mul(ga, 0.22)), 0.044, 0.05), (_x, _y, _z, n) => tone(grip, n));
   rast(s, bx, ellF(add(J0, mul(ga, 0.235)), [0.052, 0.052, 0.052]), metal(trim), METAL);
@@ -698,7 +730,7 @@ function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { gold: boolean; L: number }
   rast(s, bx, capF(P(0.27, 0.035), P(0.27 + o.L, 0.035), 0.035, 0.031), (x, y, z, n) => {
     const t = dot(sub([x, y, z], P(0.27, 0)), Fd);
     return t > o.L - 0.04 ? tone(trim, n, 0.1) : tone(body, n, 0.08);
-  }, (c) => (isTrim(c) || o.gold ? METAL : METAL));
+  }, METAL);
   rast(s, bx, capF(P(0.27, -0.02), P(0.27 + o.L * 0.6, -0.015), 0.022, 0.02), metal(body), METAL);
   rast(s, bx, capF(P(0.23 + o.L, 0.07), P(0.26 + o.L, 0.08), 0.012, 0.01), metal(trim), METAL);
   carve(s, bx, capF(P(0.24 + o.L, 0.035), P(0.34 + o.L, 0.035), 0.015, 0.015));
@@ -720,7 +752,7 @@ function frontZ(f: F, x: number, y: number, off: number) {
 }
 
 // ====================================================================== garments (form 1)
-const openW = (y: number) => lerp(0.13, 0.4, sstep(2.3, 3.14, y));
+const openW = (y: number) => lerp(0.11, 0.3, sstep(2.35, 3.1, y));
 /** the duster's skirt panel for one side; the coat swings open at the front and frays at the hem */
 function coatPanel(s: Sc, J: Fig, side: number, tail: F) {
   const y0 = 2.36, yh = 0.6, cz = -0.03;
@@ -761,7 +793,7 @@ function coatPanel(s: Sc, J: Fig, side: number, tail: F) {
     const rn = Math.hypot(x / rx, (z - cz) / rz) / (1 + fold(a, t));
     if (rn < 0.985) return LINING;
     const ph = Math.sin(a * 7 + 0.6);
-    let c = ph * t > 0.38 ? BLK.lt : ph * t < -0.34 ? BLK.sh : tone(BLK, n, -0.1);
+    let c = ph * t > 0.36 ? COAT.lt : ph * t < -0.32 ? COAT.sh : tone(COAT, n, -0.1);
     const dust = sstep(hem(a) + 0.16, hem(a), y);
     if (dust > 0) c = mix(c, 0x7a5a40, dust * 0.4);
     return c;
@@ -790,10 +822,9 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   const pel = rb.pm('pelvis', undefined, J.P);
   const tor = rb.pm('torso', 'pelvis', J.W);
   const TF = torsoF(J), PF = pelvisF(J);
-  const tail = loft([[0, 2.1, -0.28], [0, 2.02, -0.6], [0, 2.22, -0.95], [0, 2.6, -1.14], [0, 2.98, -1.2]], (t) => lerp(0.075, 0.045, t), (t) => lerp(0.075, 0.045, t), { n: 2 });
-  rast(tor, [[-1.0, 2.1, -0.7], [1.0, J.N[1] + 0.1, 0.85]], TF, (_x, y, z, n) => {
-    let c = furT(n);
-    if (z > J.C[2] + 0.15 && y < 3.05 && y > 2.3 && n[2] > 0.5) c = form === 3 ? c : mix(c, R.lt, 0.35); // lighter chest and belly
+  const tail = loft([[0, 2.1, -0.28], [0, 2.0, -0.6], [0, 2.18, -0.95], [0, 2.55, -1.14], [0, 2.92, -1.2]], (t) => lerp(0.095, 0.055, t), (t) => lerp(0.095, 0.055, t), { n: 2 });
+  rast(tor, [[-1.0, 2.1, -0.7], [1.0, J.N[1] + 0.1, 0.85]], TF, (_x, _y, _z, n) => {
+    const c = furT(n, -0.16);
     return c;
   });
   rast(pel, [[-0.7, 1.6, -0.6], [0.7, 2.4, 0.5]], PF, (_x, _y, _z, n) => furT(n, -0.06));
@@ -828,11 +859,12 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tl, tbx, tail.f, (x, y, z, n) => {
       const [t] = tail.at(x, y, z);
       if (form === 2 && (Math.abs(t - 0.35) < 0.03 || Math.abs(t - 0.6) < 0.03 || Math.abs(t - 0.82) < 0.025)) return tone(GLD, n, 0.1);
-      return furT(n, -0.05);
+      return t > 0.8 && form === 1 ? mix(furT(n, -0.05), NOSE, sstep(0.8, 0.97, t)) : furT(n, -0.05);
     }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh ? METAL : 0));
     for (const s of [1, -1]) {
-      const a: V = [0, 2.96, -1.2], b: V = [s * 0.13, 3.2, -1.24];
-      rast(tl, tbx, capF(a, b, 0.05, 0.012), (_x, _y, _z, n) => (form === 2 ? tone(GLD, n, 0.1) : tone(BLK, n)), form === 2 ? METAL : 0);
+      const a: V = [0, 2.88, -1.2], m: V = [s * 0.1, 3.06, -1.23], b: V = [s * 0.15, 3.24, -1.25];
+      const prong = Un(0.02, [capF(a, m, 0.06, 0.04), capF(m, b, 0.04, 0.01)]);
+      rast(tl, tbx, prong, (_x, _y, _z, n) => (form === 2 ? tone(GLD, n, 0.1) : tone(BLK, n)), form === 2 ? METAL : 0);
     }
   }
 
@@ -844,78 +876,71 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       if (y > J.NB[1] - 0.1 && neck(x, y, z) < 0.09) return false;
       return y < J.S[1] + 0.14;
     };
-    // coat body over the torso, lapels raised and catching the light
-    rast(tor, [[-1.05, 2.1, -0.75], [1.05, 3.6, 0.85]], (x, y, z) => TF(x, y, z) - 0.058, (x, y, z, n) => {
-      if (TF(x, y, z) < -0.03) return null;
-      const lap = z > J.C[2] && Math.abs(x) < openW(y) + 0.08 && y > 2.5;
-      return lap ? tone(BLK, n, 0.25) : tone(BLK, n, -0.05);
-    }, 0, coatRegion);
-    rast(tor, [[-1.05, 2.4, -0.2], [1.05, 3.45, 0.85]], (x, y, z) => TF(x, y, z) - 0.085, (_x, _y, _z, n) => tone(BLK, n, 0.3), 0, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.08 && y > 2.5 && y < J.S[1] && coatRegion(x, y, z) && TF(x, y, z) > 0.02);
-    // capelet over the shoulders, frayed at the edge
-    const capBase = Un(0.06, [TF, deltF(J, 1), deltF(J, -1)]);
-    const capHem = (a: number) => J.S[1] - 0.44 + 0.07 * tri((a * 4.6) / Math.PI + 0.1) - 0.1 * Math.max(0, 1 - Math.abs(wrapA(a - 2.4)) / 0.1) - 0.08 * Math.max(0, 1 - Math.abs(wrapA(a + 1.7)) / 0.09);
-    const capOff = (y: number) => 0.075 + 0.11 * sstep(J.S[1] + 0.05, J.S[1] - 0.38, y);
-    rast(tor, [[-1.3, J.S[1] - 0.7, -0.85], [1.3, J.S[1] + 0.3, 0.85]], (x, y, z) => {
-      const d = capBase(x, y, z) - capOff(y);
-      return Math.max(d, -d - 0.045);
-    }, (_x, _y, _z, n) => (n[1] > 0.55 ? BLK.lt : tone(BLK, n, -0.05)), 0, (x, y, z) => {
+    const shell = (f: F, out: number, inn: number): F => (x, y, z) => {
+      const d = f(x, y, z);
+      return Math.max(d - out, -d - inn);
+    };
+    const tb: Box = [[-1.1, 2.1, -0.8], [1.1, 3.6, 0.85]];
+    // coat body over the torso; the lapels stand proud and catch the light
+    rast(tor, tb, shell(TF, 0.05, 0.03), (_x, _y, _z, n) => tone(COAT, n, -0.05), 0, coatRegion);
+    rast(tor, tb, shell(TF, 0.078, -0.02), (x, y, _z, n) => (Math.abs(x) < openW(y) + 0.016 ? COAT.hi : tone(COAT, n, 0.35)), 0, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.085 && y > 2.45 && y < J.S[1] + 0.04 && neck(x, y, z) > 0.09);
+    // a bandolier across the bare chest, brass rounds in its loops
+    const b0: V = [0.36, 3.1, 0], b1: V = [-0.3, 2.34, 0];
+    const bd = nrm(sub(b1, b0)), bp: V = [-bd[1], bd[0], 0];
+    const bandD = (x: number, y: number) => Math.abs((x - b0[0]) * bp[0] + (y - b0[1]) * bp[1]);
+    const inOpen = (x: number, y: number, z: number) => z > J.C[2] - 0.02 && Math.abs(x) < openW(y) + 0.012;
+    rast(tor, tb, shell(TF, 0.062, -0.01), (_x, _y, _z, n) => tone({ hi: 0x5a3e2c, lt: 0x46301f, base: 0x352318, sh: 0x241710, dk: 0x150d08 }, n), 0, (x, y, z) => bandD(x, y) < 0.05 && inOpen(x, y, z));
+    for (let k = 1; k < 18; k++) {
+      const c = add(b0, mul(bd, k * 0.058));
+      if (Math.abs(c[0]) > openW(c[1]) - 0.01) continue;
+      const cz = frontZ(TF, c[0], c[1], 0.062) + 0.006;
+      const p0: V = [c[0] - bp[0] * 0.03, c[1] - bp[1] * 0.03, cz], p1: V = [c[0] + bp[0] * 0.03, c[1] + bp[1] * 0.03, cz];
+      rast(tor, boxAround(c, [0.08, 0.08, 1.2]), capF(p0, p1, 0.016, 0.014), (_x, _y, _z, n) => (n[1] > 0.3 ? GLD.lt : GLD.base), METAL);
+    }
+    // a fitted mantle over the shoulders, its hem frayed into tongues and standing off the arm
+    const capBase = Un(0.06, [TF, ellF(add(J.S, [0.03, 0.02, 0]), [0.17, 0.16, 0.18]), ellF(add(fx(J.S, -1), [-0.03, 0.02, 0]), [0.17, 0.16, 0.18])]);
+    const capHem = (a: number) => J.S[1] - 0.27 + 0.07 * tri((a * 5.2) / Math.PI + 0.1) - 0.09 * Math.max(0, 1 - Math.abs(wrapA(a - 2.4)) / 0.09) - 0.07 * Math.max(0, 1 - Math.abs(wrapA(a + 1.7)) / 0.08);
+    const yS = J.S[1] + 0.01;
+    const capD: F = (x, y, z) => (y >= yS ? capBase(x, y, z) - 0.05 : capBase(x, yS, z) - 0.05 - 0.08 * (yS - y));
+    rast(tor, [[-1.3, J.S[1] - 0.5, -0.85], [1.3, J.S[1] + 0.3, 0.85]], (x, y, z) => {
+      const d = capD(x, y, z);
+      return Math.max(d, -d - 0.036);
+    }, (_x, _y, _z, n) => (n[1] > 0.6 ? COAT.lt : tone(COAT, n, -0.05)), 0, (x, y, z) => {
       const a = Math.atan2(x, z);
       if (y < capHem(a) || y > J.S[1] + 0.16) return false;
       if (z > J.C[2] - 0.05 && Math.abs(x) < openW(y) + 0.03) return false;
       if (neck(x, y, z) < 0.1) return false;
       return true;
     });
-    // the standing collar framing the head from behind
-    const c0 = add(J.NB, [0, -0.08, -0.06]), c1 = add(J.N, [0, 0.08, -0.24]);
+    // a short standing collar behind the neck, lined in crimson
+    const c0 = add(J.NB, [0, -0.06, -0.05]), c1 = add(c0, [0, 0.3, 0.06]);
     const ax = sub(c1, c0), aL = Math.hypot(ax[0], ax[1], ax[2]);
-    const collar: F = (x, y, z) => {
+    const colR = (t: number) => 0.3 + 0.08 * t;
+    const colT = (x: number, y: number, z: number) => {
       const p = sub([x, y, z], c0);
       const t = clamp(dot(p, ax) / (aL * aL), 0, 1);
-      const r = Math.hypot(...sub(p, mul(ax, t)));
-      return Math.abs(r - (0.31 + 0.11 * t)) - 0.02;
+      return { t, r: Math.hypot(...sub(p, mul(ax, t))), a: Math.abs(Math.atan2(p[0], p[2])), tr: dot(p, ax) / (aL * aL) };
     };
-    rast(tor, [add(c0, [-0.6, -0.1, -0.6]), add(c1, [0.6, 0.25, 0.6])], collar, (x, y, z, n) => {
-      const p = sub([x, y, z], c0);
-      const t = clamp(dot(p, ax) / (aL * aL), 0, 1);
-      const r = Math.hypot(...sub(p, mul(ax, t)));
-      return r < 0.31 + 0.11 * t ? LINING : tone(BLK, n, 0.05);
-    }, 0, (x, y, z) => {
-      const p = sub([x, y, z], c0);
-      const t = dot(p, ax) / (aL * aL);
-      const a = Math.abs(Math.atan2(p[0], p[2]));
-      if (t < 0 || a < 0.95) return false;
-      return t < 0.55 + 0.45 * sstep(1.0, 2.7, a);
+    rast(tor, [add(c0, [-0.6, -0.1, -0.6]), add(c1, [0.6, 0.2, 0.6])], (x, y, z) => {
+      const { t, r } = colT(x, y, z);
+      return Math.abs(r - colR(t)) - 0.02;
+    }, (x, y, z, n) => (colT(x, y, z).r < colR(colT(x, y, z).t) ? LINING : tone(COAT, n, 0.05)), 0, (x, y, z) => {
+      const { tr, a } = colT(x, y, z);
+      return tr >= 0 && a > 1.0 && tr < 0.55 + 0.45 * sstep(1.2, 2.8, a);
     });
-    // the hat slung on his back on its cord
-    const hc: V = [0, 2.58, frontZ(TF, 0, 2.58, 0) - 0.09 - 0.012];
-    const hatRot: V = [-1.35, 0, 0.12];
-    const hl = toLocal(hc, hatRot);
-    const brim: F = (x, y, z) => {
-      const q = hl(x, y, z);
-      const r = Math.hypot(q[0], q[2]);
-      const curl = 0.05 * sstep(0.26, 0.42, Math.abs(q[0])) * sstep(0.2, 0.42, r);
-      return Math.max(r - 0.42, Math.abs(q[1] - curl) - 0.018);
-    };
-    const crownB = boxF([0, 0.11, 0], [0.15, 0.11, 0.18], 0.06);
-    const crown: F = (x, y, z) => {
-      const q = hl(x, y, z);
-      return crownB(q[0], q[1], q[2]);
-    };
-    const hb: Box = [add(hc, [-0.5, -0.5, -0.5]), add(hc, [0.5, 0.5, 0.5])];
-    rast(tor, hb, brim, (_x, _y, _z, n) => tone(BLK, n, 0.05), 0, (x, y, z) => TF(x, y, z) > 0.055 && Math.hypot(...hl(x, y, z).filter((_v, i) => i !== 1)) < 0.36);
-    rast(tor, hb, crown, (x, y, z, n) => {
-      const q = hl(x, y, z);
-      return q[1] < 0.08 && q[1] > 0.02 ? (Math.abs(q[0]) < 0.03 && q[2] > 0.1 ? tone(GLD, n, 0.2) : 0x8c1c14) : tone(BLK, n, 0.05);
-    }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base ? METAL : 0), (x, y, z) => TF(x, y, z) > 0.055);
-    // the cord across the throat with a gold slide
-    const cordA: V = [0.2, J.NB[1] + 0.02, J.NB[2] + 0.12], cordB: V = [0, J.NB[1] - 0.12, J.NB[2] + 0.3], cordC: V = [-0.2, J.NB[1] + 0.02, J.NB[2] + 0.12];
-    const cord = loft([cordA, cordB, cordC], () => 0.014, () => 0.014);
-    rast(tor, [add(J.NB, [-0.35, -0.3, -0.1]), add(J.NB, [0.35, 0.2, 0.55])], cord.f, () => 0x2a1c16, 0, (x, y, z) => TF(x, y, z) > -0.01);
-    rast(tor, boxAround(cordB, 0.08), ellF(add(cordB, [0, 0.01, 0.012]), [0.028, 0.036, 0.022]), (_x, _y, _z, n) => tone(GLD, n, 0.15), METAL);
-    // sleeves with turned-back cuffs; the clawed hands stay bare
-    rast(arm, armBox, (x, y, z) => AF(x, y, z) - 0.05, (_x, _y, _z, n) => tone(BLK, n, -0.05), 0, (x, y, z) => AF(x, y, z) > -0.03);
+    // sleeves with soft fold rings and turned-back cuffs; the clawed hands stay bare
+    const aAx = sub(J.E, J.S), aL2 = dot(aAx, aAx);
+    rast(arm, armBox, (x, y, z) => {
+      const t = dot(sub([x, y, z], J.S), aAx) / aL2;
+      const d = AF(x, y, z);
+      return Math.max(d - 0.034 - 0.012 * Math.max(0, Math.sin(t * Math.PI * 5)), -d - 0.03);
+    }, (_x, _y, _z, n) => tone(COAT, n, -0.05));
     const sl = (x: number, y: number, z: number) => clamp(dot(sub([x, y, z], J.E), sub(J.Wr, J.E)) / dot(sub(J.Wr, J.E), sub(J.Wr, J.E)), -1, 2);
-    rast(fore, foreBox, (x, y, z) => FF(x, y, z) - (sl(x, y, z) > 0.6 ? 0.08 : 0.052 + 0.012 * Math.sin(sl(x, y, z) * 18)), (x, y, z, n) => (sl(x, y, z) > 0.6 ? tone(BLK, n, 0.22) : tone(BLK, n, -0.05)), 0, (x, y, z) => sl(x, y, z) < 0.8 && FF(x, y, z) > -0.03);
+    rast(fore, foreBox, (x, y, z) => {
+      const t = sl(x, y, z);
+      const d = FF(x, y, z);
+      return Math.max(d - (t > 0.6 ? 0.062 : 0.036 + 0.012 * Math.max(0, Math.sin(t * Math.PI * 4))), -d - 0.03);
+    }, (x, y, z, n) => (sl(x, y, z) > 0.6 ? tone(COAT, n, 0.3) : tone(COAT, n, -0.05)), 0, (x, y, z) => sl(x, y, z) < 0.8);
     // the duster's skirt panels
     const cl = rb.pm('coat_l', 'pelvis', [0.32, 2.3, -0.02]);
     coatPanel(cl, J, 1, tail.f);
@@ -986,7 +1011,8 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   if (form === 2) {
     const neck = neckF(J);
     const isGold = (c: number) => c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh || c === GLD.dk;
-    const gfl = (c: number) => (isGold(c) ? METAL : c === ENAMEL ? VF.SOLID | VF.EMISSIVE : 0);
+    const isLac = (c: number) => c === LAC.hi || c === LAC.lt || c === LAC.base || c === LAC.sh || c === LAC.dk;
+    const gfl = (c: number) => (isGold(c) || isLac(c) ? METAL : c === ENAMEL ? VF.SOLID | VF.EMISSIVE : 0);
     // muscle cuirass: a few clean plates with black lacquer seams and a carnelian at the sternum
     const cuirassRegion = (x: number, y: number, z: number) => {
       if (y > J.S[1] - 0.02 || y < 2.22) return false;
@@ -997,11 +1023,11 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, [[-1.0, 2.1, -0.75], [1.0, 3.5, 0.85]], (x, y, z) => TF(x, y, z) - 0.05, (x, y, z, n) => {
       if (TF(x, y, z) < -0.025) return null;
       const edge = y > J.S[1] - 0.06 || y < 2.27 || (Math.abs(x) > 0.4 && y > 2.74) || neck(x, y, z) < 0.09;
-      if (edge) return BLK.base;
-      if (Math.abs(x) < 0.012 && z > 0) return BLK.sh; // centre seam
+      if (edge) return tone(GLD, n, -0.25); // a darker rolled rim round every edge
+      if (Math.abs(x) < 0.012 && z > 0) return GLD.dk; // centre seam
       const pecLine = z > 0.1 && Math.abs(y - (2.82 - 0.16 * Math.pow(Math.abs(x) / 0.4, 2))) < 0.014;
-      if (pecLine) return BLK.sh;
-      if (z > 0.1 && y < 2.68 && Math.abs(y - 2.48) < 0.012) return BLK.sh; // belly lame
+      if (pecLine) return GLD.dk;
+      if (z > 0.1 && y < 2.68 && Math.abs(y - 2.48) < 0.012) return GLD.dk; // belly lame
       return tone(GLD, n, 0.12);
     }, gfl, cuirassRegion);
     const gem: V = [0, 2.93, frontZ(TF, 0, 2.93, 0.05) + 0.01];
@@ -1009,23 +1035,25 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, boxAround(gem, 0.12), ellF(add(gem, [0, 0, 0.014]), [0.05, 0.065, 0.026]), (_x, _y, _z, n) => (n[1] > 0.4 && n[0] < 0 ? 0xff7a5a : ENAMEL), VF.SOLID | VF.EMISSIVE);
     // gold collar band at the neck
     rast(tor, [add(J.NB, [-0.5, -0.3, -0.5]), add(J.NB, [0.5, 0.2, 0.6])], (x, y, z) => neck(x, y, z) - 0.035, (x, y, z, n) => (Math.abs(y - (J.NB[1] - 0.06)) < 0.012 ? BLK.base : tone(GLD, n, 0.12)), gfl, (x, y, z) => y < J.NB[1] && y > J.NB[1] - 0.16 && TF(x, y, z) > -0.02);
-    // layered pauldrons sweeping up at the outer edge
-    for (let i = 2; i >= 0; i--) {
-      const c = add(J.S, [0.1 + i * 0.03, 0.06 - i * 0.12, 0]);
-      const r: V = [0.3 - i * 0.025, 0.2, 0.31 - i * 0.02];
-      const rot: V = [0, 0, -0.32 - i * 0.07];
+    // layered pauldrons: three angular lacquer lames with gold rims, the top one sweeping up
+    const lames: [V, V, V][] = [
+      [add(J.S, [0.14, -0.2, 0]), [0.26, 0.13, 0.25], [0, 0, -0.5]],
+      [add(J.S, [0.12, -0.07, 0]), [0.28, 0.14, 0.27], [0, 0, -0.3]],
+      [add(J.S, [0.08, 0.07, 0]), [0.3, 0.15, 0.29], [0, 0, 0.1]],
+    ];
+    for (const [c, h, rot] of lames) {
       const pl = toLocal(c, rot);
-      const pe = ellF(c, r, rot);
+      const pb = boxF(c, h, 0.11, rot);
       rast(arm, [add(c, [-0.5, -0.4, -0.5]), add(c, [0.5, 0.4, 0.5])], (x, y, z) => {
-        const d = pe(x, y, z);
-        return Math.max(d, -d - 0.05);
+        const d = pb(x, y, z);
+        return Math.max(d, -d - 0.045);
       }, (x, y, z, n) => {
         const q = pl(x, y, z);
-        if (q[1] < -0.02 + 0.0) return q[1] < -0.045 ? BLK.base : tone(GLD, n, 0.25);
-        return tone(GLD, n, 0.1);
+        if (q[1] < -h[1] * 0.15) return tone(GLD, n, 0.25); // gold rim along the lower edge
+        return tone(LAC, n, 0.1);
       }, gfl, (x, y, z) => {
         const q = pl(x, y, z);
-        return q[1] > -0.075 && q[0] > -0.22;
+        return q[1] > -h[1] * 0.42 && q[0] > -h[0] * 0.55;
       });
     }
     // gold armband on the bare biceps, vambraces on the forearms
@@ -1071,7 +1099,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     // gold greaves with knee cops, armoured feet with black claws
     if (thigh && shin) {
       const SHF = shinF(J), FT = footF(J, { claws: true });
-      rast(shin, [add(J.K, [-0.42, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.04, (x, y, z, n) => (y > J.K[1] - 0.12 && y < J.K[1] - 0.08 ? BLK.base : tone(GLD, n, 0.1)), gfl, (x, y, z) => z > lerp(J.K[2], J.A[2], (J.K[1] - y) / (J.K[1] - J.A[1])) - 0.06 && y > J.A[1] + 0.06 && SHF(x, y, z) > -0.02);
+      rast(shin, [add(J.K, [-0.42, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.04, (x, y, z, n) => (y > J.K[1] - 0.13 || y < J.A[1] + 0.12 ? tone(GLD, n, 0.15) : tone(LAC, n, 0.05)), gfl, (x, y, z) => z > lerp(J.K[2], J.A[2], (J.K[1] - y) / (J.K[1] - J.A[1])) - 0.06 && y > J.A[1] + 0.06 && SHF(x, y, z) > -0.02);
       rast(shin, boxAround(add(J.K, [0, 0, 0.12]), 0.2), ellF(add(J.K, [0, 0.02, 0.13]), [0.13, 0.12, 0.08]), (_x, _y, _z, n) => tone(GLD, n, 0.15), METAL);
       rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, 0.4, J.A[2] + 0.75]], Un(0.04, [FT, capF(add(J.A, [0, 0.0, -0.02]), add(J.A, [0, 0.16, 0]), 0.12, 0.11)]), (x, y, z, n) => (y < 0.025 ? BLK.dk : z - J.A[2] > 0.36 ? NOSE : tone(GLD, n, 0.05)), gfl);
     }
@@ -1145,52 +1173,68 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     for (const s of [1, -1]) rast(wp, boxAround(add(top, [0, 0.2, 0.05]), 0.3), capF(add(top, [s * 0.03, 0.06, 0.02]), add(top, [s * 0.06, 0.28, -0.04]), 0.03, 0.022), (_x, _y, _z, n) => tone(GLD, n, 0.1), METAL);
     for (const s of [1, -1]) rast(wp, [[sx - 0.3, -0.05, sz - 0.2], [sx + 0.3, 0.3, sz + 0.2]], capF([sx, 0.18, sz], [sx + s * 0.13, 0.0, sz], 0.045, 0.02), (_x, _y, _z, n) => tone(GLD, n), METAL);
     const bolts: V[][] = [
-      [add(fin1, [0, 0.05, 0]), add(fin1, [0.12, 0.2, 0.04]), add(fin1, [0.06, 0.34, 0.1]), add(fin1, [0.18, 0.5, 0.06])],
-      [add(top, [-0.04, 0.2, 0]), add(top, [-0.18, 0.3, -0.06]), add(top, [-0.12, 0.46, -0.02]), add(top, [-0.26, 0.6, -0.1])],
+      [add(fin1, [0, 0.04, 0.02]), add(fin1, [0.1, 0.16, 0.06]), add(fin1, [0.02, 0.27, 0.1]), add(fin1, [0.14, 0.4, 0.12]), add(fin1, [0.08, 0.52, 0.18])],
+      [add(top, [-0.04, 0.16, 0]), add(top, [-0.16, 0.24, -0.04]), add(top, [-0.1, 0.36, -0.06]), add(top, [-0.22, 0.48, -0.1])],
+      [add(fin1, [0.02, 0.27, 0.1]), add(fin1, [-0.08, 0.36, 0.16]), add(fin1, [-0.04, 0.44, 0.24])],
     ];
-    for (const b of bolts) for (let i = 0; i < b.length - 1; i++) rast(wp, boxAround(b[i], 0.3), capF(b[i], b[i + 1], 0.02, 0.014), () => TEAL.core, GLOW);
+    for (const b of bolts)
+      for (let i = 0; i < b.length - 1; i++) {
+        rast(wp, boxAround(b[i], 0.3), capF(b[i], b[i + 1], 0.03 - i * 0.004, 0.026 - i * 0.004), () => TEAL.base, GLOW);
+        rast(wp, boxAround(b[i], 0.3), capF(b[i], b[i + 1], 0.016, 0.014), () => TEAL.core, GLOW);
+      }
     staffTop = add(fin1, [0, 0.1, 0]);
-    // cracked stone: a few designed fault lines, dark, glowing storm-teal near the eyes
-    const cracks: [V, V, number][] = [
-      [[0.08, 3.1, 0.38], [0.2, 2.75, 0.4], 0],
-      [[0.2, 2.75, 0.4], [0.16, 2.45, 0.36], 0],
-      [[-0.15, 3.0, 0.4], [-0.3, 2.7, 0.33], 0],
-      [[0.55, 3.15, 0.1], [0.82, 2.8, 0.08], 0],
+    // cracked stone: a designed fault network, dark seams with storm light in the deepest ones;
+    // each fault is drawn in x/y and dropped onto the front (or back) of the body
+    const backZ = (f: F, x: number, y: number) => {
+      for (let z = -1.2; z < 0.8; z += 0.005) if (f(x, y, z) <= 0) return z;
+      return 0;
+    };
+    const AFr = (x: number, y: number, z: number) => AF(-x, y, z);
+    const faults: [number[][], F, boolean, boolean][] = [
+      [[[0.06, 3.14], [0.17, 2.98], [0.13, 2.8], [0.24, 2.62], [0.18, 2.42]], TF, true, false],
+      [[[0.17, 2.98], [0.33, 2.9]], TF, false, false],
+      [[[-0.12, 3.06], [-0.26, 2.9], [-0.22, 2.7], [-0.34, 2.56]], TF, true, false],
+      [[[-0.26, 2.9], [-0.4, 2.96]], TF, false, false],
+      [[[0.3, 3.16], [0.2, 2.9], [0.32, 2.62]], TF, false, true],
+      [[[0.84, 2.98], [0.82, 2.8], [0.88, 2.66]], AF, false, false],
+      [[[-0.84, 2.92], [-0.86, 2.74]], AFr, false, false],
     ];
-    for (const [a, b] of cracks) {
-      const cf = capF(a, b, 0.03, 0.02);
-      repaint(tor, (x, y, z) => cf(x, y, z) < 0, () => STONE.dk);
-      repaint(arm, (x, y, z) => cf(x, y, z) < 0, () => STONE.dk);
+    for (const [xy, f, glow, back] of faults) {
+      const pts: V[] = xy.map(([x, y]) => [x, y, back ? backZ(f, x, y) + 0.004 : frontZ(f, x, y, 0) - 0.004]);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const cf = capF(pts[i], pts[i + 1], 0.024, 0.018), core = capF(pts[i], pts[i + 1], 0.012, 0.01);
+        for (const part of [tor, arm, armR]) {
+          repaint(part, (x, y, z) => cf(x, y, z) < 0, (_x, _y, _z, c) => (isGold(c) || c === BLK.base ? null : STONE.dk));
+          if (glow) repaint(part, (x, y, z) => core(x, y, z) < 0, (_x, _y, _z, c) => (isGold(c) || c === BLK.base ? null : TEAL.dk), GLOW);
+        }
+      }
     }
     // the lower body is the storm: a sand vortex funnel with a rolling dust skirt
     const vx = rb.pm('vortex', 'pelvis', [0, 1.2, 0]);
-    const R0 = (y: number) => lerp(0.4, 1.28, Math.pow(clamp((2.2 - y) / 1.85, 0, 1), 1.25));
+    const R0 = (y: number) => lerp(0.4, 1.02, Math.pow(clamp((2.2 - y) / 1.85, 0, 1), 1.35));
+    const vR = (a: number, y: number) => (y > 0.35 ? R0(y) : lerp(1.4, R0(0.35), y / 0.35)) * (1 + 0.07 * Math.sin(a * 3 + y * 4));
+    const vU = (a: number, y: number) => frac(((a + y * 2.4) * 5) / (Math.PI * 2));
+    const vW = (a: number, y: number) => 0.44 + 0.13 * Math.sin(y * 3.1 + a * 2);
     const vortex: F = (x, y, z) => {
       if (y > 2.25 || y < 0.0) return 1;
       const r = Math.hypot(x, z), a = Math.atan2(x, z);
-      const R1 = y > 0.35 ? R0(y) : lerp(1.9, R0(0.35), y / 0.35);
-      const th = lerp(0.075, 0.045, clamp((2.2 - y) / 2.2, 0, 1));
-      const u = frac(((a + y * 2.4) * 5) / (Math.PI * 2));
-      const band = u < 0.66 ? 0 : 1;
-      const inner = Math.abs(r - R1 * 0.72) - th * 0.8;
-      const u2 = frac(((a - y * 3.1) * 4) / (Math.PI * 2));
-      const d1 = band ? 1 : Math.abs(r - R1) - th;
-      const d2 = u2 < 0.34 && y > 0.45 && y < 1.9 ? inner : 1;
-      return Math.min(d1, d2);
+      const R1 = vR(a, y);
+      const th = lerp(0.06, 0.04, clamp((2.2 - y) / 2.2, 0, 1));
+      const d1 = vU(a, y) < vW(a, y) ? Math.abs(r - R1) - th : 1;
+      const core = y > 0.4 && y < 2.1 ? Math.abs(r - R0(Math.max(y, 0.35)) * 0.56) - 0.022 : 1; // the dark eye of the storm
+      return Math.min(d1, core);
     };
-    rast(vx, [[-2.0, 0.0, -2.0], [2.0, 2.3, 2.0]], vortex, (x, y, z, n) => {
-      const a = Math.atan2(x, z);
-      const u = frac(((a + y * 2.4) * 5) / (Math.PI * 2));
-      let c = tone(SAND, n, u > 0.45 ? 0.15 : -0.05);
-      if (y < 1.1) c = mix(c, 0x9a5a3a, 0.35 * (1 - y / 1.1)); // Set-red sand low down
-      return c;
+    rast(vx, [[-1.7, 0.0, -1.7], [1.7, 2.3, 1.7]], vortex, (x, y, z, n) => {
+      const r = Math.hypot(x, z), a = Math.atan2(x, z);
+      if (Math.abs(r - R0(Math.max(y, 0.35)) * 0.56) < 0.05) return n[1] > 0.5 ? DUST.sh : DUST.dk;
+      return tone(DUST, n, vU(a, y) > 0.3 ? 0.18 : -0.06);
     });
     // dust skirt rolling on the ground
-    rast(vx, [[-2.3, 0.0, -2.3], [2.3, 0.5, 2.3]], (x, y, z) => {
+    rast(vx, [[-1.8, 0.0, -1.8], [1.8, 0.45, 1.8]], (x, y, z) => {
       const r = Math.hypot(x, z), a = Math.atan2(x, z);
       const lump = 0.06 * Math.sin(a * 9 + 1) + 0.04 * Math.sin(a * 17);
-      return Math.hypot(r - 1.7 - lump, (y - 0.1) * 1.5) - 0.15;
-    }, (_x, _y, _z, n) => tone(SAND, n, -0.05));
+      return Math.hypot(r - 1.3 - lump, (y - 0.08) * 1.5) - 0.13;
+    }, (_x, _y, _z, n) => tone(DUST, n, -0.05));
     // a tattered stone shendyt with a gold belt dissolving into the funnel
     rast(pel, [[-0.7, 1.7, -0.6], [0.7, 2.45, 0.6]], (x, y, z) => PF(x, y, z) - 0.05, (_x, y, _z, n) => (y > 2.15 ? tone(GLD, n, 0.12) : tone(STONE, n, -0.1)), gfl, (x, y, z) => y > 1.8 + 0.08 * tri(Math.atan2(x, z) * 2.5) && PF(x, y, z) > -0.02);
     // storm ribbons wheeling round the shoulders
@@ -1202,9 +1246,9 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       const seg = frac((a * 3) / (Math.PI * 2));
       if (seg > 0.62) return 1;
       const taper = Math.sin((seg / 0.62) * Math.PI);
-      return Math.hypot(r - 1.35, q[1] * 1.6) - 0.07 * taper;
+      return Math.max(Math.abs(r - 1.35) - 0.13 * taper, Math.abs(q[1] + 0.03 * Math.sin(a * 4)) - 0.026);
     };
-    rast(st, [[-1.6, 2.4, -1.6], [1.6, 3.6, 1.6]], ring, (_x, _y, _z, n) => tone(SAND, n, 0.1));
+    rast(st, [[-1.6, 2.4, -1.6], [1.6, 3.6, 1.6]], ring, (_x, _y, _z, n) => tone(DUST, n, 0.15));
   }
 
   // ---------------------------------------------------------------- guns (forms 1-2)
@@ -1230,11 +1274,11 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     // the crest: a fin from the brow back over the skull between the ears
     rast(hd, hbox, (x, y, z) => {
       const q = HS.loc(x, y, z);
-      const top = 0.36 + 0.09 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI);
-      return Math.max(Math.abs(q[0]) - 0.022, q[1] - top, 0.3 - q[1], q[2] - 0.4, -0.2 - q[2]);
+      const top = 0.36 + 0.07 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI);
+      return Math.max(Math.abs(q[0]) - 0.016, q[1] - top, 0.3 - q[1], q[2] - 0.4, -0.2 - q[2]);
     }, (x, y, z, n) => {
       const q = HS.loc(x, y, z);
-      return q[1] > 0.36 + 0.09 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI) - 0.02 ? tone(GLD, n, 0.3) : tone(GLD, n, 0.05);
+      return q[1] > 0.36 + 0.07 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI) - 0.02 ? tone(GLD, n, 0.3) : tone(GLD, n, 0.05);
     }, gfl);
     // nose guard along the bridge
     rast(hd, hbox, (x, y, z) => HS.f(x, y, z) - 0.025, (_x, _y, _z, n) => tone(GLD, n, 0.15), gfl, (x, y, z) => {
@@ -1286,10 +1330,31 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     }
   }
 
+  // ---------------------------------------------------------------- form 3: the stone shatters into facets
+  if (form === 3) {
+    const stone = new Set([STONE.hi, STONE.lt, STONE.base, STONE.sh]);
+    for (const name of ['torso', 'pelvis', 'arm_l', 'fore_l', 'arm_r', 'fore_r', 'head', 'jaw', 'ear_l']) {
+      const part = rb.sc(name);
+      repaint(part, () => true, (x, y, z, c) => {
+        if (!stone.has(c)) return null;
+        const [e, id] = facets(x, y, z, 0.2);
+        return e < 0.011 ? STONE.dk : mulRGB(c, 0.9 + 0.16 * id);
+      });
+    }
+  }
   // ---------------------------------------------------------------- symmetry, sockets, meta
   rb.mirrorLR();
+  if (form === 1) {
+    // a gold hoop through the rim of the left ear: the outlaw's one vanity
+    const HSx = head.HS, side: V = [Math.cos(0.36), 0, -Math.sin(0.36)], up: V = [0, 1, 0], nrmE: V = [Math.sin(0.36), 0, Math.cos(0.36)];
+    const c: V = add([0.15, 0.5, -0.055], mul(side, 0.118));
+    rast(rb.sc('ear_l'), boxAround(HSx.wld(c), 0.12), (x, y, z) => {
+      const q = sub(HSx.loc(x, y, z), c);
+      const u = dot(q, side), v = dot(q, up), w = dot(q, nrmE);
+      return Math.hypot(Math.hypot(u, v) - 0.05, w) - 0.013;
+    }, (_x, _y, _z, n) => tone(GLD, n, 0.2), METAL);
+  }
   const S = SETHOS_HEIGHT[form] / measureHeight(rb);
-  const Hd = form === 3 ? null : J.Hd;
   rb.sockM('hand_l', 'fore_l', J.Hd);
   rb.sockM('hand_r', 'fore_r', form === 3 ? add(fx(J.E, -1), [-0.02, -0.2, 0.68]) : fx(J.Hd, -1));
   if (muzzle) {
@@ -1308,8 +1373,6 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   rb.sockM('shoulder_r', 'torso', add(fx(J.S, -1), [0, 0.2, 0]));
   rb.sockM('hip_r', 'pelvis', [-0.5, 2.05, 0.05]);
   rb.sockM('cape_anchor', 'torso', [0, J.S[1] + 0.02, J.C[2] - 0.42]);
-  void Hd;
-  for (const p of rb.parts) if (p.model.count > 4000) hollow(p.model, 3);
   const spec = rb.build({});
   spec.voxelSize = VSD * S;
   const m = (v: number) => v * S;

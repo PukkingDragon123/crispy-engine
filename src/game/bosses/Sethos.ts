@@ -1,10 +1,12 @@
-// SETHOS, Hand of Set — the recurring major boss (waves 50 / 75 / 100).
-// Form 1: storm-gunslinger (twin revolvers, sand-step teleports, red lightning).
-// Form 2: the storm itself answers him (dust devils, riders, crossing curtains).
-// Form 3: the Avatar of Set — a giant at the heart of the storm; climb the air
+// SETHOS, Hand of Set — the recurring major boss (waves 50 / 85 / 100).
+// Form 1 (4.8 m): the outlaw god, storm-gunslinger (twin revolvers, sand-step teleports, red lightning).
+// Form 2 (5.9 m): the warlord; the storm itself answers him (dust devils, riders, crossing curtains).
+// Form 3 (12 m): the Avatar of Set, a stone colossus rising out of a sand vortex; climb the air
 // (ramps, grapple) to shoot his head while dodging staff quakes and meteor rain.
+// The rigs (models/enemies/sethos.ts) are built at their true size, so the boss scale is 1; hit
+// spheres come from the rig's meta.hit, so they follow the sculpt.
 import * as THREE from 'three';
-import { Boss, BossDeps } from './Boss';
+import { Boss, BossDeps, HitSphere } from './Boss';
 import { clamp, damp, rnd } from '../../engine/math/rand';
 
 const _v = new THREE.Vector3();
@@ -15,31 +17,32 @@ export class Sethos extends Boss {
       name: form === 3 ? 'Avatar of Set' : 'Sethos',
       title: form === 1 ? 'Hand of Set' : form === 2 ? 'Voice of the Storm' : 'The Red God Walks',
       hp: form === 1 ? 9000 : form === 2 ? 15000 : 26000,
-      eyes: ['glow', 0xff3a1a],
-      scale: form === 3 ? 1.4 : 1,
+      eyes: ['glow', 0x3fe6cf],
+      scale: 1,
     });
     this.phases = [0.66, 0.33];
     this.armor = 40 + form * 15;
     this.bounty = 600 * form;
     this.gold = 300 * form;
-    if (form === 3) {
-      this.hitSpheres = [
-        { node: 'head', r: 1.6, part: 'head', weak: 2.5, offset: [0, 0.6, 0] },
-        { node: 'torso', r: 2.6, part: 'torso', weak: 0.6, offset: [0, 1, 0] },
-        { node: 'fore_r', r: 1.2, part: 'arm', weak: 0.8 },
-      ];
-    } else {
+    const hit = this.rig.geo.spec.meta?.hit as HitSphere[] | undefined;
+    if (hit?.length) this.hitSpheres = hit.map((h) => (form === 3 && h.part === 'head' ? { ...h, weak: 2.5 } : form === 3 && h.part === 'torso' ? { ...h, weak: 0.6 } : h));
+    else
       this.hitSpheres = [
         { node: 'head', r: 0.5, part: 'head', weak: 1.9, offset: [0, 0.25, 0] },
         { node: 'torso', r: 0.75, part: 'torso', offset: [0, 0.3, 0] },
         { node: 'pelvis', r: 0.6, part: 'legs' },
       ];
-    }
   }
 
+  /** projectiles leave the muzzle (the sockets at the barrel ends), not the hand */
   private gun(side: 'l' | 'r') {
-    const n = this.rig.nodes[`gun_${side}`] ?? this.rig.sockets[`hand_${side}`];
+    const n = this.rig.sockets[`gun_${side}_muzzle`] ?? this.rig.nodes[`gun_${side}`] ?? this.rig.sockets[`hand_${side}`];
     return n ? n.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(this.pos.x, this.pos.y + this.height * 0.6, this.pos.z);
+  }
+  /** level patterns (ring / spiral) fly flat, so they leave at a height the hunter can be hit at */
+  private low(p: THREE.Vector3) {
+    p.y = Math.min(p.y, this.pos.y + 1.6);
+    return p;
   }
 
   protected async fight() {
@@ -62,13 +65,14 @@ export class Sethos extends Boss {
   private async twinStorm() {
     this.stop();
     this.faceTarget(this.playerPos());
-    this.anim.aimL = this.anim.aimR = 1;
+    // the guns tip forward and down, so the level rings sweep at the hunter's height
+    this.anim.aimL = this.anim.aimR = this.form === 1 ? 0.55 : 0.45;
     this.taunt(rnd.pick(['Dance for me, bone-rider.', 'Set sends his regards.', 'Six chambers, twelve ways to die.']), '#ff5a3a');
     await this.wait(0.4);
     const turns = 4 + this.phase * 2 + this.form;
     for (let i = 0; i < turns; i++) {
-      this.fire('ring', { count: 10 + this.form * 2, speed: 10 + this.phase, dmg: 9 + this.form * 3, phase: i * 0.17 }, this.gun('l'));
-      this.fire('ring', { count: 10 + this.form * 2, speed: 10 + this.phase, dmg: 9 + this.form * 3, phase: i * 0.17 + 0.5 }, this.gun('r'));
+      this.fire('ring', { count: 10 + this.form * 2, speed: 10 + this.phase, dmg: 9 + this.form * 3, phase: i * 0.17 }, this.low(this.gun('l')));
+      this.fire('ring', { count: 10 + this.form * 2, speed: 10 + this.phase, dmg: 9 + this.form * 3, phase: i * 0.17 + 0.5 }, this.low(this.gun('r')));
       this.ctx.sfx('enemy_shot', this.pos, 0.9, 0.8);
       this.yaw += 0.35;
       await this.wait(0.28);
@@ -79,7 +83,7 @@ export class Sethos extends Boss {
   private async sandStep() {
     const ctx = this.ctx;
     const pp = this.playerPos();
-    ctx.fx.dust({ x: this.pos.x, y: this.pos.y + 1, z: this.pos.z }, 2.5, 0xc89a6a, 10);
+    ctx.fx.dust({ x: this.pos.x, y: this.pos.y + 1, z: this.pos.z }, 2.5 + this.radius, 0xc89a6a, 14);
     ctx.sfx('sand_burst', this.pos, 1);
     this.root.visible = false;
     this.invulnerable = true;
@@ -88,7 +92,7 @@ export class Sethos extends Boss {
     const R = 8 + rnd.next() * 6;
     this.place(pp.x + Math.cos(a) * R, pp.z + Math.sin(a) * R, 0);
     this.faceTarget(pp);
-    ctx.fx.dust({ x: this.pos.x, y: this.pos.y + 1, z: this.pos.z }, 2.5, 0xc89a6a, 10);
+    ctx.fx.dust({ x: this.pos.x, y: this.pos.y + 1, z: this.pos.z }, 2.5 + this.radius, 0xc89a6a, 14);
     this.root.visible = true;
     this.invulnerable = false;
     this.anim.aimR = 1;
@@ -181,7 +185,7 @@ export class Sethos extends Boss {
     this.anim.wind = 0;
     this.anim.strike = 1;
     const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    const at = this.pos.clone().addScaledVector(fwd, 8);
+    const at = this.pos.clone().addScaledVector(fwd, this.radius + 5);
     await this.slam(at, 7, 40, 0.35, 'fire');
     ctx.shake(1);
     // shockwave rings
@@ -212,7 +216,7 @@ export class Sethos extends Boss {
     this.faceTarget(this.playerPos());
     this.anim.aimR = 1;
     this.setExpr('enraged');
-    const from = new THREE.Vector3(this.pos.x, this.pos.y + 1.2, this.pos.z);
+    const from = new THREE.Vector3(this.pos.x, this.pos.y + 1.2, this.pos.z); // level spiral: keep it at the hunter's height
     for (let i = 0; i < 14 + this.phase * 6; i++) {
       this.fire('spiral', { count: 3, speed: 13, dmg: 12, proj: 'curse' }, from);
       this.yaw += 0.22;
@@ -228,10 +232,26 @@ export class Sethos extends Boss {
 
   protected animate(dt: number) {
     super.animate(dt);
+    const n = this.rig.nodes, t = this.t;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    // the tall ears flick and swivel on their own
+    const flick = (k: number) => Math.max(0, Math.sin(t * 0.9 + k * 2.1) - 0.93) * 6;
+    if (n['ear_l']) n['ear_l'].rotation.set(-0.04 + Math.sin(t * 0.7) * 0.03 - flick(0) * 0.25, Math.sin(t * 0.5) * 0.06, flick(0) * 0.12);
+    if (n['ear_r']) n['ear_r'].rotation.set(-0.04 + Math.sin(t * 0.7 + 1) * 0.03 - flick(1) * 0.25, -Math.sin(t * 0.5 + 0.7) * 0.06, -flick(1) * 0.12);
+    // the stiff forked tail sways and lashes when he strides
+    if (n['tail']) n['tail'].rotation.set(Math.sin(t * 1.3) * 0.05 - Math.min(1, sp / 6) * 0.12, Math.sin(t * 0.8) * 0.16 + Math.sin(this.anim.walk) * 0.12 * Math.min(1, sp / 4), 0);
+    // the duster's skirts trail the legs and ride the storm wind
+    for (const [k, s] of [['coat_l', 1], ['coat_r', -1]] as const) {
+      const c = n[k];
+      if (!c) continue;
+      const th = n[s > 0 ? 'thigh_l' : 'thigh_r']?.rotation.x ?? 0;
+      c.rotation.set(th * 0.55 + Math.min(1, sp / 6) * 0.22 + Math.sin(t * 2.3 + s) * 0.03, 0, s * (0.03 + Math.sin(t * 1.7 + s * 2) * 0.025));
+    }
     if (this.form === 3) {
-      // the giant breathes; the storm swirls around him
-      const n = this.rig.nodes;
+      // the giant breathes; the storm wheels round him
       if (n['torso']) n['torso'].rotation.x += Math.sin(this.t * 0.8) * 0.03;
+      if (n['vortex']) n['vortex'].rotation.y -= dt * 1.6;
+      if (n['storm']) n['storm'].rotation.y += dt * 0.7;
       if (rnd.chance(dt * 6)) this.ctx.particles.emit({ pos: { x: this.pos.x + (rnd.next() - 0.5) * 8, y: this.pos.y + rnd.next() * this.height, z: this.pos.z + (rnd.next() - 0.5) * 8 }, count: 2, spread: 2, up: 0.5, life: [1.2, 2], size: [0.8, 1.6], sprite: ['cloud0', 'cloud1'], color: 0xb05a3a, alpha: 0.5, drag: 0.6 });
     }
     this.anim.aimL = damp(this.anim.aimL, this.anim.aimL, 1, dt);

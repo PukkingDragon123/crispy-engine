@@ -12,6 +12,32 @@ All models are built with `src/engine/voxel/VoxelModel.ts` (DSL), colors from
 3. **No 2D eyes** — modelled, realistic eyes.
 4. Beautiful, detailed, polished, alive. Lazy-looking work is wrong.
 
+## Character and boss art rules (user, latest: "make bosses feel like bosses, no lazy work")
+Every artist checks a character or boss against these before it ships.
+1. **Boss scale.** A boss stands at least 2.2x the hero, so 3.6 m or more (Sundown is 1.64 m). Gods and finales are
+   5 m or more. Colossi are sized as designed. Build the rig at its true size, so the in-game boss scale stays 1.
+2. **Strong silhouette.** Pose it heroic or menacing, never a mannequin T-stance. Give it weight, a wide stance and a
+   forward lean (head pushed forward, knees soft, arms off the body). Read the black silhouette first.
+3. **The head is the focus.**
+   - Build a big, readable skull: brow, cheek, jaw and snout planes you can name.
+   - Eyes are modelled, visible, with a light catch or a glow, and value contrast against the face.
+   - Never hide the eyes under a hat brim. Never put black eyes on a black face.
+4. **Three designed shapes, not noise.**
+   - Two or three big shape ideas per character.
+   - A limited palette: 3-4 main colours plus one accent.
+   - Clear value groups (light, mid, dark).
+   - Surface detail comes from large painted shading (plane-grouped tones) and a few designed patterns: seams,
+     bands, kohl lines, facets.
+   - No random per-voxel speckle.
+5. **Organic construction.** Tapered, curved limbs and muscle masses blended smoothly (SDF smooth unions or
+   equivalent), never stacked boxes or beads on a string.
+6. **One cast, one style.** Every form of a character shares one grid density (voxels per body height) and one
+   finish. Sculpt it once and scale the rig's voxel size per form, rather than mixing a toon build with an HD build.
+7. **Budget.** Keep a boss under about 220k triangles. Leave parts solid: a hollowed part keeps sealed cavities whose
+   walls the mesher still turns into hidden triangles.
+
+Reference build: `enemies/sethos.ts` (Sethos, all three forms).
+
 ## STYLE v2 — THE ONLY ART RULES (user, final: "forget my old rules, make it just look good, human made, stylized")
 Reference the user gave: a polished cartoon voxel skeleton (MagicaVoxel-style). Big rounded-blocky skull, about 28% of
 body height and as wide as the shoulders. Large square dark eye sockets, a small nose hole, a grin with a clean row of
@@ -54,8 +80,10 @@ Every old note about resolution, the pixel-art pass, ramps, outlines, textures, 
 - Scarabs: 1/30.
 - Camel: 1/24.
 - Giant scorpion, vulture: 1/24.
-- Big Bertha, Sunroller, Pharaoh, Dust Marshal, Sethos 1–2, Anubis, Serket avatar: 1/20.
-- Sandworm: 1/12. Sethos 3 / Avatar of Set: 1/8.
+- Big Bertha, Sunroller, Pharaoh, Dust Marshal, Anubis, Serket avatar: 1/20.
+- Sethos (all three forms): sculpted once on a 1/48 design grid (form-1 metres). The rig's voxel size is scaled per
+  form to its true height: 1/44.8 at 4.8 m, 1/36.8 at 5.9 m, 1/18.8 at 12 m.
+- Sandworm: 1/12.
 - Props: small/medium (crates, barrels, cacti, rocks, skulls, furniture) 1/20. Buildings & landmarks 1/10–1/12.
 
 **Standard toon humanoid layout** (voxel units at 1/30; origin ground, faces +Z). Everyone uses it so animations match.
@@ -199,7 +227,14 @@ Sockets: `hand_r`, `hand_l`, `head_top`, `back`, `shoulder_l`, `shoulder_r`, `hi
 - Alpha versions: bigger and meaner silhouette (horns/crown/armor/scars), same family look.
 - Minibosses: `bigBerthaRig()`, `dustMarshalRig(tier: number)` (`gun_l`,`gun_r`), `sunrollerRig()` + `sunBallModel()`,
   `pharaohRig()` (`weapon` crook, `shield` sarcophagus lid), `sandwormRig(o: { segments: number; scale: number })`.
-- Major boss: `sethosRig(form: 1 | 2 | 3)` (forms 1-2 humanoid ~3 m with `gun_l`,`gun_r`; form 3 giant ~11 m with `weapon` staff).
+- Major boss: `sethosRig(form: 1 | 2 | 3)`, built at true size (`SETHOS_HEIGHT`: 4.8 / 5.9 / 12 m to the ear tips).
+  - Humanoid parts plus `jaw`, `ear_l`/`ear_r`, `brow_*`, modelled `eye_*` and `tail` (forms 1-2).
+  - Form 1 adds `coat_l`/`coat_r` duster skirts (parent pelvis).
+  - Forms 1-2 carry `gun_l`/`gun_r` with `gun_*_muzzle` sockets.
+  - Form 3 has no legs: `vortex` and `storm` (parent pelvis) spin, and `weapon` is the was-sceptre on `fore_r`
+    with a `scepter_top` socket.
+  - `meta.hit` lists the hit spheres (node-local, metres) that `bosses/Sethos.ts` reads. `meta.cloth.capeSize`
+    sizes form 2's cape.
 
 ### props/ (registryProps.ts)
 Static `{ model, voxelSize }` builders (seeded where variety matters): cactus(seed, kind), rock(seed,size),
