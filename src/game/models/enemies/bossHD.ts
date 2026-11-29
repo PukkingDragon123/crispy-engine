@@ -18,7 +18,7 @@
 // names, sockets and meta follow what bosses/Minibosses.ts reads (hit spheres in meta.hit).
 import type { RigSpec } from '../../../engine/voxel/Rig';
 import { RBm, Sc, VF } from './real/sculpt';
-import { type Box, type F, type Ramp, type V, GLOW, LD, METAL, L3, Un, add, boxAround, capF, carve, clamp, cross, dot, ellF, frac, fx, lerp, loft, metal, mul, nrm, rast, smax, smin, sstep, sub, toLocal, toWorld, tone, tri, wrapA } from './sdf';
+import { type Box, type F, type Ramp, type V, GLOW, LD, METAL, L3, Un, add, boxAround, capF, carve, clamp, cross, dot, ellF, faceUV, frac, fx, glyphCol, grain, hammer, lerp, lit, loft, metal, mul, nrm, punct, rast, shd, smax, smin, soft, sstep, stitch, sub, toLocal, toWorld, tone, tri, weave, wrapA } from './sdf';
 import { defaultExpressions } from '../toon/humanoid';
 
 const EXPR = ['neutral', 'angry', 'enraged', 'hurt', 'laugh', 'smug', 'stunned', 'defeated'];
@@ -120,7 +120,28 @@ function wrapU(a: V, b: V, per: number, spiral = 1) {
 }
 /** shingled bands: each band thickens toward its lower edge, so every seam is a small ledge */
 const wrapT = (u: number) => 0.012 + 0.014 * frac(u);
-const linPaint = (u: number, n: V, bias = 0) => (frac(u) < 0.14 ? tone(LIN, n, bias - 0.45) : tone(LIN, n, bias));
+/** a linen strip: the seam under it in shadow, its overlapping edge lit, a thread down its middle,
+ *  warp ticks across it (the weave) */
+const linPaint = (u: number, n: V, bias = 0, x = 0, y = 0, z = 0) => {
+  const f = frac(u);
+  if (f < 0.14) return tone(LIN, n, bias - 0.45);
+  const c = tone(LIN, n, bias);
+  if (f > 0.87) return lit(LIN, c);
+  if (Math.abs(f - 0.5) < 0.07) return soft(c, 1);
+  const [a, b] = faceUV(x, y, z, n);
+  return punct(a, b, PH_VSD, 6) ? soft(c, 1) : c;
+};
+/** nemes and wig cloth: gold and lapis stripes, the gold engraved along both edges, the lapis finely pleated */
+const band2e = (u: number, n: V, P: number, x: number, y: number, z: number) => {
+  const f = frac(u / P), e = PH_VSD / P;
+  if (f < 0.55) {
+    const c = flat(GLD, n, 0.1);
+    return f < e * 0.9 || f > 0.55 - e * 0.9 ? GLD.sh : hammer(GLD, c, x, y, z, n, 0.11);
+  }
+  const c = flat(LAP, n, 0.1);
+  const [a] = faceUV(x, y, z, n);
+  return frac(a / (3 * PH_VSD)) < 0.34 ? shd(LAP, c) : c;
+};
 
 function phTorso(J: PFig): F {
   const { C, S, NB, N, W } = J;
@@ -165,9 +186,9 @@ function buildPharaoh(): RigSpec {
   const pel = rb.pm('pelvis', undefined, J.P);
   const tor = rb.pm('torso', 'pelvis', J.W);
   const torU = (x: number, y: number, z: number) => (y + 0.32 * x - 0.06 * z) / 0.15;
-  rast(tor, [[-1.0, 2.38, -0.6], [1.0, J.N[1], 0.8]], (x, y, z) => TF(x, y, z) - wrapT(torU(x, y, z)), (x, y, z, n) => linPaint(torU(x, y, z), n, -0.04));
+  rast(tor, [[-1.0, 2.38, -0.6], [1.0, J.N[1], 0.8]], (x, y, z) => TF(x, y, z) - wrapT(torU(x, y, z)), (x, y, z, n) => linPaint(torU(x, y, z), n, -0.04, x, y, z));
   const pelU = (x: number, y: number, z: number) => (y - 0.3 * x + 0.05 * z) / 0.15;
-  rast(pel, [[-0.7, 1.8, -0.6], [0.7, 2.62, 0.5]], (x, y, z) => PF(x, y, z) - wrapT(pelU(x, y, z)), (x, y, z, n) => linPaint(pelU(x, y, z), n, -0.06));
+  rast(pel, [[-0.7, 1.8, -0.6], [0.7, 2.62, 0.5]], (x, y, z) => PF(x, y, z) - wrapT(pelU(x, y, z)), (x, y, z, n) => linPaint(pelU(x, y, z), n, -0.06, x, y, z));
   // ---------------------------------------------------------------- usekh: a broad collar of gold and lapis rows, gold drops on the rim
   const nkA = add(J.NB, [0, -0.1, -0.06]), nkB = add(J.N, [0, -0.1, -0.12]);
   const nkD = nrm(sub(nkB, nkA)), e2 = nrm(cross([1, 0, 0], nkD));
@@ -195,8 +216,12 @@ function buildPharaoh(): RigSpec {
     return shellF(TF, lift, -0.005)(x, y, z);
   }, (x, y, z, n) => {
     const rn = usekhAt(x, y, z);
-    if (rn >= 0.76) return flat(GLD, n, 0.2);
-    return usekhBand(rn) === 0 ? flat(GLD, n, 0.1) : flat(LAP, n, 0.1);
+    if (rn >= 0.76) return hammer(GLD, flat(GLD, n, 0.2), x, y, z, n, 0.06);
+    // strung rows of beads: a dark gap between beads, an engraved line between the rows
+    const { phi } = ring(x, y, z);
+    if (Math.abs(rn - 0.24) < 0.03 || Math.abs(rn - 0.5) < 0.03) return GLD.dk;
+    const c = usekhBand(rn) === 0 ? flat(GLD, n, 0.1) : flat(LAP, n, 0.1);
+    return frac(phi * (rn < 0.24 ? 9 : rn < 0.5 ? 12 : 15)) < 0.18 ? (usekhBand(rn) === 0 ? GLD.sh : LAP.dk) : c;
   }, gfl, (x, y, z) => usekhAt(x, y, z) >= 0 && TF(x, y, z) > -0.01);
   // ---------------------------------------------------------------- head, mask, eyes, nemes
   const head = phHead(rb, J);
@@ -211,7 +236,7 @@ function buildPharaoh(): RigSpec {
     rast(tor, [[s > 0 ? 0.1 : -0.7, by - 0.1, -0.2], [s > 0 ? 0.7 : -0.1, T[1] + 0.1, 0.9]], lap.f, (x, y, z, n) => {
       const [t] = lap.at(x, y, z);
       if (t > 0.9) return flat(GLD, n, 0.2);
-      return band2f(T[1] - y, n, 0.15);
+      return band2e(T[1] - y, n, 0.15, x, y, z);
     }, gfl);
   }
   // ---------------------------------------------------------------- arms: wrapped, gold cuffs, mummified hands
@@ -228,16 +253,16 @@ function buildPharaoh(): RigSpec {
     const AF = phArm(S, E), FF = phFore(E, Wr), ct = cuffT(E, Wr), at = cuffT(S, E);
     rast(ap, [add(S, [-0.4, -0.95, -0.45]), add(S, [0.4, 0.3, 0.45])], (x, y, z) => AF(x, y, z) - wrapT(u0(x, y, z)), (x, y, z, n) => {
       const t = at(x, y, z);
-      if (t > 0.3 && t < 0.4) return Math.abs(t - 0.35) < 0.015 ? tone(LAP, n) : tone(GLD, n, 0.12); // armlet
-      return linPaint(u0(x, y, z), n);
+      if (t > 0.3 && t < 0.4) return Math.abs(t - 0.35) < 0.015 ? tone(LAP, n) : Math.abs(t - 0.315) < 0.006 || Math.abs(t - 0.385) < 0.006 ? GLD.dk : hammer(GLD, tone(GLD, n, 0.12), x, y, z, n, 0.06); // armlet
+      return linPaint(u0(x, y, z), n, 0, x, y, z);
     }, gfl);
     rast(fp, [add(E, [-0.4, -0.95, -0.4]), add(E, [0.4, 0.25, 0.7])], (x, y, z) => {
       const t = ct(x, y, z);
       return FF(x, y, z) - (t > 0.68 && t < 0.92 ? 0.034 : wrapT(u1(x, y, z)));
     }, (x, y, z, n) => {
       const t = ct(x, y, z);
-      if (t > 0.68 && t < 0.92) return Math.abs(t - 0.8) < 0.035 ? tone(LAP, n, 0.05) : tone(GLD, n, 0.12); // the wide wrist cuff
-      return linPaint(u1(x, y, z), n);
+      if (t > 0.68 && t < 0.92) return Math.abs(t - 0.8) < 0.035 ? (frac(Math.atan2(z - Wr[2], x - Wr[0]) * 3) < 0.2 ? GLD.base : tone(LAP, n, 0.05)) : Math.abs(t - 0.755) < 0.007 || Math.abs(t - 0.845) < 0.007 ? GLD.dk : hammer(GLD, tone(GLD, n, 0.12), x, y, z, n, 0.06); // the wide wrist cuff
+      return linPaint(u1(x, y, z), n, 0, x, y, z);
     }, gfl);
   }
   // the right fist round the crook (vertical shaft), the left round the lid's handle
@@ -245,7 +270,11 @@ function buildPharaoh(): RigSpec {
   const lw0: V = [Math.sin(0.5), 0, Math.cos(0.5)];
   const lu = nrm(cross(lv, lw0));
   const lw = cross(lu, lv);
-  const handPaint = (_x: number, _y: number, _z: number, n: V) => tone(MUM, n, 0.02);
+  const handPaint = (x: number, y: number, z: number, n: V) => {
+    // dried skin: fine wrinkles across the knuckles
+    const c = tone(MUM, n, 0.02);
+    return frac((y + x * 0.3) / (3 * PH_VSD)) < 0.3 ? soft(c, 1) : c;
+  };
   const fr = fistF(J.Hdr, [0, -1, 0], [-1, 0, 0.1], J.Wrr, 0.86);
   rast(foreR, boxAround(J.Hdr, 0.35), fr.f, handPaint);
   rast(foreR, boxAround(J.Hdr, 0.35), fr.tip, (_x, _y, _z, n) => tone(IVR, n, -0.3));
@@ -265,10 +294,10 @@ function buildPharaoh(): RigSpec {
   const thigh = rb.pm('thigh_l', 'pelvis', J.H), shin = rb.pm('shin_l', 'thigh_l', J.K);
   const THF = phThigh(J), SHF = phShin(J), FT = phFoot(J);
   const tu = wrapU(J.H, J.K, 0.14), su = wrapU(J.K, J.A, 0.13);
-  rast(thigh, [add(J.H, [-0.4, -1.1, -0.4]), add(J.H, [0.4, 0.3, 0.45])], (x, y, z) => THF(x, y, z) - wrapT(tu(x, y, z)), (x, y, z, n) => linPaint(tu(x, y, z), n, -0.05));
-  rast(shin, [add(J.K, [-0.35, -1.15, -0.45]), add(J.K, [0.4, 0.25, 0.45])], (x, y, z) => SHF(x, y, z) - wrapT(su(x, y, z)), (x, y, z, n) => linPaint(su(x, y, z), n, -0.08));
+  rast(thigh, [add(J.H, [-0.4, -1.1, -0.4]), add(J.H, [0.4, 0.3, 0.45])], (x, y, z) => THF(x, y, z) - wrapT(tu(x, y, z)), (x, y, z, n) => linPaint(tu(x, y, z), n, -0.05, x, y, z));
+  rast(shin, [add(J.K, [-0.35, -1.15, -0.45]), add(J.K, [0.4, 0.25, 0.45])], (x, y, z) => SHF(x, y, z) - wrapT(su(x, y, z)), (x, y, z, n) => linPaint(su(x, y, z), n, -0.08, x, y, z));
   const fu = (x: number, _y: number, z: number) => (z * 0.9 + x * 0.3) / 0.1;
-  rast(shin, [[J.A[0] - 0.3, 0.0, J.A[2] - 0.3], [J.A[0] + 0.35, 0.4, J.A[2] + 0.65]], (x, y, z) => Math.max(FT(x, y, z) - 0.01, 0.028 - y), (x, y, z, n) => linPaint(fu(x, y, z), n, -0.05));
+  rast(shin, [[J.A[0] - 0.3, 0.0, J.A[2] - 0.3], [J.A[0] + 0.35, 0.4, J.A[2] + 0.65]], (x, y, z) => Math.max(FT(x, y, z) - 0.01, 0.028 - y), (x, y, z, n) => linPaint(fu(x, y, z), n, -0.05, x, y, z));
   // the sandal: a gold sole under the foot and a strap from the toes to the ankle
   rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.3], [J.A[0] + 0.35, 0.06, J.A[2] + 0.65]], (x, y, z) => Math.max(FT(x, 0.05, z) - 0.012, y - 0.028, -y), (_x, _y, _z, n) => flat(GLD, n, -0.1), METAL);
   for (const s of [1, -1]) {
@@ -288,13 +317,19 @@ function buildPharaoh(): RigSpec {
   const hemY = (a: number) => kBot + 0.06 * (0.5 + 0.5 * Math.cos(a));
   rast(pel, [[-0.85, kBot - 0.02, -0.7], [0.85, kTop + 0.02, 0.7]], kilt, (x, _y, z, n) => {
     const a = Math.atan2(x, z + 0.01);
-    return frac((a * 13) / Math.PI) < 0.5 ? tone(PLEAT, n, 0.2) : tone(PLEAT, n, -0.12);
+    const f = frac((a * 13) / Math.PI);
+    const c = f < 0.5 ? tone(PLEAT, n, 0.2) : tone(PLEAT, n, -0.12);
+    return f < 0.07 ? PLEAT.dk : frac(_y / (4 * PH_VSD)) < 0.25 ? soft(c, 1) : c; // the pleat crease, a fine weave across
   }, 0, (x, y, z) => y < kTop && y > hemY(Math.atan2(x, z + 0.01)));
   const belt: F = (x, y, z) => {
     const { rx, rz } = kR(y);
     return Math.max(Math.abs(Math.hypot(x / (rx + 0.03), (z + 0.01) / (rz + 0.03)) - 1) * rz - 0.03, Math.abs(y - 2.55) - 0.07);
   };
-  rast(pel, [[-0.7, 2.44, -0.6], [0.7, 2.66, 0.6]], belt, (_x, y, _z, n) => (Math.abs(y - 2.55) < 0.018 ? flat(LAP, n, 0.1) : flat(GLD, n, 0.1)), gfl);
+  rast(pel, [[-0.7, 2.44, -0.6], [0.7, 2.66, 0.6]], belt, (x, y, z, n) => {
+    if (Math.abs(y - 2.55) < 0.018) return frac(Math.atan2(x, z) * 8) < 0.22 ? GLD.base : flat(LAP, n, 0.1); // lapis inlay, gold studs
+    if (Math.abs(Math.abs(y - 2.55) - 0.032) < 0.008) return GLD.dk;
+    return frac(Math.atan2(x, z) * 16 + (y > 2.55 ? 0.5 : 0)) < 0.25 ? GLD.sh : flat(GLD, n, 0.1); // engraved chevrons
+  }, gfl);
   const bkz = frontZ(belt, 0, 2.55) + 0.01;
   rast(pel, boxAround([0, 2.55, bkz], 0.16), ellF([0, 2.55, bkz], [0.09, 0.075, 0.03]), (_x, _y, _z, n) => tone(GLD, n, 0.2), METAL);
   rast(pel, boxAround([0, 2.55, bkz], 0.16), ellF([0, 2.55, bkz + 0.02], [0.055, 0.045, 0.02]), (_x, _y, _z, n) => tone(LAP, n, 0.1));
@@ -304,8 +339,10 @@ function buildPharaoh(): RigSpec {
   const apW = (y: number) => lerp(0.2, 0.12, clamp((y - 1.66) / 0.8, 0, 1));
   const apron: F = (x, y, z) => Math.max(Math.abs(x) - apW(y), Math.abs(z - lerp(apz1, apz0, clamp((y - 1.66) / 0.8, 0, 1))) - 0.022, y - 2.47, 1.63 - y);
   rast(pel, [[-0.3, 1.6, apz0 - 0.15], [0.3, 2.5, apz1 + 0.15]], apron, (x, y, _z, n) => {
-    if (apW(y) - Math.abs(x) < 0.03 || y < 1.68) return flat(GLD, n, 0.2);
-    return band2f(2.47 - y, n, 0.12);
+    if (apW(y) - Math.abs(x) < 0.03 || y < 1.68) return apW(y) - Math.abs(x) > 0.018 && apW(y) - Math.abs(x) < 0.03 ? GLD.dk : flat(GLD, n, 0.2);
+    // painted glyphs down the middle of the apron, the striped field either side
+    if (Math.abs(x) < 0.074 && y > 1.7) return glyphCol(2.45 - y, x + 0.074, PH_VSD, 2) ? LAP.base : flat(GLD, n, 0.1);
+    return band2e(2.47 - y, n, 0.12, x, y, _z);
   }, gfl);
   // the flail tucked in the belt at his right hip: a banded handle, three strands of beads
   const fb: V = [-0.2, 2.36, frontZ(belt, -0.2, 2.36) + 0.03], ft: V = [-0.4, 2.86, frontZ(TF, -0.4, 2.86, 0.04) + 0.04];
@@ -331,7 +368,10 @@ function buildPharaoh(): RigSpec {
   const wp = rb.pm('weapon', 'fore_r', J.Hdr);
   const cb: V = add(J.Hdr, [0, -0.36, 0]), ct: V = add(J.Hdr, [-0.04, 1.78, 0.07]);
   const cAx = nrm(sub(ct, cb));
-  rast(wp, [add(cb, [-0.2, -0.1, -0.2]), add(ct, [0.2, 0.1, 0.2])], capF(cb, ct, 0.034, 0.03), (x, y, z, n) => (frac((dot(sub([x, y, z], cb), cAx) + 0.03) / 0.26) < 0.24 ? flat(LAP, n, 0.15) : flat(GLD, n, 0.15)), gfl);
+  rast(wp, [add(cb, [-0.2, -0.1, -0.2]), add(ct, [0.2, 0.1, 0.2])], capF(cb, ct, 0.034, 0.03), (x, y, z, n) => {
+    const f = frac((dot(sub([x, y, z], cb), cAx) + 0.03) / 0.26);
+    return f < 0.24 ? flat(LAP, n, 0.15) : f < 0.3 || f > 0.94 ? GLD.dk : flat(GLD, n, 0.15); // bands with engraved edges
+  }, gfl);
   rast(wp, boxAround(cb, 0.1), ellF(add(cb, [0, -0.01, 0]), [0.045, 0.04, 0.045]), (_x, _y, _z, n) => tone(GLD, n, 0.2), METAL);
   const hc: V = add(ct, [0, 0, 0.17]), HR = 0.17;
   let prev = ct, s0 = 0;
@@ -368,7 +408,7 @@ function buildPharaoh(): RigSpec {
   const eyeL = (u: number, v: number) => Math.hypot((Math.abs(u) - 0.072) / 0.05, (v - 1.12) / 0.02);
   const lidPaint = (x: number, y: number, z: number, n: V) => {
     const [u, v, w] = lidL(x, y, z);
-    if (w < -0.03) return tone(WOOD, n);
+    if (w < -0.03) return frac((v + 0.2 * Math.sin(u * 9)) / (3 * PH_VSD)) < 0.3 ? shd(WOOD, tone(WOOD, n)) : tone(WOOD, n); // cedar grain
     const e = hw(v) - Math.abs(u);
     if (faceL(u, v, w) < 0.006 && v > 0.9) {
       // the young king's face: calcite eyes with obsidian irises, kohl, lapis brows
@@ -382,14 +422,19 @@ function buildPharaoh(): RigSpec {
     if (armsL(u, v, w) < 0.006) return tone(GLD, n, 0.2);
     if (e < 0.035) return tone(GLD, n, 0.08);
     if (e < 0.06) return BLK.base;
-    if (v > 0.84) return band2f(1.38 - v, n, 0.11); // the striped wig
+    if (v > 0.84) return band2e(1.38 - v, n, 0.11, x, y, z); // the striped wig
     if (v > 0.5) {
       const r = Math.hypot(u, (v - 0.88) * 1.25);
       return frac(r / 0.11) < 0.55 ? flat(GLD, n, 0.1) : flat(LAP, n, 0.1); // the collar rows
     }
-    if (v > 0.02) return frac((v - 0.02 + 0.5 * Math.abs(u)) / 0.13) < 0.5 ? flat(LAP, n, 0.1) : flat(GLD, n, 0.1); // wings of Nut
+    if (v > 0.02) {
+      // the wings of Nut: feathers, each with an engraved quill
+      const f = frac((v - 0.02 + 0.5 * Math.abs(u)) / 0.13);
+      if (f > 0.5 && frac(Math.abs(u) / 0.06) < 0.25) return GLD.sh;
+      return f < 0.5 ? (f < 0.12 ? LAP.dk : flat(LAP, n, 0.1)) : flat(GLD, n, 0.1);
+    }
     if (v < -1.12) return flat(GLD, n, 0.1);
-    if (Math.abs(u) < 0.075) return frac((v + 1.12) / 0.2) < 0.12 ? BLK.base : flat(GLD, n, 0.1); // the text column, glyph cells
+    if (Math.abs(u) < 0.075) return glyphCol(0.02 - v, u + 0.075, PH_VSD, 7) ? BLK.base : flat(GLD, n, 0.1); // the text column, his name in glyphs
     return frac((v + 1.12) / 0.34) < 0.18 ? flat(GLD, n, 0.1) : flat(LAP, n, 0.05); // lapis fields, gold bands
   };
   const sd = rb.pm('shield', 'fore_l', J.Hd);
@@ -526,7 +571,9 @@ function phHead(rb: RBm, J: PFig) {
       const t = clamp(((q[0] - 0.04) * -0.17 + (q[1] - 0.2) * -0.06) / (0.17 * 0.17 + 0.06 * 0.06), 0, 1);
       if (Math.hypot(q[0] - lerp(0.04, -0.13, t), q[1] - lerp(0.2, 0.14, t)) < 0.008) return GLD.dk; // a crack running into the gold
       if (n[0] < -0.62 || n[1] < -0.55) return GLD.sh;
-      return flat(GLD, n, 0.22);
+      // the mask: hammered gold, engraved lines for the brow, the cheek and the lip
+      if (Math.abs(q[1] - 0.305) < 0.006 || (Math.abs(q[1] - 0.118) < 0.006 && q[2] > 0.2) || Math.abs(Math.hypot(q[0] + 0.1, q[1] - 0.16) - 0.07) < 0.006) return GLD.sh;
+      return hammer(GLD, flat(GLD, n, 0.22), x, y, z, n, 0.075);
     }
     if (socks[q[0] > 0 ? 0 : 1](q[0], q[1], q[2]) < 0.02) return BLK.dk; // deep sockets
     if (socks[q[0] > 0 ? 0 : 1](q[0], q[1], q[2]) < 0.034) return BONE.dk; // the socket rim in shadow
@@ -539,7 +586,7 @@ function phHead(rb: RBm, J: PFig) {
     const q = loc(x, y, z);
     if (q[0] < xb(q[1]) && q[1] < 0.03 && Math.min(chin(q[0], q[1], q[2]), beard(q[0], q[1], q[2])) < 0.006) {
       if (beard(q[0], q[1], q[2]) < 0.006 && q[1] < -0.06) return frac((q[1] + 0.02) / 0.065) < 0.3 ? flat(LAP, n, 0.15) : flat(GLD, n, 0.15);
-      return xb(q[1]) - q[0] < 0.016 ? GLD.sh : tone(GLD, n, 0.12);
+      return xb(q[1]) - q[0] < 0.016 ? GLD.sh : hammer(GLD, tone(GLD, n, 0.12), x, y, z, n, 0.075);
     }
     if (teeth(q, 0.03, 0.072) && n[2] > 0.05 && n[1] > -0.3) return toothGap(q) ? BLK.dk : tone(IVR, n, 0.05);
     if (headL(q[0], q[1], q[2]) < -0.004) return BLK.dk; // inside the mouth
@@ -587,8 +634,8 @@ function phHead(rb: RBm, J: PFig) {
     const q = loc(x, y, z);
     if (q[1] < -0.38 && queue(q[0], q[1], q[2]) < 0.01) return flat(GLD, n, 0.2); // the queue's gold tie
     if (win(q[0], q[1], q[2]) > -0.012 && q[1] < 0.335 && Math.abs(q[0]) < 0.23 && q[2] > 0) return LAP.dk; // the inner edge of the cloth
-    if (q[1] > 0.335 && q[1] < 0.4 && q[2] > 0.06) return Math.abs(q[1] - 0.367) < 0.022 ? flat(GLD, n, 0.3) : GLD.sh; // the brow band
-    return band2f(0.335 - q[1], n, 0.12);
+    if (q[1] > 0.335 && q[1] < 0.4 && q[2] > 0.06) return Math.abs(q[1] - 0.367) < 0.022 ? (frac(Math.atan2(q[0], q[2]) * 10) < 0.2 ? GLD.sh : flat(GLD, n, 0.3)) : GLD.sh; // the brow band, engraved
+    return band2e(0.335 - q[1], n, 0.12, x, y, z);
   }, gfl);
   // ---- the uraeus: a rearing gold cobra on the brow, its hood inlaid with lapis, eyes of the same cold fire
   const ub = loft([[0, 0.36, 0.25], [0, 0.44, 0.275], [0, 0.52, 0.27], [0, 0.6, 0.27]], (t) => lerp(0.03, 0.024, t), (t) => lerp(0.03, 0.024, t));
@@ -680,6 +727,18 @@ function msFoot(J: MFig): F {
 }
 /** the painted shadow light: plane tones in near-black (the rim is added by rimPass) */
 const ink = (R: Ramp) => (n: V, bias = 0) => tone(R, n, bias);
+/** coat leather: creases along the grain with a lit lip beside each */
+const hide = (r: Ramp, c: number, x: number, y: number, z: number, n: V) => {
+  const [a, b] = faceUV(x, y, z, n);
+  const k = grain(a, b, MS_VSD);
+  return k === 1 ? shd(r, c) : k === 2 ? lit(r, c) : c;
+};
+/** shirt and trouser cloth: warp ribs and weft ticks */
+const twill = (r: Ramp, c: number, x: number, y: number, z: number, n: V) => {
+  const [a, b] = faceUV(x, y, z, n);
+  const k = weave(a, b, MS_VSD, 3, 4);
+  return k === 1 ? shd(r, c) : k === 2 ? lit(r, c) : c;
+};
 /** a thin rim light down the silhouette, as from a light behind him: in each voxel row, the outermost
  *  column of voxels on a side is found (as seen from the front), and only its back edge takes the rim
  *  colour, which is where the silhouette falls from any front or three-quarter view */
@@ -710,7 +769,7 @@ function rimPass(s: Sc, rim: number, sides: number[], ok: (c: number) => boolean
 
 interface SkirtO { y0: number; yh: number; rx: [number, number]; rz: [number, number]; cz: number; e: number; open: [number, number]; rags: number[]; ragL: number; hemAmp: number; hemN: number; holes: [number, number, number, number][]; th: number; fold: [number, number] }
 /** one side of a long coat skirt: a flaring shell with deep folds, open at the front, vented at the back */
-function skirtPanel(s: Sc, side: number, o: SkirtO, paint: (n: V, ph: number, lining: boolean, dust: number, edge: boolean) => number, fl: (c: number) => number) {
+function skirtPanel(s: Sc, side: number, o: SkirtO, paint: (n: V, ph: number, lining: boolean, dust: number, edge: boolean, p: V, a: number, hy: number) => number, fl: (c: number) => number) {
   const radii = (y: number) => {
     const t = clamp((o.y0 - y) / (o.y0 - o.yh), 0, 1);
     const e = Math.pow(t, o.e);
@@ -743,7 +802,7 @@ function skirtPanel(s: Sc, side: number, o: SkirtO, paint: (n: V, ph: number, li
     const { t, rx, rz } = radii(y);
     const a = Math.atan2(x, z - o.cz);
     const rn = Math.hypot(x / rx, (z - o.cz) / rz) / (1 + fold(a, t));
-    return paint(n, Math.sin(a * 6 + 0.6) * t, rn < 0.985, sstep(hem(a) + 0.18, hem(a), y), Math.abs(a) - (o.open[0] + o.open[1] * t) < 0.05);
+    return paint(n, Math.sin(a * 6 + 0.6) * t, rn < 0.985, sstep(hem(a) + 0.18, hem(a), y), Math.abs(a) - (o.open[0] + o.open[1] * t) < 0.05, [x, y, z], a, y - hem(a));
   }, fl, only);
 }
 
@@ -760,9 +819,21 @@ function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { body: Ramp; trim: Ramp; gr
     [Math.max(g[0], tip[0]) + 0.3, Math.max(g[1], tip[1]) + 0.3, Math.max(g[2], tip[2]) + 0.3],
   ];
   const M = (r: Ramp) => metal(r);
-  rast(s, bx, capF(add(J0, mul(ga, 0.02 * k)), add(J0, mul(ga, 0.22 * k)), 0.044 * k, 0.05 * k), (_x, _y, _z, n) => tone(o.grip, n, 0.1));
+  rast(s, bx, capF(add(J0, mul(ga, 0.02 * k)), add(J0, mul(ga, 0.22 * k)), 0.044 * k, 0.05 * k), (x, y, z, n) => {
+    // checkered grip panels
+    const d = sub([x, y, z], J0);
+    const a = dot(d, ga), b = dot(d, Rd) + dot(d, Fd);
+    const c = tone(o.grip, n, 0.1);
+    return frac((a + b) / 0.04) < 0.22 || frac((a - b) / 0.04) < 0.22 ? shd(o.grip, c) : c;
+  });
   rast(s, bx, ellF(add(J0, mul(ga, 0.235 * k)), [0.052 * k, 0.052 * k, 0.052 * k]), M(o.trim), METAL);
-  rast(s, bx, capF(P(-0.03, 0.03), P(0.13, 0.03), 0.052 * k, 0.052 * k), M(o.body), METAL);
+  rast(s, bx, capF(P(-0.03, 0.03), P(0.13, 0.03), 0.052 * k, 0.052 * k), (x, y, z, n) => {
+    // the frame: engraved scrollwork, a running wave of lines
+    const d = sub([x, y, z], J0);
+    const f = dot(d, Fd), u = dot(d, Ud);
+    const c = tone(o.body, n, 0.08);
+    return Math.abs(frac(f / 0.05) - 0.5 - 0.25 * Math.sin(u * 60)) < 0.1 ? shd(o.body, c) : c;
+  }, METAL);
   rast(s, bx, capF(P(0.0, 0.085), P(0.28, 0.072), 0.02 * k, 0.02 * k), M(o.body), METAL);
   rast(s, bx, capF(P(0.0, 0.07), P(-0.065, 0.125), 0.02 * k, 0.011 * k), M(o.body), METAL);
   rast(s, bx, capF(P(0.06, -0.01), P(0.045, -0.065), 0.011 * k, 0.008 * k), M(o.trim), METAL);
@@ -775,7 +846,14 @@ function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { body: Ramp; trim: Ramp; gr
     const d = sub([x, y, z], cc);
     return Math.cos(Math.atan2(dot(d, Rd), dot(d, Ud)) * 6) > 0.72 ? o.body.sh : tone(o.body, n, 0.12);
   }, METAL);
-  rast(s, bx, capF(P(0.27, 0.035), P(0.27 + o.L, 0.035), 0.035 * k, 0.031 * k), (_x, _y, _z, n) => tone(o.body, n, 0.08), METAL);
+  rast(s, bx, capF(P(0.27, 0.035), P(0.27 + o.L, 0.035), 0.035 * k, 0.031 * k), (x, y, z, n) => {
+    // the barrel: engraved bands at the breech and the muzzle, a line of scroll between them
+    const f = (dot(sub([x, y, z], J0), Fd) / k - 0.27) / o.L;
+    const c = tone(o.body, n, 0.08);
+    if (Math.abs(f - 0.06) < 0.02 || Math.abs(f - 0.94) < 0.02) return o.trim.lt;
+    if (f > 0.12 && f < 0.88 && Math.abs(frac(f * 9) - 0.5) < 0.12 && dot(n, Ud) > 0.2) return shd(o.body, c);
+    return c;
+  }, METAL);
   rast(s, bx, capF(P(0.27, -0.02), P(0.27 + o.L * 0.6, -0.015), 0.022 * k, 0.02 * k), M(o.body), METAL);
   rast(s, bx, capF(P(0.23 + o.L, 0.07), P(0.26 + o.L, 0.08), 0.012 * k, 0.01 * k), M(o.trim), METAL);
   carve(s, bx, capF(P(0.24 + o.L, 0.035), P(0.34 + o.L, 0.035), 0.015 * k, 0.015 * k));
@@ -809,11 +887,17 @@ function starInto(s: Sc, c: V, nz: V, R: number, M: Ramp, gem?: number) {
     return Math.hypot(Math.hypot(q[0], q[1]) - R * 0.86, q[2] - 0.01) - R * 0.075;
   };
   const bx = boxAround(c, R * 1.4);
-  rast(s, bx, ringF, (_x, _y, _z, n) => tone(M, n, 0.1), METAL);
+  rast(s, bx, ringF, (x, y, z, n) => {
+    const q = L(x, y, z);
+    return frac(Math.atan2(q[0], q[1]) * 5.5) < 0.3 ? M.sh : tone(M, n, 0.1); // milgrain beading round the ring
+  }, METAL);
   rast(s, bx, starF, (x, y, z, n) => {
     const q = L(x, y, z);
     if (gem !== undefined && Math.hypot(q[0], q[1]) < R * 0.15) return gem;
-    return geo(q).side ? tone(M, n, -0.12) : M.hi;
+    const { r, side, e } = geo(q);
+    if (r > e * 0.84 && r < e * 0.92 && r > R * 0.3) return M.sh; // an engraved border inside each arm
+    if (Math.abs(r - R * 0.24) < 0.008) return M.dk; // an engraved ring round the centre
+    return side ? tone(M, n, -0.12) : M.hi;
   }, (c2) => (c2 === gem || c2 === M.hi ? VF.SOLID | VF.EMISSIVE | VF.METAL : METAL));
   for (let i = 0; i < 5; i++) {
     const a = i * seg;
@@ -835,8 +919,13 @@ function buildMarshal(T: number): RigSpec {
   // ---------------------------------------------------------------- pelvis, torso: the vest under an open duster
   const pel = rb.pm('pelvis', undefined, J.P);
   const tor = rb.pm('torso', 'pelvis', J.W);
-  rast(pel, [[-0.7, 1.45, -0.6], [0.7, 2.25, 0.5]], PF, (_x, _y, _z, n) => body(n, -0.08), rimFl);
-  rast(tor, [[-1.0, 1.95, -0.6], [1.0, J.N[1], 0.7]], TF, (_x, _y, _z, n) => body(n, -0.1), rimFl);
+  rast(pel, [[-0.7, 1.45, -0.6], [0.7, 2.25, 0.5]], PF, (x, y, z, n) => twill(INK, body(n, -0.08), x, y, z, n), rimFl);
+  rast(tor, [[-1.0, 1.95, -0.6], [1.0, J.N[1], 0.7]], TF, (x, y, z, n) => {
+    const c = body(n, -0.1);
+    // the vest front: a button placket, stitched, then the cloth
+    if (z > 0.1 && Math.abs(x) < 0.02) return frac(y / 0.09) < 0.25 ? Lk.fit.base : shd(INK, c);
+    return twill(INK, c, x, y, z, n);
+  }, rimFl);
   const neck = capF(add(J.NB, [0, -0.1, -0.04]), add(J.N, [0, -0.06, -0.08]), 0.13, 0.11);
   const openW = (y: number) => lerp(0.08, 0.2, sstep(2.15, 2.85, y));
   const coatRegion = (x: number, y: number, z: number) => {
@@ -845,9 +934,19 @@ function buildMarshal(T: number): RigSpec {
     return y < J.S[1] + 0.14;
   };
   const tb: Box = [[-1.1, 1.95, -0.8], [1.1, 3.4, 0.8]];
-  rast(tor, tb, shellF(TF, 0.05, 0.03), (_x, _y, _z, n) => coat(n, -0.04), rimFl, coatRegion);
-  // lapels standing proud along the opening: they catch the light
-  rast(tor, tb, shellF(TF, 0.075, -0.02), (_x, _y, _z, n) => coat(n, 0.3), rimFl, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.085 && y > 2.15 && y < J.S[1] && neck(x, y, z) > 0.07);
+  rast(tor, tb, shellF(TF, 0.05, 0.03), (x, y, z, n) => {
+    const c = coat(n, -0.04);
+    if (z < 0 && Math.abs(y - (J.S[1] - 0.2)) < 0.011) return shd(Lk.coat, c); // the back yoke seam
+    if (z < 0 && Math.abs(y - (J.S[1] - 0.225)) < 0.011) return stitch(x, MS_VSD) ? lit(Lk.coat, c) : c;
+    return hide(Lk.coat, c, x, y, z, n);
+  }, rimFl, coatRegion);
+  // lapels standing proud along the opening: they catch the light, a stitched line inside the worn edge
+  rast(tor, tb, shellF(TF, 0.075, -0.02), (x, y, z, n) => {
+    const e = Math.abs(x) - openW(y);
+    if (e < 0.016) return Lk.coat.hi;
+    const c = coat(n, 0.3);
+    return Math.abs(e - 0.04) < 0.011 ? (stitch(y, MS_VSD) ? Lk.coat.hi : c) : hide(Lk.coat, c, x, y, z, n);
+  }, rimFl, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.085 && y > 2.15 && y < J.S[1] && neck(x, y, z) > 0.07);
   // the capelet: a short shoulder cape flaring over the arms, its hem cut in clean tongues
   const capBase = Un(0.06, [TF, ellF(add(J.S, [0.03, 0.02, 0]), [0.16, 0.15, 0.17]), ellF(add(fx(J.S, -1), [-0.03, 0.02, 0]), [0.16, 0.15, 0.17])]);
   const yS = J.S[1] + 0.01;
@@ -856,7 +955,14 @@ function buildMarshal(T: number): RigSpec {
   rast(tor, [[-1.4, J.S[1] - 0.6, -0.9], [1.4, J.S[1] + 0.3, 0.9]], (x, y, z) => {
     const d = capD(x, y, z);
     return Math.max(d, -d - 0.036);
-  }, (_x, y, _z, n) => (y < J.S[1] - 0.3 && n[1] < -0.2 ? Lk.coat.dk : coat(n, n[1] > 0.6 ? 0.2 : -0.04)), rimFl, (x, y, z) => {
+  }, (x, y, z, n) => {
+    if (y < J.S[1] - 0.3 && n[1] < -0.2) return Lk.coat.dk;
+    const c = coat(n, n[1] > 0.6 ? 0.2 : -0.04);
+    const hy = y - capHem(Math.atan2(x, z));
+    if (hy < 0.02) return lit(Lk.coat, c); // the worn hem
+    if (hy > 0.035 && hy < 0.056) return stitch(Math.atan2(x, z) * 0.8, MS_VSD) ? lit(Lk.coat, c) : c;
+    return hide(Lk.coat, c, x, y, z, n);
+  }, rimFl, (x, y, z) => {
     const a = Math.atan2(x, z);
     if (y < capHem(a) || y > J.S[1] + 0.16) return false;
     if (z > J.C[2] - 0.05 && Math.abs(x) < openW(y) + 0.03) return false;
@@ -874,7 +980,7 @@ function buildMarshal(T: number): RigSpec {
   rast(tor, [add(c0, [-0.6, -0.1, -0.6]), add(c1, [0.6, 0.2, 0.6])], (x, y, z) => {
     const { t, r } = colT(x, y, z);
     return Math.abs(r - colR(clamp(t, 0, 1))) - 0.022;
-  }, (x, y, z, n) => (colT(x, y, z).r < colR(clamp(colT(x, y, z).t, 0, 1)) ? Lk.coat.dk : coat(n, 0.05)), rimFl, (x, y, z) => {
+  }, (x, y, z, n) => (colT(x, y, z).r < colR(clamp(colT(x, y, z).t, 0, 1)) ? Lk.coat.dk : hide(Lk.coat, coat(n, 0.05), x, y, z, n)), rimFl, (x, y, z) => {
     const { t, a } = colT(x, y, z);
     return t >= 0 && a > 0.95 && t < 0.5 + 0.5 * sstep(1.2, 2.6, a);
   });
@@ -886,19 +992,23 @@ function buildMarshal(T: number): RigSpec {
   rast(arm, armBox, (x, y, z) => {
     const t = dot(sub([x, y, z], J.S), aAx) / aL2;
     return AF(x, y, z) - 0.04 - 0.014 * Math.max(0, Math.sin(t * Math.PI * 4));
-  }, (_x, _y, _z, n) => coat(n, -0.04), rimFl);
+  }, (x, y, z, n) => hide(Lk.coat, coat(n, -0.04), x, y, z, n), rimFl);
   const fAx = sub(J.Wr, J.E), fL2 = dot(fAx, fAx);
   const sl = (x: number, y: number, z: number) => dot(sub([x, y, z], J.E), fAx) / fL2;
   rast(fore, foreBox, (x, y, z) => {
     const t = sl(x, y, z);
     return FF(x, y, z) - (t > 0.62 ? 0.07 : 0.04 + 0.012 * Math.max(0, Math.sin(t * Math.PI * 4)));
-  }, (x, y, z, n) => (sl(x, y, z) > 0.62 ? coat(n, 0.25) : coat(n, -0.04)), rimFl, (x, y, z) => sl(x, y, z) < 0.8);
+  }, (x, y, z, n) => {
+    const t = sl(x, y, z);
+    if (t > 0.62) return t > 0.77 ? Lk.coat.hi : Math.abs(t - 0.68) < 0.02 && stitch(Math.atan2(z - J.Wr[2], x - J.Wr[0]) * 0.14, MS_VSD) ? Lk.coat.hi : coat(n, 0.25); // the turned cuff
+    return hide(Lk.coat, coat(n, -0.04), x, y, z, n);
+  }, rimFl, (x, y, z) => sl(x, y, z) < 0.8);
   const GUN_F: V = [0.02, -1, 0.12], GUN_U: V = [0, 0.12, 1];
   const Fd = nrm(GUN_F), Ud = nrm(sub(GUN_U, mul(Fd, dot(GUN_U, Fd))));
   const gripA = nrm(add(mul(Ud, -0.94), mul(Fd, -0.34)));
   const fist = fistF(J.Hd, gripA, [1, 0, 0.05], J.Wr, 0.84);
-  rast(fore, foreBox, fist.f, (_x, _y, _z, n) => body(n, 0.05), rimFl);
-  rast(fore, foreBox, fist.tip, (_x, _y, _z, n) => body(n, 0.05), rimFl);
+  rast(fore, foreBox, fist.f, (x, y, z, n) => hide(INK, body(n, 0.05), x, y, z, n), rimFl);
+  rast(fore, foreBox, fist.tip, (x, y, z, n) => hide(INK, body(n, 0.05), x, y, z, n), rimFl);
   const gun = rb.pm('gun_l', 'fore_l', J.Hd);
   const muzzle = revolverInto(gun, J.Hd, GUN_F, GUN_U, { body: Lk.gun, trim: Lk.T === 3 ? GOLDS : Lk.fit, grip: Lk.grip, L: 0.52, k: 0.86 });
   // ---------------------------------------------------------------- the duster's skirt (two panels that swing with the legs)
@@ -908,22 +1018,34 @@ function buildMarshal(T: number): RigSpec {
     rags: T === 1 ? [1.9, 2.75] : [1.5, 1.95, 2.45, 2.85], ragL: T === 1 ? 0.12 : 0.2, hemAmp: 0.05, hemN: 4.2,
     holes: T >= 2 ? [[2.2, 0.85, 0.07, 0.08]] : [], th: 0.028, fold: [0.07, 0.03],
   };
-  skirtPanel(cl, 1, sk, (n, ph, lining, dust, edge) => {
+  skirtPanel(cl, 1, sk, (n, ph, lining, dust, edge, [x, y, z], a, hy) => {
     if (lining) return Lk.coat.dk;
     if (edge) return tone(Lk.coat, n, 0.45); // the bound front edge catches the light
     if (dust > 0.5) return Lk.coat.hi; // dust caked along the hem
-    return ph > 0.42 ? Lk.coat.lt : ph < -0.36 ? Lk.coat.sh : tone(Lk.coat, n, -0.08);
+    const c = ph > 0.42 ? Lk.coat.lt : ph < -0.36 ? Lk.coat.sh : tone(Lk.coat, n, -0.08);
+    if (hy > 0.2 && hy < 0.222) return stitch(a * 0.7, MS_VSD) ? lit(Lk.coat, c) : c; // a stitched line above the dusty hem
+    const sa = frac((a + 0.3) / 0.85);
+    if (sa < 0.02) return shd(Lk.coat, c); // the panel seams
+    if (sa > 0.03 && sa < 0.05) return stitch(y, MS_VSD) ? lit(Lk.coat, c) : c;
+    return hide(Lk.coat, c, x, y, z, n);
   }, rimFl);
   // ---------------------------------------------------------------- legs: trousers, tall boots, spurs
   const thigh = rb.pm('thigh_l', 'pelvis', J.H), shin = rb.pm('shin_l', 'thigh_l', J.K);
   const THF = msThigh(J), SHF = msShin(J), FT = msFoot(J);
-  rast(thigh, [add(J.H, [-0.4, -1.05, -0.4]), add(J.H, [0.4, 0.3, 0.45])], THF, (_x, _y, _z, n) => body(n, -0.06), rimFl);
+  rast(thigh, [add(J.H, [-0.4, -1.05, -0.4]), add(J.H, [0.4, 0.3, 0.45])], THF, (x, y, z, n) => twill(INK, body(n, -0.06), x, y, z, n), rimFl);
   const bootTop = lerp(J.K[1], J.A[1], 0.12);
-  rast(shin, [add(J.K, [-0.35, -1.1, -0.45]), add(J.K, [0.4, 0.25, 0.75])], SHF, (_x, _y, _z, n) => body(n, -0.08), rimFl, (_x, y) => y > bootTop - 0.05);
+  rast(shin, [add(J.K, [-0.35, -1.1, -0.45]), add(J.K, [0.4, 0.25, 0.75])], SHF, (x, y, z, n) => twill(INK, body(n, -0.08), x, y, z, n), rimFl, (_x, y) => y > bootTop - 0.05);
   const shaft = capF(add(J.A, [0, 0.02, -0.02]), [lerp(J.K[0], J.A[0], 0.12), bootTop, lerp(J.K[2], J.A[2], 0.12)], 0.115, 0.15);
   const heel: F = (x, y, z) => Math.max(Math.abs(x - J.A[0]) - 0.06, Math.abs(y - 0.05) - 0.05, Math.abs(z - (J.A[2] - 0.075)) - 0.05);
   const bootF = Un(0.045, [shaft, FT]);
-  rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, bootTop + 0.06, J.A[2] + 0.7]], (x, y, z) => Math.min(bootF(x, y, z), heel(x, y, z)), (_x, y, z, n) => (y < 0.025 ? INK.dk : z - J.A[2] > 0.37 ? tone(Lk.fit, n, 0.25) : y > bootTop - 0.05 ? body(n, 0.25) : body(n, 0.02)), (c) => (inR(Lk.fit, c) ? METAL : 0), (x, y) => y < bootTop - 0.06 * sstep(0.04, 0.12, Math.abs(x - lerp(J.K[0], J.A[0], 0.12))));
+  rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, bootTop + 0.06, J.A[2] + 0.7]], (x, y, z) => Math.min(bootF(x, y, z), heel(x, y, z)), (x, y, z, n) => {
+    if (y < 0.025) return INK.dk;
+    if (z - J.A[2] > 0.37) return frac((x + z) / 0.05) < 0.2 ? Lk.fit.sh : tone(Lk.fit, n, 0.25); // the engraved toe cap
+    if (y > bootTop - 0.05) return y > bootTop - 0.03 ? INK.hi : body(n, 0.25); // the worn top edge
+    const c = body(n, 0.02);
+    if (y < 0.058) return stitch(z + x, MS_VSD) ? lit(INK, c) : c; // the stitched welt
+    return hide(INK, c, x, y, z, n);
+  }, (c) => (inR(Lk.fit, c) ? METAL : 0), (x, y) => y < bootTop - 0.06 * sstep(0.04, 0.12, Math.abs(x - lerp(J.K[0], J.A[0], 0.12))));
   // the spur: a strap round the instep, a shank and a big star rowel
   const sp: V = [J.A[0], 0.13, J.A[2] - 0.22];
   rast(shin, boxAround(sp, 0.25), capF(add(sp, [0, 0, 0.09]), sp, 0.017, 0.014), metal(Lk.fit), METAL);
@@ -937,7 +1059,11 @@ function buildMarshal(T: number): RigSpec {
   // ---------------------------------------------------------------- the gun belt over the coat: brass rounds, buckle, holsters
   const bY = 2.0;
   const beltF: F = (x, y, z) => Math.max(Math.abs(Math.hypot(x / 0.415, (z + 0.005) / 0.335) - 1) * 0.335 - 0.022, Math.abs(y - bY) - 0.048);
-  rast(pel, [[-0.6, 1.9, -0.5], [0.6, 2.1, 0.5]], beltF, (_x, _y, _z, n) => tone(LEA, n, 0.1));
+  rast(pel, [[-0.6, 1.9, -0.5], [0.6, 2.1, 0.5]], beltF, (x, y, z, n) => {
+    const c = tone(LEA, n, 0.1);
+    if (Math.abs(Math.abs(y - bY) - 0.034) < 0.008) return stitch(Math.atan2(x, z) * 0.42, MS_VSD) ? lit(LEA, c) : c; // stitched edges
+    return hide(LEA, c, x, y, z, n);
+  });
   for (let i = 0; i < 30; i++) {
     const a = ((i + 0.5) / 30) * Math.PI * 2 - Math.PI;
     if (Math.abs(a) < 0.45 || Math.abs(a) > 2.2) continue;
@@ -945,11 +1071,25 @@ function buildMarshal(T: number): RigSpec {
     rast(pel, boxAround(p, 0.08), capF(add(p, [0, -0.028, 0]), add(p, [0, 0.03, 0]), 0.015, 0.013), (_x, y, _z, n) => (y > bY + 0.022 ? tone(BRASS, n, -0.1) : tone(BRASS, n, 0.15)), METAL);
   }
   const bk: V = [0, bY, frontZ(beltF, 0, bY) + 0.012];
-  rast(pel, boxAround(bk, 0.12), (x, y, z) => Math.max(Math.abs(x) - 0.07, Math.abs(y - bY) - 0.055, Math.abs(z - bk[2]) - 0.018), (_x, _y, _z, n) => tone(Lk.fit, n, 0.25), METAL);
+  rast(pel, boxAround(bk, 0.12), (x, y, z) => Math.max(Math.abs(x) - 0.07, Math.abs(y - bY) - 0.055, Math.abs(z - bk[2]) - 0.018), (x, y, _z, n) => {
+    // the buckle: an engraved border, a rope line, a lit centre boss
+    const e = Math.max(Math.abs(x) - 0.07, Math.abs(y - bY) - 0.055);
+    if (e > -0.012) return Lk.fit.hi;
+    if (e > -0.024) return frac((x + y) / 0.03) < 0.4 ? Lk.fit.sh : Lk.fit.lt;
+    return Math.hypot(x, y - bY) < 0.02 ? Lk.fit.hi : tone(Lk.fit, n, 0.1);
+  }, METAL);
   for (const s of [1, -1]) {
     const top: V = [s * 0.43, 1.98, -0.1], bot: V = [s * 0.5, 1.5, -0.06];
     const hol = loft([top, L3(top, bot, 0.5), bot], (t) => lerp(0.07, 0.045, t), (t) => lerp(0.055, 0.035, t), { n: 2.4, ref: [0, 0, 1] });
-    rast(pel, [add(bot, [-0.2, -0.1, -0.2]), add(top, [0.2, 0.12, 0.2])], hol.f, (x, y, z, n) => (hol.at(x, y, z)[0] < 0.08 ? tone(LEA, n, 0.3) : tone(LEA, n, -0.05)));
+    rast(pel, [add(bot, [-0.2, -0.1, -0.2]), add(top, [0.2, 0.12, 0.2])], hol.f, (x, y, z, n) => {
+      const [t, u, v] = hol.at(x, y, z);
+      if (t < 0.08) return tone(LEA, n, 0.3);
+      const c = tone(LEA, n, -0.05);
+      // a tooled border and a stitched edge down the holster
+      if (Math.abs(Math.abs(u) - lerp(0.07, 0.045, t) * 0.78) < 0.008 && v > 0) return stitch(t * 0.5, MS_VSD) ? lit(LEA, c) : c;
+      if (Math.abs(u) < 0.012 && v > 0 && t > 0.2) return frac(t * 9) < 0.3 ? shd(LEA, c) : lit(LEA, c);
+      return hide(LEA, c, x, y, z, n);
+    });
   }
   // the bear trap on a chain at his right hip: open toothed jaws, two springs, a pan
   {
@@ -1002,7 +1142,11 @@ function buildMarshal(T: number): RigSpec {
     const b0: V = [-0.4, 2.98, 0], b1: V = [0.34, 2.06, 0];
     const bd = nrm(sub(b1, b0)), bp: V = [-bd[1], bd[0], 0];
     const bandD = (x: number, y: number) => Math.abs((x - b0[0]) * bp[0] + (y - b0[1]) * bp[1]);
-    rast(tor, tb, shellF(TF, 0.085, -0.02), (_x, _y, _z, n) => tone(LEA, n, 0.1), 0, (x, y, z) => bandD(x, y) < 0.055 && y < 3.0 && y > 2.05 && (z > -0.05 || y > 2.9) && Math.abs(x - starX) + Math.abs(y - starY) > 0.25);
+    rast(tor, tb, shellF(TF, 0.085, -0.02), (x, y, z, n) => {
+      const c = tone(LEA, n, 0.1);
+      if (Math.abs(bandD(x, y) - 0.042) < 0.008) return stitch(x * bp[1] - y * bp[0], MS_VSD) ? lit(LEA, c) : c;
+      return hide(LEA, c, x, y, z, n);
+    }, 0, (x, y, z) => bandD(x, y) < 0.055 && y < 3.0 && y > 2.05 && (z > -0.05 || y > 2.9) && Math.abs(x - starX) + Math.abs(y - starY) > 0.25);
     for (let k = 2; k < 18; k++) {
       const c = add(b0, mul(bd, k * 0.062));
       if (Math.hypot(c[0] - starX, c[1] - starY) < 0.24) continue;
@@ -1063,10 +1207,13 @@ function buildMarshal(T: number): RigSpec {
   const band = (q: V) => q[1] > 0.343 && q[1] < 0.398;
   rast(hat, [add(N, [-0.7, 0.15, -0.65]), add(N, [0.7, 0.75, 0.65])], L((x, y, z) => Math.min(smin(brim(x, y, z), crown(x, y, z), 0.025), band([x, y, z]) ? crown(x, y, z) - 0.01 : 9)), (x, y, z, n) => {
     const q = loc(x, y, z);
-    if (band(q) && crown(q[0], q[1], q[2]) > -0.012) return tone(LEA, n, 0.15);
+    if (band(q) && crown(q[0], q[1], q[2]) > -0.012) return frac(Math.atan2(q[0], q[2]) * 9) < 0.18 ? shd(LEA, tone(LEA, n, 0.15)) : tone(LEA, n, 0.15); // a braided band
     const rr = Math.hypot(q[0] / 0.56, (q[2] - 0.01) / 0.5);
     if (rr > 0.955 && n[1] > -0.2) return Lk.rim; // the rolled brim edge
-    return body(n, q[1] > 0.4 ? 0.05 : 0.15);
+    const c = body(n, q[1] > 0.4 ? 0.05 : 0.15);
+    if (Math.abs(rr - 0.9) < 0.022 && n[1] > 0) return stitch(Math.atan2(q[0], q[2]) * 0.5, MS_VSD) ? lit(INK, c) : c; // a stitched line round the brim
+    if (rr > 0.94 && n[1] > 0) return lit(INK, c); // the worn edge
+    return hide(INK, c, x, y, z, n);
   }, rimFl);
   for (let i = 0; i < 7; i++) {
     const a = ((i - 3) / 3) * 1.35;

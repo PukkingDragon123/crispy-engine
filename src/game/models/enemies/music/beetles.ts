@@ -3,11 +3,16 @@
 //
 // The band (one rig, `beetles_band`, 1/46 m): four upright scarab-headed musicians, 2.7 m to the
 // crown, each in his own chitin (emerald rhythm, lapis-violet bass, copper lead, obsidian drums)
-// with shared gold piping. The head is the focus: the scarab clypeus is cut and combed into a
-// mop-top whose scalloped teeth are the fringe, big modelled amber eyes with a dark pupil and a
-// catch-light, a clypeal snout with little mandibles, lamellate gold antennae through the fringe.
-// The pronotum is a collarless jacket with gold piping and buttons, the elytra hang as coat
-// tails, toothed fore-tibiae end in three-clawed hands, hind legs end in pointed Beatle boots.
+// with shared gold piping. The head is the focus: the scarab clypeus is combed into a mop-top of
+// sculpted locks fanning from a whorl at the crown, its front rim the clypeal rake whose six teeth
+// are the fringe; big compound amber eyes (hexagonal facets, a pseudopupil, a catch-light) under a
+// hooded lid; curved gold-edged mandibles crossing at the mouth, ringed maxillary and labial palps;
+// lamellate gold antennae through the fringe. The pronotum is a collarless jacket of fine twill with
+// cord-stitched gold piping, stitched seams and buttons; the elytra hang as coat tails with punctate
+// striae; the limbs are overlapping chitin lames; toothed fore-tibiae end in three-clawed hands,
+// hind legs end in pointed Beatle boots with a stitched welt. The instruments carry raised frets at
+// true spacing, strings, bridges, tailpieces, pickups, knobs and tuners; the kit carries lugs and
+// tension rods, claws and T-rods, a bass pedal and beater, a hi-hat pedal and clutch, wing nuts.
 // Instruments, all Nile-made:
 //   b0 rhythm: a two-bout semi-hollow guitar in amber sunburst with lotus f-holes, ankh headstock
 //   b1 bass:   a violin bass in sunburst, played left-handed
@@ -19,7 +24,10 @@
 // Sockets: b0_fx..b3_fx (where an instrument's notes leave it). meta: hipY, sitDrop, lieY, hit.
 //
 // The colossus (`beetles_colossus`, 1/22 m, about 10 m to the top of the sun): Khepri's war
-// colossus in lapis, gold and dark bronze. Three big shapes: the sun disc held aloft between its
+// colossus in lapis (punctate striae), engraved gold and hammered bronze; every limb is a run of
+// gold-lipped lames. The face reads in clear value planes: a bright gold brow over a dark hammered
+// mask, faceted amber eyes ringed in black kohl, pale bronze mandibles and ringed palps below.
+// Three big shapes: the sun disc held aloft between its
 // raised forelegs, the great scarab head-helm (a toothed clypeus crown of sun rays over a dark face
 // with burning amber eyes and gold-edged mandibles) set in a high pronotum collar, and a barrel-drum
 // chest with zigzag lacing under the lapis mantle. The band's instruments are fused in: the drum
@@ -32,7 +40,7 @@
 // the hit spheres the boss reads.
 import type { RigSpec } from '../../../../engine/voxel/Rig';
 import { RBm, VF } from '../real/sculpt';
-import { Box, F, GLOW, L3, METAL, Ramp, Un, V, add, boxAround, capF, carve, clamp, cross, dot, ellF, frac, fx, lerp, loft, mul, nrm, rast, repaint, smax, smin, sstep, sub, toLocal, toWorld, tone, tri } from '../sdf';
+import { Box, F, GLOW, glyphBand, soft, L3, METAL, Ramp, Un, V, add, boxAround, capF, carve, clamp, cross, dot, ellF, faceUV, frac, fx, hammer, lerp, lit, loft, mul, nrm, punct, rast, repaint, shd, smax, smin, sstep, stitch, striae, sub, toLocal, toWorld, tone, tri, weave } from '../sdf';
 import { bossExpressions } from '../tk';
 
 // ====================================================================== shared palette
@@ -61,6 +69,14 @@ const bbox = (pts: V[], m: number): Box => {
     }
   return [lo, hi];
 };
+/** overlapping chitin lames along a limb segment a -> b: each lame thickens toward its lower edge, so
+ *  every joint is a small proud ledge; returns [sdf offset, paint code] (1 the shadowed seam, 2 the lit lip) */
+function lames(p: V, a: V, b: V, n: number, depth: number): [number, number] {
+  const t = clamp(dot(sub(p, a), sub(b, a)) / dot(sub(b, a), sub(b, a)), 0, 1);
+  if (t < 0.12 || t > 0.94) return [0, 0];
+  const f = frac(t * n + 0.15);
+  return [-depth * f, f < 0.09 ? 1 : f > 0.86 ? 2 : 0];
+}
 /** an ellipse's signed distance (approximate) in a plane */
 const e2 = (a: number, b: number, ra: number, rb: number) => (Math.hypot(a / ra, b / rb) - 1) * Math.min(ra, rb);
 /** a 2D outline extruded to half-thickness t with rounded edges r */
@@ -73,6 +89,8 @@ const rb3 = (q: V, c: V, h: V, r: number) => {
   const a = Math.abs(q[0] - c[0]) - h[0] + r, b = Math.abs(q[1] - c[1]) - h[1] + r, d = Math.abs(q[2] - c[2]) - h[2] + r;
   return Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(d, 0)) + Math.min(Math.max(a, b, d), 0) - r;
 };
+/** a rounded box as an SDF in world coordinates */
+const rb3Fn = (c: V, h: V, r: number): F => (x, y, z) => rb3([x, y, z], c, h, r);
 /** an orthonormal frame (u along, v across, w out of the face) at o */
 function frame(o: V, u0: V, w0: V) {
   const u = nrm(u0);
@@ -149,13 +167,30 @@ function member(rb: RBm, i: number) {
   const C = MEMBERS[i];
   const J = BJ;
   const chit = (n: V, b = 0) => tone(C, n, b);
+  /** a lame's paint: the seam in shadow, the proud lip lit, striae down the plate */
+  const plate = (c: number, k: number, x: number, y: number, z: number, n: V) => {
+    if (k === 1) return C.dk;
+    if (k === 2) return lit(C, c);
+    const [a, b] = faceUV(x, y, z, n);
+    const st = striae(a, b, BVS, 5, 3);
+    return st === 1 || st === 3 ? soft(c, st) : c;
+  };
   // ---------------------------------------------------------------- body: the abdomen, belly seams
   const body = rb.pm(P + 'body', undefined, J.P);
   const abd = ellF([0, 1.27, -0.06], [0.33, 0.29, 0.3]);
   const hipF = [1, -1].map((s) => ellF(fx(J.H, s), [0.135, 0.13, 0.135]));
-  rast(body, [[-0.5, 0.85, -0.5], [0.5, 1.62, 0.45]], Un(0.05, [abd, ...hipF]), (_x, y, z, n) => {
-    if (z > 0.06 && y < 1.36 && [1.13, 1.21, 1.29].some((yk) => Math.abs(y - yk) < 0.011)) return C.dk;
-    return chit(n, -0.06);
+  // the abdomen: four ventrites, each a ledge proud at its lower edge, striae across them
+  const ventF = (y: number) => (y > 1.09 && y < 1.4 ? 0.012 * (1 - frac((y - 1.09) / 0.08)) : 0);
+  rast(body, [[-0.5, 0.85, -0.5], [0.5, 1.62, 0.45]], (x, y, z) => Un(0.05, [abd, ...hipF])(x, y, z) - (z > 0 ? ventF(y) : 0), (x, y, z, n) => {
+    const c = chit(n, -0.06);
+    if (z > 0.04 && y > 1.09 && y < 1.4) {
+      const f = frac((y - 1.09) / 0.08);
+      if (f > 0.88) return C.dk;
+      if (f < 0.14) return lit(C, c);
+      return frac(x / (3 * BVS)) < 0.34 ? soft(c, 1) : c;
+    }
+    const [a, b] = faceUV(x, y, z, n);
+    return punct(a, b, BVS, 4) ? soft(c, 1) : c;
   }, mfl);
   // ---------------------------------------------------------------- torso: the pronotum jacket
   const tor = rb.pm(P + 'torso', P + 'body', J.W);
@@ -169,10 +204,18 @@ function member(rb: RBm, i: number) {
   ]);
   rast(tor, [[-0.6, 1.3, -0.45], [0.6, 2.1, 0.45]], TF, (x, y, z, n) => {
     const top = Math.hypot(x / 0.43, (y - 1.75) / 0.26, z / 0.3);
-    if (z > 0.02 && y > 1.86 && y < 1.915 && chestE(x, y, z) > -0.03) return GLD.lt; // collar piping
+    const along = Math.atan2(x, z) * 0.4;
+    if (z > 0.02 && y > 1.86 && y < 1.915 && chestE(x, y, z) > -0.03) return stitch(along, BVS) ? GLD.lt : GLD.sh; // collar piping, cord-stitched
     if (Math.abs(x) < 0.012 && z > 0.12 && y > 1.52 && y < 1.88) return C.dk; // the front opening
-    if (top > 0.95 && y < 1.6 && z > -0.05) return GLD.base; // hem piping
-    return chit(n, 0.02);
+    if (top > 0.95 && y < 1.6 && z > -0.05) return stitch(along, BVS) ? GLD.base : GLD.sh; // hem piping
+    const c = chit(n, 0.02);
+    // a stitched seam beside the opening, princess seams down the front and the back
+    if (z > 0.1 && y > 1.52 && y < 1.86 && Math.abs(Math.abs(x) - 0.045) < 0.011) return stitch(y, BVS) ? soft(c, 2) : c;
+    if (Math.abs(Math.abs(x) - 0.2) < 0.011 && y < 1.84) return shd(C, c);
+    if (Math.abs(Math.abs(x) - 0.2 - 0.022) < 0.011 && y < 1.82) return stitch(y, BVS) ? soft(c, 2) : c;
+    // the cloth: a fine twill rib down the jacket, one gentle step darker
+    const [a] = faceUV(x, y, z, n);
+    return frac(a / (3 * BVS)) < 0.34 ? soft(c, 1) : c;
   }, mfl);
   for (const yk of [1.63, 1.72, 1.81]) {
     const zf = 0.3 * Math.sqrt(Math.max(0, 1 - (0.035 / 0.43) ** 2 - ((yk - 1.75) / 0.26) ** 2));
@@ -181,44 +224,62 @@ function member(rb: RBm, i: number) {
   // ---------------------------------------------------------------- head: the clypeus shield combed into a mop-top
   const hd = rb.pm(P + 'head', P + 'torso', J.N);
   const hl = toLocal(J.N, [BHEAD_PITCH, 0, 0]), hw = toWorld(J.N, [BHEAD_PITCH, 0, 0]);
-  // under the shield: the head capsule, the cheek plates (genae) and the snout with gold mandibles
+  // under the shield: the head capsule, the cheek plates (genae), the labrum and mentum round the mouth
   const capsule = ellF([0, 0.17, 0.08], [0.26, 0.21, 0.25]);
   const genae = [1, -1].map((s) => ellF([s * 0.2, 0.07, 0.17], [0.12, 0.12, 0.14]));
-  const snout = ellF([0, 0.03, 0.27], [0.14, 0.095, 0.12]);
-  // the shield: a broad, flattened scarab clypeus and vertex; its toothed front rim is the fringe
+  const snout = Un(0.03, [ellF([0, 0.05, 0.26], [0.12, 0.07, 0.1]), ellF([0, -0.02, 0.24], [0.1, 0.05, 0.09])]);
+  // the shield: a broad scarab clypeus and vertex; its front rim is the rake, six teeth that are the fringe
   const shE = ellF([0, 0.23, 0.08], [0.36, 0.25, 0.35]);
-  const lobe = (x: number) => 0.5 + 0.5 * Math.cos((x * Math.PI * 2) / 0.075);
-  const fringeY = (x: number) => 0.165 + 0.05 * sstep(0.12, 0.26, Math.abs(x)) - 0.022 * lobe(x);
+  const fringeY = (x: number) => 0.17 + 0.05 * sstep(0.12, 0.26, Math.abs(x)) - 0.046 * (1 - tri(x / 0.08));
   const cut = (x: number, z: number) => lerp(lerp(-0.03, -0.09, sstep(0.0, -0.25, z)), fringeY(x), sstep(0.15, 0.25, z));
   // the bowl: the dome flares into a skirt that falls over the cheeks and the nape
   const skirt: F = (x, y, z) => {
     const k = 1 + 0.08 * clamp((0.2 - y) / 0.27, 0, 1);
     return Math.max((Math.hypot(x / (0.35 * k), (z - 0.07) / (0.335 * k)) - 1) * 0.33, -0.07 - y, y - 0.24);
   };
-  const shield: F = (x, y, z) => smax(smin(shE(x, y, z), skirt(x, y, z), 0.06), cut(x, z) - y, 0.012);
+  // combed locks: grooves fanning from a whorl at the crown, each lock with a little sway; the crown stays smooth
+  const lockPh = (x: number, y: number, z: number) => Math.atan2(x, z + 0.04) / 0.27 + 0.07 * Math.sin(y * 14);
+  const lockG = (x: number, y: number, z: number) => Math.abs(frac(lockPh(x, y, z)) - 0.5) * 2;
+  const shield: F = (x, y, z) => {
+    const d = smax(smin(shE(x, y, z), skirt(x, y, z), 0.06), cut(x, z) - y, 0.012);
+    return d > 0.04 ? d : d + 0.02 * sstep(0.44, 0.32, y) * sstep(0.72, 1, lockG(x, y, z));
+  };
   const under = Un(0.04, [capsule, ...genae, snout]);
   const eyeC = (s: number): V => [s * 0.2, 0.105, 0.29];
   const eyeRot = (s: number): V => [0, s * 0.42, 0];
   const sockets = [1, -1].map((s) => ellF(eyeC(s), [0.09, 0.084, 0.074], eyeRot(s)));
-  const mandF = [1, -1].map((s) => capF([s * 0.095, -0.02, 0.34], [s * 0.03, -0.055, 0.42], 0.028, 0.01));
+  // curved mandibles crossing in front of the mouth, gold-edged; three-segment maxillary palps and short labial palps
+  const mand: F[] = [], palps: F[] = [];
+  for (const s of [1, -1]) {
+    mand.push(capF([s * 0.13, 0.0, 0.26], [s * 0.11, -0.025, 0.36], 0.03, 0.022), capF([s * 0.11, -0.025, 0.36], [s * -0.01, -0.035, 0.41], 0.022, 0.006), capF([s * 0.08, -0.03, 0.37], [s * 0.05, -0.04, 0.35], 0.012, 0.004));
+    const mp: V[] = [[s * 0.16, -0.03, 0.27], [s * 0.19, -0.08, 0.3], [s * 0.2, -0.13, 0.32], [s * 0.19, -0.17, 0.35]];
+    for (let k = 0; k < 3; k++) palps.push(capF(L3(mp[k], mp[k + 1], 0.1), L3(mp[k], mp[k + 1], 0.9), 0.017, 0.014));
+    palps.push(capF([s * 0.05, -0.06, 0.29], [s * 0.065, -0.1, 0.31], 0.013, 0.011), capF([s * 0.065, -0.11, 0.31], [s * 0.07, -0.14, 0.33], 0.011, 0.009));
+  }
+  const MF = Un(0.01, mand), PL = Un(0, palps);
   const H3: F = (x, y, z) => {
     const q = hl(x, y, z);
-    return Math.min(under(q[0], q[1], q[2]), shield(q[0], q[1], q[2]), mandF[0](q[0], q[1], q[2]), mandF[1](q[0], q[1], q[2]));
+    return Math.min(under(q[0], q[1], q[2]), shield(q[0], q[1], q[2]), MF(q[0], q[1], q[2]), PL(q[0], q[1], q[2]));
   };
-  const hbox: Box = [add(J.N, [-0.45, -0.25, -0.45]), add(J.N, [0.45, 0.7, 0.62])];
+  const hbox: Box = [add(J.N, [-0.45, -0.3, -0.45]), add(J.N, [0.45, 0.7, 0.62])];
   rast(hd, hbox, H3, (x, y, z, n) => {
     const q = hl(x, y, z);
     if (shield(q[0], q[1], q[2]) < 0.006) {
-      // combed strands from the crown down to the toothed fringe: two tones in designed bands
-      // a few soft combed locks on the sides and fringe; the crown stays one clean glossy plane
-      const ph = frac((Math.atan2(q[0], q[2] + 0.08) * 14) / (Math.PI * 2));
-      if (q[1] - cut(q[0], q[2]) < 0.02) return n[1] < 0.2 ? HAIR.sh : HAIR.base;
-      if (ph < 0.12 && q[1] < 0.36) return HAIR.sh;
-      // two broad values: the lit crown and the falling sides (no terraced rings)
-      return n[1] > 0.5 ? HAIR.lt : n[1] < -0.25 ? HAIR.sh : HAIR.base;
+      // the mop-top: lock partings in shadow, a lit strand down each lock's crest, fine strands between
+      const g = lockG(q[0], q[1], q[2]);
+      // values from the bowl's own smooth normal, so the sculpted locks do not break the planes into noise
+      const nb = nrm([q[0] / 0.13, (q[1] - 0.23) / 0.0625, (q[2] - 0.08) / 0.1225]);
+      const ny = nb[1] + 0.25 * nb[2];
+      const base = ny > 0.62 ? HAIR.lt : ny < -0.1 ? HAIR.sh : HAIR.base;
+      if (q[1] - cut(q[0], q[2]) < 0.022) return tri(q[0] / 0.08) < 0.34 ? (ny > -0.1 ? HAIR.lt : HAIR.base) : HAIR.sh; // the rake's teeth, their tips lit
+      if (q[1] > 0.44) return base;
+      if (g > 0.8) return shd(HAIR, base); // the parting between locks
+      if (g < 0.18 && base !== HAIR.sh) return lit(HAIR, base); // the lit crest of each lock
+      return base;
     }
-    if (mandF[0](q[0], q[1], q[2]) < 0.004 || mandF[1](q[0], q[1], q[2]) < 0.004) return GLD.base;
-    if (snout(q[0], q[1], q[2]) < 0.006 && q[2] > 0.33 && Math.abs(q[1] + 0.005) < 0.012) return C.dk; // the mouth line
+    if (MF(q[0], q[1], q[2]) < 0.006) return q[2] > 0.35 ? tone(GLD, n, 0.15) : C.dk;
+    if (PL(q[0], q[1], q[2]) < 0.006) return frac((q[1] + 0.2) / 0.05) < 0.22 ? C.dk : tone(C, n, 0.2); // ringed palp segments
+    if (snout(q[0], q[1], q[2]) < 0.006 && q[2] > 0.3 && Math.abs(q[1] + 0.005) < 0.012) return C.dk; // the mouth line
     return snout(q[0], q[1], q[2]) < 0.006 ? tone(C, n, 0.12) : chit(n, 0.0);
   }, mfl);
   for (const sk of sockets) carve(hd, hbox, (x, y, z) => {
@@ -230,12 +291,13 @@ function member(rb: RBm, i: number) {
     const q = hl(x, y, z);
     return Math.min(sockets[0](q[0], q[1], q[2]), sockets[1](q[0], q[1], q[2])) < 0.018 && shield(q[0], q[1], q[2]) > 0.006;
   }, () => GLD.base, METAL);
-  // eyes: modelled amber irises, a dark pupil, a white catch-light
+  // compound eyes: amber, hexagonal facets, a dark pseudopupil, a white catch-light, the hooded upper lid
   const ec = eyeC(1), eRot = eyeRot(1);
   const eyeW = hw(ec);
   const eye = rb.pm(P + 'eye_l', P + 'head', eyeW);
   const eyeF = ellF(add(ec, [0, 0, -0.006]), [0.082, 0.077, 0.066], eRot);
   const eyeL = toLocal(ec, eRot);
+  const FP = 3 * BVS;
   rast(eye, boxAround(eyeW, 0.12), (x, y, z) => {
     const q = hl(x, y, z);
     return eyeF(q[0], q[1], q[2]);
@@ -245,7 +307,9 @@ function member(rb: RBm, i: number) {
     if (q[2] < 0.015) return AMB.dk;
     if (q[1] > 0.04) return AMB.dk; // the hooded upper lid: a cool, half-lidded look
     if (q[0] > 0.018 && q[0] < 0.046 && q[1] > 0.012 && q[1] < 0.04) return 0xffffff;
-    if (Math.abs(q[0]) < 0.013 && Math.abs(q[1] + 0.006) < 0.05) return AMB.pupil; // a slit pupil
+    if (Math.abs(q[0]) < 0.013 && Math.abs(q[1] + 0.006) < 0.05) return AMB.pupil; // the pseudopupil
+    const row = Math.floor(q[1] / FP);
+    if (r > 0.55 && (frac(q[1] / FP) < 0.26 || frac(q[0] / FP + (row & 1) * 0.5) < 0.26)) return AMB.dk; // facet walls round the outer eye
     return r < 0.62 ? AMB.hi : AMB.base;
   }, (c) => (c === 0xffffff ? VF.SOLID | VF.GLOW : c === AMB.pupil ? VF.SOLID | VF.METAL : VF.SOLID | VF.EMISSIVE));
   // ---------------------------------------------------------------- antennae from under the fringe, out past the eyes
@@ -266,9 +330,9 @@ function member(rb: RBm, i: number) {
   rast(ely, [[-0.05, 0.5, -0.5], [0.55, 2.02, 0.0]], eF, (x, y, z, n) => {
     const t = Math.hypot((x - 0.205) / 0.25, (y - 1.3) / 0.68);
     if (x < 0.03) return C.dk; // the suture
-    if (t > 0.9 && n[2] < 0.3) return GLD.base; // the gold-piped margin
-    if (n[2] < -0.2 && (Math.abs(x - 0.11) < 0.008 || Math.abs(x - 0.2) < 0.008 || Math.abs(x - 0.29) < 0.008)) return C.sh; // striae
-    return chit(n, 0.05);
+    if (t > 0.9 && n[2] < 0.3) return stitch(y, BVS) ? GLD.base : GLD.sh; // the gold-piped margin
+    const c = chit(n, 0.05);
+    return n[2] < -0.2 ? soft(c, striae(x - 0.02, y, BVS, 4, 3)) : c; // punctate striae down the tails
   }, mfl);
   // ---------------------------------------------------------------- wings: amber membranes, folded away
   const wing = rb.pm(P + 'wing_l', P + 'torso', [0.05, 1.84, -0.32]);
@@ -284,7 +348,8 @@ function member(rb: RBm, i: number) {
   }, (c) => (c === 0x6a3a12 ? VF.SOLID : VF.SOLID | VF.SOFTAO | VF.EMISSIVE));
   // ---------------------------------------------------------------- arms: femur, toothed tibia, a clawed hand
   const arm = rb.pm(P + 'arm_l', P + 'torso', J.S);
-  rast(arm, bbox([J.S, J.E], 0.22), Un(0.04, [ellF(J.S, [0.13, 0.13, 0.13]), capF(J.S, J.E, 0.12, 0.088), ellF(L3(J.S, J.E, 0.42), [0.115, 0.16, 0.11])]), (_x, _y, _z, n) => chit(n), mfl);
+  const armF = Un(0.04, [ellF(J.S, [0.13, 0.13, 0.13]), capF(J.S, J.E, 0.12, 0.088), ellF(L3(J.S, J.E, 0.42), [0.115, 0.16, 0.11])]);
+  rast(arm, bbox([J.S, J.E], 0.22), (x, y, z) => armF(x, y, z) + lames([x, y, z], J.S, J.E, 3, 0.012)[0], (x, y, z, n) => plate(chit(n), lames([x, y, z], J.S, J.E, 3, 0.012)[1], x, y, z, n), mfl);
   const fore = rb.pm(P + 'fore_l', P + 'arm_l', J.E);
   const Hc = add(J.Wr, [0, -0.07, 0.04]);
   const tib = loft([J.E, L3(J.E, J.Wr, 0.5), J.Wr], (t) => lerp(0.1, 0.078, t), (t) => lerp(0.076, 0.058, t), { n: 2.4 });
@@ -307,23 +372,32 @@ function member(rb: RBm, i: number) {
     // the drumsticks: pale wood with a bead tip, held forward
     foreF.push(capF(add(Hc, [0.0, -0.03, 0.03]), add(Hc, [-0.06, -0.08, 0.46]), 0.014, 0.011));
   }
-  const FF = Un(0.03, foreF), CL = Un(0.0, claws);
+  const FF0 = Un(0.03, foreF), CL = Un(0.0, claws);
+  const FF: F = (x, y, z) => FF0(x, y, z) + lames([x, y, z], J.E, J.Wr, 2, 0.01)[0];
   rast(fore, bbox([J.E, J.Wr, add(Hc, [-0.06, -0.08, 0.48])], 0.16), (x, y, z) => Math.min(FF(x, y, z), CL(x, y, z)), (x, y, z, n) => {
     if (CL(x, y, z) < 0.003) return y < Hc[1] - 0.06 || x > J.Wr[0] + 0.05 ? tone(GLD, n, 0.1) : C.dk;
     if (i === 3 && z > Hc[2] + 0.06) return z > Hc[2] + 0.4 ? CRM.hi : CRM.base;
-    return chit(n);
+    return plate(chit(n), lames([x, y, z], J.E, J.Wr, 2, 0.01)[1], x, y, z, n);
   }, mfl);
   // ---------------------------------------------------------------- legs: thigh, shin and a Beatle boot
   const leg = rb.pm(P + 'leg_l', P + 'body', J.H);
-  rast(leg, bbox([J.H, J.K], 0.22), Un(0.04, [ellF(J.H, [0.145, 0.145, 0.145]), capF(J.H, J.K, 0.15, 0.11), ellF(L3(J.H, J.K, 0.4), [0.15, 0.22, 0.15])]), (_x, _y, _z, n) => chit(n, -0.04), mfl);
+  const legF = Un(0.04, [ellF(J.H, [0.145, 0.145, 0.145]), capF(J.H, J.K, 0.15, 0.11), ellF(L3(J.H, J.K, 0.4), [0.15, 0.22, 0.15])]);
+  rast(leg, bbox([J.H, J.K], 0.22), (x, y, z) => legF(x, y, z) + lames([x, y, z], J.H, J.K, 3, 0.013)[0], (x, y, z, n) => plate(chit(n, -0.04), lames([x, y, z], J.H, J.K, 3, 0.013)[1], x, y, z, n), mfl);
   const shin = rb.pm(P + 'shin_l', P + 'leg_l', J.K);
   const boot = loft([[J.A[0], 0.12, J.A[2] - 0.11], [J.A[0] + 0.005, 0.09, J.A[2] + 0.06], [J.A[0] + 0.015, 0.06, J.A[2] + 0.22], [J.A[0] + 0.02, 0.04, J.A[2] + 0.33]], (t) => lerp(0.085, 0.028, Math.pow(t, 1.2)), (t) => lerp(0.1, 0.035, t), { n: 2.4 });
   const heel = (x: number, y: number, z: number) => rb3([x, y, z], [J.A[0], 0.035, J.A[2] - 0.085], [0.055, 0.035, 0.05], 0.01);
   const bootF: F = (x, y, z) => Math.max(Math.min(boot.f(x, y, z), heel(x, y, z)), -y);
   const shinF = Un(0.035, [ellF(add(J.K, [0, 0, 0.02]), [0.12, 0.12, 0.12]), capF(J.K, J.A, 0.11, 0.08), ellF(add(L3(J.K, J.A, 0.3), [0, 0, -0.03]), [0.105, 0.17, 0.105])]);
-  rast(shin, [[J.A[0] - 0.2, -0.01, -0.3], [J.A[0] + 0.25, J.K[1] + 0.15, 0.45]], (x, y, z) => smin(shinF(x, y, z), bootF(x, y, z), 0.03), (x, y, z, n) => {
-    if (bootF(x, y, z) < 0.006 || y < 0.2) return y < 0.012 ? EBN.dk : tone(EBN, n, 0.1);
-    return chit(n, -0.02);
+  rast(shin, [[J.A[0] - 0.2, -0.01, -0.3], [J.A[0] + 0.25, J.K[1] + 0.15, 0.45]], (x, y, z) => smin(shinF(x, y, z) + (y > 0.24 ? lames([x, y, z], J.K, J.A, 3, 0.011)[0] : 0), bootF(x, y, z), 0.03), (x, y, z, n) => {
+    if (bootF(x, y, z) < 0.006 || y < 0.2) {
+      // the Beatle boot: polished leather, a stitched welt round the sole, a seam up the side
+      if (y < 0.012) return EBN.dk;
+      const c = tone(EBN, n, 0.1);
+      if (y < 0.034) return stitch(z, BVS) ? lit(EBN, c) : shd(EBN, c);
+      if (Math.abs(x - J.A[0] - 0.07) < 0.011 && z < J.A[2] + 0.04) return shd(EBN, c);
+      return c;
+    }
+    return plate(chit(n, -0.02), y > 0.24 ? lames([x, y, z], J.K, J.A, 3, 0.011)[1] : 0, x, y, z, n);
   }, mfl);
   // ---------------------------------------------------------------- the instrument
   if (i === 3) drumKit(rb, P);
@@ -340,6 +414,8 @@ function instrument(rb: RBm, P: string, i: number) {
   const neck = (q: V) => rb3(q, [(0.46 + neckEnd) / 2, 0, 0.018], [(neckEnd - 0.46) / 2, 0.04, 0.026], 0.01);
   let shape: (q: V) => number;
   let paint: (q: V, n: V) => number;
+  const fretAt = (k: number) => neckEnd - (neckEnd + 0.06) * (1 - Math.pow(2, -k / 12));
+  const inlay = (a: number, b: number) => [3, 5, 7, 9].some((k) => Math.hypot(a - (fretAt(k) + fretAt(k - 1)) / 2, b) < 0.016);
   if (i !== 2) {
     // two-bout bodies: the rhythm semi-hollow, the violin bass with its C-bouts
     const outline = (a: number, b: number) => {
@@ -365,19 +441,13 @@ function instrument(rb: RBm, P: string, i: number) {
         return i === 1 ? tone(EBN, n, 0.1) : tone(GLD, n, 0.2);
       }
       if (a > 0.46 && d2 > -0.005) {
-        // the neck: ebony, gold frets, two silver strings
-        if (c > 0.03) {
-          if (frac((a - 0.47) / 0.068) < 0.14) return GLD.lt;
-          if (Math.abs(Math.abs(b) - 0.017) < 0.009) return SLV.base;
-        }
+        // the neck: ebony with pearl inlays between the frets (the frets and strings stand proud of it)
+        if (c > 0.03 && inlay(a, b)) return CRM.hi;
         return tone(EBN, n, 0.1);
       }
       if (c < -0.03) return SUNWOOD.back;
       if (d2 > -0.016) return CRM.base; // binding
       if (c > 0.02) {
-        if (Math.abs(a + 0.06) < 0.018 && Math.abs(b) < 0.1) return GLD.lt; // bridge
-        if (a > -0.21 && a < -0.12 && Math.abs(b) < 0.045) return GLD.base; // tailpiece
-        if (Math.abs(b) < 0.012 && a > -0.12 && a < 0.48) return SLV.lt; // strings over the body
         if (i === 0 && Math.abs(Math.abs(b) - 0.145 - 0.02 * Math.sin((a - 0.18) * 16)) < 0.016 && a > 0.08 && a < 0.34) return 0x1a0c06; // lotus f-holes
         if (i === 0 && b < -0.07 && b > -0.21 && a > 0.04 && a < 0.3) return LAP.base; // pickguard
         if (i === 1 && b > 0.07 && b < 0.18 && a > 0.2 && a < 0.36) return EBN.base;
@@ -410,7 +480,6 @@ function instrument(rb: RBm, P: string, i: number) {
         if (r < 0.03) return 0x2a1408;
         if (r < 0.085) return Math.round((Math.atan2(b, a - 0.12) * 6) / Math.PI) % 2 === 0 ? GLD.lt : GLD.base; // the gold sun rosette
         if (Math.abs(a + 0.28) < 0.022 && Math.abs(b) < 0.11) return EBN.base; // bridge
-        if (Math.abs(b) < 0.01 && a > -0.28 && a < 0.42) return SLV.lt;
         return Math.hypot((a + 0.04) / 0.4, b / 0.27) > 0.88 ? 0x8a4c22 : 0xd6ac70; // spruce, a dark purfling edge
       }
       // staves: alternating woods with dark seams, running the length of the bowl
@@ -419,8 +488,61 @@ function instrument(rb: RBm, P: string, i: number) {
       return Math.floor((Math.atan2(b, -c + 0.02) / Math.PI) * 4.5 + 0.5) % 2 === 0 ? (n[1] > 0.3 ? 0xd08a44 : 0xb06c30) : n[1] > 0.3 ? 0x8a4c22 : 0x703a18;
     };
   }
+  // ---- the hardware, standing proud: frets at true spacing, strings, bridge, tailpiece, pickups, knobs, tuners
+  const hwF: F[] = [], hwC: ((a: number, b: number, c: number, n: V) => number)[] = [];
+  const hw = (f: F, c: (a: number, b: number, c: number, n: V) => number) => (hwF.push(f), hwC.push(c));
+  const gold = (_a: number, _b: number, _c: number, n: V) => tone(GLD, n, 0.2);
+  const silver = (_a: number, _b: number, _c: number, n: V) => tone(SLV, n, 0.1);
+  const topC = i === 1 ? 0.06 : i === 0 ? 0.05 : 0.025;
+  const bridgeA = i === 2 ? -0.28 : -0.06, nutA = i === 2 ? 0.74 : neckEnd;
+  if (i !== 2) {
+    const scale = nutA - bridgeA;
+    for (let k = 1; k <= 11; k++) {
+      const fa = nutA - scale * (1 - Math.pow(2, -k / 12));
+      if (fa < 0.5) break;
+      hw((a, b, c) => rb3([a, b, c], [fa, 0, 0.05], [0.009, 0.04, 0.012], 0.004), (_a, _b, _c, n) => (n[2] > 0.5 ? GLD.lt : GLD.base));
+    }
+    hw((a, b, c) => rb3([a, b, c], [bridgeA, 0, topC + 0.012], [0.012, 0.065, 0.014], 0.004), gold);
+    hw((a, b, c) => Math.max(rb3([a, b, c], [-0.17, 0, topC + 0.006], [0.045, 0.02 + 0.03 * clamp((-0.12 - a) / 0.09, 0, 1), 0.009], 0.004), -rb3([a, b, c], [-0.17, 0, topC], [0.03, 0.014, 0.04], 0.002)), gold);
+    for (const pa of i === 0 ? [0.03, 0.18] : [0.08]) {
+      hw((a, b, c) => rb3([a, b, c], [pa, 0, topC + 0.006], [0.028, 0.065, 0.011], 0.008), (a, b, c, n) => (Math.abs(Math.abs(b) - 0.02) < 0.009 || Math.abs(b) < 0.006 ? (n[2] > 0.5 && Math.abs(a - pa) < 0.008 ? SLV.lt : CRM.base) : CRM.hi));
+    }
+    const knobs: [number, number][] = i === 0 ? [[-0.12, -0.19], [-0.02, -0.215], [-0.19, -0.1], [-0.09, 0.2]] : [[0.25, 0.125], [0.32, 0.125]];
+    for (const [ka, kb] of knobs) hw(capF([ka, kb, topC], [ka, kb, topC + 0.03], 0.02, 0.016), (_a, _b, c, n) => (c > topC + 0.022 ? GLD.lt : tone(GLD, n, 0)));
+    // tuners: posts on the face, buttons out to the sides
+    const tun: [number, number][] = i === 0 ? [[1.3, 1], [1.38, 1], [1.46, 1], [1.3, -1], [1.38, -1], [1.46, -1]] : [[1.27, 1], [1.38, 1], [1.27, -1], [1.38, -1]];
+    for (const [ta, sb] of tun) {
+      const w = i === 0 ? 0.12 : 0.06;
+      hw(capF([ta, sb * (w - 0.04), 0.04], [ta, sb * (w - 0.04), 0.065], 0.011, 0.01), silver);
+      hw(Un(0.005, [capF([ta, sb * (w - 0.02), 0.018], [ta, sb * (w + 0.03), 0.018], 0.012, 0.01), ellF([ta, sb * (w + 0.05), 0.018], [0.018, 0.022, 0.009])]), gold);
+    }
+  } else {
+    hw((a, b, c) => rb3([a, b, c], [bridgeA, 0, topC + 0.01], [0.014, 0.11, 0.012], 0.005), (_a, _b, _c, n) => tone(EBN, n, 0.2));
+    hw((a, b, c) => rb3([a, b, c], [nutA - 0.005, 0, 0.05], [0.01, 0.045, 0.012], 0.004), () => CRM.hi);
+  }
+  // strings: three courses proud of the board, spreading from the nut to the bridge
+  const ns = 3, sStart = i === 2 ? bridgeA : -0.17;
+  for (let k = 0; k < ns; k++) {
+    const sb = (k - (ns - 1) / 2) * 0.03;
+    hw(Un(0, [capF([sStart, sb, topC + 0.02], [bridgeA, sb, topC + 0.03], 0.011, 0.011), capF([bridgeA, sb, topC + 0.03], [nutA, sb * 0.6, 0.068], 0.011, 0.011)]), (_a, _b, _c, n) => (n[2] > 0.3 ? SLV.hi : SLV.base));
+  }
+  const HW = Un(0, hwF);
   const tip = Fr.P(1.55, 0, 0), tail = Fr.P(-0.45, 0, 0);
-  rast(inst, bbox([tip, tail, Fr.o], 0.42), (x, y, z) => shape(L(x, y, z)), (x, y, z, n) => paint(L(x, y, z), [dot(n, Fr.u), dot(n, Fr.v), dot(n, Fr.w)]), cfl);
+  rast(inst, bbox([tip, tail, Fr.o], 0.42), (x, y, z) => {
+    const q = L(x, y, z);
+    return Math.min(shape(q), HW(q[0], q[1], q[2]));
+  }, (x, y, z, n) => {
+    const q = L(x, y, z), nl: V = [dot(n, Fr.u), dot(n, Fr.v), dot(n, Fr.w)];
+    if (HW(q[0], q[1], q[2]) < 0.004) {
+      let bk = 0, bd = Infinity;
+      for (let k = 0; k < hwF.length; k++) {
+        const d = hwF[k](q[0], q[1], q[2]);
+        if (d < bd) (bd = d), (bk = k);
+      }
+      return hwC[bk](q[0], q[1], q[2], nl);
+    }
+    return paint(q, nl);
+  }, cfl);
   rb.sockM(P + 'fx', P + 'torso', Fr.P(0.05, 0, 0.12));
 }
 
@@ -478,6 +600,35 @@ function drumKit(rb: RBm, P: string) {
     const a = (k / 3) * Math.PI * 2 + 0.9;
     return capF([-0.47 + Math.cos(a) * 0.24, 0.5, 0.34 + Math.sin(a) * 0.24], [-0.47 + Math.cos(a) * 0.3, 0.008, 0.34 + Math.sin(a) * 0.3], 0.016, 0.014);
   }));
+  // hardware: lug casings and tension rods on the snare and tom, claws and T-rods on the bass drum,
+  // the bass pedal and its felt beater, the hi-hat pedal, rod and clutch, wing nuts on the cymbals
+  const lugsF: F[] = [], rodsF: F[] = [];
+  for (const [c, R, h] of [[[0.42, 0.72, 0.4], 0.19, 0.07], [[-0.47, 0.58, 0.34], 0.23, 0.15]] as [V, number, number][])
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + 0.2;
+      const px = c[0] + Math.cos(a) * (R + 0.016), pz = c[2] + Math.sin(a) * (R + 0.016);
+      lugsF.push(capF([px, c[1] - h * 0.35, pz], [px, c[1] + h * 0.35, pz], 0.016, 0.016));
+      const rx = c[0] + Math.cos(a) * (R + 0.012), rz = c[2] + Math.sin(a) * (R + 0.012);
+      rodsF.push(capF([rx, c[1] + h * 0.35, rz], [rx, c[1] + h - 0.004, rz], 0.008, 0.008), capF([rx, c[1] - h * 0.35, rz], [rx, c[1] - h + 0.004, rz], 0.008, 0.008));
+    }
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+    const cx = Math.cos(a), cy = Math.sin(a);
+    // a claw over the front hoop and a T-rod at the back
+    rodsF.push(capF([cx * 0.43, BD[1] + cy * 0.43, BD[2] + 0.2], [cx * 0.49, BD[1] + cy * 0.49, BD[2] + 0.15], 0.011, 0.011));
+    rodsF.push(capF([cx * 0.46, BD[1] + cy * 0.46, BD[2] - 0.1], [cx * 0.46, BD[1] + cy * 0.46, BD[2] - 0.25], 0.009, 0.009), capF([cx * 0.46 - cy * 0.03, BD[1] + cy * 0.46 + cx * 0.03, BD[2] - 0.25], [cx * 0.46 + cy * 0.03, BD[1] + cy * 0.46 - cx * 0.03, BD[2] - 0.25], 0.01, 0.01));
+  }
+  const pedal = Un(0.01, [
+    rb3Fn([0.1, 0.03, 0.44], [0.05, 0.012, 0.13], 0.008), capF([0.03, 0.0, 0.62], [0.03, 0.22, 0.62], 0.012, 0.012), capF([0.17, 0.0, 0.62], [0.17, 0.22, 0.62], 0.012, 0.012), capF([0.03, 0.22, 0.62], [0.17, 0.22, 0.62], 0.012, 0.012),
+    capF([0.1, 0.22, 0.6], [0.1, 0.4, 0.6], 0.008, 0.008), rb3Fn([0.7, 0.03, 0.18], [0.05, 0.012, 0.13], 0.008), capF([0.7, 0.18, 0.34], [0.7, 0.04, 0.3], 0.01, 0.01),
+    capF(add(hatC, [0, -0.04, 0]), add(hatC, [0, 0.12, 0]), 0.008, 0.008),
+  ]);
+  const beater = ellF([0.1, 0.43, 0.61], [0.04, 0.045, 0.035]);
+  const nuts = Un(0, [ellF(add(hatC, [0, 0.03, 0]), [0.022, 0.03, 0.022]), ellF(add(crashC, [0, 0.03, 0]), [0.024, 0.016, 0.024]), capF(add(crashC, [-0.025, 0.045, 0]), add(crashC, [0.025, 0.045, 0]), 0.009, 0.009)]);
+  const basket = Un(0, [0, 1, 2].map((k) => {
+    const a = (k / 3) * Math.PI * 2 + 0.4;
+    return capF([0.42, 0.66, 0.4], [0.42 + Math.cos(a) * 0.17, 0.645, 0.4 + Math.sin(a) * 0.17], 0.01, 0.01);
+  }));
   const seatY = 0.44;
   const seat: F = (x, y, z) => rb3([Math.hypot(x, z + 0.06), y, 0], [0, seatY - 0.035, 0], [0.22, 0.04, 1], 0.03);
   const stool = Un(0, [capF([0, seatY - 0.06, -0.06], [0, 0.2, -0.06], 0.022, 0.022), ...[0, 1, 2].map((k) => {
@@ -512,6 +663,12 @@ function drumKit(rb: RBm, P: string) {
     [spurs, (_x, _y, _z, n) => tone(SLV, n, 0.1)],
     [seat, (_x, y, _z, n) => (y > seatY - 0.01 ? 0x8a3a1c : tone({ hi: 0xa84a24, lt: 0x8a3a1c, base: 0x6a2a14, sh: 0x4a1c0c, dk: 0x2a0e06 }, n))],
     [stool, (_x, _y, _z, n) => tone(SLV, n, 0.1)],
+    [Un(0, lugsF), (_x, _y, _z, n) => tone(GLD, n, 0.25)],
+    [Un(0, rodsF), (_x, _y, _z, n) => tone(SLV, n, 0.15)],
+    [pedal, (_x, _y, _z, n) => tone(SLV, n, 0.05)],
+    [beater, () => CRM.hi],
+    [nuts, (_x, _y, _z, n) => tone(SLV, n, 0.2)],
+    [basket, (_x, _y, _z, n) => tone(SLV, n, 0.1)],
   ];
   const all: F = (x, y, z) => {
     let d = Infinity;
@@ -598,20 +755,31 @@ export function beetlesColossusRig(): RigSpec {
 function buildColossus(): RigSpec {
   const J = CJ;
   const rb = new RBm('beetles_colossus', CVS);
+  // the colossus finish: hammered bronze, lapis with punctate striae, gold with an engraved line
+  const brz = (x: number, y: number, z: number, n: V, b = 0) => hammer(BRZ, tone(BRZ, n, b), x, y, z, n, 0.3);
+  const lap = (x: number, y: number, z: number, n: V, b = 0) => {
+    const c = tone(LAP, n, b);
+    const [a, bb] = faceUV(x, y, z, n);
+    const k = striae(a, bb, CVS, 5, 3);
+    return k === 1 ? shd(LAP, c) : k === 3 ? LAP.dk : c;
+  };
+  const gld = (x: number, y: number, z: number, n: V, b = 0) => hammer(GLD, tone(GLD, n, b), x, y, z, n, 0.2);
+  /** a limb lame: hammered bronze, the seam in shadow, the proud lip rimmed in gold */
+  const lameP = (k: number, x: number, y: number, z: number, n: V, b = 0) => (k === 1 ? BRZ.dk : k === 2 ? tone(GLD, n, 0.1) : brz(x, y, z, n, b));
   // ---------------------------------------------------------------- pelvis: sternite lames over the hips
   const pel = rb.pm('pelvis', undefined, J.P);
-  const lames: { f: F; y: number }[] = [];
+  const stern: { f: F; y: number }[] = [];
   for (let k = 0; k < 3; k++) {
     const yk = 3.92 - k * 0.27;
     const e = ellF([0, yk, -0.3], [1.04 - k * 0.1, 0.6, 0.9 - k * 0.07]);
-    lames.push({ f: (x, y, z) => smax(e(x, y, z), Math.abs(y - yk) - 0.145, 0.03), y: yk });
+    stern.push({ f: (x, y, z) => smax(e(x, y, z), Math.abs(y - yk) - 0.145, 0.03), y: yk });
   }
   const abd = ellF([0, 3.66, -0.4], [0.95, 0.6, 0.84]);
   const hips = [1, -1].map((s) => ellF(fx(J.H, s), [0.4, 0.38, 0.4]));
-  const PF = Un(0.06, [abd, ...hips, ...lames.map((l) => l.f)]);
+  const PF = Un(0.06, [abd, ...hips, ...stern.map((l) => l.f)]);
   rast(pel, [[-1.5, 2.8, -1.4], [1.5, 4.4, 1.0]], PF, (x, y, z, n) => {
-    for (const l of lames) if (l.f(x, y, z) < 0.03 && z > -0.2) return y < l.y - 0.1 ? tone(GLD, n, 0.1) : tone(BRZ, n, 0.05);
-    return tone(BRZ, n, -0.1);
+    for (const l of stern) if (l.f(x, y, z) < 0.03 && z > -0.2) return y < l.y - 0.1 ? (Math.abs(y - l.y + 0.125) < 0.02 ? GLD.dk : gld(x, y, z, n, 0.1)) : brz(x, y, z, n, 0.05);
+    return brz(x, y, z, n, -0.1);
   }, cfl);
   // ---------------------------------------------------------------- torso: the drum chest under the lapis mantle
   const tor = rb.pm('torso', 'pelvis', J.W);
@@ -651,33 +819,45 @@ function buildColossus(): RigSpec {
   const TF = Un(0.07, [core, drum, mantle]);
   rast(tor, [[-2.5, 3.6, -1.95], [2.5, 7.05, 1.1]], (x, y, z) => Math.min(TF(x, y, z), hoops(x, y, z), cords(x, y, z)), (x, y, z, n) => {
     const dm = mantle(x, y, z), dd = drum(x, y, z), dh = hoops(x, y, z), dc = cords(x, y, z);
-    if (dh < 0.012 && dh <= dd + 0.02) return tone(GLD, n, 0.12);
-    if (dc < 0.012 && dd < 0.06) return tone(GLD, n, 0.2);
+    if (dh < 0.012 && dh <= dd + 0.02) return frac((Math.atan2(z - DRUM[2], y - DRUM[1]) * 24) / (Math.PI * 2)) < 0.12 ? GLD.sh : gld(x, y, z, n, 0.12); // knurled hoops
+    if (dc < 0.012 && dd < 0.06) return frac((y + z) / (2 * CVS)) < 0.5 ? GLD.lt : GLD.base; // twisted cord
     if (dd < 0.03 && dd <= dm) {
       if (Math.abs(x) > DRUM_L - 0.03) return n[0] * Math.sign(x) > 0.7 ? (Math.hypot(y - DRUM[1], z - DRUM[2]) < 0.2 ? CRM.dk : CRM.sh) : tone(CRM, n, -0.2); // the drumheads
-      return tone(LAP, n, -0.22);
+      return lap(x, y, z, n, -0.22);
     }
     if (dm < 0.03) {
       // the mantle: lapis with a gold rim along every cut edge and a gold keel down the back
       const rim = Math.min(Math.abs(z - mantleFront(x)), Math.abs(y - mantleLow(x)), Math.abs(notch(x, y, z)));
-      if (rim < 0.09) return tone(GLD, n, 0.1);
-      if (Math.abs(x) < 0.06 && z < -0.5) return tone(GLD, n, 0.15);
-      return tone(LAP, n, -0.02);
+      if (rim < 0.09) return rim > 0.035 && rim < 0.055 ? GLD.dk : gld(x, y, z, n, 0.1); // the rim, an engraved line down its middle
+      if (Math.abs(x) < 0.06 && z < -0.5) return gld(x, y, z, n, 0.15);
+      return lap(x, y, z, n, -0.02);
     }
     // the machine's back (hidden under the elytra): glowing vents
     if (z < -0.95 && Math.abs(x) > 0.16 && Math.abs(x) < 0.78 && y > 4.25 && y < 5.3 && frac((y - 4.25) / 0.27) < 0.24) return AMB.base;
-    return tone(BRZ, n, -0.08);
+    return brz(x, y, z, n, -0.08);
   }, cfl);
+  // tension lugs round both drumheads: gold casings bolted between the hoops
+  const lugF: F[] = [];
+  for (const sx of [1, -1])
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2;
+      const r = drumR(0.78) + 0.05;
+      const p0: V = [sx * 0.66, DRUM[1] + Math.cos(a) * r, DRUM[2] + Math.sin(a) * r];
+      if (p0[2] < -0.5 || (p0[1] > 5.5 && p0[2] < 0.4)) continue;
+      lugF.push(capF(p0, [sx * 0.8, p0[1], p0[2]], 0.05, 0.05));
+    }
+  const LG = Un(0, lugF);
+  rast(tor, [[-1.1, 3.9, -0.8], [1.1, 5.9, 1.0]], LG, (x, y, z, n) => (Math.abs(Math.abs(x) - 0.73) < 0.03 ? GLD.dk : tone(GLD, n, 0.25)), cfl);
   // ---------------------------------------------------------------- elytra: lapis wing cases over the back
   const ely = rb.pm('elytra_l', 'torso', [0.1, 5.72, -0.95]);
   const eE = ellF([0.62, 4.45, -0.98], [0.76, 1.52, 0.62], [0.08, 0, -0.1]);
   const eF: F = (x, y, z) => smax(eE(x, y, z), 0.02 - x, 0.02);
   rast(ely, [[-0.1, 2.7, -1.85], [1.65, 6.05, -0.2]], eF, (x, y, z, n) => {
-    if (x < 0.1) return tone(GLD, n, 0.1); // the suture
+    if (x < 0.1) return gld(x, y, z, n, 0.1); // the suture
     const t = Math.hypot((x - 0.62) / 0.76, (y - 4.45) / 1.52);
-    if (t > 0.88 && n[2] < 0.2) return tone(GLD, n, 0.05); // the margin
-    if (n[2] < 0 && [0.36, 0.62, 0.88].some((s) => Math.abs(x - s) < 0.03)) return LAP.sh; // striae
-    return tone(LAP, n, 0.02);
+    if (t > 0.88 && n[2] < 0.2) return t > 0.91 && t < 0.93 ? GLD.dk : gld(x, y, z, n, 0.05); // the margin, engraved
+    if (n[2] < 0 && [0.36, 0.62, 0.88].some((s) => Math.abs(x - s) < 0.03)) return LAP.dk; // the main striae
+    return lap(x, y, z, n, 0.02);
   }, cfl);
   // ---------------------------------------------------------------- the sun disc, held aloft
   const disc = rb.pm('disc', 'torso', J.D);
@@ -710,7 +890,7 @@ function buildColossus(): RigSpec {
   const rimA = -0.68;
   const rimPt: V = [D[0] + Math.cos(rimA) * (DR + 0.02), D[1] + Math.sin(rimA) * (DR + 0.02), D[2]];
   const sa = rb.pm('sunarm_l', 'torso', J.SA);
-  rast(sa, bbox([J.SA, J.SK], 0.5), Un(0.07, [ellF(J.SA, [0.32, 0.3, 0.32]), capF(J.SA, J.SK, 0.28, 0.2), ellF(L3(J.SA, J.SK, 0.42), [0.28, 0.38, 0.25], [0, 0, -0.5])]), (_x, _y, _z, n) => tone(BRZ, n, 0.05), cfl);
+  rast(sa, bbox([J.SA, J.SK], 0.5), Un(0.07, [ellF(J.SA, [0.32, 0.3, 0.32]), capF(J.SA, J.SK, 0.28, 0.2), ellF(L3(J.SA, J.SK, 0.42), [0.28, 0.38, 0.25], [0, 0, -0.5])]), (x, y, z, n) => lameP(lames([x, y, z], J.SA, J.SK, 3, 0)[1], x, y, z, n, 0.05), cfl);
   const sf = rb.pm('sunfore_l', 'sunarm_l', J.SK);
   const tibEnd = add(rimPt, [0.12, -0.12, 0]);
   const tibS = loft([J.SK, add(L3(J.SK, tibEnd, 0.5), [0.06, 0, 0]), tibEnd], (t) => lerp(0.22, 0.16, t), (t) => lerp(0.17, 0.12, t), { n: 2.4 });
@@ -725,8 +905,8 @@ function buildColossus(): RigSpec {
   const sT = Un(0, sTeeth), sH = Un(0, sHooks);
   rast(sf, bbox([J.SK, rimPt], 0.55), (x, y, z) => Math.min(smin(tibS.f(x, y, z), ellF(J.SK, [0.24, 0.24, 0.24])(x, y, z), 0.06), sT(x, y, z), sH(x, y, z)), (x, y, z, n) => {
     if (sT(x, y, z) < 0.012) return dot(sub([x, y, z], L3(J.SK, tibEnd, 0.5)), outDir) > 0.28 ? tone(GLD, n, 0.15) : tone(BRZ, n, 0.05);
-    if (sH(x, y, z) < 0.012) return tone(GLD, n, 0.15);
-    return tone(BRZ, n, 0.05);
+    if (sH(x, y, z) < 0.012) return gld(x, y, z, n, 0.15);
+    return lameP(lames([x, y, z], J.SK, tibEnd, 2, 0)[1], x, y, z, n, 0.05);
   }, cfl);
   // ---------------------------------------------------------------- the head-helm: a radiant crown of clypeal teeth
   const N = J.N;
@@ -751,6 +931,15 @@ function buildColossus(): RigSpec {
     rayT.push(capF(b, t, 0.12, 0.016));
   }
   const rays2 = Un(0, rayT);
+  const fanN = nrm(sub(fanW([0, 1, 0]), fanW([0, 0, 0])));
+  const raySide = rayT.map((_f, k) => {
+    const a = (k / 6 - 0.5) * 2.5;
+    const b = fanW([Math.sin(a) * 0.78, 0.0, Math.cos(a) * 0.44]);
+    const d = nrm(sub(fanW([Math.sin(a) * 1.3, -0.02, Math.cos(a) * 0.8]), b));
+    return { b, side: nrm(cross(d, fanN)) };
+  });
+  /** an engraved line down the middle of the nearest ray */
+  const rayLine = (q: V) => raySide.some(({ b, side }, k) => rayT[k](q[0], q[1], q[2]) < 0.03 && Math.abs(dot(sub(q, b), side)) < 0.022);
   // a heavy gold brow over the eyes, frowning to the centre
   const brows = [1, -1].map((s) => capF([s * 0.58, 0.48, 0.78], [s * 0.06, 0.4, 1.0], 0.085, 0.075));
   const face = ellF([0, 0.12, 0.66], [0.46, 0.48, 0.36]);
@@ -770,17 +959,21 @@ function buildColossus(): RigSpec {
   const hbox: Box = [add(N, [-1.8, -0.7, -0.9]), add(N, [1.8, 1.9, 1.8])];
   rast(hd, hbox, H3, (x, y, z, n) => {
     const q = hl(x, y, z);
-    if (rays2(q[0], q[1], q[2]) < 0.02) return tone(GLD, n, 0.15);
-    if (Math.min(brows[0](q[0], q[1], q[2]), brows[1](q[0], q[1], q[2]), ridge(q[0], q[1], q[2])) < 0.015) return tone(GLD, n, 0.1);
+    if (rays2(q[0], q[1], q[2]) < 0.02) return rayLine(q) ? GLD.dk : gld(x, y, z, n, 0.15);
+    // the brow: the brightest plane of the face, its underside dropped into shadow over the eyes
+    if (Math.min(brows[0](q[0], q[1], q[2]), brows[1](q[0], q[1], q[2])) < 0.015) return n[1] < -0.15 ? GLD.dk : n[2] > 0.2 && n[1] > 0.1 ? GLD.hi : tone(GLD, n, 0.35);
+    if (ridge(q[0], q[1], q[2]) < 0.015) return tone(GLD, n, 0.15);
     const df = Math.min(face(q[0], q[1], q[2]), cheeks[0](q[0], q[1], q[2]), cheeks[1](q[0], q[1], q[2]), chin(q[0], q[1], q[2]));
     const dfan = fan(q[0], q[1], q[2]);
     if (dfan < 0.02 && dfan <= df) {
       const fq = fanL(q[0], q[1], q[2]);
-      return Math.hypot(fq[0] / 0.86, fq[2] / 0.5) > 0.82 ? tone(GLD, n, 0.1) : tone(LAP, n, 0.02);
+      const e = Math.hypot(fq[0] / 0.86, fq[2] / 0.5);
+      return e > 0.82 ? (e < 0.86 ? GLD.dk : gld(x, y, z, n, 0.1)) : lap(x, y, z, n, 0.02);
     }
     const dc = Math.min(cran(q[0], q[1], q[2]), backH(q[0], q[1], q[2]));
-    if (dc < 0.02 && dc < df - 0.01) return Math.abs(q[0]) < 0.06 ? tone(GLD, n, 0.15) : tone(LAP, n, 0.0);
-    return tone(BRZ, n, 0.0);
+    if (dc < 0.02 && dc < df - 0.01) return Math.abs(q[0]) < 0.06 ? gld(x, y, z, n, 0.15) : lap(x, y, z, n, 0.0);
+    // the face: one dark hammered mask, so the gold brow, the burning eyes and the pale mandibles read on it
+    return brz(x, y, z, n, -0.32);
   }, cfl);
   for (const f of [...sockF, mouth]) carve(hd, hbox, (x, y, z) => {
     const q = hl(x, y, z);
@@ -790,8 +983,12 @@ function buildColossus(): RigSpec {
   const liner = [1, -1].map((s) => capF(add(eyeC(s), [s * 0.2, 0.06, -0.08]), add(eyeC(s), [s * 0.38, 0.13, -0.28]), 0.04, 0.02));
   repaint(hd, (x, y, z) => {
     const q = hl(x, y, z);
-    return Math.min(sockF[0](q[0], q[1], q[2]), sockF[1](q[0], q[1], q[2])) < 0.04 || Math.min(liner[0](q[0], q[1], q[2]), liner[1](q[0], q[1], q[2])) < 0;
-  }, () => GLD.lt, METAL);
+    return Math.min(sockF[0](q[0], q[1], q[2]), sockF[1](q[0], q[1], q[2])) < 0.075 || Math.min(liner[0](q[0], q[1], q[2]), liner[1](q[0], q[1], q[2])) < 0;
+  }, (x, y, z) => {
+    // a black kohl ring tight round the eye, then the gold liner and its tail
+    const q = hl(x, y, z);
+    return Math.min(sockF[0](q[0], q[1], q[2]), sockF[1](q[0], q[1], q[2])) < 0.03 ? 0x140804 : GLD.lt;
+  }, METAL);
   repaint(hd, (x, y, z) => {
     const q = hl(x, y, z);
     return mouth(q[0], q[1], q[2]) < 0.05;
@@ -811,6 +1008,9 @@ function buildColossus(): RigSpec {
     if (l[2] < 0.02) return AMB.dk;
     const r = Math.hypot(l[0] / 0.2, l[1] / 0.08);
     if (r < 0.42 && Math.abs(l[1]) < 0.03) return AMB.core;
+    // hexagonal facets over the outer eye
+    const row = Math.floor(l[1] / (2 * CVS));
+    if (r > 0.5 && (frac(l[0] / (2 * CVS) + (row & 1) * 0.5) < 0.3 || frac(l[1] / (2 * CVS)) < 0.3)) return AMB.dk;
     return r < 0.72 ? AMB.hi : AMB.base;
   }, () => GLOW);
   // mandibles: great curved blades framing the mouth, gold-edged and serrated on the inside
@@ -829,8 +1029,22 @@ function buildColossus(): RigSpec {
   }, (x, y, z, n) => {
     const q = hl(x, y, z);
     const [t, u] = mL.at(q[0], q[1], q[2]);
-    if (serrF(q[0], q[1], q[2]) < 0.01 || t > 0.72 || u < -0.07) return tone(GLD, n, 0.1);
-    return tone(BRZ, n, 0.1);
+    if (serrF(q[0], q[1], q[2]) < 0.01 || t > 0.72 || u < -0.07) return u > -0.09 && u < -0.07 ? GLD.dk : gld(x, y, z, n, 0.2);
+    return brz(x, y, z, n, 0.42); // the mandibles are the palest bronze on the face
+  }, cfl);
+  // maxillary palps: four ringed segments hanging beside the mandibles
+  const palpF: F[] = [];
+  for (const s of [1, -1]) {
+    const pp: V[] = [[s * 0.3, -0.22, 0.84], [s * 0.36, -0.4, 0.94], [s * 0.36, -0.57, 1.02], [s * 0.32, -0.72, 1.1], [s * 0.27, -0.84, 1.14]];
+    for (let k = 0; k < 4; k++) palpF.push(capF(L3(pp[k], pp[k + 1], 0.06), L3(pp[k], pp[k + 1], 0.94), 0.065 - k * 0.005, 0.055 - k * 0.005));
+  }
+  const PALP = Un(0, palpF);
+  rast(hd, hbox, (x, y, z) => {
+    const q = hl(x, y, z);
+    return PALP(q[0], q[1], q[2]);
+  }, (x, y, z, n) => {
+    const q = hl(x, y, z);
+    return frac((q[1] + 0.22) / -0.165) < 0.14 ? BRZ.dk : q[1] < -0.74 ? tone(GLD, n, 0.15) : brz(x, y, z, n, 0.3);
   }, cfl);
   // antennae: a bronze stalk to a fanned gold club, swept out from under the crown
   const a0: V = [0.7, 0.3, 0.74], a1: V = [1.02, 0.44, 0.86], a2: V = [1.14, 0.52, 0.94];
@@ -841,13 +1055,15 @@ function buildColossus(): RigSpec {
     return antF(q[0], q[1], q[2]);
   }, (x, y, z, n) => {
     const q = hl(x, y, z);
-    return Math.hypot(q[0] - a2[0], q[1] - a2[1], q[2] - a2[2]) > 0.08 && q[0] > a2[0] - 0.05 ? tone(GLD, n, 0.15) : tone(BRZ, n, 0.05);
+    if (Math.hypot(q[0] - a2[0], q[1] - a2[1], q[2] - a2[2]) > 0.08 && q[0] > a2[0] - 0.05) return frac(Math.hypot(q[0] - a2[0], q[2] - a2[2]) / (2 * CVS)) < 0.3 ? GLD.sh : tone(GLD, n, 0.15); // ridged lamellae
+    return frac(Math.hypot(q[0] - a0[0], q[1] - a0[1], q[2] - a0[2]) / 0.09) < 0.2 ? BRZ.dk : brz(x, y, z, n, 0.05); // beaded segments
   }, cfl);
   // ---------------------------------------------------------------- arms: the oud on the left, the hammer on the right
   for (const s of [1, -1]) {
     const S = fx(J.S, s), E = fx(J.E, s), Wr = fx(J.Wr, s);
     const arm = rb.pm(s > 0 ? 'arm_l' : 'arm_r', 'torso', S);
-    const hum = Un(0.09, [ellF(add(S, [s * 0.06, 0.04, 0]), [0.46, 0.44, 0.46]), capF(S, E, 0.38, 0.27), ellF(L3(S, E, 0.42), [0.35, 0.48, 0.33])]);
+    const hum0 = Un(0.09, [ellF(add(S, [s * 0.06, 0.04, 0]), [0.46, 0.44, 0.46]), capF(S, E, 0.38, 0.27), ellF(L3(S, E, 0.42), [0.35, 0.48, 0.33])]);
+    const hum: F = (x, y, z) => hum0(x, y, z) + lames([x, y, z], S, E, 3, 0.045)[0];
     let extra: F = () => 1;
     let extraPaint: (x: number, y: number, z: number, n: V) => number = (_x, _y, _z, n) => tone(BRZ, n);
     if (s > 0) {
@@ -871,13 +1087,15 @@ function buildColossus(): RigSpec {
         if (pegbox(x, y, z) < 0.015) return tone(EBN, n, 0.1);
         if (neckL.f(x, y, z) < 0.015) {
           const [t] = neckL.at(x, y, z);
+          const [, u] = neckL.at(x, y, z);
+          if ([-0.04, 0, 0.04].some((sv) => Math.abs(u - sv) < 0.014)) return SLV.lt; // strings
           if (x > n0[0] + 0.05 && frac(t * 5.5) < 0.14) return GLD.lt; // frets
           return tone(EBN, n, 0.1);
         }
         // staves running down the bowl, alternating gold and bronze with dark seams
         const ph = (Math.atan2(z - Ob[2], x - S[0]) / Math.PI) * 6;
         if (frac(ph) < 0.1) return BRZ.dk;
-        return Math.floor(ph) % 2 === 0 ? tone(GLD, n, 0.05) : tone(BRZ, n, 0.15);
+        return Math.floor(ph) % 2 === 0 ? gld(x, y, z, n, 0.05) : brz(x, y, z, n, 0.15);
       };
     } else {
       // a lapis pauldron of two lames with gold rims
@@ -890,11 +1108,11 @@ function buildColossus(): RigSpec {
       const lam = Un(0.02, lameF);
       extra = lam;
       extraPaint = (x, y, z, n) => {
-        for (let k = 0; k < 2; k++) if (lameF[k](x, y, z) < 0.02 && y < S[1] + 0.12 - k * 0.26) return tone(GLD, n, 0.1);
-        return tone(LAP, n, 0.02);
+        for (let k = 0; k < 2; k++) if (lameF[k](x, y, z) < 0.02 && y < S[1] + 0.12 - k * 0.26) return y < S[1] + 0.06 - k * 0.26 ? GLD.dk : gld(x, y, z, n, 0.1);
+        return lap(x, y, z, n, 0.02);
       };
     }
-    rast(arm, bbox([S, E, add(S, [0, 0.85, 0]), add(E, [s * 0.42, 0.42, -0.75])], 0.62), (x, y, z) => Math.min(hum(x, y, z), extra(x, y, z)), (x, y, z, n) => (extra(x, y, z) < 0.02 ? extraPaint(x, y, z, n) : tone(BRZ, n, 0.0)), cfl);
+    rast(arm, bbox([S, E, add(S, [0, 0.85, 0]), add(E, [s * 0.42, 0.42, -0.75])], 0.62), (x, y, z) => Math.min(hum(x, y, z), extra(x, y, z)), (x, y, z, n) => (extra(x, y, z) < 0.02 ? extraPaint(x, y, z, n) : lameP(lames([x, y, z], S, E, 3, 0)[1], x, y, z, n, 0.0)), cfl);
     // the fore-tibia: a flattened toothed blade with gold-tipped teeth
     const fore = rb.pm(s > 0 ? 'fore_l' : 'fore_r', s > 0 ? 'arm_l' : 'arm_r', E);
     const tib = loft([E, add(L3(E, Wr, 0.5), [s * 0.04, 0, 0.02]), Wr], (t) => lerp(0.32, 0.25, t), (t) => lerp(0.25, 0.19, t), { n: 2.4 });
@@ -905,9 +1123,9 @@ function buildColossus(): RigSpec {
     }
     const ft = Un(0, fteeth);
     const elbow = ellF(E, [0.31, 0.31, 0.31]);
-    rast(fore, bbox([E, Wr], 0.75), (x, y, z) => Math.min(smin(tib.f(x, y, z), elbow(x, y, z), 0.08), ft(x, y, z)), (x, y, z, n) => {
-      if (ft(x, y, z) < 0.015) return (x - Wr[0]) * s > 0.32 ? tone(GLD, n, 0.15) : tone(BRZ, n, 0.05);
-      return tone(BRZ, n, 0.02);
+    rast(fore, bbox([E, Wr], 0.75), (x, y, z) => Math.min(smin(tib.f(x, y, z) + lames([x, y, z], E, Wr, 2, 0.045)[0], elbow(x, y, z), 0.08), ft(x, y, z)), (x, y, z, n) => {
+      if (ft(x, y, z) < 0.015) return (x - Wr[0]) * s > 0.32 ? gld(x, y, z, n, 0.15) : brz(x, y, z, n, 0.05);
+      return lameP(lames([x, y, z], E, Wr, 2, 0)[1], x, y, z, n, 0.02);
     }, cfl);
     // the hands
     const fistN = s > 0 ? 'fist_l' : 'fist_r';
@@ -927,7 +1145,7 @@ function buildColossus(): RigSpec {
       tal.push(capF(th0, th1, 0.1, 0.085));
       tips.push(capF(th1, th2, 0.085, 0.02));
       const T = Un(0.05, [palm, ...tal]), Tp = Un(0, tips);
-      rast(fist, bbox([Wr, add(Wr, [0, -0.95, 0.85])], 0.5), (x, y, z) => smin(T(x, y, z), Tp(x, y, z), 0.03), (x, y, z, n) => (Tp(x, y, z) < 0.012 ? tone(GLD, n, 0.15) : tone(BRZ, n, 0.05)), cfl);
+      rast(fist, bbox([Wr, add(Wr, [0, -0.95, 0.85])], 0.5), (x, y, z) => smin(T(x, y, z), Tp(x, y, z), 0.03), (x, y, z, n) => (Tp(x, y, z) < 0.012 ? gld(x, y, z, n, 0.15) : brz(x, y, z, n, 0.05)), cfl);
       rb.sockM('fist_l', 'fist_l', add(Wr, [0, -0.64, 0.44]));
     } else {
       // Maxwell's silver hammer: a forged maul on a fretted guitar-neck haft with a gold ankh headstock
@@ -976,18 +1194,33 @@ function buildColossus(): RigSpec {
       const studs = [1, -1].map((sx) => ellF(add(Hh, [sx * 0.43, 0, 0]), [0.07, 0.12, 0.12]));
       const Hm = Un(0, [maul, socket, ...studs]);
       rast(fist, bbox([Hp, Hh, add(Hh, mul(hx, 0.9)), add(Hh, mul(hx, -0.9)), add(Hp, mul(up, 0.8))], 0.5), (x, y, z) => Math.min(hand(x, y, z), haft.f(x, y, z), ankh(x, y, z), Hm(x, y, z)), (x, y, z, n) => {
-        if (hand(x, y, z) < 0.012) return tone(BRZ, n, 0.05);
-        if (ankh(x, y, z) < 0.015) return tone(GLD, n, 0.2);
-        if (studs[0](x, y, z) < 0.012 || studs[1](x, y, z) < 0.012) return tone(GLD, n, 0.25);
+        if (hand(x, y, z) < 0.012) return brz(x, y, z, n, 0.05);
+        if (ankh(x, y, z) < 0.015) return gld(x, y, z, n, 0.2);
+        if (studs[0](x, y, z) < 0.012 || studs[1](x, y, z) < 0.012) return frac(Math.atan2(y - Hh[1], z - Hh[2]) / 0.9) < 0.3 ? GLD.sh : tone(GLD, n, 0.25); // scarab bosses, ribbed
         if (Hm(x, y, z) < 0.015) {
-          const b = Math.abs(hL(x, y, z)[1]);
-          if (socket(x, y, z) < 0.015) return tone(GLD, n, 0.12); // the gold socket round the haft
-          if (b > 0.8) return Math.abs(dot(n, hx)) > 0.8 ? SLV.hi : tone(GLD, n, 0.1); // the striking faces, gold-rimmed
-          return tone(SLV, n, 0.05);
+          const [a, b0, c] = hL(x, y, z);
+          const b = Math.abs(b0);
+          if (socket(x, y, z) < 0.015) return Math.abs(b - 0.12) < 0.03 ? GLD.dk : gld(x, y, z, n, 0.12); // the gold socket, an engraved ring
+          const w = 0.3 + 0.13 * sstep(0.32, 0.8, b);
+          if (b > 0.8) {
+            // the striking faces: concentric tool rings inside a gold rim
+            const r = Math.hypot(a, c);
+            if (Math.abs(dot(n, hx)) < 0.7 || r > w - 0.07) return gld(x, y, z, n, 0.1);
+            return frac(r / 0.09) < 0.3 ? SLV.sh : r < 0.1 ? SLV.hi : SLV.lt;
+          }
+          // gold collars at the waist and before each face, an engraved line round each
+          if (Math.abs(b - 0.7) < 0.05 || Math.abs(b - 0.27) < 0.04) return Math.abs(b - 0.7) < 0.012 || Math.abs(b - 0.27) < 0.01 ? GLD.dk : gld(x, y, z, n, 0.12);
+          // the cheeks: polished silver panels, a bevelled border, a lapis glyph band inlaid down the middle
+          const across = Math.abs(dot(n, [1, 0, 0])) > Math.abs(dot(n, hd2)) ? c : a;
+          const e = w - Math.abs(across);
+          if (e < 0.045) return e < 0.022 ? SLV.hi : SLV.dk;
+          if (b > 0.33 && b < 0.63 && glyphBand(b - 0.33, across + 0.2, CVS, s > 0 ? 1 : 4)) return LAP.base;
+          const c0 = tone(SLV, n, -0.2);
+          return frac(b / (3 * CVS)) < 0.2 ? shd(SLV, c0) : c0; // fine engine-turned lines
         }
         const [t, , v] = haft.at(x, y, z);
         if (v > 0.04 && frac(t * 11) < 0.14) return GLD.lt; // frets
-        if (Math.abs(x - G[0]) < 0.02 && v > 0.04) return SLV.lt;
+        if (v > 0.04 && [-0.03, 0.03].some((o) => Math.abs(x - G[0] - o) < 0.015)) return SLV.lt; // strings
         return tone(EBN, n, 0.1);
       }, cfl);
       rb.sockM('fist_r', 'fist_r', Hh);
@@ -999,7 +1232,7 @@ function buildColossus(): RigSpec {
     const H = J.H, K = J.K, A = J.A;
     const th = rb.pm('thigh_l', 'pelvis', H);
     const fem = Un(0.1, [ellF(H, [0.44, 0.44, 0.44]), capF(H, K, 0.46, 0.31), ellF(add(L3(H, K, 0.42), [0.04, 0, 0.06]), [0.46, 0.54, 0.44])]);
-    rast(th, bbox([H, K], 0.72), fem, (_x, _y, _z, n) => tone(BRZ, n, -0.02), cfl);
+    rast(th, bbox([H, K], 0.72), (x, y, z) => fem(x, y, z) + lames([x, y, z], H, K, 3, 0.045)[0], (x, y, z, n) => lameP(lames([x, y, z], H, K, 3, 0.045)[1], x, y, z, n, -0.02), cfl);
     const sh = rb.pm('shin_l', 'thigh_l', K);
     const steeth: F[] = [];
     for (let k = 0; k < 3; k++) {
@@ -1010,10 +1243,10 @@ function buildColossus(): RigSpec {
     const tibF = Un(0.08, [ellF(K, [0.35, 0.34, 0.35]), capF(K, A, 0.32, 0.21), ellF(add(L3(K, A, 0.3), [0, 0, -0.06]), [0.31, 0.46, 0.31])]);
     // a gold-rimmed knee cop
     const knee = ellF(add(K, [0.04, 0.02, 0.2]), [0.3, 0.3, 0.18]);
-    rast(sh, bbox([K, A], 0.82), (x, y, z) => Math.min(tibF(x, y, z), st(x, y, z), knee(x, y, z)), (x, y, z, n) => {
-      if (st(x, y, z) < 0.015) return z < A[2] - 0.36 + (y - A[1]) * 0.2 ? tone(GLD, n, 0.15) : tone(BRZ, n, 0.05);
-      if (knee(x, y, z) < 0.015) return Math.hypot(x - K[0] - 0.04, y - K[1] - 0.02) > 0.22 ? tone(GLD, n, 0.1) : tone(BRZ, n, 0.12);
-      return tone(BRZ, n, 0.0);
+    rast(sh, bbox([K, A], 0.82), (x, y, z) => Math.min(tibF(x, y, z) + lames([x, y, z], K, A, 3, 0.04)[0], st(x, y, z), knee(x, y, z)), (x, y, z, n) => {
+      if (st(x, y, z) < 0.015) return z < A[2] - 0.36 + (y - A[1]) * 0.2 ? gld(x, y, z, n, 0.15) : brz(x, y, z, n, 0.05);
+      if (knee(x, y, z) < 0.015) return Math.hypot(x - K[0] - 0.04, y - K[1] - 0.02) > 0.22 ? gld(x, y, z, n, 0.1) : brz(x, y, z, n, 0.12);
+      return lameP(lames([x, y, z], K, A, 3, 0.04)[1], x, y, z, n, 0.0);
     }, cfl);
     const ft = rb.pm('foot_l', 'shin_l', A);
     const toes: F[] = [], hooks: F[] = [];
@@ -1028,8 +1261,8 @@ function buildColossus(): RigSpec {
     const heel = ellF(A, [0.29, 0.27, 0.29]);
     const FT = Un(0.08, [heel, ...toes]), HK = Un(0, hooks);
     rast(ft, bbox([A, add(A, [0, -0.7, 1.15]), add(A, [0, -0.6, -0.7])], 0.62), (x, y, z) => Math.max(smin(FT(x, y, z), HK(x, y, z), 0.05), -y), (x, y, z, n) => {
-      if (HK(x, y, z) < 0.015 && z > A[2] + 0.98) return tone(GLD, n, 0.1);
-      return tone(BRZ, n, -0.02);
+      if (HK(x, y, z) < 0.015 && z > A[2] + 0.98) return gld(x, y, z, n, 0.15);
+      return frac((z - A[2]) / 0.3) < 0.1 && y < A[1] - 0.3 ? BRZ.dk : brz(x, y, z, n, -0.02); // tarsal joints
     }, cfl);
   }
 

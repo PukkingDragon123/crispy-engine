@@ -17,7 +17,7 @@
 // density and finish. Part names, sockets and meta follow the boss contract (bosses/Sethos.ts).
 import type { RigSpec } from '../../../engine/voxel/Rig';
 import { RBm, Sc, VF, mix, mulRGB } from './real/sculpt';
-import { Box, F, GLOW, L3, LD, Loft, METAL, Ramp, Un, V, add, boxAround, boxF, capF, carve, clamp, cross, dot, ellF, facets, frac, fx, lerp, loft, metal, mul, nrm, rast, repaint, rotM, smax, smin, sstep, sub, toLocal, toWorld, tone, tri, wrapA } from './sdf';
+import { Box, F, GLOW, L3, LD, Loft, METAL, Ramp, Un, V, add, boxAround, boxF, capF, carve, clamp, cross, dot, ellF, faceUV, facets, frac, fx, glyphBand, glyphCol, grain, hammer, lerp, lit, locks, loft, metal, mul, nrm, punct, rast, repaint, rotM, shd, smax, smin, soft, sstep, stitch, sub, toLocal, toWorld, tone, tri, weave, wrapA } from './sdf';
 import { defaultExpressions } from '../toon/humanoid';
 
 const VSD = 1 / 48; // the design grid (form-1 metres)
@@ -35,6 +35,23 @@ const TEAL = { core: 0xe6fffb, hi: 0x9ff8ec, base: 0x34dcc8, dk: 0x127a72 };
 const IVORY = { hi: 0xfbf2dc, base: 0xe9dbbb, sh: 0xc4b28c };
 const NOSE = 0x141011, MOUTH = 0x4e1210, EAR_IN = 0x52140e, LINING = 0x4a120f, ENAMEL = 0xb8241a;
 const COAT: Ramp = { hi: 0x5c4f4a, lt: 0x463b37, base: 0x332a28, sh: 0x221b1a, dk: 0x120e0d };
+
+// ====================================================================== the finishes (designed texture, CONTRACT.md rule 4)
+const BELT: Ramp = { hi: 0x5a3e2c, lt: 0x46301f, base: 0x352318, sh: 0x241710, dk: 0x150d08 };
+const TROU: Ramp = { hi: 0x4a3e3a, lt: 0x3a302d, base: 0x2c2422, sh: 0x1d1716, dk: 0x0f0b0a };
+/** leather: creases along the grain in a brick layout, a lit lip beside each */
+const leather = (r: Ramp, c: number, x: number, y: number, z: number, n: V) => {
+  const [a, b] = faceUV(x, y, z, n);
+  const k = grain(a, b, VSD);
+  return k === 1 ? shd(r, c) : k === 2 ? lit(r, c) : c;
+};
+/** cloth: warp ribs and weft ticks, one gentle step either side */
+const cloth = (c: number, x: number, y: number, z: number, n: V) => {
+  const [a, b] = faceUV(x, y, z, n);
+  return soft(c, weave(a, b, VSD, 3, 4));
+};
+/** gold: hammered, with the plane tone kept */
+const hgold = (c: number, x: number, y: number, z: number, n: V) => hammer(GLD, c, x, y, z, n, 0.16);
 
 // ====================================================================== the figure
 interface Fig {
@@ -229,6 +246,12 @@ function buildHead(rb: RBm, J: Fig, form: number) {
   // a pale chin, darker throat; the skull top and the snout bridge catch the light
   const furPaint = (q: V, n: V): number => {
     let c = tone(R, n, 0.04);
+    if (form !== 3 && q[2] < 0.84) {
+      const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+      const [a, b] = az > ax && az > ay ? [q[0], q[1]] : ay > ax ? [q[0], q[2]] : [q[1], q[2]];
+      const k = locks(a, b, VSD, 4, 8);
+      c = k === 1 ? shd(R, c) : k === 2 ? lit(R, c) : c;
+    }
     const tip = sstep(0.84, 0.94, q[2]);
     if (tip > 0) c = mix(c, tip > 0.6 ? NOSE : R.dk, tip > 0.6 ? Math.min(1, (tip - 0.6) * 2.6) : tip * 1.2);
     if (q[1] < -0.02 && q[2] > 0.05 && n[1] < -0.3) c = mix(c, R.sh, 0.5);
@@ -287,6 +310,10 @@ function buildHead(rb: RBm, J: Fig, form: number) {
     if (dh < -0.006) return q[1] > -0.03 ? MOUTH : mix(MOUTH, R.sh, 0.4); // inside the upper muzzle: gums and tongue
     if (dh < 0.02 && n[1] > -0.2) return NOSE; // lower lip line
     let c = tone(R, n, -0.04);
+    if (form !== 3) {
+      const k = locks(Math.abs(n[0]) > Math.abs(n[1]) ? q[1] : q[0], q[2], VSD, 4, 8);
+      c = k === 1 ? shd(R, c) : k === 2 ? lit(R, c) : c;
+    }
     if (q[2] > 0.82) c = mix(c, R.dk, 0.5);
     return c;
   });
@@ -341,13 +368,17 @@ function buildHead(rb: RBm, J: Fig, form: number) {
     const q = loc(x, y, z);
     const [t] = ear.at(q[0], q[1], q[2]);
     if (q[1] > HS.earTop - 0.02 && n[1] > 0.5) return form === 1 ? R.hi : tone(GLD, n, 0.2); // the flat top catches the sky
-    if (form !== 1 && t > 0.93) return tone(GLD, n, 0.1); // gold tip caps
-    if (form !== 1 && t < 0.14 && t > 0.06) return tone(GLD, n, 0.1); // gold cuff at the root
+    if (form !== 1 && t > 0.93) return hgold(tone(GLD, n, 0.1), x, y, z, n); // gold tip caps
+    if (form !== 1 && t < 0.14 && t > 0.06) return Math.abs(t - 0.1) < 0.008 ? GLD.dk : tone(GLD, n, 0.1); // gold cuff at the root, an engraved line round it
     if (cup.f(q[0], q[1], q[2]) < 0.016) {
       const [ct] = cup.at(q[0], q[1], q[2]);
       return ct > 0.08 && ct < 0.8 ? (form === 3 ? STONE.dk : EAR_IN) : R.sh;
     }
-    return n[1] < -0.35 ? R.sh : dot(n, LD) > 0.6 ? R.lt : R.base;
+    // the outer ear: short locks running up to the squared tip (stone in form 3)
+    const c0 = n[1] < -0.35 ? R.sh : dot(n, LD) > 0.6 ? R.lt : R.base;
+    if (form === 3) return c0;
+    const k = locks(q[0] + q[2] * 0.5, q[1], VSD, 4, 9);
+    return k === 1 ? shd(R, c0) : k === 2 ? lit(R, c0) : c0;
   }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh || c === GLD.dk ? METAL : 0));
   return { HS, eyeC, browC, jawP: Jp, earBase };
 }
@@ -472,6 +503,14 @@ function coatPanel(s: Sc, J: Fig, side: number, tail: F) {
     if (rn < 0.985) return LINING;
     const ph = Math.sin(a * 7 + 0.6);
     let c = ph * t > 0.36 ? COAT.lt : ph * t < -0.32 ? COAT.sh : tone(COAT, n, -0.1);
+    const hy = y - hem(a);
+    if (hy < 0.018) return COAT.hi; // the worn hem
+    if (hy > 0.04 && hy < 0.06) return stitch(a * 0.7, VSD) ? lit(COAT, c) : c; // the stitched hem line
+    // panel seams down the skirt, each with a row of stitches beside it
+    const sa = frac((a + 0.2) / 0.9);
+    if (sa < 0.02) c = shd(COAT, c);
+    else if (sa > 0.03 && sa < 0.05) c = stitch(y, VSD) ? lit(COAT, c) : c;
+    else c = leather(COAT, c, x, y, z, n);
     const dust = sstep(hem(a) + 0.16, hem(a), y);
     if (dust > 0) c = mix(c, 0x7a5a40, dust * 0.4);
     return c;
@@ -496,16 +535,21 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   const rb = new RBm(`sethos_${form}`, VSD);
   const R = form === 3 ? STONE : FUR;
   const furT = (n: V, b = 0) => tone(R, n, b);
+  /** fur with layered locks flowing down the body; the neck carries longer tufts (form 3 is stone) */
+  const furX = (x: number, y: number, z: number, n: V, b = 0) => {
+    const c = tone(R, n, b);
+    if (form === 3) return c;
+    const [a, v] = faceUV(x, y, z, n);
+    const k = y > J.NB[1] - 0.25 && y < J.N[1] + 0.1 && Math.abs(x) < 0.45 ? locks(a, v, VSD, 6, 14) : locks(a, v, VSD, 5, 11);
+    return k === 1 ? shd(R, c) : k === 2 ? lit(R, c) : c;
+  };
   // ---------------------------------------------------------------- pelvis + torso (fur bodies)
   const pel = rb.pm('pelvis', undefined, J.P);
   const tor = rb.pm('torso', 'pelvis', J.W);
   const TF = torsoF(J), PF = pelvisF(J);
   const tail = loft([[0, 2.1, -0.28], [0, 2.0, -0.6], [0, 2.18, -0.95], [0, 2.55, -1.14], [0, 2.92, -1.2]], (t) => lerp(0.095, 0.055, t), (t) => lerp(0.095, 0.055, t), { n: 2 });
-  rast(tor, [[-1.0, 2.1, -0.7], [1.0, J.N[1] + 0.1, 0.85]], TF, (_x, _y, _z, n) => {
-    const c = furT(n, -0.16);
-    return c;
-  });
-  rast(pel, [[-0.7, 1.6, -0.6], [0.7, 2.4, 0.5]], PF, (_x, _y, _z, n) => furT(n, -0.06));
+  rast(tor, [[-1.0, 2.1, -0.7], [1.0, J.N[1] + 0.1, 0.85]], TF, (x, y, z, n) => furX(x, y, z, n, -0.16));
+  rast(pel, [[-0.7, 1.6, -0.6], [0.7, 2.4, 0.5]], PF, (x, y, z, n) => furX(x, y, z, n, -0.06));
   const head = buildHead(rb, J, form);
   // ---------------------------------------------------------------- arms
   const arm = rb.pm('arm_l', 'torso', J.S);
@@ -513,8 +557,8 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   const AF = armF(J), FF = foreF(J, J.E, J.Wr);
   const armBox: Box = [add(J.S, [-0.4, -1.0, -0.45]), add(J.S, [0.45, 0.35, 0.45])];
   const foreBox: Box = [add(J.E, [-0.35, -1.0, -0.4]), add(J.E, [0.35, 0.25, 0.6])];
-  rast(arm, armBox, AF, (_x, _y, _z, n) => furT(n));
-  rast(fore, foreBox, FF, (_x, _y, _z, n) => furT(n, -0.04));
+  rast(arm, armBox, AF, (x, y, z, n) => furX(x, y, z, n));
+  rast(fore, foreBox, FF, (x, y, z, n) => furX(x, y, z, n, -0.04));
   const gripA = gripAxis();
   const fist = fistF(J.Hd, gripA, [1, 0, 0.05], J.Wr);
   if (form !== 3) {
@@ -526,8 +570,8 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
   if (form !== 3) {
     thigh = rb.pm('thigh_l', 'pelvis', J.H);
     shin = rb.pm('shin_l', 'thigh_l', J.K);
-    rast(thigh, [add(J.H, [-0.4, -1.05, -0.4]), add(J.H, [0.4, 0.3, 0.45])], thighF(J), (_x, _y, _z, n) => furT(n, -0.06));
-    rast(shin, [add(J.K, [-0.35, -1.1, -0.45]), add(J.K, [0.4, 0.25, 0.75])], shinF(J), (_x, _y, _z, n) => furT(n, -0.1));
+    rast(thigh, [add(J.H, [-0.4, -1.05, -0.4]), add(J.H, [0.4, 0.3, 0.45])], thighF(J), (x, y, z, n) => furX(x, y, z, n, -0.06));
+    rast(shin, [add(J.K, [-0.35, -1.1, -0.45]), add(J.K, [0.4, 0.25, 0.75])], shinF(J), (x, y, z, n) => furX(x, y, z, n, -0.1));
   }
   // ---------------------------------------------------------------- tail (forms 1-2): the Set animal's stiff forked tail
   let tl: Sc | null = null;
@@ -536,8 +580,8 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const tbx: Box = [[-0.35, 1.8, -1.45], [0.35, 3.4, -0.1]];
     rast(tl, tbx, tail.f, (x, y, z, n) => {
       const [t] = tail.at(x, y, z);
-      if (form === 2 && (Math.abs(t - 0.35) < 0.03 || Math.abs(t - 0.6) < 0.03 || Math.abs(t - 0.82) < 0.025)) return tone(GLD, n, 0.1);
-      return t > 0.8 && form === 1 ? mix(furT(n, -0.05), NOSE, sstep(0.8, 0.97, t)) : furT(n, -0.05);
+      if (form === 2 && (Math.abs(t - 0.35) < 0.03 || Math.abs(t - 0.6) < 0.03 || Math.abs(t - 0.82) < 0.025)) return Math.abs(frac(t / 0.25 + 0.6) - 0.5) < 0.04 ? GLD.dk : hgold(tone(GLD, n, 0.1), x, y, z, n);
+      return t > 0.8 && form === 1 ? mix(furX(x, y, z, n, -0.05), NOSE, sstep(0.8, 0.97, t)) : furX(x, y, z, n, -0.05);
     }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh ? METAL : 0));
     for (const s of [1, -1]) {
       const a: V = [0, 2.88, -1.2], m: V = [s * 0.1, 3.06, -1.23], b: V = [s * 0.15, 3.24, -1.25];
@@ -560,14 +604,29 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     };
     const tb: Box = [[-1.1, 2.1, -0.8], [1.1, 3.6, 0.85]];
     // coat body over the torso; the lapels stand proud and catch the light
-    rast(tor, tb, shell(TF, 0.05, 0.03), (_x, _y, _z, n) => tone(COAT, n, -0.05), 0, coatRegion);
-    rast(tor, tb, shell(TF, 0.078, -0.02), (x, y, _z, n) => (Math.abs(x) < openW(y) + 0.016 ? COAT.hi : tone(COAT, n, 0.35)), 0, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.085 && y > 2.45 && y < J.S[1] + 0.04 && neck(x, y, z) > 0.09);
+    rast(tor, tb, shell(TF, 0.05, 0.03), (x, y, z, n) => {
+      const c = tone(COAT, n, -0.05);
+      // a yoke seam across the back and the shoulder seams, stitched
+      if (z < 0 && Math.abs(y - (J.S[1] - 0.22)) < 0.012) return shd(COAT, c);
+      if (z < 0 && Math.abs(y - (J.S[1] - 0.25)) < 0.011) return stitch(x, VSD) ? lit(COAT, c) : c;
+      return leather(COAT, c, x, y, z, n);
+    }, 0, coatRegion);
+    rast(tor, tb, shell(TF, 0.078, -0.02), (x, y, z, n) => {
+      if (Math.abs(x) < openW(y) + 0.016) return COAT.hi; // the worn edge of the lapel
+      const c = tone(COAT, n, 0.35);
+      return Math.abs(Math.abs(x) - openW(y) - 0.04) < 0.011 ? (stitch(y, VSD) ? COAT.hi : c) : leather(COAT, c, x, y, z, n);
+    }, 0, (x, y, z) => z > J.C[2] && Math.abs(x) > openW(y) && Math.abs(x) < openW(y) + 0.085 && y > 2.45 && y < J.S[1] + 0.04 && neck(x, y, z) > 0.09);
     // a bandolier across the bare chest, brass rounds in its loops
     const b0: V = [0.36, 3.1, 0], b1: V = [-0.3, 2.34, 0];
     const bd = nrm(sub(b1, b0)), bp: V = [-bd[1], bd[0], 0];
     const bandD = (x: number, y: number) => Math.abs((x - b0[0]) * bp[0] + (y - b0[1]) * bp[1]);
     const inOpen = (x: number, y: number, z: number) => z > J.C[2] - 0.02 && Math.abs(x) < openW(y) + 0.012;
-    rast(tor, tb, shell(TF, 0.062, -0.01), (_x, _y, _z, n) => tone({ hi: 0x5a3e2c, lt: 0x46301f, base: 0x352318, sh: 0x241710, dk: 0x150d08 }, n), 0, (x, y, z) => bandD(x, y) < 0.05 && inOpen(x, y, z));
+    rast(tor, tb, shell(TF, 0.062, -0.01), (x, y, z, n) => {
+      const c = tone(BELT, n);
+      const e = bandD(x, y);
+      if (e > 0.036 && e < 0.047) return stitch(x * bp[1] - y * bp[0], VSD) ? lit(BELT, c) : c; // stitched edges
+      return leather(BELT, c, x, y, z, n);
+    }, 0, (x, y, z) => bandD(x, y) < 0.05 && inOpen(x, y, z));
     for (let k = 1; k < 18; k++) {
       const c = add(b0, mul(bd, k * 0.058));
       if (Math.abs(c[0]) > openW(c[1]) - 0.01) continue;
@@ -583,7 +642,13 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, [[-1.3, J.S[1] - 0.5, -0.85], [1.3, J.S[1] + 0.3, 0.85]], (x, y, z) => {
       const d = capD(x, y, z);
       return Math.max(d, -d - 0.036);
-    }, (_x, _y, _z, n) => (n[1] > 0.6 ? COAT.lt : tone(COAT, n, -0.05)), 0, (x, y, z) => {
+    }, (x, y, z, n) => {
+      const c = n[1] > 0.6 ? COAT.lt : tone(COAT, n, -0.05);
+      const hy = y - capHem(Math.atan2(x, z));
+      if (hy < 0.02) return COAT.hi; // the worn hem
+      if (hy > 0.035 && hy < 0.056) return stitch(Math.atan2(x, z) * 0.8, VSD) ? lit(COAT, c) : c; // a stitched hem line
+      return leather(COAT, c, x, y, z, n);
+    }, 0, (x, y, z) => {
       const a = Math.atan2(x, z);
       if (y < capHem(a) || y > J.S[1] + 0.16) return false;
       if (z > J.C[2] - 0.05 && Math.abs(x) < openW(y) + 0.03) return false;
@@ -602,7 +667,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, [add(c0, [-0.6, -0.1, -0.6]), add(c1, [0.6, 0.2, 0.6])], (x, y, z) => {
       const { t, r } = colT(x, y, z);
       return Math.abs(r - colR(t)) - 0.02;
-    }, (x, y, z, n) => (colT(x, y, z).r < colR(colT(x, y, z).t) ? LINING : tone(COAT, n, 0.05)), 0, (x, y, z) => {
+    }, (x, y, z, n) => (colT(x, y, z).r < colR(colT(x, y, z).t) ? LINING : leather(COAT, tone(COAT, n, 0.05), x, y, z, n)), 0, (x, y, z) => {
       const { tr, a } = colT(x, y, z);
       return tr >= 0 && a > 1.0 && tr < 0.55 + 0.45 * sstep(1.2, 2.8, a);
     });
@@ -612,13 +677,17 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       const t = dot(sub([x, y, z], J.S), aAx) / aL2;
       const d = AF(x, y, z);
       return Math.max(d - 0.034 - 0.012 * Math.max(0, Math.sin(t * Math.PI * 5)), -d - 0.03);
-    }, (_x, _y, _z, n) => tone(COAT, n, -0.05));
+    }, (x, y, z, n) => leather(COAT, tone(COAT, n, -0.05), x, y, z, n));
     const sl = (x: number, y: number, z: number) => clamp(dot(sub([x, y, z], J.E), sub(J.Wr, J.E)) / dot(sub(J.Wr, J.E), sub(J.Wr, J.E)), -1, 2);
     rast(fore, foreBox, (x, y, z) => {
       const t = sl(x, y, z);
       const d = FF(x, y, z);
       return Math.max(d - (t > 0.6 ? 0.062 : 0.036 + 0.012 * Math.max(0, Math.sin(t * Math.PI * 4))), -d - 0.03);
-    }, (x, y, z, n) => (sl(x, y, z) > 0.6 ? tone(COAT, n, 0.3) : tone(COAT, n, -0.05)), 0, (x, y, z) => sl(x, y, z) < 0.8);
+    }, (x, y, z, n) => {
+      const t = sl(x, y, z);
+      if (t > 0.6) return Math.abs(t - 0.66) < 0.02 ? (stitch(Math.atan2(z - J.Wr[2], x - J.Wr[0]) * 0.15, VSD) ? COAT.hi : tone(COAT, n, 0.3)) : t > 0.77 ? COAT.hi : tone(COAT, n, 0.3); // the turned cuff, stitched, its edge worn
+      return leather(COAT, tone(COAT, n, -0.05), x, y, z, n);
+    }, 0, (x, y, z) => sl(x, y, z) < 0.8);
     // the duster's skirt panels
     const cl = rb.pm('coat_l', 'pelvis', [0.32, 2.3, -0.02]);
     coatPanel(cl, J, 1, tail.f);
@@ -628,14 +697,16 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       rast(pel, [[-0.7, 1.8, -0.6], [0.7, 2.4, 0.6]], (x, y, z) => PF(x, y, z) - 0.07 - (k > 0 ? 0.0 : 0.022), (x, y, z, n) => {
         const yc = 2.1 + k * 0.1 * (x / 0.42);
         if (z > 0.1 && Math.abs(x) > 0.1 && Math.abs(x) < 0.4 && Math.abs(y - yc) < 0.022 && frac(x / 0.046) < 0.45) return n[1] > 0 ? GLD.lt : GLD.base;
-        return tone({ hi: 0x5a3e2c, lt: 0x46301f, base: 0x352318, sh: 0x241710, dk: 0x150d08 }, n);
+        const c = tone(BELT, n);
+        if (Math.abs(Math.abs(y - yc) - 0.034) < 0.008) return stitch(Math.atan2(x, z) * 0.45, VSD) ? lit(BELT, c) : c; // stitched edges
+        return leather(BELT, c, x, y, z, n);
       }, (c) => (c === GLD.lt || c === GLD.base ? METAL : 0), (x, y, z) => band(x, y) && PF(x, y, z) > 0.01);
       const by = 2.1 + 0.1 * (0.07 / 0.42);
       const bk: V = [k * 0.075, by, frontZ(PF, k * 0.075, by, 0.07 + (k > 0 ? 0 : 0.022)) + 0.02];
-      rast(pel, boxAround(bk, 0.12), boxF(bk, [0.055, 0.05, 0.03], 0.015), (_x, _y, _z, n) => tone(GLD, n, 0.15), METAL);
+      rast(pel, boxAround(bk, 0.12), boxF(bk, [0.055, 0.05, 0.03], 0.015), (x, y, _z, n) => (Math.max(Math.abs(x - bk[0]) - 0.035, Math.abs(y - bk[1]) - 0.03) > 0 && Math.max(Math.abs(x - bk[0]) - 0.045, Math.abs(y - bk[1]) - 0.04) < 0 ? GLD.dk : tone(GLD, n, 0.15)), METAL);
     }
     // trousers over the hips under the belts
-    rast(pel, [[-0.7, 1.6, -0.6], [0.7, 2.25, 0.6]], (x, y, z) => PF(x, y, z) - 0.035, (_x, _y, _z, n) => tone({ hi: 0x4a3e3a, lt: 0x3a302d, base: 0x2c2422, sh: 0x1d1716, dk: 0x0f0b0a }, n), 0, (x, y, z) => y < 2.17 && PF(x, y, z) > -0.02);
+    rast(pel, [[-0.7, 1.6, -0.6], [0.7, 2.25, 0.6]], (x, y, z) => PF(x, y, z) - 0.035, (x, y, z, n) => cloth(tone(TROU, n), x, y, z, n), 0, (x, y, z) => y < 2.17 && PF(x, y, z) > -0.02);
     // the wanted poster of the hero, tucked under the belt
     const pc: V = [0.16, 1.98, 0.0];
     const pz = frontZ(PF, pc[0], pc[1], 0.09) + 0.015;
@@ -656,18 +727,21 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     // trousers and tall boots with gold-tipped toes and spurs
     if (thigh && shin) {
       const THF = thighF(J), SHF = shinF(J), FT = footF(J);
-      const TR: Ramp = { hi: 0x4a3e3a, lt: 0x3a302d, base: 0x2c2422, sh: 0x1d1716, dk: 0x0f0b0a };
-      rast(thigh, [add(J.H, [-0.42, -1.05, -0.42]), add(J.H, [0.42, 0.3, 0.45])], (x, y, z) => THF(x, y, z) - 0.035, (_x, _y, _z, n) => tone(TR, n), 0, (x, y, z) => THF(x, y, z) > -0.02);
+      const TR = TROU;
+      rast(thigh, [add(J.H, [-0.42, -1.05, -0.42]), add(J.H, [0.42, 0.3, 0.45])], (x, y, z) => THF(x, y, z) - 0.035, (x, y, z, n) => cloth(tone(TR, n), x, y, z, n), 0, (x, y, z) => THF(x, y, z) > -0.02);
       const bootTop = lerp(J.K[1], J.A[1], 0.22);
-      rast(shin, [add(J.K, [-0.4, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.03, (_x, _y, _z, n) => tone(TR, n), 0, (x, y, z) => y > bootTop - 0.05 && SHF(x, y, z) > -0.02);
+      rast(shin, [add(J.K, [-0.4, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.03, (x, y, z, n) => cloth(tone(TR, n), x, y, z, n), 0, (x, y, z) => y > bootTop - 0.05 && SHF(x, y, z) > -0.02);
       const shaft = capF(add(J.A, [0, 0.02, -0.02]), [lerp(J.K[0], J.A[0], 0.22), bootTop, lerp(J.K[2], J.A[2], 0.22)], 0.13, 0.175);
       const bootF = Un(0.05, [shaft, FT]);
       const heel = boxF([J.A[0], 0.05, J.A[2] - 0.08], [0.075, 0.05, 0.06], 0.012, [-0.15, 0.14, 0]);
       rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, bootTop + 0.06, J.A[2] + 0.7]], (x, y, z) => Math.min(bootF(x, y, z), heel(x, y, z)), (x, y, z, n) => {
         if (y < 0.03) return BLK.dk;
-        if (y > bootTop - 0.05) return tone(BLK, n, 0.3);
-        if (z - J.A[2] > 0.42) return tone(GLD, n, 0.15);
-        return tone(BLK, n, -0.02);
+        if (y > bootTop - 0.05) return y > bootTop - 0.03 ? BLK.hi : tone(BLK, n, 0.3); // the worn top edge
+        if (z - J.A[2] > 0.42) return hgold(tone(GLD, n, 0.15), x, y, z, n);
+        const c = tone(BLK, n, -0.02);
+        if (y < 0.06) return stitch(z + x, VSD) ? lit(BLK, c) : c; // the stitched welt
+        if (Math.abs(x - J.A[0]) < 0.011 && z > J.A[2]) return shd(BLK, c); // the front seam
+        return leather(BLK, c, x, y, z, n);
       }, (c) => (c === GLD.hi || c === GLD.lt || c === GLD.base || c === GLD.sh ? METAL : 0), (x, y) => {
         // scalloped shaft top: dips at the sides, pulls front and back
         const cx = lerp(J.K[0], J.A[0], 0.22);
@@ -701,18 +775,21 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, [[-1.0, 2.1, -0.75], [1.0, 3.5, 0.85]], (x, y, z) => TF(x, y, z) - 0.05, (x, y, z, n) => {
       if (TF(x, y, z) < -0.025) return null;
       const edge = y > J.S[1] - 0.06 || y < 2.27 || (Math.abs(x) > 0.4 && y > 2.74) || neck(x, y, z) < 0.09;
-      if (edge) return tone(GLD, n, -0.25); // a darker rolled rim round every edge
+      if (edge) return frac((x + y + z) / (2 * VSD)) < 0.5 ? tone(GLD, n, -0.25) : GLD.sh; // a darker roped rim round every edge
       if (Math.abs(x) < 0.012 && z > 0) return GLD.dk; // centre seam
-      const pecLine = z > 0.1 && Math.abs(y - (2.82 - 0.16 * Math.pow(Math.abs(x) / 0.4, 2))) < 0.014;
-      if (pecLine) return GLD.dk;
+      const pecY = 2.82 - 0.16 * Math.pow(Math.abs(x) / 0.4, 2);
+      if (z > 0.1 && Math.abs(y - pecY) < 0.014) return GLD.dk;
+      if (z > 0.1 && Math.abs(y - pecY + 0.045) < 0.009) return GLD.sh; // a second engraved line under the pectorals
       if (z > 0.1 && y < 2.68 && Math.abs(y - 2.48) < 0.012) return GLD.dk; // belly lame
-      return tone(GLD, n, 0.12);
+      // a band of engraved hieroglyphs round the waist, between the rim and the belly lame
+      if (y > 2.285 && y < 2.47 && glyphBand(Math.atan2(x, z) * 0.42 + 2, y - 2.285, VSD)) return GLD.dk;
+      return hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, cuirassRegion);
     const gem: V = [0, 2.93, frontZ(TF, 0, 2.93, 0.05) + 0.01];
     rast(tor, boxAround(gem, 0.12), ellF(gem, [0.075, 0.09, 0.03]), (_x, _y, _z, n) => tone(GLD, n, 0.2), METAL);
     rast(tor, boxAround(gem, 0.12), ellF(add(gem, [0, 0, 0.014]), [0.05, 0.065, 0.026]), (_x, _y, _z, n) => (n[1] > 0.4 && n[0] < 0 ? 0xff7a5a : ENAMEL), VF.SOLID | VF.EMISSIVE);
     // gold collar band at the neck
-    rast(tor, [add(J.NB, [-0.5, -0.3, -0.5]), add(J.NB, [0.5, 0.2, 0.6])], (x, y, z) => neck(x, y, z) - 0.035, (x, y, z, n) => (Math.abs(y - (J.NB[1] - 0.06)) < 0.012 ? BLK.base : tone(GLD, n, 0.12)), gfl, (x, y, z) => y < J.NB[1] && y > J.NB[1] - 0.16 && TF(x, y, z) > -0.02);
+    rast(tor, [add(J.NB, [-0.5, -0.3, -0.5]), add(J.NB, [0.5, 0.2, 0.6])], (x, y, z) => neck(x, y, z) - 0.035, (x, y, z, n) => (Math.abs(y - (J.NB[1] - 0.06)) < 0.012 ? BLK.base : y < J.NB[1] - 0.075 && glyphBand(Math.atan2(x, z) * 0.3 + 3, y - (J.NB[1] - 0.165), VSD, 2) ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n)), gfl, (x, y, z) => y < J.NB[1] && y > J.NB[1] - 0.16 && TF(x, y, z) > -0.02);
     // layered pauldrons: three angular lacquer lames with gold rims, the top one sweeping up
     const lames: [V, V, V][] = [
       [add(J.S, [0.14, -0.2, 0]), [0.26, 0.13, 0.25], [0, 0, -0.5]],
@@ -727,8 +804,11 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
         return Math.max(d, -d - 0.045);
       }, (x, y, z, n) => {
         const q = pl(x, y, z);
-        if (q[1] < -h[1] * 0.15) return tone(GLD, n, 0.25); // gold rim along the lower edge
-        return tone(LAC, n, 0.1);
+        if (q[1] < -h[1] * 0.15) return Math.abs(q[1] + h[1] * 0.27) < 0.01 ? GLD.dk : tone(GLD, n, 0.25); // gold rim along the lower edge, engraved
+        // the lacquer in lamellae: rows of small laced plates, a lit edge on each
+        const c = tone(LAC, n, 0.1);
+        const row = Math.floor(q[1] / 0.07), fa = frac(q[0] / 0.06 + (row & 1) * 0.5), fb = frac(q[1] / 0.07);
+        return fb < 0.16 || fa < 0.17 ? shd(LAC, c) : fb > 0.8 ? soft(c, 2) : c;
       }, gfl, (x, y, z) => {
         const q = pl(x, y, z);
         return q[1] > -h[1] * 0.42 && q[0] > -h[0] * 0.55;
@@ -738,7 +818,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const armAx = sub(J.E, J.S);
     rast(arm, armBox, (x, y, z) => AF(x, y, z) - 0.03, (x, y, z, n) => {
       const t = dot(sub([x, y, z], J.S), armAx) / dot(armAx, armAx);
-      return Math.abs(t - 0.62) < 0.012 ? BLK.base : tone(GLD, n, 0.12);
+      return Math.abs(t - 0.62) < 0.012 ? BLK.base : Math.abs(t - 0.62) < 0.035 && frac(Math.atan2(z - J.E[2], x - J.E[0]) * 4) < 0.25 ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, (x, y, z) => {
       const t = dot(sub([x, y, z], J.S), armAx) / dot(armAx, armAx);
       return t > 0.56 && t < 0.68 && AF(x, y, z) > -0.01;
@@ -746,15 +826,18 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const fAx = sub(J.Wr, J.E);
     rast(fore, foreBox, (x, y, z) => FF(x, y, z) - 0.04, (x, y, z, n) => {
       const t = dot(sub([x, y, z], J.E), fAx) / dot(fAx, fAx);
-      return t < 0.3 || t > 0.84 || Math.abs(t - 0.57) < 0.012 ? BLK.base : tone(GLD, n, 0.12);
+      if (t < 0.3 || t > 0.84 || Math.abs(t - 0.57) < 0.012) return BLK.base;
+      // the vambrace: engraved chevrons above the black band, hammered below
+      if (t < 0.57) return frac((t - 0.3) / 0.06 + Math.abs(Math.atan2(z - J.Wr[2], x - J.Wr[0])) * 0.3) < 0.18 ? GLD.dk : tone(GLD, n, 0.12);
+      return hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, (x, y, z) => {
       const t = dot(sub([x, y, z], J.E), fAx) / dot(fAx, fAx);
       return t > 0.26 && t < 0.88 && FF(x, y, z) > -0.01;
     });
     // black sash belt with a gold buckle; pleated kilt; gold royal apron
-    rast(pel, [[-0.7, 1.9, -0.6], [0.7, 2.45, 0.6]], (x, y, z) => PF(x, y, z) - 0.065, (_x, _y, _z, n) => tone(BLK, n), 0, (x, y, z) => Math.abs(y - 2.2) < 0.07 && PF(x, y, z) > 0.0);
+    rast(pel, [[-0.7, 1.9, -0.6], [0.7, 2.45, 0.6]], (x, y, z) => PF(x, y, z) - 0.065, (x, y, z, n) => cloth(tone(BLK, n), x, y, z, n), 0, (x, y, z) => Math.abs(y - 2.2) < 0.07 && PF(x, y, z) > 0.0);
     const bk: V = [0, 2.2, 0.36];
-    rast(pel, boxAround(bk, 0.14), boxF(bk, [0.075, 0.07, 0.035], 0.02), (_x, _y, _z, n) => tone(GLD, n, 0.15), METAL);
+    rast(pel, boxAround(bk, 0.14), boxF(bk, [0.075, 0.07, 0.035], 0.02), (x, y, _z, n) => (Math.abs(Math.max(Math.abs(x - bk[0]) - 0.075, Math.abs(y - bk[1]) - 0.07) + 0.022) < 0.009 ? GLD.dk : tone(GLD, n, 0.15)), METAL);
     rast(pel, boxAround(add(bk, [0, 0, 0.03]), 0.08), ellF(add(bk, [0, 0, 0.03]), [0.035, 0.035, 0.02]), () => ENAMEL, VF.SOLID | VF.EMISSIVE);
     const kTop = 2.15, kBot = 1.36;
     const kilt: F = (x, y, z) => {
@@ -765,7 +848,10 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     };
     rast(pel, [[-0.85, kBot - 0.02, -0.7], [0.85, kTop + 0.02, 0.7]], kilt, (x, _y, z, n) => {
       const a = Math.atan2(x, z + 0.02);
-      return frac((a * 22) / Math.PI) < 0.5 ? tone(BLK, n, 0.15) : tone(BLK, n, -0.12);
+      // linen pleats: a lit fold and a shadowed fold, a fine weave across them
+      const f = frac((a * 22) / Math.PI);
+      const c = f < 0.5 ? tone(BLK, n, 0.15) : tone(BLK, n, -0.12);
+      return f < 0.08 ? BLK.dk : soft(c, frac(_y / (4 * VSD)) < 0.25 ? 1 : 0);
     }, 0, (_x, y) => y < kTop && y > kBot);
     const apron: F = (x, y, z) => {
       const t = clamp((2.12 - y) / 0.62, 0, 1);
@@ -773,13 +859,22 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       const zf = 0.42 + 0.08 * t;
       return Math.max(Math.abs(x) - w, Math.abs(z - zf) - 0.02, y - 2.12, 1.48 - y);
     };
-    rast(pel, [[-0.3, 1.45, 0.3], [0.3, 2.15, 0.6]], apron, (x, y, _z, n) => (Math.abs(y - 1.62) < 0.012 || Math.abs(y - 1.82) < 0.012 || Math.abs(Math.abs(x) - lerp(0.15, 0.22, (2.12 - y) / 0.62)) < 0.02 ? BLK.base : tone(GLD, n, 0.1)), gfl);
+    rast(pel, [[-0.3, 1.45, 0.3], [0.3, 2.15, 0.6]], apron, (x, y, z, n) => {
+      if (Math.abs(y - 1.62) < 0.012 || Math.abs(y - 1.82) < 0.012 || Math.abs(Math.abs(x) - lerp(0.15, 0.22, (2.12 - y) / 0.62)) < 0.02) return BLK.base;
+      // the royal apron: a column of glyphs down the middle, hammered gold beside it
+      if (y > 1.83 && Math.abs(x) < 0.074) return glyphCol(2.11 - y, x + 0.073, VSD, 5) ? GLD.dk : tone(GLD, n, 0.1);
+      return hgold(tone(GLD, n, 0.1), x, y, z, n);
+    }, gfl);
     // gold greaves with knee cops, armoured feet with black claws
     if (thigh && shin) {
       const SHF = shinF(J), FT = footF(J, { claws: true });
-      rast(shin, [add(J.K, [-0.42, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.04, (x, y, z, n) => (y > J.K[1] - 0.13 || y < J.A[1] + 0.12 ? tone(GLD, n, 0.15) : tone(LAC, n, 0.05)), gfl, (x, y, z) => z > lerp(J.K[2], J.A[2], (J.K[1] - y) / (J.K[1] - J.A[1])) - 0.06 && y > J.A[1] + 0.06 && SHF(x, y, z) > -0.02);
-      rast(shin, boxAround(add(J.K, [0, 0, 0.12]), 0.2), ellF(add(J.K, [0, 0.02, 0.13]), [0.13, 0.12, 0.08]), (_x, _y, _z, n) => tone(GLD, n, 0.15), METAL);
-      rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, 0.4, J.A[2] + 0.75]], Un(0.04, [FT, capF(add(J.A, [0, 0.0, -0.02]), add(J.A, [0, 0.16, 0]), 0.12, 0.11)]), (x, y, z, n) => (y < 0.025 ? BLK.dk : z - J.A[2] > 0.36 ? NOSE : tone(GLD, n, 0.05)), gfl);
+      rast(shin, [add(J.K, [-0.42, -1.1, -0.45]), add(J.K, [0.42, 0.25, 0.75])], (x, y, z) => SHF(x, y, z) - 0.04, (x, y, z, n) => {
+        if (y > J.K[1] - 0.13 || y < J.A[1] + 0.12) return Math.abs(y - J.K[1] + 0.15) < 0.012 || Math.abs(y - J.A[1] - 0.14) < 0.012 ? GLD.dk : hgold(tone(GLD, n, 0.15), x, y, z, n);
+        const c = tone(LAC, n, 0.05);
+        return frac((y - J.A[1]) / 0.07) < 0.16 ? shd(LAC, c) : frac(x / 0.06 + Math.floor((y - J.A[1]) / 0.07) * 0.5) < 0.17 ? shd(LAC, c) : c; // laced lamellae
+      }, gfl, (x, y, z) => z > lerp(J.K[2], J.A[2], (J.K[1] - y) / (J.K[1] - J.A[1])) - 0.06 && y > J.A[1] + 0.06 && SHF(x, y, z) > -0.02);
+      rast(shin, boxAround(add(J.K, [0, 0, 0.12]), 0.2), ellF(add(J.K, [0, 0.02, 0.13]), [0.13, 0.12, 0.08]), (x, y, z, n) => (Math.abs(Math.hypot(x - J.K[0], y - J.K[1] - 0.02) - 0.07) < 0.01 ? GLD.dk : hgold(tone(GLD, n, 0.15), x, y, z, n)), METAL);
+      rast(shin, [[J.A[0] - 0.3, -0.01, J.A[2] - 0.35], [J.A[0] + 0.3, 0.4, J.A[2] + 0.75]], Un(0.04, [FT, capF(add(J.A, [0, 0.0, -0.02]), add(J.A, [0, 0.16, 0]), 0.12, 0.11)]), (x, y, z, n) => (y < 0.025 ? BLK.dk : z - J.A[2] > 0.36 ? NOSE : hgold(tone(GLD, n, 0.05), x, y, z, n)), gfl);
     }
   }
 
@@ -793,21 +888,23 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     rast(tor, [[-1.1, 2.6, -0.7], [1.1, 3.6, 0.85]], (x, y, z) => TF(x, y, z) - 0.045, (x, y, z, n) => {
       const r = Math.hypot(x * 0.8, (y - J.NB[1]) * 1.2);
       const band = Math.floor((r - 0.2) / 0.075);
-      return band % 2 === 1 ? BLK.base : tone(GLD, n, 0.12);
+      // the broad collar: gold rows hammered and beaded, black rows with gold inlaid dashes
+      if (band % 2 === 1) return frac(Math.atan2(x, y - J.NB[1]) * 7) < 0.2 ? GLD.sh : BLK.base;
+      return frac(Math.atan2(x, y - J.NB[1]) * 9) < 0.12 ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, (x, y, z) => {
       const r = Math.hypot(x * 0.8, (y - J.NB[1]) * 1.2);
       return r > 0.2 && r < 0.5 && y < J.NB[1] + 0.02 && neck(x, y, z) > 0.0 && TF(x, y, z) > -0.02;
     });
     // gold armbands and bracers
     const armAx = sub(J.E, J.S);
-    rast(arm, armBox, (x, y, z) => AF(x, y, z) - 0.035, (_x, _y, _z, n) => tone(GLD, n, 0.12), gfl, (x, y, z) => {
+    rast(arm, armBox, (x, y, z) => AF(x, y, z) - 0.035, (x, y, z, n) => hgold(tone(GLD, n, 0.12), x, y, z, n), gfl, (x, y, z) => {
       const t = dot(sub([x, y, z], J.S), armAx) / dot(armAx, armAx);
       return t > 0.55 && t < 0.68 && AF(x, y, z) > -0.01;
     });
     const fAx = sub(J.Wr, J.E);
     rast(fore, foreBox, (x, y, z) => FF(x, y, z) - 0.04, (x, y, z, n) => {
       const t = dot(sub([x, y, z], J.E), fAx) / dot(fAx, fAx);
-      return Math.abs(t - 0.6) < 0.015 ? BLK.base : tone(GLD, n, 0.12);
+      return Math.abs(t - 0.6) < 0.015 ? BLK.base : Math.abs(t - 0.6) < 0.04 ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, (x, y, z) => {
       const t = dot(sub([x, y, z], J.E), fAx) / dot(fAx, fAx);
       return t > 0.45 && t < 0.85 && FF(x, y, z) > -0.01;
@@ -836,7 +933,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const fAxR = sub(Wrr, Er);
     rast(foreR, fbR, (x, y, z) => FFr(x, y, z) - 0.04, (x, y, z, n) => {
       const t = dot(sub([x, y, z], Er), fAxR) / dot(fAxR, fAxR);
-      return Math.abs(t - 0.6) < 0.015 ? BLK.base : tone(GLD, n, 0.12);
+      return Math.abs(t - 0.6) < 0.015 ? BLK.base : Math.abs(t - 0.6) < 0.04 ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n);
     }, gfl, (x, y, z) => {
       const t = dot(sub([x, y, z], Er), fAxR) / dot(fAxR, fAxR);
       return t > 0.45 && t < 0.85 && FFr(x, y, z) > -0.01;
@@ -845,7 +942,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const wp = rb.pm('weapon', 'fore_r', Hdr);
     const sx = Hdr[0], sz = Hdr[2];
     const top: V = [sx, 4.05, sz];
-    rast(wp, [[sx - 0.15, 0.0, sz - 0.15], [sx + 0.15, 4.1, sz + 0.15]], capF([sx, 0.12, sz], top, 0.05, 0.045), (_x, y, _z, n) => (Math.abs(y - 1.2) < 0.02 || Math.abs(y - 2.6) < 0.02 ? BLK.base : tone(GLD, n, 0.1)), gfl);
+    rast(wp, [[sx - 0.15, 0.0, sz - 0.15], [sx + 0.15, 4.1, sz + 0.15]], capF([sx, 0.12, sz], top, 0.05, 0.045), (_x, y, _z, n) => (Math.abs(y - 1.2) < 0.02 || Math.abs(y - 2.6) < 0.02 ? BLK.base : frac(y / 0.09) < 0.14 ? GLD.sh : tone(GLD, n, 0.1)), gfl);
     const fin0 = top, fin1: V = add(top, [0, 0.12, 0.26]);
     rast(wp, boxAround(add(top, [0, 0.1, 0.12]), 0.35), Un(0.04, [capF(fin0, fin1, 0.065, 0.045), capF(add(fin1, [0, -0.01, 0]), add(fin1, [0, -0.1, 0.12]), 0.04, 0.018)]), (_x, _y, _z, n) => tone(GLD, n, 0.1), METAL);
     for (const s of [1, -1]) rast(wp, boxAround(add(top, [0, 0.2, 0.05]), 0.3), capF(add(top, [s * 0.03, 0.06, 0.02]), add(top, [s * 0.06, 0.28, -0.04]), 0.03, 0.022), (_x, _y, _z, n) => tone(GLD, n, 0.1), METAL);
@@ -914,7 +1011,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       return Math.hypot(r - 1.3 - lump, (y - 0.08) * 1.5) - 0.13;
     }, (_x, _y, _z, n) => tone(DUST, n, -0.05));
     // a tattered stone shendyt with a gold belt dissolving into the funnel
-    rast(pel, [[-0.7, 1.7, -0.6], [0.7, 2.45, 0.6]], (x, y, z) => PF(x, y, z) - 0.05, (_x, y, _z, n) => (y > 2.15 ? tone(GLD, n, 0.12) : tone(STONE, n, -0.1)), gfl, (x, y, z) => y > 1.8 + 0.08 * tri(Math.atan2(x, z) * 2.5) && PF(x, y, z) > -0.02);
+    rast(pel, [[-0.7, 1.7, -0.6], [0.7, 2.45, 0.6]], (x, y, z) => PF(x, y, z) - 0.05, (x, y, z, n) => (y > 2.15 ? (Math.abs(y - 2.25) < 0.012 ? GLD.dk : hgold(tone(GLD, n, 0.12), x, y, z, n)) : frac(Math.atan2(x, z) * 7) < 0.1 ? STONE.dk : tone(STONE, n, -0.1)), gfl, (x, y, z) => y > 1.8 + 0.08 * tri(Math.atan2(x, z) * 2.5) && PF(x, y, z) > -0.02);
     // storm ribbons wheeling round the shoulders
     const st = rb.pm('storm', 'pelvis', [0, 2.9, 0]);
     const ringL = toLocal([0, 3.0, 0], [0.32, 0, 0.18]);
@@ -944,7 +1041,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const hbox: Box = [add(J.N, [-0.35, -0.1, -0.4]), add(J.N, [0.35, 0.6, 1.0])];
     rast(hd, hbox, (x, y, z) => HS.f(x, y, z) - 0.03, (x, y, z, n) => {
       const q = HS.loc(x, y, z);
-      return Math.abs(q[1] - 0.31) < 0.008 ? BLK.base : tone(GLD, n, 0.1);
+      return Math.abs(q[1] - 0.31) < 0.008 ? BLK.base : Math.abs(q[1] - 0.335) < 0.006 ? GLD.dk : hgold(tone(GLD, n, 0.1), x, y, z, n);
     }, gfl, (x, y, z) => {
       const q = HS.loc(x, y, z);
       return q[1] > 0.29 && q[1] < 0.35 + 0.02 * (q[2] < 0.2 ? 0 : 1) && q[2] < 0.42 && HS.f(x, y, z) > -0.01;
@@ -956,7 +1053,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
       return Math.max(Math.abs(q[0]) - 0.016, q[1] - top, 0.3 - q[1], q[2] - 0.4, -0.2 - q[2]);
     }, (x, y, z, n) => {
       const q = HS.loc(x, y, z);
-      return q[1] > 0.36 + 0.07 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI) - 0.02 ? tone(GLD, n, 0.3) : tone(GLD, n, 0.05);
+      return q[1] > 0.36 + 0.07 * Math.sin(clamp((q[2] + 0.18) / 0.58, 0, 1) * Math.PI) - 0.02 ? tone(GLD, n, 0.3) : frac(q[2] / 0.06) < 0.2 ? GLD.sh : tone(GLD, n, 0.05);
     }, gfl);
     // nose guard along the bridge
     rast(hd, hbox, (x, y, z) => HS.f(x, y, z) - 0.025, (_x, _y, _z, n) => tone(GLD, n, 0.15), gfl, (x, y, z) => {
@@ -975,7 +1072,7 @@ function buildSethos(form: 1 | 2 | 3): RigSpec {
     const hbox: Box = [add(J.N, [-0.4, -0.1, -0.45]), add(J.N, [0.4, 0.75, 1.0])];
     rast(hd, hbox, (x, y, z) => HS.f(x, y, z) - 0.035, (x, y, z, n) => {
       const q = HS.loc(x, y, z);
-      return Math.abs(q[1] - 0.305) < 0.01 ? BLK.base : tone(GLD, n, 0.1);
+      return Math.abs(q[1] - 0.305) < 0.01 ? BLK.base : Math.abs(q[1] - 0.335) < 0.007 ? GLD.dk : hgold(tone(GLD, n, 0.1), x, y, z, n);
     }, gfl, (x, y, z) => {
       const q = HS.loc(x, y, z);
       return q[1] > 0.28 && q[1] < 0.36 && q[2] < 0.42 && HS.f(x, y, z) > -0.01;

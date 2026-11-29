@@ -3,7 +3,7 @@
 // unions), a block rasteriser that fills a part's voxels with a paint function (surface normal and
 // depth in hand), carve/repaint passes, and the painted key light that groups tones into planes.
 // The art rules this serves are in models/CONTRACT.md ("Character and boss art rules").
-import { VF } from './real/sculpt';
+import { VF, mulRGB } from './real/sculpt';
 import type { M3, Sc } from './real/sculpt';
 
 export type V = M3;
@@ -330,3 +330,129 @@ export function tone(r: Ramp, n: V, bias = 0) {
 export const metal = (r: Ramp) => (_x: number, _y: number, _z: number, n: V) => tone(r, n, 0.08);
 export const METAL = VF.SOLID | VF.METAL;
 export const GLOW = VF.SOLID | VF.EMISSIVE | VF.GLOW;
+
+
+// ====================================================================== designed surface texture
+// The art rules ask for rich, designed texture on every material (CONTRACT.md, rule 4): structured
+// lines and cells one tone off the painted plane colour, laid out in the surface's own plane, never
+// per-voxel noise. Lines run along the grain (down limbs, drapes and lofts) wherever they can, so the
+// greedy mesher still merges long runs. Pattern helpers take metres and the voxel size and return
+// 0 (plain), 1 (a groove or engraved line: one tone darker) or 2 (a lit ridge: one tone lighter).
+
+/** is c one of the ramp's five tones */
+export const onR = (r: Ramp, c: number) => c === r.hi || c === r.lt || c === r.base || c === r.sh || c === r.dk;
+/** one tone darker on the ramp (a colour off the ramp darkens by a fixed step) */
+export const shd = (r: Ramp, c: number) => (c === r.hi ? r.lt : c === r.lt ? r.base : c === r.base ? r.sh : c === r.sh || c === r.dk ? r.dk : mulRGB(c, 0.78));
+/** one tone lighter */
+export const lit = (r: Ramp, c: number) => (c === r.dk ? r.sh : c === r.sh ? r.base : c === r.base ? r.lt : c === r.lt || c === r.hi ? r.hi : mulRGB(c, 1.22));
+/** apply a pattern code to a painted colour: 1 one tone down, 2 one tone up, 3 two tones down */
+export const tex = (r: Ramp, c: number, k: number) => (k === 1 ? shd(r, c) : k === 2 ? lit(r, c) : k === 3 ? shd(r, shd(r, c)) : c);
+/** a gentle texture step for ramps with big gaps between tones: 1 a little darker, 2 a little lighter, 3 darker still */
+export const soft = (c: number, k: number) => (k === 1 ? mulRGB(c, 0.8) : k === 2 ? mulRGB(c, 1.16) : k === 3 ? mulRGB(c, 0.64) : c);
+/** the surface's own plane: [across, along] in metres; `along` is vertical unless the face looks up or down */
+export function faceUV(x: number, y: number, z: number, n: V): [number, number] {
+  const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+  if (ay > ax && ay > az) return [x, z];
+  return ax > az ? [z, y] : [x, y];
+}
+/** layered fur locks flowing toward -b: staggered locks `w` x `h` voxels, a parting down each lock's
+ *  side, a shadowed hook at its tip and a lit strand down its crest */
+export function locks(a: number, b: number, vs: number, w = 5, h = 11): number {
+  const B = b / vs, row = Math.floor(B / h), fb = B - row * h;
+  const A = a / vs + (row & 1) * w * 0.5 + (row % 3 === 2 ? 1 : 0), fa = A - Math.floor(A / w) * w;
+  if (fa < 1 && fb < h * 0.72) return 1;
+  if (fb < 1 && fa < w * 0.45) return 1;
+  if (fa >= w * 0.5 && fa < w * 0.5 + 1 && fb > h * 0.3 && fb < h - 1.5) return 2;
+  return 0;
+}
+/** leather grain: short creases along b in a staggered brick layout, each with a lit lip beside it */
+export function grain(a: number, b: number, vs: number, w = 7, h = 10): number {
+  const B = b / vs, row = Math.floor(B / h), fb = B - row * h;
+  const A = a / vs + (row % 3) * w * 0.37, fa = A - Math.floor(A / w) * w;
+  if (fa < 1 && fb > 1.5 && fb < h * 0.7) return 1;
+  if (fa >= 1 && fa < 2 && fb > 2.5 && fb < h * 0.6) return 2;
+  return 0;
+}
+/** woven cloth: warp ribs along b every `p` voxels, weft ticks between them staggered rib to rib */
+export function weave(a: number, b: number, vs: number, p = 3, q = 4): number {
+  const A = a / vs, col = Math.floor(A / p), fa = A - col * p;
+  if (fa < 1) return 1;
+  const B = b / vs + (col & 1) * q * 0.5, fb = B - Math.floor(B / q) * q;
+  return fb < 1 ? 2 : 0;
+}
+/** punctures: single pits on a staggered grid every p voxels (sculpted chitin, rugose horn bases) */
+export function punct(a: number, b: number, vs: number, p = 4): boolean {
+  const B = b / vs, row = Math.floor(B / p);
+  if (B - row * p >= 1) return false;
+  const A = a / vs + (row & 1) * p * 0.5;
+  return A - Math.floor(A / p) * p < 1;
+}
+/** a stitched seam: dashes along s (2 voxels on, 1 off) */
+export const stitch = (s: number, vs: number) => frac(s / (3 * vs)) < 0.62;
+/** chitin: punctate striae along b every `p` voxels (pits sunk two tones on the line every `k`), fine
+ *  punctures staggered between the striae */
+export function striae(a: number, b: number, vs: number, p = 5, k = 3): number {
+  const A = a / vs, col = Math.floor(A / p), fa = A - col * p, B = b / vs;
+  if (fa < 1) return frac(B / k) < 1 / k ? 3 : 1;
+  if (Math.abs(fa - p * 0.5) < 0.5 && frac((B + (col & 1) * k * 1.5) / (k * 3)) < 1 / (k * 3)) return 1;
+  return 0;
+}
+/** hammered metal on any ramp: a staggered grid of round dents, a dark lower lip and a bright upper rim */
+export function hammer(r: Ramp, c: number, x: number, y: number, z: number, n: V, cell: number): number {
+  const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+  const [a, b] = ax > ay && ax > az ? [z, y] : ay > az ? [x, z] : [x, y];
+  const row = Math.floor(b / cell);
+  const fa = frac(a / cell + (row & 1) * 0.5) - 0.5, fb = frac(b / cell) - 0.5;
+  const d = Math.hypot(fa, fb);
+  if (d < 0.18) return shd(r, c);
+  if (d < 0.34 && fb < -0.1) return shd(r, c);
+  if (d < 0.36 && fb > 0.14) return lit(r, c);
+  return c;
+}
+// hieroglyphs, 5 x 7 (top row first): ankh, reed, water, djed, sun, vulture, feather, was, eye, loaf, owl, horned viper
+const GLYPHS = [
+  // ankh
+  ['.###.', '#...#', '#...#', '.###.', '#####', '..#..', '..#..'].join(''),
+  // reed
+  ['..#..', '.###.', '.#.#.', '..#..', '..#..', '..#..', '.##..'].join(''),
+  // water
+  ['.....', '.....', '#.#.#', '.#.#.', '.....', '#.#.#', '.#.#.'].join(''),
+  // djed
+  ['#####', '.....', '#####', '.....', '#####', '.###.', '.###.'].join(''),
+  // sun
+  ['.....', '.###.', '#...#', '#.#.#', '#...#', '.###.', '.....'].join(''),
+  // vulture
+  ['.##..', '###..', '.####', '..###', '..##.', '..#.#', '.#..#'].join(''),
+  // feather
+  ['...##', '..##.', '..##.', '..#..', '.##..', '.#...', '.#...'].join(''),
+  // was
+  ['##...', '.##..', '..#..', '..#..', '..#..', '..#..', '.#.#.'].join(''),
+  // eye
+  ['.....', '#####', '.#.#.', '#####', '..#..', '.#.##', '.....'].join(''),
+  // loaf
+  ['.....', '.....', '.....', '.###.', '#####', '.....', '.....'].join(''),
+  // owl
+  ['.##..', '#.##.', '.###.', '.####', '.####', '..##.', '.#.#.'].join(''),
+  // viper
+  ['.....', '.#...', '##...', '.#..#', '.####', '.....', '.....'].join(''),
+];
+/** a band of engraved hieroglyphs: u along the band, v across from its lower edge (metres); 9 voxels
+ *  tall (a rule line, a glyph row of 7, a rule line), one glyph every 6 voxels; returns true on a stroke */
+export function glyphBand(u: number, v: number, vs: number, seed = 0): boolean {
+  const V0 = Math.floor(v / vs);
+  if (V0 <= 0 || V0 >= 8) return V0 === 0 || V0 === 8;
+  const U = Math.floor(u / vs), cell = Math.floor(U / 6), cx = U - cell * 6;
+  if (cx >= 5) return false;
+  const g = GLYPHS[(((cell * 7 + seed * 5) % GLYPHS.length) + GLYPHS.length) % GLYPHS.length];
+  return g[(7 - V0) * 5 + cx] === '#';
+}
+/** the same glyphs read down a column: u down the column, v across from its left edge (metres);
+ *  7 voxels wide (a rule, a glyph of 5, a rule), one glyph every 8 voxels */
+export function glyphCol(u: number, v: number, vs: number, seed = 0): boolean {
+  const X = Math.floor(v / vs);
+  if (X <= 0 || X >= 6) return X === 0 || X === 6;
+  const U = Math.floor(u / vs), cell = Math.floor(U / 8), cy = U - cell * 8;
+  if (cy >= 7) return false;
+  const g = GLYPHS[(((cell * 5 + seed * 3) % GLYPHS.length) + GLYPHS.length) % GLYPHS.length];
+  return g[cy * 5 + (X - 1)] === '#';
+}
