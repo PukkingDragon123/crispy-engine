@@ -1,6 +1,6 @@
 // THE OLM — the blind albino mother of the Glass Hollow (cave boss).
 //
-// A ~16 m pale salamander that lives in the cave lake. It is BLIND: it hunts by
+// A 5 m pale salamander (models/cave/olm.ts, built at true size) that lives in the cave lake. It is BLIND: it hunts by
 // vibration. Every push of the board, every boost, landing and gunshot is "heard"
 // (CaveScene calls hear()); loud riding draws it straight to you, quiet coasting
 // makes it lose you, and while it SEARCHES (head swaying, gills flared) it takes
@@ -24,7 +24,7 @@
 // enemies.registerExternal, places it in the lake and awaits start(); onDefeated fires
 // after the death sequence. hear(x, z, loudness) feeds it vibrations.
 import * as THREE from 'three';
-import { Boss, BossDeps } from './Boss';
+import { Boss, BossDeps, type HitSphere } from './Boss';
 import type { Hit } from '../combat/Damage';
 import { clamp, damp, dampAngle, lerp, rnd } from '../../engine/math/rand';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
@@ -87,8 +87,10 @@ export class Olm extends Boss {
   private falling: { mesh: THREE.Mesh; vy: number; x: number; z: number; g: number }[] = [];
   private deadT = -1;
   private chargeHit = false;
+  /** the mouth in the head's frame (rig meta) */
+  private mouthAt = new THREE.Vector3(0, -0.02, 1.15);
   constructor(d: BossDeps, private o: OlmOpts) {
-    super(d, 'olm_boss', { name: 'The Olm', title: 'Blind Mother of the Glass Hollow', hp: o.hp, scale: 1.3 });
+    super(d, 'olm_boss', { name: 'The Olm', title: 'Blind Mother of the Glass Hollow', hp: o.hp, scale: 1 });
     this.flying = true;
     this.armor = 40;
     this.physRes = 0.08;
@@ -97,20 +99,16 @@ export class Olm extends Boss {
     this.bounty = 420;
     this.gold = 220;
     this.phases = [0.66, 0.33];
-    this.hitSpheres = [
-      { node: 'head', r: 0.85, part: 'head', offset: [0, -0.05, 1.0], weak: 1.25 },
-      { node: 'gill_l1', r: 0.36, part: 'gills', offset: [0.35, 0.15, -0.25], weak: 1.9 },
-      { node: 'gill_l2', r: 0.36, part: 'gills', offset: [0.35, 0.0, -0.25], weak: 1.9 },
-      { node: 'gill_l3', r: 0.34, part: 'gills', offset: [0.3, -0.15, -0.25], weak: 1.9 },
-      { node: 'gill_r1', r: 0.36, part: 'gills', offset: [-0.35, 0.15, -0.25], weak: 1.9 },
-      { node: 'gill_r2', r: 0.36, part: 'gills', offset: [-0.35, 0.0, -0.25], weak: 1.9 },
-      { node: 'gill_r3', r: 0.34, part: 'gills', offset: [-0.3, -0.15, -0.25], weak: 1.9 },
-      { node: 'body', r: 0.85, part: 'body', offset: [0, 0, -0.3] },
-      { node: 'spine1', r: 0.85, part: 'body', offset: [0, 0, -0.95] },
-      { node: 'spine2', r: 0.75, part: 'body', offset: [0, 0, -0.8] },
-      { node: 'tail1', r: 0.55, part: 'tail', offset: [0, 0, -0.6] },
-      { node: 'tail2', r: 0.42, part: 'tail', offset: [0, 0, -0.55] },
+    // the sculpt's own hit spheres (models/cave/olm.ts meta.hit): head, both halves of every gill fan, trunk, tail
+    const meta = this.rig.geo.spec.meta ?? {};
+    const hit = meta.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length ? hit : [
+      { node: 'head', r: 0.6, part: 'head', offset: [0, 0.13, 0.65], weak: 1.25 },
+      { node: 'body', r: 0.72, part: 'body', offset: [0, 0.02, 0.6] },
+      { node: 'spine1', r: 0.85, part: 'body', offset: [0, -0.15, -0.4] },
     ];
+    const m = meta.mouth as [number, number, number] | undefined;
+    if (m) this.mouthAt.set(m[0], m[1], m[2]);
     this.heard.set(o.lake.x, 0, o.lake.z);
     this.root.visible = false;
     this.invulnerable = true;
@@ -138,7 +136,7 @@ export class Olm extends Boss {
     }
   }
   private mouth(out: THREE.Vector3) {
-    out.set(0, -0.08, 2.05);
+    out.copy(this.mouthAt);
     this.rig.nodes['head'].localToWorld(out);
     return out;
   }
@@ -647,6 +645,10 @@ export class Olm extends Boss {
       const f = Math.sin(ph) * (0.1 + this.flare * 0.12) + this.flare * 0.35;
       if (n['gill_l' + g]) n['gill_l' + g].rotation.set(Math.sin(ph * 0.7) * 0.08, -f * 0.6, f);
       if (n['gill_r' + g]) n['gill_r' + g].rotation.set(Math.sin(ph * 0.7) * 0.08, f * 0.6, -f);
+      // the outer half of each fan lags behind and whips, so the filaments sway like weed in a current
+      const ft = Math.sin(ph - 1.1) * (0.16 + this.flare * 0.14), fx = Math.sin(ph * 0.8 - 0.9) * 0.12;
+      if (n['gill_tip_l' + g]) n['gill_tip_l' + g].rotation.set(fx, -ft * 0.5, ft);
+      if (n['gill_tip_r' + g]) n['gill_tip_r' + g].rotation.set(fx, ft * 0.5, -ft);
     }
     // the little legs paddle when it moves on land, fold back when it swims or sinks
     const pad = this.sub > 0.4 ? 0 : moving;

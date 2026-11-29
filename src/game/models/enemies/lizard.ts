@@ -1,16 +1,17 @@
 // Thorny (horned) lizards: flat, wide, armoured pancakes with a crown of horns,
 // a fringe of spiky scales and desert-camouflage blotches — and they squirt
-// blood from their eyes. Normal / alpha / "Old Thornback" (ancient miniboss with
-// a cactus growing on its back and a crown of bleached bone).
+// blood from their eyes. Normal / alpha here; "Old Thornback" (the miniboss) is its own
+// SDF sculpt in enemies/thornback.ts.
 //
 // Rig (all authored in one shared grid, faces +Z):
 //   body (root) ─ head ─ jaw, eye_l, eye_r, horn_l, horn_r (occipital pair), crown_l, crown_r (temporal rows)
 //              ├ frill_l, frill_r (lateral fringe — rotate to flare)
 //              ├ leg_fl ─ foot_fl (… fr, bl, br)
-//              └ tail1 ─ tail2 ─ tail3      (boss: + cactus on body, bone_crown on head)
+//              └ tail1 ─ tail2 ─ tail3
 import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
 import { CRig, VoxelModel, VF, blob, smoothVox, lumps, ell, cap, tube, paint, exposed, wetEye, mixc, mulc, n01, jawExpressions, memo, hollow, Prim } from './frog';
 import { hash3, noise } from '../../../engine/math/rand';
+import { thornbackSculpt } from './thornback';
 
 export interface LizardOpts {
   alpha?: boolean;
@@ -35,7 +36,6 @@ const PALS: LPal[] = [
   { base: 0xc8a070, pale: 0xdcbc8c, blotch: 0x6a3e26, rim: 0xf0d6a8, belly: 0xf2e2c2, horn: 0xeedcb8, hornBase: 0xbc9060, head: 0xd2ac7c, claw: 0x3e2a1a, iris: 0xd0a040 },
 ];
 const ALPHA_PAL: LPal = { base: 0xc48a62, pale: 0xd8a87c, blotch: 0x6a2e1e, rim: 0xf0d0a0, belly: 0xf0dcc0, horn: 0xf0e2c4, hornBase: 0xa86a42, head: 0xcc946a, claw: 0x2e1e14, iris: 0xe0a028 };
-const BOSS_PAL: LPal = { base: 0x8e8270, pale: 0xa89c86, blotch: 0x463c30, rim: 0xcfc4aa, belly: 0xe2d8c2, horn: 0xeae2cf, hornBase: 0x8a7a60, head: 0x998c78, claw: 0x241e18, iris: 0xd8d2c0 };
 
 interface LCfg {
   name: string;
@@ -279,35 +279,6 @@ function lizard(c: LCfg): RigSpec {
       }
     }
   }
-  if (c.boss) {
-    // lichen crusts on the old back (orange + chartreuse patches)
-    paint(body, (x, y, z) => !body.has(x, y + 1, z) && y + 0.5 > 7.4 * S && n01(x, y, z, 0.12 / S, 31) > 0.74, (x, y, z) => (n01(x, y, z, 0.3 / S, 7) > 0.5 ? 0xd88a2a : 0xa8ae46));
-    // a little saguaro (and a prickly-pear cluster) growing out of a sand drift on its back
-    const cb: V3 = P(-3.2, 9.4, -3.5);
-    const cact = rig.part('cactus', 'body', cb);
-    ell(cact, [cb[0], cb[1] - 0.6 * S, cb[2]], [3.2 * S, 1.2 * S, 3.0 * S], (x, y, z) => (hash3(x, y, z) > 0.6 ? 0xd8b880 : 0xc8a46c));
-    const green = (x: number, y: number, z: number) => {
-      const a = Math.atan2(z + 0.5 - cb[2], x + 0.5 - cb[0]);
-      return Math.sin(a * 6) > 0.2 ? 0x5e8a3e : 0x4a7432; // ribs as clean stripes
-    };
-    tube(cact, [cb, [cb[0], cb[1] + 7 * S, cb[2]], [cb[0], cb[1] + 9.2 * S, cb[2]]], [1.5 * S, 1.4 * S, 1.0 * S], green);
-    tube(cact, [[cb[0], cb[1] + 3.6 * S, cb[2]], [cb[0] + 2.6 * S, cb[1] + 3.8 * S, cb[2]], [cb[0] + 2.8 * S, cb[1] + 6.8 * S, cb[2]]], [0.95 * S, 0.9 * S, 0.7 * S], green);
-    tube(cact, [[cb[0], cb[1] + 5 * S, cb[2]], [cb[0] - 2.2 * S, cb[1] + 5.1 * S, cb[2] + 0.4 * S], [cb[0] - 2.4 * S, cb[1] + 7.2 * S, cb[2] + 0.4 * S]], [0.85 * S, 0.8 * S, 0.6 * S], green);
-    // a pink bloom on top
-    ell(cact, [cb[0], cb[1] + 9.6 * S, cb[2]], [0.9 * S, 0.55 * S, 0.9 * S], 0xe85a8a);
-    // prickly pear pads
-    const pp: V3 = P(4.4, 8.8, -7.5);
-    for (const [dx, dy, ang] of [[0, 1.8, 0.2], [1.6, 3.4, -0.5], [-1.4, 3.0, 0.7]] as [number, number, number][])
-      blob(cact, [{ c: [pp[0] + dx * S, pp[1] + dy * S, pp[2]], r: [1.6 * S, 2.0 * S, 0.55 * S], rot: [0, 0.4, ang] }], (x, y, z) => (hash3(x, y, z) > 0.92 ? 0xf0e8c0 : 0x6c9a44), { k: 1, under: true });
-    // the bone crown: a ring of bleached vertebrae + cattle-horn tips around the horns
-    const bc = rig.part('bone_crown', 'head', P(0, 9.8, 16.2));
-    for (let a = 0; a < 9; a++) {
-      const ang = (a / 9) * Math.PI * 2;
-      const p: V3 = [Math.sin(ang) * 4.6 * S, 9.6 * S + Math.cos(ang * 2) * 0.3 * S, 16.6 * S + Math.cos(ang) * 3.6 * S];
-      blob(bc, [{ c: p, r: [1.0 * S, 0.8 * S, 0.9 * S] }], (x, y, z) => (hash3(x, y, z) > 0.7 ? 0xd8ccb0 : 0xeee6d2), { k: 1 });
-      if (a % 2 === 0) cap(bc, [p[0], p[1] + 0.5 * S, p[2]], [p[0] * 1.15, p[1] + 3.2 * S, p[2] - 0.6 * S], 0.7 * S, 0.15, 0xf2ecdc);
-    }
-  }
   hollow(body, 3);
   // sockets + meta (blood squirts from the front corner of each eye)
   const tipL: V3 = [eL[0] - er * 0.15, eL[1] + er * 0.1, eL[2] + er * 0.95];
@@ -343,8 +314,8 @@ export const thornyLizardRig = memo((o: LizardOpts = {}): RigSpec => {
   const v = (((o?.variant ?? 0) % PALS.length) + PALS.length) % PALS.length;
   return lizard({ name: 'thorny_lizard_' + v, vs: 1 / 64, S: 1.6, pal: PALS[v], alpha: false, boss: false, seed: 13 + v * 7 });
 });
-/** "Old Thornback": ancient ~4 m miniboss with a cactus on its back and a bone crown */
-export const thornbackRig = memo((_: void): RigSpec => lizard({ name: 'thorny_lizard_boss', vs: 1 / 32, S: 1.55 * 1.6, pal: BOSS_PAL, alpha: true, boss: true, seed: 77 }));
+/** "Old Thornback": the 6 m horned-lizard patriarch with an old saguaro on its back (enemies/thornback.ts) */
+export const thornbackRig = (): RigSpec => thornbackSculpt();
 
 void VF;
 void mulc;

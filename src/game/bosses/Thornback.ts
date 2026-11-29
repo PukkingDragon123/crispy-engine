@@ -1,5 +1,6 @@
-// "Old Thornback": an ancient ~5 m thorny devil with a saguaro growing out of
-// its back and a crown of bleached bone. A skittering, push-up-pumping miniboss
+// "Old Thornback": an ancient 6 m horned lizard (models/enemies/thornback.ts, built at
+// true size) with an old saguaro growing out of a cracked scute on its back and a bone
+// crown of six horns. A skittering, push-up-pumping miniboss
 // that cries blood in sweeping twin streams, flings it skyward to rain back
 // down, curls into a rolling ball of spikes, and shakes needle rings off the
 // cactus on its back. Every move is called out by its song title.
@@ -13,7 +14,7 @@
 // generic Boss path RunScene already runs. Callouts go through
 // `enemies.callout()` and the `enemySkill` event (tier 'boss').
 import * as THREE from 'three';
-import { Boss, BossDeps } from './Boss';
+import { Boss, BossDeps, type HitSphere } from './Boss';
 import type { Hit } from '../combat/Damage';
 import { clamp, damp, rnd } from '../../engine/math/rand';
 import { leg, GAITS, LegSample } from '../anim/gait';
@@ -65,16 +66,26 @@ export class Thornback extends Boss {
   private flinch = new SpringF(0, 3.5, 0.35);
   private summonCd = 0;
   private deadT = 0;
+  /** body lift while curled, the radius it rolls on, and where the needles leave the saguaro (rig meta) */
+  private curlLift = 0.42;
+  private rollR = 1.35;
+  private cactusUp = 1.0;
   private rest: Record<string, THREE.Euler> = {};
   private restY: Record<string, number> = {};
 
   constructor(d: BossDeps, private tier = 1) {
-    super(d, 'thorny_lizard_boss', { name: 'Old Thornback', title: 'Cries Blood, Forgives Nothing', hp: 2600 * tier, scale: 1.25, eyes: ['organic', 0x2a1408] });
-    this.hitSpheres = [
-      { node: 'body', r: 1.05, part: 'body', offset: [0, 0.12, -0.15] },
-      { node: 'head', r: 0.55, part: 'head', offset: [0, 0.1, 0.45], weak: 1.6 },
-      { node: 'tail1', r: 0.45, part: 'tail', offset: [0, 0, -0.35] },
+    super(d, 'thorny_lizard_boss', { name: 'Old Thornback', title: 'Cries Blood, Forgives Nothing', hp: 2600 * tier, scale: 1, eyes: ['organic', 0x2a1408] });
+    // the sculpt's own hit spheres (models/enemies/thornback.ts meta.hit), so they follow the model
+    const meta = this.rig.geo.spec.meta ?? {};
+    const hit = meta.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length ? hit : [
+      { node: 'body', r: 1.2, part: 'body', offset: [0, 0.4, -0.25] },
+      { node: 'head', r: 0.62, part: 'head', offset: [0, 0.18, 0.54], weak: 1.6 },
+      { node: 'tail1', r: 0.42, part: 'tail', offset: [0, 0, -0.32] },
     ];
+    this.curlLift = (meta.curlLift as number) ?? 0.42;
+    this.rollR = (meta.rollR as number) ?? 1.35;
+    this.cactusUp = (meta.cactusUp as number) ?? 1.0;
     this.armor = 48;
     this.physRes = 0.1;
     this.statusRes = { bleed: 1, poison: 0.3 };
@@ -315,14 +326,14 @@ export class Thornback extends Boss {
       const rings = 3 + this.phase;
       for (let i = 0; i < rings; i++) {
         this.shakeK = 1;
-        const from = this.nodePos('cactus', new THREE.Vector3(), 0.5);
+        const from = this.nodePos('cactus', new THREE.Vector3(), this.cactusUp);
         this.fire('ring', { count: 16 + this.phase * 4, speed: 10 + i, dmg: 8 + this.phase * 2, proj: 'needle', phase: i % 2 ? 0.5 : 0 }, from);
         ctx.particles.emit({ pos: from, count: 12, spread: 4, up: 3, life: [0.4, 0.9], size: [0.08, 0.05], sprite: ['twig', 'dot3'], color: [0x6b9e45, 0x8fbf5a, 0xf0e8c0], gravity: 12, ground: true });
         ctx.sfx('cactus_hit', this.pos, 0.7, 1 + i * 0.08);
         ctx.shake(0.12);
         await this.wait(0.38 - this.phase * 0.05);
       }
-      if (this.phase >= 2) this.fire('spiral', { count: 24, speed: 9, dmg: 7, proj: 'needle' }, this.nodePos('cactus', new THREE.Vector3(), 0.5));
+      if (this.phase >= 2) this.fire('spiral', { count: 24, speed: 9, dmg: 7, proj: 'needle' }, this.nodePos('cactus', new THREE.Vector3(), this.cactusUp));
     } finally {
       this.shakeK = 0;
       this.guarding = false;
@@ -382,7 +393,7 @@ export class Thornback extends Boss {
     // rolling ball: spin from the ground speed, carve a trail
     const v = Math.hypot(this.vel.x, this.vel.z);
     if (this.rolling) {
-      this.rollAng += (v * dt) / (1.0 * this.scale);
+      this.rollAng += (v * dt) / (this.rollR * this.scale);
       if (rnd.chance(dt * 18)) this.ctx.fx.sandSpray({ x: this.pos.x, y: this.pos.y + 0.05, z: this.pos.z }, { x: -this.vel.x * 0.15, y: 1.2, z: -this.vel.z * 0.15 }, 1.6);
       if (rnd.chance(dt * 8)) this.ctx.events.emit('groundMark', this.pos.x, this.pos.z, 0.9, 0);
     } else if (this.curl > 0) {
@@ -442,7 +453,7 @@ export class Thornback extends Boss {
     const spine = Math.sin(this.gait * TAU) * 0.15 * moving;
     const shudder = this.shakeW > 0.01 ? this.shakeW : 0;
     this.R('body', -push * 0.22 + this.flinch.x * 0.25 - this.rearW * 0.3 + this.rollAng * (dead ? 0 : 1), spine + Math.sin(t * 31) * 0.07 * shudder + (this.dizzy > 0 ? Math.sin(t * 5) * 0.15 : 0), Math.sin(t * 37) * 0.1 * shudder + deadK * Math.PI + (this.dizzy > 0 ? Math.sin(t * 4) * 0.12 : 0));
-    if (n['body']) n['body'].position.y = (this.restY['body'] ?? 0) + c * 0.55 + push * 0.12 + deadK * 0.5;
+    if (n['body']) n['body'].position.y = (this.restY['body'] ?? 0) + c * this.curlLift + push * 0.12 + deadK * 0.9;
     this.rig.root.scale.setScalar(1 + this.puffW * 0.14);
     // ---- head: jerky snaps toward the hunter, sweeps while crying, thrown back for the rain, tucked for the roll
     this.snapIn -= dt;
