@@ -36,7 +36,8 @@ Every artist checks a character or boss against these before it ships.
 7. **Budget.** Keep a boss under about 220k triangles. Leave parts solid: a hollowed part keeps sealed cavities whose
    walls the mesher still turns into hidden triangles.
 
-Reference build: `enemies/sethos.ts` (Sethos, all three forms).
+Reference build: `enemies/sethos.ts` (Sethos, all three forms); the same method in `enemies/bossHD.ts` (Pharaoh, Dust
+Marshal).
 
 ## STYLE v2 — THE ONLY ART RULES (user, final: "forget my old rules, make it just look good, human made, stylized")
 Reference the user gave: a polished cartoon voxel skeleton (MagicaVoxel-style). Big rounded-blocky skull, about 28% of
@@ -80,7 +81,10 @@ Every old note about resolution, the pixel-art pass, ramps, outlines, textures, 
 - Scarabs: 1/30.
 - Camel: 1/24.
 - Giant scorpion, vulture: 1/24.
-- Big Bertha, Sunroller, Pharaoh, Dust Marshal, Anubis, Serket avatar: 1/20.
+- Big Bertha, Sunroller, Anubis, Serket avatar: 1/20.
+- Pharaoh (4.8 m) and Dust Marshal (4.0 m to the hat crown, all three tiers): each sculpted once on a 1/46 design
+  grid (`enemies/bossHD.ts`, the SDF kit in `enemies/sdf.ts`); the rig's voxel size scales it to its true height
+  (about 1/43 and 1/44), so the in-game boss scale is 1.
 - Sethos (all three forms): sculpted once on a 1/48 design grid (form-1 metres). The rig's voxel size is scaled per
   form to its true height: 1/44.8 at 4.8 m, 1/36.8 at 5.9 m, 1/18.8 at 12 m.
 - Sandworm: 1/12.

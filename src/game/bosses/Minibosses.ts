@@ -3,7 +3,7 @@
 // behind his sarcophagus lid, and the Sandworm. Each is a coroutine script on
 // top of Boss: telegraph → commit → recover, faster and meaner per phase.
 import * as THREE from 'three';
-import { Boss, BossDeps, Cancelled } from './Boss';
+import { Boss, BossDeps, Cancelled, HitSphere } from './Boss';
 import type { RayHit } from '../Ctx';
 import type { Hit } from '../combat/Damage';
 import { modelEntry } from '../models/lookup';
@@ -241,16 +241,21 @@ export class BigBertha extends Boss {
 }
 
 // ============================================================== DUST MARSHAL
-/** recurring gunslinger lawman (tiers 1-3). Escapes through a High Noon duel until tier 3 */
+/** recurring gunslinger lawman (tiers 1-3). Escapes through a High Noon duel until tier 3.
+ *  The rig (models/enemies/bossHD.ts) is built at its true size (~4 m), so the boss scale is 1 and the
+ *  hit spheres come from the rig's meta.hit */
 export class DustMarshal extends Boss {
   private dueled = false;
   constructor(d: BossDeps, public tier: 1 | 2 | 3 = 1) {
-    super(d, `dust_marshal_${tier}`, { name: 'The Dust Marshal', title: tier === 3 ? 'Last Law of the Dunes' : 'Badge of Bone', hp: 1800 + tier * 1400, scale: 1.25, eyes: ['glow', 0xffc040] });
-    this.hitSpheres = [
-      { node: 'head', r: 0.5, part: 'head', weak: 1.8, offset: [0, 0.34, 0] },
-      { node: 'torso', r: 0.6, part: 'torso', offset: [0, 0.3, 0] },
-      { node: 'pelvis', r: 0.5, part: 'legs' },
-    ];
+    super(d, `dust_marshal_${tier}`, { name: 'The Dust Marshal', title: tier === 3 ? 'Last Law of the Dunes' : 'Badge of Bone', hp: 1800 + tier * 1400, scale: 1, eyes: ['glow', tier === 3 ? 0xff4a24 : 0xffc040] });
+    const hit = this.rig.geo.spec.meta?.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length
+      ? hit
+      : [
+          { node: 'head', r: 0.5, part: 'head', weak: 1.8, offset: [0, 0.34, 0] },
+          { node: 'torso', r: 0.6, part: 'torso', offset: [0, 0.3, 0] },
+          { node: 'pelvis', r: 0.5, part: 'legs' },
+        ];
     this.armor = 25 + tier * 10;
     this.phases = [0.75, 0.5, 0.25];
     this.bounty = 160 + tier * 90;
@@ -270,8 +275,22 @@ export class DustMarshal extends Boss {
     }
   }
 
+  /** shots leave the muzzle (the socket at the barrel's end), not the hand */
   private gunPos(side: 'l' | 'r') {
-    return nodeWorld(this, `gun_${side}`, new THREE.Vector3());
+    return nodeWorld(this, this.rig.sockets[`gun_${side}_muzzle`] ? `gun_${side}_muzzle` : `gun_${side}`, new THREE.Vector3());
+  }
+
+  protected animate(dt: number) {
+    super.animate(dt);
+    const n = this.rig.nodes, t = this.t;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    // the duster's skirts trail the legs and lift when he strides
+    for (const [k, s] of [['coat_l', 1], ['coat_r', -1]] as const) {
+      const c = n[k];
+      if (!c) continue;
+      const th = n[s > 0 ? 'thigh_l' : 'thigh_r']?.rotation.x ?? 0;
+      c.rotation.set(th * 0.5 + Math.min(1, sp / 7) * 0.2 + Math.sin(t * 2.1 + s) * 0.025, 0, s * (0.02 + Math.sin(t * 1.6 + s * 2) * 0.02));
+    }
   }
 
   private async strafeAndShoot() {
@@ -572,14 +591,19 @@ export class Sunroller extends Boss {
 }
 
 // ============================================================== PHARAOH
-/** cursed king behind a sarcophagus-lid shield: flank him or break his guard with the balance duel */
+/** cursed king behind a sarcophagus-lid shield: flank him or break his guard with the balance duel.
+ *  The rig (models/enemies/bossHD.ts) is built at its true size (~4.8 m), so the boss scale is 1 and the
+ *  hit spheres come from the rig's meta.hit */
 export class Pharaoh extends Boss {
   constructor(d: BossDeps, tier = 1) {
-    super(d, 'pharaoh', { name: 'Pharaoh Nekh-Amun', title: 'He Who Refuses to Lie Down', hp: 3000 * tier, scale: 1.3, eyes: ['glow', 0x7fe0ff] });
-    this.hitSpheres = [
-      { node: 'head', r: 0.52, part: 'head', weak: 1.8, offset: [0, 0.36, 0] },
-      { node: 'torso', r: 0.65, part: 'torso', offset: [0, 0.3, 0] },
-    ];
+    super(d, 'pharaoh', { name: 'Pharaoh Nekh-Amun', title: 'He Who Refuses to Lie Down', hp: 3000 * tier, scale: 1, eyes: ['glow', 0x7fe0ff] });
+    const hit = this.rig.geo.spec.meta?.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length
+      ? hit
+      : [
+          { node: 'head', r: 0.52, part: 'head', weak: 1.8, offset: [0, 0.36, 0] },
+          { node: 'torso', r: 0.65, part: 'torso', offset: [0, 0.3, 0] },
+        ];
     this.frontGuard = 0.12;
     this.armor = 35;
     this.bounty = 220 * tier;
@@ -630,8 +654,10 @@ export class Pharaoh extends Boss {
     this.guarding = false;
     this.anim.aimR = 1;
     await this.wait(0.4);
-    const from = nodeWorld(this, 'weapon');
     for (let k = 0; k < 2 + this.phase; k++) {
+      // the scarabs pour from the crook's hook; the level spiral leaves at the hunter's height
+      const from = nodeWorld(this, this.rig.sockets['crook_tip'] ? 'crook_tip' : 'weapon');
+      if (k % 2) from.y = Math.min(from.y, this.pos.y + 1.6);
       this.fire(k % 2 ? 'spiral' : 'fan', { count: k % 2 ? 18 : 9, spread: 1.4, speed: 12, dmg: 9, proj: 'curse', status: [{ id: 'curse', stacks: 1, dur: 5 }] }, from);
       await this.wait(0.45);
     }
@@ -656,7 +682,7 @@ export class Pharaoh extends Boss {
     await this.wait(0.6);
     this.anim.wind = 0;
     this.anim.strike = 1;
-    this.fire('burst', { count: 1, speed: 20, dmg: 30, proj: 'bone' }, nodeWorld(this, 'shield'));
+    this.fire('burst', { count: 1, speed: 20, dmg: 30, proj: 'bone' }, nodeWorld(this, this.rig.sockets['lid_face'] ? 'lid_face' : 'shield'));
     this.rig.setPartVisible('shield', false);
     ctx.sfx('whoosh_big', this.pos, 1);
     if (this.distToPlayer() < 9) {
@@ -670,6 +696,17 @@ export class Pharaoh extends Boss {
     } else await this.wait(2);
     this.rig.setPartVisible('shield', true);
     this.guarding = true;
+  }
+
+  protected animate(dt: number) {
+    super.animate(dt);
+    const n = this.rig.nodes;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    const stride = clamp(sp / 4, 0, 1.2), w = this.anim.walk;
+    // the crook stands in his fist: the scarab storm lifts it, the curse slam heaves it up and brings its hook down
+    if (n['arm_r']) n['arm_r'].rotation.set(-0.55 * this.anim.aimR + (1 - this.anim.aimR) * Math.sin(w) * 0.2 * stride - this.anim.wind * 0.9 + this.anim.strike * 0.8, 0, -0.08);
+    // the coffin lid is heavy: the shield arm barely swings
+    if (n['arm_l']) n['arm_l'].rotation.set(-Math.sin(w) * 0.12 * stride, 0, 0.06);
   }
 }
 
