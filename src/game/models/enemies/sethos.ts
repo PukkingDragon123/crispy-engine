@@ -10,6 +10,7 @@
 //    (`weapon`, `scepter_top` socket).
 // Capes are engine cloth from `cape_anchor` (meta.cloth.cape).
 import type { RigSpec } from '../../../engine/voxel/Rig';
+import { sethosHD } from './bossHD';
 import { VoxelModel, VF } from '../../../engine/voxel/VoxelModel';
 import { TOON, Ramp } from '../style';
 import { toonPelvis, buildHumanoid, defaultExpressions, pantLeg, cowboyBoot, JOINT, mirrorV3 } from '../toon/humanoid';
@@ -70,6 +71,7 @@ function setHead(F: Ramp, G: Ramp, o: { crown?: boolean } = {}) {
 }
 
 export function sethosRig(form: 1 | 2 | 3 = 1): RigSpec {
+  if ((form as number) !== 3) return sethosHD(form as 1 | 2); // forms 1-2: the HD build (bossHD.ts); form 3 stays on the giant toon layout
   const F = form === 1 ? TOON.setRed : form === 2 ? TOON.black : { base: 0x9a1e1a, shade: 0x741612, hi: 0xc0342a, dark: 0x420a08 };
   const G = TOON.gold;
   const giant = form === 3;

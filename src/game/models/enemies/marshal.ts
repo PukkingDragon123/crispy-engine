@@ -9,6 +9,7 @@
 // bandolier. Tier 3 (final): Set's corruption — horns, fangs, red duster, gold guns.
 // (tinStar below is the legacy toon helper; BOSS_EXPR is shared with sethos.ts.)
 import type { RigSpec } from '../../../engine/voxel/Rig';
+import { dustMarshalHD } from './bossHD';
 import { VoxelModel, VF } from '../../../engine/voxel/VoxelModel';
 import { TOON, Ramp } from '../style';
 import { skeletonParts, buildHumanoid, defaultExpressions, JOINT, mirrorV3 } from '../toon/humanoid';
@@ -31,7 +32,12 @@ export function tinStar(T: VoxelModel, cx: number, cy: number, z: number, R: Ram
 /** bosses on the figure use bigger voxels (Sundown's layout at boss size) */
 export const BOSS_VS = 1 / 22;
 
+/** the live Dust Marshal: the HD shadow-lawman build (bossHD.ts); the figure build below is the legacy one */
 export function dustMarshalRig(tier = 1): RigSpec {
+  return dustMarshalHD(tier);
+}
+
+export function dustMarshalRigLegacy(tier = 1): RigSpec {
   const T3 = Math.max(1, Math.min(3, tier | 0));
   const F = new Fig();
   F.boneMirror('fore_r', 'fore_l'); // two fists, two guns

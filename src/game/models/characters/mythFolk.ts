@@ -19,7 +19,7 @@
 // the quest tokens (red beer jar, river clay, ivory wand, pieces of Osiris, myrrh, a page of the Book of
 // Thoth), the shadow props (oar, bow, book) and the coffee gum pack.
 import type { RigSpec } from '../../../engine/voxel/Rig';
-import { RBm, Sc, type M3, mix, mulRGB, hash3, noise, tonal, cloth, metal, hornM, VoxelModel } from '../enemies/real/sculpt';
+import { RBm, Sc, type M3, mix, mulRGB, hash3, noise, tonal, cloth, metal, hornM, VoxelModel, VF } from '../enemies/real/sculpt';
 import { ell, cap, tube, mammalEye, fur, leather, realFinish, rope, loopPts, lumpy, paint, cut } from '../enemies/real/rk';
 import type { CSpec } from '../../../engine/voxel/VoxelModel';
 
@@ -656,7 +656,7 @@ function smemo(key: string, make: () => Stat) {
 export type TokenKind = 'beer' | 'clay' | 'wand' | 'osiris' | 'myrrh' | 'page' | 'gum';
 /** a quest token as a static model (pivot bottom); `v` picks a variant (the pieces of Osiris) */
 export function tokenModel(kind: TokenKind, v = 0): Stat {
-  return smemo(kind + v, () => stat('myth_' + kind, 1 / 64, (s) => {
+  return smemo(kind + v, () => stat('myth_' + kind, kind === 'gum' ? 1 / 256 : 1 / 64, (s) => {
     const vs = s.vs;
     if (kind === 'beer') {
       // a fat beer jar of red-ochre beer, its mouth stopped with a clay sealing over a linen cloth
@@ -717,11 +717,35 @@ export function tokenModel(kind: TokenKind, v = 0): Stat {
           s.m.set(s.i(x), s.i(y), s.i(z), ink ? (j > 10 && j < 20 ? 0xa8221a : INK) : mix(0xe8d8a8, 0xd0bc88, hash3(i, j, 1)));
         }
     } else {
-      // a pack of coffee gum: a paper wrapper, a coffee bean on its band, five sticks
-      ell(s, [0, 0.04, 0], [0.07, 0.04, 0.025], (i, j) => (Math.abs(j - 3) < 1 ? 0xe8d8b0 : 0x5a3418));
-      ell(s, [0, 0.045, 0.022], [0.018, 0.022, 0.006], 0x3a1e0e);
-      cap(s, [0, 0.03, 0.026], [0, 0.06, 0.026], 0.003, 0.003, 0x8a5a2a);
-      for (let i = 0; i < 2; i++) ell(s, [0.08 + i * 0.012, 0.03, 0], [0.006, 0.026, 0.02], 0xe8e0d0);
+      // a pack of coffee gum (its own 1/256 grid): five paper-and-foil sticks in a kraft sleeve torn open at
+      // one end, two sticks pulled out (one foil torn back on the coffee-brown gum), the left end folded
+      // shut, a cream band with a coffee bean in relief
+      const W = 0.0135, T = 0.0105, XS = 0.05;
+      for (let i = 0; i < 5; i++) {
+        const y0 = 0.004 + i * (W + 0.0008), x1 = XS + (i === 1 ? 0.034 : i === 3 ? 0.016 : 0.006);
+        s.rbox([-0.064, y0, -T], [x1, y0 + W, T], 0.002, (x, y, z) => (hash3(x, y, z) < 0.08 ? 0xd8c8a8 : 0xece0c4)); // paper wrap
+        s.rbox([x1 - 0.013, y0 + 0.0004, -T - 0.0004], [x1 + 0.003, y0 + W - 0.0004, T + 0.0004], 0.0016, (x, y, z) => (hash3(x, y, z) < 0.3 ? 0xa8b0ba : (x + y) % 3 ? 0xd2d8de : 0xf2f4f6), VF.METAL); // foil
+        if (i === 1) {
+          s.rbox([x1 - 0.002, y0 + 0.0016, -T + 0.0016], [x1 + 0.011, y0 + W - 0.0016, T - 0.0016], 0.0022, (x, y, z) => (hash3(x, y, z) < 0.2 ? 0x8a5a32 : 0xb08050)); // the gum
+          cut(s, (x, y, z) => x > x1 + 0.001 && x < x1 + 0.0035 && z > -0.002 && hash3(Math.floor(y * 256), 1, Math.floor(z * 256)) > 0.4); // torn foil lip
+        }
+      }
+      const kraft = (x: number, y: number, z: number) => { const h = hash3(x, y, z), n = noise.n3(x * 0.4, y * 0.15, z * 0.4); return h < 0.07 ? 0x3e2210 : n > 0.4 ? 0x6a4020 : n < -0.45 ? 0x4a2a14 : 0x5a3418; };
+      for (let x = -0.07; x < XS + 0.006; x += vs)
+        for (let y = 0.0; y < 0.0745; y += vs)
+          for (let z = -0.0135; z < 0.0135; z += vs) {
+            const i = s.i(x), j = s.i(y), k = s.i(z);
+            if (x > XS - 0.003 + hash3(0, j, k) * 0.007) continue; // torn mouth
+            const shell = x < -0.066 || y < vs || y > 0.0745 - vs * 1.5 || Math.abs(z) > 0.0135 - vs * 1.5;
+            if (!shell && x > -0.064) continue;
+            const band = x > -0.026 && x < 0.012;
+            let c = band ? (Math.abs(x + 0.026) < vs || Math.abs(x - 0.012) < vs ? 0xa8221a : hash3(i, j, k) < 0.06 ? 0xd8c8a0 : 0xeadcb8) : kraft(i, j, k);
+            if (x < -0.066 && Math.abs(Math.abs(y - 0.0375) - Math.abs(z) * 1.6) < vs * 0.7) c = 0x2e180a; // folded end creases
+            s.m.set(i, j, k, c);
+          }
+      // the coffee bean in relief on the band, with its sinuous centre crease
+      ell(s, [-0.007, 0.0375, 0.0145], [0.0105, 0.016, 0.004], (x, y, z) => (hash3(x, y, z) < 0.15 ? 0x2a140a : 0x4a2610), { rot: [0, 0, 0.35] });
+      for (let t = -0.012; t <= 0.012; t += vs * 0.5) s.dot([-0.007 + Math.sin(t * 240) * 0.0018 + t * 0.34, 0.0375 + t, 0.0185], 0x160a04);
     }
   }));
 }

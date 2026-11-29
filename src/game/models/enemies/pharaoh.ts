@@ -7,6 +7,7 @@
 // `crook_tip` socket) and his own sarcophagus lid as a shield (`shield`, fore_l,
 // facing +X — the front guard). The cape is engine cloth from `cape_anchor`.
 import type { RigSpec } from '../../../engine/voxel/Rig';
+import { pharaohHD } from './bossHD';
 import { defaultExpressions } from '../toon/humanoid';
 import { Fig, finish, figMeta, VoxelModel, VF, mix, wrapShell, G } from './figure/fig';
 import { ageBones, emberEyes, addHat, frontZ, METAL, rescaleRig } from './figure/gear';
@@ -53,7 +54,12 @@ function nemes() {
   return { model: m, top: 66 };
 }
 
+/** the live Pharaoh: the HD build (bossHD.ts); the figure build below is the legacy one */
 export function pharaohRig(): RigSpec {
+  return pharaohHD();
+}
+
+export function pharaohRigLegacy(): RigSpec {
   const F = new Fig();
   F.boneMirror('fore_r', 'fore_l'); // fists: the crook and the lid
   ageBones(F, { seed: 71, tint: 0x9a8058, amt: 0.3 });
