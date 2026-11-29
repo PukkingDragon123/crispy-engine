@@ -26,9 +26,13 @@ Every artist checks a character or boss against these before it ships.
    - Two or three big shape ideas per character.
    - A limited palette: 3-4 main colours plus one accent.
    - Clear value groups (light, mid, dark).
-   - Surface detail comes from large painted shading (plane-grouped tones) and a few designed patterns: seams,
-     bands, kohl lines, facets.
-   - No random per-voxel speckle.
+   - Surface detail comes from large painted shading (plane-grouped tones) plus rich, designed surface texture
+     on every material (user's latest note: "a lot more textured and detailed"; flat untextured areas look lazy):
+     scales and scutes, chitin striae and pitting, hide wrinkles and fur tufts, hammered or engraved gold, stone
+     bedding and chisel marks, fabric weave, pleats and stitching, leather grain, rivets, painted glyph bands.
+   - Every large flat-coloured area must carry a pattern that follows the form: no blank plane over about 6
+     voxels across.
+   - Texture is structured and crisp, 2-3 tones per material, never random per-voxel speckle or confetti noise.
 5. **Organic construction.** Tapered, curved limbs and muscle masses blended smoothly (SDF smooth unions or
    equivalent), never stacked boxes or beads on a string.
 6. **One cast, one style.** Every form of a character shares one grid density (voxels per body height) and one
