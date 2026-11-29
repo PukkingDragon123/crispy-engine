@@ -25,7 +25,7 @@
 // Her crew are ordinary soldiers standing on the deck (the Nile fleet carries them);
 // the deck is a real floor: jump aboard from a wave.
 import * as THREE from 'three';
-import { Boss, BossDeps } from './Boss';
+import { Boss, BossDeps, Cancelled } from './Boss';
 import type { RayHit } from '../Ctx';
 import type { Hit } from '../combat/Damage';
 import { NileFleet, type Hull } from '../enemies/NileFleet';
@@ -180,7 +180,7 @@ export class Warship extends Boss {
     const p = this.admiral.root.getWorldPosition(new THREE.Vector3());
     const save = this.pos.clone(), h = this.height;
     this.pos.copy(p);
-    this.height = 2.4;
+    this.height = (this.admiral.geo.spec.meta?.height as number | undefined) ?? 2.4;
     this.taunt(text, COL);
     this.pos.copy(save);
     this.height = h;
@@ -349,7 +349,10 @@ export class Warship extends Boss {
           at.y = this.fleet.surfaceAt(at.x, at.z);
           this.ball(from, at, 0.75 + L / 60, 20 * this.dmgK());
           p.recoil = 1;
-        })()
+        })().catch((e) => {
+          // a gun still waiting to fire when she goes down simply never fires
+          if (!(e instanceof Cancelled)) throw e;
+        })
       );
       ctx.sfx('dynamite_fuse', m, 0.4, 1.2);
       await this.wait(0.32 * this.haste);
@@ -517,14 +520,17 @@ export class Warship extends Boss {
     // the admiral
     const a = this.admiral;
     if (a) {
-      const n = a.nodes['torso'] ?? a.root;
-      n.updateWorldMatrix(true, false);
-      const c = n.getWorldPosition(_v).add(_w.set(0, 0.6, 0));
-      const r = 0.9;
-      const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
-      const b = ox * d.x + oy * d.y + oz * d.z;
-      const disc = b * b - (ox * ox + oy * oy + oz * oz - r * r);
-      if (disc >= 0) {
+      // the admiral's own hit spheres (models/nile/admiral.ts meta.hit): torso and head
+      const hs = (a.geo.spec.meta?.hit as { node: string; r: number; offset?: number[] }[] | undefined) ?? [{ node: 'torso', r: 0.9, offset: [0, 0.6, 0] }];
+      for (const h of hs) {
+        const n = a.nodes[h.node] ?? a.root;
+        n.updateWorldMatrix(true, false);
+        const c = n.localToWorld(_v.set(h.offset?.[0] ?? 0, h.offset?.[1] ?? 0, h.offset?.[2] ?? 0));
+        const r = h.r;
+        const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
+        const b = ox * d.x + oy * d.y + oz * d.z;
+        const disc = b * b - (ox * ox + oy * oy + oz * oz - r * r);
+        if (disc < 0) continue;
         let t = -b - Math.sqrt(disc);
         if (t < 0) t = -b + Math.sqrt(disc);
         if (t >= 0 && t < (best?.t ?? maxT)) {

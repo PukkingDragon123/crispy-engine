@@ -10,9 +10,8 @@
 // rising from the stem and a recurved papyrus sternpost. Sections `bow` / `hull`
 // / `stern` break apart when she founders.
 //
-// The admiral: a black bull with a white blaze, long lyre horns cradling a gold
-// sun disc, a gold nose ring, a gold breastplate over a long lapis-banded robe,
-// a gilded flail and a bronze war horn (Fig humanoid, rescaled to 1/28).
+// The admiral (models/nile/admiral.ts): the sacred Apis bull as a feared river admiral,
+// commanding from under a raised canopy on the aft castle.
 import type { RigSpec } from '../../../engine/voxel/Rig';
 import { VoxelModel, VF, mix } from '../../../engine/voxel/VoxelModel';
 import type { CSpec } from '../../../engine/voxel/VoxelModel';
@@ -20,10 +19,7 @@ import { noise } from '../../../engine/math/rand';
 import { Sc } from '../enemies/real/sculpt';
 import { ell, cap, tube } from '../enemies/real/rk';
 import { BoatRig, shadeTops, plankC, deckC, friezeC, sailC, cannonBarrel } from './boats';
-import { Fig, finish, figMeta } from '../enemies/figure/fig';
-import { defaultExpressions } from '../toon/humanoid';
-import { rescaleRig } from '../enemies/figure/gear';
-import { NILE, METAL, XI, res, softFur, beastBody, clearHead, eyes, brows, headTop, kilt, corselet, bandG, usekhG, hornG, wrapShell } from './kit';
+import { NILE, METAL, res } from './kit';
 
 type G = [number, number, number];
 
@@ -107,9 +103,9 @@ export function warshipRig(): RigSpec {
   castle(stern, -135, -96, 12);
   // the admiral's canopy on the aft castle: four lotus columns under a gold roof
   for (const [cx, cz] of [[-14, -128], [13, -128], [-14, -100], [13, -100]] as [number, number][])
-    for (let y = 35; y <= 54; y++) for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) stern.m.set(cx + dx, y, cz + dz, y > 51 ? 0x6a9a3a : y < 38 ? NILE.lapis : (y & 1) ? 0xe8dcc0 : 0xd8c8a8);
-  for (let x = -16; x <= 15; x++) for (let z = -130; z <= -98; z++) stern.m.set(x, 55, z, (Math.floor(z / 3) & 1) ? 0xe8b43a : NILE.lapis, (Math.floor(z / 3) & 1) ? VF.METAL : VF.SOLID);
-  for (let x = -16; x <= 15; x++) for (const z of [-131, -97]) stern.m.set(x, 54, z, NILE.carnelian);
+    for (let y = 35; y <= 74; y++) for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) stern.m.set(cx + dx, y, cz + dz, y > 71 ? 0x6a9a3a : y < 38 ? NILE.lapis : (y & 1) ? 0xe8dcc0 : 0xd8c8a8);
+  for (let x = -16; x <= 15; x++) for (let z = -130; z <= -98; z++) stern.m.set(x, 75, z, (Math.floor(z / 3) & 1) ? 0xe8b43a : NILE.lapis, (Math.floor(z / 3) & 1) ? VF.METAL : VF.SOLID);
+  for (let x = -16; x <= 15; x++) for (const z of [-131, -97]) stern.m.set(x, 74, z, NILE.carnelian);
   // the midship castle: two storeys of painted columns, a gold canopy roof
   for (let z = -40; z <= 20; z++)
     for (let x = -18; x <= 17; x++) {
@@ -228,83 +224,4 @@ export function warshipRig(): RigSpec {
 }
 
 // ============================================================================ ADMIRAL APIS
-export function admiralApisRig(): RigSpec {
-  const F = new Fig();
-  const seed = 307;
-  const black = softFur(0x1e1a1c, 0x3a3236, 0x0a0808, seed);
-  const blaze = softFur(0xf0e8dc, 0xffffff, 0xc8c0b4, seed + 1);
-  const body = beastBody(F, { seed, fur: black, belly: softFur(0x2e282a, 0x4a4246, 0x141012, seed + 2), dark: 0x0a0808, bulk: 1.3, paunch: 1.6, legs: 'hoof', tail: 'tuft', tailCol: black, foot: 0x2a2420, hand: black, nail: 0x2a2420 });
-  const { hd, jw } = clearHead(F);
-  ell(hd, [0, 56.0, -2.2], [6.2, 5.4, 5.8], black);
-  ell(hd, [0, 52.0, -4.2], [5.6, 4.4, 4.0], black);
-  // the broad blunt muzzle and its wet nose pad
-  for (let z = 1; z <= 12; z++) {
-    const t = (z - 1) / 11;
-    const hw = 4.6 - t * 0.7, y1 = 56.2 - t * 2.6, y0 = 48.8 + t * 0.4;
-    for (let x = -5; x < 5; x++) for (let y = 48; y <= 57; y++) {
-      const gx = x + 0.5, gy = y + 0.5;
-      const u = Math.abs(gx) / hw, w = (gy - (y0 + y1) / 2) / ((y1 - y0) / 2);
-      if (u ** 2.4 + Math.abs(w) ** 2.2 > 1) continue;
-      hd.m.set(x, y, z, z >= 11 ? 0x5a4a4c : res(black, x, y, z));
-    }
-  }
-  for (const s of [1, -1]) hd.m.set(XI(s, 2), 51, 13, 0x0a0606).set(XI(s, 2), 52, 13, 0x1a1212);
-  // the white blaze down the forehead
-  hd.m.forEach((x, y, z) => {
-    const ax = Math.abs(x + 0.5);
-    if (z >= 2 && y >= 53 && ax < 2.6 - (60 - y) * 0.1 && !hd.m.has(x, y, z + 1)) hd.m.set(x, y, z, res(blaze, x, y, z));
-  });
-  // gold nose ring through the septum
-  for (const [x, y, z] of [[-1, 50, 13], [0, 50, 13], [-2, 49, 13], [1, 49, 13], [-2, 48, 14], [1, 48, 14], [-1, 47, 14], [0, 47, 14]] as G[]) hd.m.set(x, y, z, METAL.gold[0], VF.METAL);
-  // lyre horns cradling the sun disc, ears below them
-  for (const s of [1, -1]) {
-    hornG(hd, [s * 5.6, 59.4, -1.6], [s * 1, 0.25, 0.1], 10, 1.8, (x, y) => (y > 64 ? 0xe8dcc0 : 0xb8a888), [-s * 0.6, 1.6, 0.4], 0x8a7a62);
-    ell(hd, [s * 7.0, 56.0, -2.6], [2.6, 0.9, 1.3], black);
-    hd.m.set(XI(s, 7), 56, -1, 0x6a4a4a);
-  }
-  const disc = 0xffc040;
-  for (let x = -4; x <= 3; x++) for (let y = 62; y <= 69; y++) {
-    const d = Math.hypot(x + 0.5, y - 65.5);
-    if (d > 4) continue;
-    hd.m.set(x, y, -3, d > 3.1 ? METAL.gold[1] : disc, d > 3.1 ? VF.METAL : VF.EMISSIVE);
-    hd.m.set(x, y, -4, METAL.gold[1], VF.METAL);
-  }
-  for (const [y, c] of [[61, METAL.gold[0]], [62, NILE.turq], [63, METAL.gold[0]]] as [number, number][]) hd.m.set(-1, y, -2, c).set(0, y, -2, c);
-  // the heavy jaw
-  for (let z = -2; z <= 11; z++) {
-    const hw = 4.2 - (z / 11) * 0.8;
-    for (let x = -5; x < 5; x++) for (let y = 46; y <= 48; y++) {
-      if (Math.abs(x + 0.5) > hw || (y === 46 && z > 9)) continue;
-      jw.m.set(x, y, z, y === 48 && Math.abs(x + 0.5) < hw - 1 && z > 2 ? 0x5a2a2e : res(black, x, y, z));
-    }
-  }
-  eyes(F, { x0: 3, y0: 55, z: 2, w: 3, h: 2, iris: 0x4a2010, lid: 0x0a0606 });
-  brows(F, 2, 5, 57, 3, 0x0a0808);
-  // the admiral's kit: gold breastplate, broad usekh, long lapis-banded robe, armlets
-  corselet(F, { y0: 31, y1: 42, metal: METAL.gold, seed });
-  usekhG(F.s('torso'), [METAL.gold[0], NILE.lapis, METAL.gold[0], NILE.carnelian, METAL.gold[2], NILE.lapis], { rMax: 11, y0: 40 });
-  kilt(F, { seed, bulk: 1.3, long: true, belt: (x) => ((x & 3) === 1 ? NILE.lapis : METAL.gold[0]), panel: (x, y) => ((y >> 1) & 1 ? NILE.lapis : 0xf0e6cc), hem: METAL.gold[0] });
-  for (const n of ['arm_l', 'arm_r']) bandG(F.s(n), 37, 38, METAL.gold[0]);
-  for (const n of ['fore_l', 'fore_r']) bandG(F.s(n), 25, 28, (x, y) => (y === 26 ? NILE.lapis : METAL.gold[0]));
-  // the gilded flail (nekhakha) in the right fist
-  const wp = F.part('weapon', 'fore_r', body.handR);
-  const hx = Math.floor(body.handR[0]);
-  for (let y = 18; y <= 30; y++) wp.m.set(hx, y, 1, (y % 3 === 0) ? NILE.lapis : METAL.gold[0], (y % 3 === 0) ? VF.SOLID : VF.METAL);
-  for (let k = 0; k < 3; k++) for (let i = 0; i < 9; i++) {
-    const y = 31 - i, z = 2 + Math.round(i * 0.45), x = hx - 1 + k;
-    wp.m.set(x, y, z, i % 2 ? METAL.gold[2] : NILE.carnelian, i % 2 ? VF.METAL : VF.SOLID);
-  }
-  // a bronze war horn on a cord at the left hip
-  const pv = F.s('pelvis');
-  tube(pv, [[9.5, 24, 2], [10.6, 20, 3.4], [10.2, 16.5, 6.2]], (t) => 0.8 + t * 1.3, (t: number) => (t > 0.8 ? NILE.bronze[2] : NILE.bronze[0]), VF.METAL);
-  wrapShell(pv, 24, 24, NILE.rawhide, (x, y, z) => z > 0);
-  F.sock('horn', 'pelvis', [10.2, 16, 7]);
-  finish(F);
-  const top = headTop(F, 70);
-  const spec = F.build('nile_admiral', figMeta(F, 'nile_admiral', { height: top * F.vs, radius: 0.5, expressions: defaultExpressions(['neutral', 'angry', 'enraged', 'hurt', 'laugh', 'smug', 'stunned', 'defeated']) }));
-  return rescaleRig(spec, 1 / 28);
-}
-
-void tube;
-void mix;
-void (null as unknown as CSpec);
+export { admiralApisRig } from './admiral';

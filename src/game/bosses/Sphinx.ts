@@ -143,7 +143,7 @@ export class Sphinx extends Boss {
   private j: Record<string, any> = {};
   // ------------------------------------------------------------ pose targets / current values
   private P = { rear: 0, front: 0, roll: 0, lean: 0, twist: 0, foreZ: 0, hindZ: 0, foreX: 0, hindX: 0, rate: 2.2 };
-  private N = { rear: -5, front: -4.6, roll: 0, lean: 0, twist: 0, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 };
+  private N = { rear: -4.7, front: -4.0, roll: 0, lean: 0, twist: 0, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 };
   private air = 0;
   private airPitch = 0;
   private look: THREE.Vector3 | null = null;
@@ -260,6 +260,7 @@ export class Sphinx extends Boss {
     this.eyes = new RigEyes(this.rig, 'glow', 0xffb43a);
     const meta = g.sphinx.spec.meta ?? {};
     this.j = meta.j as Record<string, any>;
+    if (typeof meta.height === 'number') this.height = meta.height;
     // rest pivots (rig-local metres)
     for (const p of g.sphinx.parts) {
       const v = p.offset.clone();
@@ -320,28 +321,31 @@ export class Sphinx extends Boss {
     };
     const mid = (a: V3, b: V3) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2] as V3;
     this.eyeSphere = [
-      { node: 'eye_l', r: 0.62, part: 'eye', weak: 2.6 },
-      { node: 'eye_r', r: 0.62, part: 'eye', weak: 2.6 },
+      { node: 'eye_l', r: 0.8, part: 'eye', weak: 2.6 },
+      { node: 'eye_r', r: 0.8, part: 'eye', weak: 2.6 },
     ];
     this.pawSpheres = [];
     const hs: HitSphere[] = [...this.eyeSphere, this.gemSphere];
     for (const s of this.sites) hs.push(s.sphere);
     const hc = this.j.hc as V3, hsc = this.j.hs as number;
     hs.push({ node: 'head', r: 3.1 * hsc * 0.85, part: 'head', weak: 1.05, offset: off('head', [hc[0], hc[1] + 0.4, hc[2] + 0.4]) });
-    hs.push({ node: 'jaw', r: 1.5, part: 'jaw', weak: 0.9, offset: off('jaw', [hc[0], hc[1] - 2.3, hc[2] + 1.9]) });
-    hs.push({ node: 'neck', r: 2.6, part: 'neck', weak: 0.65, offset: off('neck', [0, 12.0, 7.0]) });
-    hs.push({ node: 'chest', r: 4.3, part: 'chest', weak: 0.55, offset: off('chest', [0, 9.6, 3.6]) });
-    hs.push({ node: 'belly', r: 3.8, part: 'belly', weak: 0.5, offset: off('belly', [0, 9.6, -2.6]) });
-    hs.push({ node: 'hips', r: 4.0, part: 'hips', weak: 0.5, offset: off('hips', [0, 9.6, -10.0]) });
+    // the jaw and torso masses scale with the sculpt (meta.j carries the centres)
+    const hk = hsc / 1.25;
+    const jc = (k: string, d: V3) => (this.j[k] as V3 | undefined) ?? d;
+    hs.push({ node: 'jaw', r: 1.5 * hk, part: 'jaw', weak: 0.9, offset: off('jaw', [hc[0], hc[1] - 2.3 * hk, hc[2] + 1.9 * hk]) });
+    hs.push({ node: 'neck', r: 2.8, part: 'neck', weak: 0.65, offset: off('neck', jc('neckC', [0, 12.0, 7.0])) });
+    hs.push({ node: 'chest', r: 4.6, part: 'chest', weak: 0.55, offset: off('chest', jc('chestC', [0, 9.6, 3.6])) });
+    hs.push({ node: 'belly', r: 3.9, part: 'belly', weak: 0.5, offset: off('belly', jc('bellyC', [0, 9.6, -2.6])) });
+    hs.push({ node: 'hips', r: 4.0, part: 'hips', weak: 0.5, offset: off('hips', jc('hipsC', [0, 9.6, -10.0])) });
     for (const side of [0, 1]) {
       const sd = side === 0 ? 'l' : 'r';
       const g2 = (k: string) => this.j[k][side] as V3;
-      hs.push({ node: 'arm_' + sd, r: 2.0, part: 'leg', weak: 0.55, offset: off('arm_' + sd, mid(g2('sh'), g2('el'))) });
+      hs.push({ node: 'arm_' + sd, r: 2.2, part: 'leg', weak: 0.55, offset: off('arm_' + sd, mid(g2('sh'), g2('el'))) });
       hs.push({ node: 'fore_' + sd, r: 1.6, part: 'leg', weak: 0.55, offset: off('fore_' + sd, mid(g2('el'), g2('wr'))) });
-      const paw: HitSphere = { node: 'paw_' + sd, r: 2.1, part: 'paw', weak: 0.7, offset: off('paw_' + sd, [g2('paw')[0], 0.9, g2('paw')[2]]) };
+      const paw: HitSphere = { node: 'paw_' + sd, r: 2.4, part: 'paw', weak: 0.7, offset: off('paw_' + sd, [g2('paw')[0], 1.1, g2('paw')[2] + 0.3]) };
       this.pawSpheres.push(paw);
       hs.push(paw);
-      hs.push({ node: 'thigh_' + sd, r: 2.5, part: 'leg', weak: 0.55, offset: off('thigh_' + sd, mid(g2('hp'), g2('kn'))) });
+      hs.push({ node: 'thigh_' + sd, r: 2.8, part: 'leg', weak: 0.55, offset: off('thigh_' + sd, mid(g2('hp'), g2('kn'))) });
       hs.push({ node: 'shin_' + sd, r: 1.4, part: 'leg', weak: 0.55, offset: off('shin_' + sd, mid(g2('kn'), g2('hk'))) });
       hs.push({ node: 'foot_' + sd, r: 1.6, part: 'leg', weak: 0.55, offset: off('foot_' + sd, [g2('hpaw')[0], 0.8, g2('hpaw')[2]]) });
     }
@@ -1021,7 +1025,8 @@ export class Sphinx extends Boss {
     // the paw rises in front of the face, palm up, toes curled round the hunter
     const showPaw = (rate: number, lift = 0) => {
       const hc = this.j.hc as V3;
-      this.aimLocal(leg, sgn * 2.2, hc[1] - 3.8 + lift, hc[2] + 4.6, rate, { pitch: -1.15, roll: sgn * 0.3, yaw: -sgn * 0.4 }, 0.85);
+      const hsc = this.j.hs as number;
+      this.aimLocal(leg, sgn * 2.2, hc[1] - 3.0 * hsc + lift, hc[2] + 3.7 * hsc, rate, { pitch: -1.15, roll: sgn * 0.3, yaw: -sgn * 0.4 }, 0.85);
       this.look = this.lookV.copy(cup());
     };
     for (let t = 0, t0 = this.t; t < 1.2; t = this.t - t0) {
@@ -1879,8 +1884,8 @@ export class Sphinx extends Boss {
   private snapPose() {
     if (!this.ready) return;
     Object.assign(this.N, { rear: this.P.rear, front: this.P.front, roll: this.P.roll, lean: 0, twist: 0, foreZ: this.P.foreZ, hindZ: this.P.hindZ, foreX: this.P.foreX, hindX: this.P.hindX });
-    if (this.dormant) Object.assign(this.N, { rear: -5, front: -4.6, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 });
-    if (this.dormant) Object.assign(this.P, { rear: -5, front: -4.6, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 });
+    if (this.dormant) Object.assign(this.N, { rear: -4.7, front: -4.0, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 });
+    if (this.dormant) Object.assign(this.P, { rear: -4.7, front: -4.0, foreZ: 4.5, hindZ: 3.4, foreX: 0.4, hindX: 1.2 });
     this.root.position.copy(this.pos);
     this.root.quaternion.setFromAxisAngle(UP, this.yaw);
     for (const l of this.legs) {
@@ -2158,7 +2163,7 @@ export class Sphinx extends Boss {
     const lookP = this.pos.clone().add(new THREE.Vector3(0, 9, 0));
     cam.setCine({ pos: camP, look: lookP, fov: 50 });
     for (const l of this.legs) this.toPlant(l);
-    this.pose({ rear: -5, front: -4.4, foreZ: 3, hindZ: 3, foreX: 0.6, hindX: 1.2 }, 1.2);
+    this.pose({ rear: -4.7, front: -3.9, foreZ: 3, hindZ: 3, foreX: 0.6, hindX: 1.2 }, 1.2);
     this.headDownT = 0.6;
     this.jawT = 0.5;
     for (let t = 0; t < 2.6; t += 1 / 30) {

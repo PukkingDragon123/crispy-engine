@@ -1,189 +1,177 @@
-// THE SPHINX — the living colossus that guards the river gate of the Nile
-// (wave-50 gate boss). A lion body of weathered limestone ~32 m from the tip of
-// the forepaws to the rump (plus a 9 m tail) and ~21 m to the uraeus, with the
-// sly human face of a pharaoh under a striped nemes. Sculpted at 1/8 m voxels.
+// THE SPHINX — the living colossus that guards the river gate of the Nile (wave-50 gate boss),
+// sculpted to the art rules in models/CONTRACT.md ("Character and boss art rules") with the
+// plane-grouped tones of enemies/sdf.ts. About 20.4 m to the uraeus and 35 m nose to tail tip.
 //
-// The stone: sediment strata with hard lips over soft recessed layers, vertical
-// joints breaking it into blocks, wind-worn lumps, chipped edges and old breaks
-// in fresher pale stone, flood stains and an algae waterline on the paws, sand
-// settled on every shelf, grey-green and orange lichen on the back and head.
-// A network of dormant hairline cracks runs everywhere (flagged emissive: the
-// boss shader keeps them dark until the statue breaks); five CRACK SITES are
-// their own parts whose seams open into glowing sunlight as it takes damage.
-// The face: almond eyes lined in kohl and gold inlay with modelled glowing eyes
-// (cat-slit pupils, swapped in at higher resolution at runtime), a cocked brow,
-// a lopsided smirk, the tip of the nose broken off, a plaited beard snapped
-// short, painted ochre skin flaking off; inside the mouth, stone teeth with
-// long canines and a throat that glows like a furnace. The nemes keeps faint
-// lapis and gold stripes, a gold headband and a rearing gold uraeus. A broad
-// collar of gold, lapis, carnelian and turquoise beads holds the chest gem, a
-// big glowing carnelian sun in a gold bezel. Paws with gold-capped claws.
+// Three big shapes:
+//  - the lion: a massive colossus in a stalking crouch. A deep barrel chest and a heavy shoulder
+//    hump, short thick forelegs on big paws, the back sloping down to low, bunched haunches, the
+//    hind legs folded under it, the tail curling on the ground. A carved mane of flame locks
+//    ruffs the neck and shoulders behind the nemes; a broad usekh of gold, lapis and carnelian
+//    holds the carnelian sun on the chest.
+//  - the pharaoh's head, scaled up so the face reads: a strong square jaw, a calm stern mouth,
+//    a straight nose, heavy lids over big glowing amber eyes (modelled, slit pupils; the boss
+//    swaps in high-resolution eyeballs at runtime), kohl and gold liner, a plaited false beard.
+//  - the nemes: wide gold and lapis bands, each engraved along its edge and its centre, a gold
+//    headband with lapis inlay and a rearing gold uraeus; the striped lappets fall onto the chest.
+// The stone: weathered limestone in large ashlar blocks (one voxel joints), a bedding line along
+// every course and chisel strokes dressing alternate blocks; carved faces keep the horizontal
+// bedding of the rock. A few long designed cracks (flagged emissive: the boss shader keeps them
+// dark until the statue breaks) and five CRACK SITES, their own parts, whose seams open into
+// glowing sunlight as it takes damage. No per-voxel noise anywhere.
 //
 // Rig (all parts authored in place: rest frames are rig axes; faces +Z, left = +X):
 //   hips (root) → belly → chest → neck → head → jaw, brow_l/_r, eye_l/_r, lappet_l/_r
 //   chest → gem, arm_l → fore_l → paw_l → toe1_l..toe4_l   (same _r)
 //   hips → thigh_l → shin_l → foot_l (same _r), hips → tail1 → … → tail8
-//   crack sites: crack_flank (belly), crack_back (belly), crack_shoulder (chest),
-//   crack_haunch (hips), crack_brow (head)
+//   crack sites: crack_flank (belly), crack_back (belly), crack_shoulder (arm_r),
+//   crack_haunch (thigh_r), crack_brow (head)
 // meta.j holds rest joints in rig-local metres for the boss's IK and FX.
 import {
   SRig, Grid, VoxelModel, VF, type V3, type RigSpec, type Field, type Paint,
-  clamp01, sstep, h3, vn, cellEdge, mix, pk, norm, add, sub, mirX, ell, ellV, cone, coneV, rbox, tube, smin, smax, bounds, castOnto,
+  clamp01, sstep, h3, vn, cellEdge, pk, norm, add, sub, mirX, ell, ellV, cone, coneV, rbox, tube, smin, smax, bounds, castOnto,
 } from './kit';
+import { tone, type Ramp } from '../enemies/sdf';
+import { mix } from '../../../engine/voxel/VoxelModel';
 
-/** body voxels per metre; the head family, paws and gem are rebuilt at SPHINX_HI_S, the eyes at 48 */
+/** body voxels per metre; the head family, paws and gem are rebuilt at SPHINX_HI_S, the eyes at 20 */
 export const SPHINX_S = 5.5;
-export const SPHINX_HI_S = 9;
+export const SPHINX_HI_S = 7.5;
 /** the parts built at the high resolution */
 export const SPHINX_HI = ['head', 'jaw', 'brow_l', 'brow_r', 'lappet_l', 'lappet_r', 'crack_brow', 'gem', 'paw_l', 'paw_r', 'toe1_l', 'toe2_l', 'toe3_l', 'toe4_l', 'toe1_r', 'toe2_r', 'toe3_r', 'toe4_r'];
 let S = SPHINX_S;
-/** the head is sculpted in its own units and scaled up by this */
-const HS = 1.25;
+/** the head is sculpted in its own units and scaled up by this (1.3x the old head, so the face reads) */
+const HS = 1.62;
 
-// ----------------------------------------------------------------------------- palette
-const LIME = { hi: 0xf0e2c0, base: 0xd8c197, shade: 0xb4966c, deep: 0x8a6e4e, recess: 0x5f4a36, fresh: 0xe9dcbc };
-const STRATA = [0xdac398, 0xcfb488, 0xe3d0a6, 0xc7aa7e, 0xd5bd91, 0xc0a277, 0xe7d6b1, 0xcdb286, 0xd2b98d, 0xbc9d72];
-const SAND = 0xe9cd96;
-const LICHEN = [0xa7a67c, 0x939a6c, 0xb8b488, 0x84906a];
-const LICHEN_O = [0xc99a52, 0xd4ad66, 0xb98a4a];
-const ALGAE = [0x6f6c48, 0x585a3b, 0x7c7a52];
-const CRUST = 0xd8d0b2;
-const OCHRE = 0xb2603e, OCHRE_F = 0xc4906c;
-const LAPIS = 0x36599c, LAPIS_F = 0x6f83aa, TURQ = 0x3ea493, CARN = 0xb4432e;
-const GOLD = { hi: 0xffe690, base: 0xe2b046, shade: 0xb27f2b, dark: 0x74521b };
+// ----------------------------------------------------------------------------- palette (plane-grouped ramps)
+const LIME_A: Ramp = { hi: 0xf3e5c4, lt: 0xe5d1a8, base: 0xd3bb8f, sh: 0xb0936a, dk: 0x7c6145 };
+const LIME_B: Ramp = { hi: 0xeedab4, lt: 0xdcc398, base: 0xc8ad82, sh: 0xa58760, dk: 0x71573c };
+const GOLD: Ramp = { hi: 0xffe8a4, lt: 0xf3c862, base: 0xdaa33c, sh: 0xa87322, dk: 0x6b4614 };
+const LAPIS: Ramp = { hi: 0x7398dc, lt: 0x416bbc, base: 0x2d509c, sh: 0x1f3b78, dk: 0x14244c };
+const CARN: Ramp = { hi: 0xf2906a, lt: 0xd65a3c, base: 0xb23c28, sh: 0x86281a, dk: 0x50160c };
+const OCHRE: Ramp = { hi: 0xe6b494, lt: 0xd49c7c, base: 0xbd8264, sh: 0x9a644a, dk: 0x6a4030 };
 const KOHL = 0x1d1a22;
 const MOUTH = { gum: 0x5e2c24, deep: 0x2c120e, teeth: 0xece0c2, teethD: 0xc9b894 };
 /** seam voxels carry their open colour; the boss shader keeps them dark until they open */
 const SEAM = { core: 0xffd98a, hot: 0xffad42, edge: 0xf07a2c };
 const GEM = { white: 0xfff0d8, hi: 0xff9a66, base: 0xe0442c, deep: 0x8e1a12, dark: 0x4a0a08 };
-const EYE = { sclera: 0xefe6d4, scleraD: 0xd4c6aa, lid: 0xbfa27a, iris0: 0xfff0a8, iris1: 0xffc23e, iris2: 0xf08a1e, ring: 0x8a3008, pupil: 0x120806, glint: 0xffffff };
+const EYE = { sclera: 0xeadcc0, scleraD: 0xc8b08a, iris0: 0xffc850, iris1: 0xf8a028, iris2: 0xd8721a, ring: 0x6e2a06, pupil: 0x140804, glint: 0xfff8e8 };
+
+const frac = (v: number) => v - Math.floor(v);
+const T = (r: Ramp, nx: number, ny: number, nz: number, b = 0) => tone(r, [nx, ny, nz], b);
+/** one tone darker on the same ramp (engraved lines, bedding, chisel strokes) */
+const dn = (r: Ramp, c: number) => (c === r.hi ? r.lt : c === r.lt ? r.base : c === r.base ? r.sh : r.dk);
+const goldPk = (c: number) => pk(c, VF.METAL);
 
 // ----------------------------------------------------------------------------- landmarks (rest pose, metres)
 export const SJ = {
-  hips: [0, 9.2, -9.4] as V3,
-  belly: [0, 9.4, -3.4] as V3,
-  chest: [0, 9.8, 2.4] as V3,
-  neck: [0, 11.2, 6.0] as V3,
-  head: [0, 14.6, 9.0] as V3,
-  sh: [3.5, 8.6, 5.9] as V3,
-  el: [3.85, 4.6, 4.3] as V3,
-  wr: [3.95, 1.6, 5.6] as V3,
-  paw: [4.0, 0, 7.3] as V3,
-  hp: [3.1, 9.0, -9.6] as V3,
-  kn: [3.7, 5.9, -6.9] as V3,
-  hk: [3.55, 3.1, -11.6] as V3,
-  ank: [3.55, 1.0, -10.3] as V3,
-  hpaw: [3.55, 0, -9.7] as V3,
+  hips: [0, 8.2, -9.6] as V3,
+  belly: [0, 8.8, -3.4] as V3,
+  chest: [0, 9.3, 2.2] as V3,
+  neck: [0, 12.0, 6.4] as V3,
+  head: [0, 13.1, 9.1] as V3,
+  sh: [4.0, 8.9, 5.4] as V3,
+  el: [4.6, 4.8, 3.2] as V3,
+  wr: [4.4, 1.7, 6.3] as V3,
+  paw: [4.4, 0, 8.3] as V3,
+  hp: [3.6, 8.0, -10.0] as V3,
+  kn: [4.3, 4.6, -6.2] as V3,
+  hk: [4.0, 1.9, -12.6] as V3,
+  ank: [4.0, 0.9, -11.2] as V3,
+  hpaw: [4.0, 0, -10.0] as V3,
 };
 /** head centre: the origin of head-local (u, v, w) */
-export const HC: V3 = [0, 15.4, 9.9];
+export const HC: V3 = [0, 14.9, 10.6];
 const JAW_HINGE: V3 = [0, -0.95, 0.15];
-const EYE_C: V3 = [0.86, 0.22, 1.88];
-export const EYE_R = 0.36 * 1.25;
-const TAIL: V3[] = [[0, 11.2, -13.0], [0, 10.3, -14.6], [0, 8.9, -15.7], [0, 7.3, -16.4], [0, 5.6, -16.8], [0.25, 3.9, -17.0], [0.6, 2.4, -17.4], [1.0, 1.35, -18.4], [1.45, 1.05, -19.8]];
-const TAIL_R = [0.92, 0.84, 0.76, 0.68, 0.6, 0.54, 0.5, 0.46, 0.44];
-const TOE_X = [-1.15, -0.4, 0.4, 1.15];
-const TOE_L = [1.0, 1.25, 1.25, 1.05];
+const EYE_C: V3 = [0.86, 0.22, 1.74];
+export const EYE_R = 0.37 * HS;
+const TAIL: V3[] = [[0, 9.6, -13.4], [0, 8.8, -15.0], [0, 7.5, -16.2], [0, 6.0, -16.9], [0, 4.5, -17.3], [0.3, 3.1, -17.5], [0.7, 1.9, -17.9], [1.1, 1.15, -18.9], [1.6, 0.95, -20.3]];
+const TAIL_R = [0.95, 0.86, 0.78, 0.7, 0.62, 0.56, 0.52, 0.48, 0.46];
+const TOE_X = [-1.3, -0.44, 0.44, 1.3];
+const TOE_L = [1.1, 1.38, 1.38, 1.15];
 const fromH = (p: V3): V3 => [p[0] * HS + HC[0], p[1] * HS + HC[1], p[2] * HS + HC[2]];
 
-// ----------------------------------------------------------------------------- stone
-function strataY(x: number, y: number, z: number) {
-  return y + 0.35 * Math.sin(x * 0.13 + z * 0.17) + (vn(x * 0.06, y * 0.05, z * 0.06, 3) - 0.5) * 0.8;
-}
-/** 1 inside a vertical joint (2D cellular borders, ~2.6 m blocks), 0 elsewhere */
-function jointAt(x: number, y: number, z: number) {
-  const u = x * 0.38 + y * 0.03, v = z * 0.38 - y * 0.02;
-  const iu = Math.floor(u), iv = Math.floor(v);
-  let f1 = 9, f2 = 9;
-  for (let a = -1; a <= 1; a++)
-    for (let b = -1; b <= 1; b++) {
-      const cu = iu + a, cv = iv + b;
-      const dd = (u - cu - h3(cu, cv, 1, 91)) ** 2 + (v - cv - h3(cu, cv, 2, 91)) ** 2;
-      if (dd < f1) {
-        f2 = f1;
-        f1 = dd;
-      } else if (dd < f2) f2 = dd;
-    }
-  return 1 - sstep(0.025, 0.06, Math.sqrt(f2) - Math.sqrt(f1));
-}
-/** weathering: lumps, soft strata recessed under hard lips, block joints, crumbs */
-function erode(x: number, y: number, z: number, a: number) {
-  let d = (vn(x * 0.3, y * 0.3, z * 0.3, 5) - 0.5) * 0.42 * a;
-  const sy = strataY(x, y, z), f = sy / 0.85 - Math.floor(sy / 0.85);
-  d += a * 0.14 * sstep(0.0, 0.1, f) * (1 - sstep(0.62, 0.8, f));
-  d += a * 0.16 * jointAt(x, y, z);
-  d += (vn(x * 1.4, y * 1.4, z * 1.4, 7) - 0.5) * 0.1 * a;
-  return d;
-}
-/** dormant hairline cracks (patchy) */
-function hairline(x: number, y: number, z: number) {
-  if (vn(x * 0.16, y * 0.16, z * 0.16, 61) < 0.6) return false;
-  return cellEdge(x * 0.5, y * 0.5, z * 0.5, 63) < 0.03;
-}
-
-// chipped-off chunks: random pockets on the surface, broken into fresher stone
-interface Chip {
-  c: V3;
-  r: V3;
-}
-let CHIPS: Chip[] = [];
-const chipField = (x: number, y: number, z: number) => {
-  let d = 9;
-  for (const c of CHIPS) {
-    const dx = x - c.c[0], dy = y - c.c[1], dz = z - c.c[2];
-    if (dx * dx + dy * dy + dz * dz > 1.6) continue;
-    d = Math.min(d, ell(x, y, z, c.c[0], c.c[1], c.c[2], c.r[0], c.r[1], c.r[2]) + (vn(x * 4, y * 4, z * 4, 17) - 0.5) * 0.12);
-  }
-  return d;
-};
-
+// ----------------------------------------------------------------------------- the stone: ashlar blocks
 interface StoneK {
-  lichen?: number;
-  /** a carved, smoother finish (the face) */
-  clean?: boolean;
-  /** strength of the paint traces (face, beard) */
-  ochre?: number;
-  /** masonry block pattern (paws, lower legs) */
-  blocks?: boolean;
+  /** course height and block length (metres) */
+  course?: number;
+  len?: number;
 }
-function stone(x: number, y: number, z: number, nx: number, ny: number, nz: number, k: StoneK = {}): number {
-  void nx;
-  void nz;
-  if (chipField(x, y, z) < 0.09) return pk(ny > 0.5 ? mix(LIME.fresh, SAND, 0.25) : LIME.fresh);
-  if (!k.clean && hairline(x, y, z)) return pk(SEAM.edge, VF.EMISSIVE);
-  const sy = strataY(x, y, z), b = sy / 0.85, bi = Math.floor(b), f = b - bi;
-  let c = STRATA[Math.floor(h3(bi, 7, 3, 1) * STRATA.length)];
-  if (f > 0.8 && ny > -0.3) c = mix(c, LIME.hi, 0.42);
-  else if (f < 0.1) c = mix(c, LIME.shade, 0.38);
-  if (k.clean) {
-    // carved faces keep a smooth finish: no joints, stains or patchy wear
-  } else if (k.blocks) {
-    // ashlar repairs: courses of dressed blocks with dark mortar joints
-    const cy = y / 0.72, row = Math.floor(cy);
-    const fx = (x + z) / 1.35 + h3(row, 3, 9, 4) * 3.0;
-    if (cy - row < 0.09 || fx - Math.floor(fx) < 0.06) c = mix(c, LIME.recess, 0.6);
-    else c = mix(c, STRATA[Math.floor(h3(row, Math.floor(fx), 5, 2) * STRATA.length)], 0.5);
-  } else if (jointAt(x, y, z) > 0.5) c = mix(c, LIME.recess, 0.4);
-  // flood and rain stains running down
-  const st = vn(x * 0.45, y * 0.06, z * 0.45, 41);
-  if (!k.clean && st > 0.66) c = mix(c, LIME.shade, (st - 0.66) * 1.2);
-  // faded ochre paint: a broad wash that wears thin
-  if (k.ochre) c = mix(c, OCHRE_F, clamp01((0.18 + 0.22 * vn(x * 0.35, y * 0.35, z * 0.35, 77)) * k.ochre));
-  // bleached tops with sand settled on them; dark undersides
-  if (ny > 0.62) c = vn(x * 0.7, y * 0.7, z * 0.7, 9) > 0.56 ? mix(SAND, LIME.hi, 0.25) : mix(c, LIME.hi, 0.32);
-  else if (ny < -0.5) c = mix(c, LIME.deep, 0.32);
-  // lichen
-  if (k.lichen && ny > -0.1 && y > 2.5) {
-    const l = vn(x * 0.5 + 3, y * 0.5, z * 0.5, 23) * 0.75 + vn(x * 1.6, y * 1.6, z * 1.6, 24) * 0.25;
-    if (l > 0.74 - 0.03 * k.lichen) {
-      const o = vn(x * 2.2, y * 2.2, z * 2.2, 29);
-      c = mix(c, o > 0.74 ? LICHEN_O[Math.floor(o * 7) % 3] : LICHEN[Math.floor(clamp01((l - 0.7) * 5) * 3.99)], 0.7);
-    }
+/** designed cracks: polylines in a side view ((z, y) on the flanks, side +1 left / -1 right) or the top ((x, z)) */
+const CRACKS: { side: number; top?: boolean; pts: [number, number][] }[] = [
+  { side: 1, pts: [[6.4, 13.4], [5.9, 12.2], [6.3, 11.2], [5.6, 10.0], [5.8, 8.8], [5.3, 7.9]] },
+  { side: 1, pts: [[5.9, 12.2], [6.8, 11.6], [7.1, 10.6]] },
+  { side: 1, pts: [[-9.3, 11.3], [-9.9, 10.1], [-9.5, 9.1], [-10.4, 7.9], [-10.1, 6.8]] },
+  { side: -1, pts: [[-0.9, 12.2], [-1.5, 11.0], [-1.1, 10.0], [-2.1, 8.9], [-1.9, 7.8], [-2.7, 6.7]] },
+  { side: -1, pts: [[-1.5, 11.0], [-0.4, 10.3]] },
+  { side: 0, top: true, pts: [[0.9, -7.0], [0.4, -5.7], [1.1, -4.4], [0.7, -3.0], [1.3, -1.9]] },
+];
+const crackBox = CRACKS.map((c) => {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [a, q] of c.pts) {
+    b[0] = Math.min(b[0], a - 0.4);
+    b[1] = Math.min(b[1], q - 0.4);
+    b[2] = Math.max(b[2], a + 0.4);
+    b[3] = Math.max(b[3], q + 0.4);
   }
-  // the waterline: algae below, a pale crust line above
-  const wl = 1.35 + (vn(x * 0.4, 0, z * 0.4, 31) - 0.5) * 0.5;
-  if (y < wl) c = mix(c, ALGAE[Math.floor(vn(x * 1.3, y * 1.3, z * 1.3, 33) * 2.99)], 0.55 + 0.35 * sstep(wl, wl - 0.8, y));
-  else if (y < wl + 0.16) c = mix(c, CRUST, 0.6);
+  return b;
+});
+function segDist(a: number, b: number, p: [number, number], q: [number, number]) {
+  const dx = q[0] - p[0], dy = q[1] - p[1];
+  const t = clamp01(((a - p[0]) * dx + (b - p[1]) * dy) / (dx * dx + dy * dy || 1));
+  return Math.hypot(a - p[0] - dx * t, b - p[1] - dy * t);
+}
+function onCrack(x: number, y: number, z: number, nx: number, ny: number) {
+  for (let i = 0; i < CRACKS.length; i++) {
+    const c = CRACKS[i];
+    let a: number, b: number;
+    if (c.top) {
+      if (ny < 0.45) continue;
+      a = x;
+      b = z;
+    } else {
+      if (nx * c.side < 0.3) continue;
+      a = z;
+      b = y;
+    }
+    const bx = crackBox[i];
+    if (a < bx[0] || a > bx[2] || b < bx[1] || b > bx[3]) continue;
+    for (let k = 0; k < c.pts.length - 1; k++) if (segDist(a, b, c.pts[k], c.pts[k + 1]) < 0.62 / S) return true;
+  }
+  return false;
+}
+/** limestone ashlar: one-voxel joints, a bedding line along each course, chisel strokes on dressed blocks */
+function stone(x: number, y: number, z: number, nx: number, ny: number, nz: number, k: StoneK = {}): number {
+  if (onCrack(x, y, z, nx, ny)) return pk(SEAM.edge, VF.EMISSIVE);
+  const C = k.course ?? 1.45, L = k.len ?? 2.9, px = 1 / S;
+  const row = Math.floor(y / C), fy = y - row * C;
+  const flank = Math.abs(nx) >= Math.abs(nz);
+  const along = (flank ? z : x + 0.37) + (row & 1) * L * 0.5;
+  const col = Math.floor(along / L), fa = along - col * L;
+  const hb = h3(row, col, flank ? 3 : 5, 11);
+  const R = hb < 0.5 ? LIME_A : LIME_B;
+  const c = T(R, nx, ny, nz, 0.02);
+  if (fy < px * 1.02 && Math.abs(ny) < 0.86) return pk(R.dk);
+  if (fa < px * 1.02 && Math.abs(ny) < 0.86) return pk(R.dk);
+  if (Math.abs(fy - C * 0.5) < px * 0.51) return pk(dn(R, c));
+  // the finish, a half step darker so it reads as tooling and bedding, not speckle
+  const soft = mix(c, dn(R, c), 0.5);
+  if ((hb * 7) % 1 < 0.55) {
+    // a dressed block: long diagonal chisel strokes, alternating direction block to block
+    const dir = (row + col) & 1 ? 1 : -1;
+    if (frac((fa + dir * fy * 0.9) / 1.0) * 1.0 < px * 0.8) return pk(soft);
+  } else if (Math.abs(fy - C * 0.25) < px * 0.51 || Math.abs(fy - C * 0.75) < px * 0.51) {
+    // a bedded block: two more fine bedding lines
+    return pk(soft);
+  }
+  return pk(c);
+}
+/** carved faces (the face, the ears, the beard): the horizontal bedding of the rock, finer */
+function faceStone(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
+  const c = T(LIME_A, nx, ny, nz, 0.06);
+  void x;
+  void z;
+  // soft bedding lines a half step darker, so the face stays clean
+  if (Math.abs(ny) < 0.8 && frac(y / 0.9) * 0.9 < 0.95 / S) return pk(mix(c, dn(LIME_A, c), 0.55));
   return pk(c);
 }
 
@@ -203,16 +191,14 @@ function seamAt(s: CrackSite, x: number, y: number, z: number, nx: number, ny: n
   const r = Math.hypot(qx, qy, qz);
   if (r > s.r) return 0;
   const k = 1 - r / s.r;
-  // main fracture
   const t = qx * s.dir[0] + qy * s.dir[1] + qz * s.dir[2];
   const px = ny * s.dir[2] - nz * s.dir[1], py = nz * s.dir[0] - nx * s.dir[2], pz = nx * s.dir[1] - ny * s.dir[0];
   const j = (vn(t * 1.6 + s.seed, 0, 0, 51) - 0.5) * 0.9 + (vn(t * 4.2 + s.seed, 1, 0, 52) - 0.5) * 0.25;
   const lx = qx - s.dir[0] * t - px * j, ly = qy - s.dir[1] * t - py * j, lz = qz - s.dir[2] * t - pz * j;
   const lat = Math.hypot(lx, ly, lz);
   if (lat < 0.09 + 0.1 * k) return lat < 0.06 ? 2 : 1;
-  // web
-  const e = cellEdge(x * 1.25 + s.seed, y * 1.25, z * 1.25, 70 + s.seed);
-  return e < 0.085 * Math.sqrt(k) ? 1 : 0;
+  const e = cellEdge(x * 1.1 + s.seed, y * 1.1, z * 1.1, 70 + s.seed);
+  return e < 0.05 * Math.sqrt(k) ? 1 : 0;
 }
 function sitePaint(s: CrackSite, base: Paint): Paint {
   return (x, y, z, nx, ny, nz) => {
@@ -223,26 +209,68 @@ function sitePaint(s: CrackSite, base: Paint): Paint {
   };
 }
 
+// ----------------------------------------------------------------------------- the mane: flame locks round the neck
+const MA: V3 = [0, 11.0, 4.0];
+const MD = norm([0, 3.4, 5.6]);
+const MU = norm([0, 5.6, -3.4]);
+const ROW = 1.0, LOCK = 0.9;
+/** lock coordinates: s across the lock (-0.5..0.5), q along it (0 at the tip, 1 at the root), its half width */
+function lockAt(x: number, y: number, z: number): [number, number, number, number] {
+  const px = x - MA[0], py = y - MA[1], pz = z - MA[2];
+  const t = py * MD[1] + pz * MD[2];
+  const wy = py - MD[1] * t, wz = pz - MD[2] * t;
+  const th = Math.atan2(px, wy * MU[1] + wz * MU[2]);
+  const row = Math.floor(t / ROW), q = t / ROW - row;
+  const a = (th * 3.2) / LOCK + (row & 1) * 0.5;
+  const s = frac(a) - 0.5;
+  const hw = 0.5 * Math.sqrt(clamp01(q / 0.38));
+  return [s, q, hw, t];
+}
+/** where the mane covers the body (torso and neck), 0..1 */
+function maneMask(x: number, y: number, z: number) {
+  const r = collarR(x, y, z);
+  if (r > 6.3) return 0;
+  if (z > 5.0 && y < 12.7 && r > 2.0) return 0; // the collar's ground
+  const [, , , t] = lockAt(x, y, z);
+  return sstep(6.3, 5.6, r) * sstep(0.2, 0.9, t);
+}
+function maneBump(x: number, y: number, z: number) {
+  const m = maneMask(x, y, z);
+  if (m <= 0) return 0;
+  const [s, , hw] = lockAt(x, y, z);
+  if (hw < 0.02) return 0;
+  return 0.24 * m * Math.max(0, 1 - (s / hw) ** 2);
+}
+function manePaint(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
+  const [s, q, hw] = lockAt(x, y, z);
+  const c = T(LIME_A, nx, ny, nz, 0.04);
+  if (Math.abs(s) > hw - 0.1 || q < 0.07) return pk(LIME_A.dk);
+  if (Math.abs(s) < 0.07 && q > 0.3) return pk(dn(LIME_A, c));
+  if (q > 0.62 && Math.abs(Math.abs(s) - hw * 0.55) < 0.06) return pk(dn(LIME_A, c));
+  return pk(c);
+}
+
 // ----------------------------------------------------------------------------- torso
-const NB: V3 = [0, 11.7, 6.6]; // the collar wraps around this point (neck base)
-let GEM_C: V3 = [0, 9.0, 8.4];
+const NB: V3 = [0, 11.9, 6.8]; // the collar wraps around this point (neck base)
+let GEM_C: V3 = [0, 9.2, 8.4];
 function torsoBase(x: number, y: number, z: number) {
-  let d = ell(x, y, z, 0, 9.5, -10.0, 3.6, 3.5, 3.9);
-  d = smin(d, ell(x, y, z, 0, 9.9, -5.6, 3.15, 2.85, 4.2), 2.2);
-  d = smin(d, ell(x, y, z, 0, 9.5, -0.6, 3.35, 3.3, 4.0), 2.2);
-  d = smin(d, ell(x, y, z, 0, 9.4, 3.4, 3.85, 4.1, 4.4), 2.4);
-  d = smin(d, ell(x, y, z, 0, 11.6, 4.4, 2.9, 1.7, 3.2), 1.6);
-  d = smin(d, ell(x, y, z, 0, 7.6, 6.1, 2.5, 2.6, 2.3), 1.8);
-  d = smax(d, -ell(x, y, z, 0, 4.4, -4.0, 4.6, 2.3, 5.2), 1.4);
-  // the lion's flank hollow behind the ribs and the spine furrow
-  d = smax(d, -ell(Math.abs(x), y, z, 3.9, 8.2, -4.4, 0.9, 2.2, 2.0), 1.2);
-  d = smax(d, -ell(x, y, z, 0, 13.2, -3.6, 0.45, 0.5, 6.5), 0.6);
+  const ax = Math.abs(x);
+  let d = ell(x, y, z, 0, 9.1, 3.6, 4.6, 5.0, 4.6); // the barrel chest
+  d = smin(d, ell(ax, y, z, 2.8, 11.6, 4.4, 1.9, 2.6, 2.9), 1.4); // the shoulder blades: the hump
+  d = smin(d, ell(x, y, z, 0, 12.2, 3.0, 2.2, 1.7, 3.4), 1.2); // the withers
+  d = smin(d, ell(x, y, z, 0, 8.9, -2.0, 4.0, 3.9, 4.6), 2.2); // the ribs
+  d = smin(d, ell(x, y, z, 0, 8.9, -6.4, 3.3, 2.9, 3.0), 2.0); // the waist
+  d = smin(d, ell(x, y, z, 0, 8.2, -10.4, 3.8, 3.4, 3.8), 2.2); // the croup, low
+  d = smin(d, ell(x, y, z, 0, 6.4, 6.4, 2.8, 2.5, 2.2), 1.6); // the brisket under the neck
+  // the belly tucked up between the chest and the hind legs, the spine furrow
+  d = smax(d, -ell(x, y, z, 0, 2.9, -4.6, 4.8, 2.4, 5.0), 1.4);
+  d = smax(d, -ell(x, y, z, 0, 12.5, -2.5, 0.4, 0.45, 4.5), 0.5);
   return d;
 }
 const collarR = (x: number, y: number, z: number) => Math.hypot(x - NB[0], (y - NB[1]) * 1.05, (z - NB[2]) * 0.8);
 function collarMask(x: number, y: number, z: number) {
   const r = collarR(x, y, z);
-  return z > 4.6 && y < 12.4 ? sstep(1.9, 2.05, r) * (1 - sstep(4.15, 4.3, r)) : 0;
+  return z > 5.0 && y < 12.7 ? sstep(2.2, 2.35, r) * (1 - sstep(4.55, 4.7, r)) : 0;
 }
 /** the gem's gold bezel: a raised ring around the stone */
 const bezelF = (x: number, y: number, z: number) => {
@@ -252,57 +280,69 @@ const bezelF = (x: number, y: number, z: number) => {
 function torsoF(x: number, y: number, z: number) {
   let d = torsoBase(x, y, z);
   if (d > 1.2) return d;
-  // the gem's bezel mound and the broad collar stand proud of the chest
   d = smin(d, ell(x, y, z, GEM_C[0], GEM_C[1], GEM_C[2] - 0.45, 1.3, 1.55, 0.5), 0.3);
   d = Math.min(d, bezelF(x, y, z));
-  d -= 0.17 * collarMask(x, y, z);
-  if (d < -1.2) return d;
-  const cm = collarMask(x, y, z);
-  d += erode(x, y, z, 1 - 0.85 * cm - (Math.hypot(x - GEM_C[0], y - GEM_C[1], z - GEM_C[2]) < 1.6 ? 1 : 0) * 0.9);
-  return smax(d, -chipField(x, y, z), 0.08);
+  d -= 0.2 * collarMask(x, y, z);
+  return d - maneBump(x, y, z);
 }
 function torsoPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
-  // gem bezel
   if (bezelF(x, y, z) < 0.12) {
+    // the bezel: gold, cut into lapis cells round the stone
     const a = Math.atan2(y - GEM_C[1], x - GEM_C[0]);
-    if (nz > 0.5 && Math.floor((a + 3.2) * 3.5) % 3 === 0) return pk(LAPIS);
-    return pk(ny > 0.4 ? GOLD.hi : ny < -0.4 ? GOLD.shade : GOLD.base, VF.METAL);
+    if (nz > 0.5 && frac(a * 1.6) < 0.32) return pk(T(LAPIS, nx, ny, nz));
+    return goldPk(T(GOLD, nx, ny, nz, 0.1));
   }
-  if (Math.hypot((x - GEM_C[0]) / 1.3, (y - GEM_C[1]) / 1.55) < 1.0 && z > GEM_C[2] - 0.9) return pk(GOLD.dark, VF.METAL);
-  const cm = collarMask(x, y, z);
-  if (cm > 0.5) {
-    // the broad collar: bead rings (lapis, carnelian, turquoise) between thin gold rows, worn through in places
+  if (Math.hypot((x - GEM_C[0]) / 1.3, (y - GEM_C[1]) / 1.55) < 1.0 && z > GEM_C[2] - 0.9) return goldPk(GOLD.sh);
+  if (collarMask(x, y, z) > 0.5) {
+    // the usekh: five bands, gold / lapis beads / gold / carnelian beads / gold drops, each gold band engraved
     const r = collarR(x, y, z);
-    const t = (r - 1.95) / 0.44, ri = Math.floor(t), edge = t - ri;
-    if (vn(x * 0.7, y * 0.7, z * 0.7, 88) < 0.26) return stone(x, y, z, nx, ny, nz, { lichen: 0 });
-    if (edge < 0.2 || ri === 0 || ri >= 4) return pk(ny > 0.3 ? GOLD.hi : GOLD.base, VF.METAL);
+    const t = (r - 2.3) / 0.46, ri = Math.max(0, Math.min(4, Math.floor(t))), f = t - ri;
     const ang = Math.atan2(x, -(y - NB[1]));
-    const bead = Math.floor(ang * (7 + ri * 2.5) + ri * 0.5);
-    const tip = ri === 3 && edge > 0.6; // drop beads on the outer row
-    if (tip) return pk(bead % 2 ? GOLD.base : CARN, bead % 2 ? VF.METAL : VF.SOLID);
-    const cols = ri === 1 ? [LAPIS, LAPIS_F] : ri === 2 ? [CARN, mix(CARN, OCHRE_F, 0.35)] : [TURQ, mix(TURQ, LIME.base, 0.3)];
-    return pk(edge > 0.85 ? mix(cols[0], 0x1a1410, 0.4) : cols[bead & 1]);
+    const px = 1 / S;
+    if (f * 0.46 < px * 0.9) return goldPk(GOLD.dk);
+    if (ri === 0 || ri === 2) {
+      const c = T(GOLD, nx, ny, nz, 0.1);
+      return goldPk(Math.abs(f - 0.5) * 0.46 < px * 0.5 ? dn(GOLD, c) : c);
+    }
+    if (ri === 4) {
+      // drop beads: gold and carnelian teardrops hanging off the last row
+      const k = Math.floor(ang * 4.6), fa = frac(ang * 4.6);
+      const w = 0.42 * (1 - f * 0.7);
+      if (Math.abs(fa - 0.5) > w) return pk(T(LIME_A, nx, ny, nz));
+      return k & 1 ? pk(T(CARN, nx, ny, nz, 0.1)) : goldPk(T(GOLD, nx, ny, nz, 0.1));
+    }
+    // bead rows: tube beads split by dark gaps
+    const R = ri === 1 ? LAPIS : CARN;
+    const n = ri === 1 ? 6.5 : 7.5;
+    if (frac(ang * n + ri * 0.5) < 0.16) return pk(R.dk);
+    return pk(T(R, nx, ny, nz, 0.1));
   }
-  return stone(x, y, z, nx, ny, nz, { lichen: y > 10.5 ? 1.2 : 0.4 });
+  if (maneMask(x, y, z) > 0.35) return manePaint(x, y, z, nx, ny, nz);
+  return stone(x, y, z, nx, ny, nz);
 }
 
 // ----------------------------------------------------------------------------- neck
 function neckF(x: number, y: number, z: number) {
-  let d = cone(x, y, z, 0, 10.8, 5.4, 0, 13.4, 8.3, 2.8, 2.35);
-  d = smin(d, ell(x, y, z, 0, 12.0, 7.4, 1.9, 1.9, 1.5), 1.0);
-  if (d > 1 || d < -1) return d;
-  return d + erode(x, y, z, 0.7);
+  let d = cone(x, y, z, 0, 11.0, 5.2, 0, 13.8, 9.2, 3.0, 2.5);
+  d = smin(d, ell(x, y, z, 0, 12.4, 8.0, 2.3, 2.2, 1.8), 1.0);
+  if (d > 1) return d;
+  return d - maneBump(x, y, z);
+}
+function neckPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  if (collarMask(x, y, z) > 0.5) return torsoPaint(x, y, z, nx, ny, nz);
+  if (maneMask(x, y, z) > 0.2) return manePaint(x, y, z, nx, ny, nz);
+  return stone(x, y, z, nx, ny, nz);
 }
 
 // ----------------------------------------------------------------------------- head (u, v, w = head-local)
-const smirk = (u: number) => 0.16 * sstep(0.12, 0.62, u) - 0.03 * sstep(0.15, 0.62, -u);
-const mouthLine = (u: number) => -1.29 + smirk(u);
-/** almond eye opening (2D, u/v): a vesica tilted so the outer corner rises */
+/** a calm, stern mouth: level, the corners pressed down a touch */
+const mouthLine = (u: number) => -1.29 - 0.045 * sstep(0.3, 0.66, Math.abs(u));
+/** almond eye opening (2D, u/v): a vesica tilted so the outer corner rises a little */
 function lens(u: number, v: number, s: number) {
-  const a = 0.1 * s;
+  const a = 0.06 * s;
   const cu = u - s * EYE_C[0], cv = v - EYE_C[1];
   const ru = cu * Math.cos(a) + cv * Math.sin(a), rv = -cu * Math.sin(a) + cv * Math.cos(a);
-  const R = 0.8, o = 0.585;
+  const R = 0.8, o = 0.54;
   return Math.max(Math.hypot(ru, rv + o) - R, Math.hypot(ru, rv - o) - R);
 }
 const inCavity = (u: number, v: number, w: number) => ell(u, v, w, 0, -1.32, 1.25, 0.86, 0.36, 0.95);
@@ -326,36 +366,39 @@ function lowerTeethF(u: number, v: number, w: number) {
   return d;
 }
 const teethF = (u: number, v: number, w: number) => Math.min(upperTeethF(u, v, w), lowerTeethF(u, v, w));
+function beardF(u: number, v: number, w: number) {
+  const b = cone(u, v, w, 0, -2.3, 1.78, 0, -3.45, 2.02, 0.42, 0.47) + 0.035 * Math.sin(v * 22);
+  return Math.max(b, -(v + 3.45));
+}
 function faceF(u: number, v: number, w: number) {
   const au = Math.abs(u), s = u >= 0 ? 1 : -1;
   let d = ell(u, v, w, 0, 0.5, -0.35, 2.05, 2.25, 2.3);
-  d = smin(d, ell(u, v, w, 0, 0.95, 0.85, 1.82, 1.15, 1.5), 0.5);
-  d = smin(d, ell(u, v, w, 0, -0.25, 1.0, 1.92, 1.35, 1.5), 0.5);
-  d = smin(d, ell(u, v, w, 0, -1.05, 1.28, 1.25, 0.72, 1.12), 0.5);
-  d = smin(d, ell(au, v, w, 1.28, -0.02, 1.42, 0.6, 0.42, 0.75), 0.35);
-  // cheeks: the smirking side sits higher and fuller
-  d = smin(d, ell(au, v, w, 1.05, -0.72 + (s > 0 ? 0.08 : 0), 1.5, 0.7 + (s > 0 ? 0.04 : 0), 0.66, 0.72), 0.5);
-  d = smin(d, ell(u, v, w, 0, -1.9, 1.55, 0.92, 0.6, 0.85), 0.45);
-  d = smin(d, cone(au, v, w, 1.6, -0.9, 0.1, 0.72, -1.82, 1.4, 0.52, 0.44), 0.5);
+  d = smin(d, ell(u, v, w, 0, 0.95, 0.85, 1.85, 1.15, 1.5), 0.5);
+  d = smin(d, ell(u, v, w, 0, -0.25, 1.0, 1.95, 1.35, 1.5), 0.5);
+  d = smin(d, ell(u, v, w, 0, -1.05, 1.28, 1.32, 0.75, 1.12), 0.5);
+  // cheekbones and full cheeks
+  d = smin(d, ell(au, v, w, 1.3, -0.02, 1.42, 0.62, 0.44, 0.75), 0.35);
+  d = smin(d, ell(au, v, w, 1.08, -0.7, 1.45, 0.72, 0.68, 0.74), 0.5);
+  // the strong jaw: broad angles and a square chin
+  d = smin(d, ell(au, v, w, 1.18, -1.5, 0.95, 0.62, 0.62, 0.9), 0.45);
+  d = smin(d, cone(au, v, w, 1.62, -0.95, 0.1, 0.8, -1.95, 1.4, 0.55, 0.5), 0.5);
+  d = smin(d, ell(u, v, w, 0, -1.95, 1.55, 1.02, 0.62, 0.86), 0.45);
   // brow ridge and heavy upper lids
-  d = smin(d, ell(au, v, w, 0.9, 0.62, 1.98, 0.75, 0.2, 0.42), 0.25);
-  d = smin(d, ell(au, v, w, EYE_C[0], 0.39, 2.06, 0.64, 0.16, 0.34), 0.12);
-  d = smin(d, ell(au, v, w, EYE_C[0], 0.0, 2.07, 0.56, 0.1, 0.26), 0.1);
-  // the nose (its tip broken off)
-  let nose = cone(u, v, w, 0, 0.55, 2.18, 0, -0.42, 2.88, 0.2, 0.33);
-  nose = smin(nose, ell(au, v, w, 0.3, -0.5, 2.58, 0.27, 0.22, 0.25), 0.15);
-  nose = smin(nose, ell(u, v, w, 0, -0.44, 2.92, 0.3, 0.26, 0.28), 0.15);
-  nose = Math.max(nose, w - (2.76 - 0.2 * (v + 0.5)) + (vn(u * 7, v * 7, 1, 81) - 0.5) * 0.08);
+  d = smin(d, ell(au, v, w, 0.9, 0.64, 1.98, 0.78, 0.22, 0.44), 0.25);
+  d = smin(d, ell(au, v, w, EYE_C[0], 0.42, 2.06, 0.66, 0.16, 0.34), 0.12);
+  d = smin(d, ell(au, v, w, EYE_C[0], -0.03, 2.07, 0.58, 0.1, 0.26), 0.1);
+  // the nose: straight and broad
+  let nose = cone(u, v, w, 0, 0.55, 2.18, 0, -0.42, 2.9, 0.2, 0.34);
+  nose = smin(nose, ell(au, v, w, 0.3, -0.5, 2.6, 0.28, 0.22, 0.25), 0.15);
+  nose = smin(nose, ell(u, v, w, 0, -0.46, 2.95, 0.3, 0.26, 0.28), 0.15);
   d = smin(d, nose, 0.2);
-  d = smax(d, -ell(au, v, w, 0.17, -0.62, 2.72, 0.08, 0.06, 0.11), 0.04);
-  // lips, the cupid's bow and the philtrum
-  d = smin(d, ell(u, v, w, 0, -1.12, 2.3, 0.62, 0.16, 0.3), 0.12);
+  d = smax(d, -ell(au, v, w, 0.18, -0.64, 2.76, 0.08, 0.06, 0.11), 0.04);
+  // lips, the philtrum, the level mouth line and its pressed corners
+  d = smin(d, ell(u, v, w, 0, -1.12, 2.3, 0.64, 0.16, 0.3), 0.12);
   d = smin(d, ell(au, v, w, 0.17, -1.0, 2.36, 0.15, 0.08, 0.15), 0.06);
-  d = smin(d, ell(u, v, w, 0, -1.45, 2.22, 0.56, 0.15, 0.28), 0.12);
-  d = smax(d, -ell(u, v, w, 0, -0.86, 2.47, 0.06, 0.16, 0.07), 0.04);
-  // the mouth line, the corner pits
-  if (au < 0.68 && w > 1.9 && Math.abs(v - mouthLine(u)) < 0.06) d = Math.max(d, 0.02);
-  d = smax(d, -ell(au, v, w, 0.64, mouthLine(s * 0.64), 2.05, 0.07, 0.08, 0.12), 0.04);
+  d = smin(d, ell(u, v, w, 0, -1.46, 2.22, 0.58, 0.16, 0.28), 0.12);
+  d = smax(d, -ell(u, v, w, 0, -0.86, 2.48, 0.06, 0.16, 0.07), 0.04);
+  d = smax(d, -ell(au, v, w, 0.66, mouthLine(0.66), 2.05, 0.07, 0.08, 0.12), 0.04);
   // ears
   d = smin(d, ell(au, v, w, 2.02, 0.0, 0.2, 0.24, 0.62, 0.42), 0.15);
   d = smax(d, -ell(au, v, w, 2.18, 0.0, 0.3, 0.11, 0.4, 0.24), 0.05);
@@ -364,28 +407,21 @@ function faceF(u: number, v: number, w: number) {
   // the mouth: a closed cavity behind the lips, stone teeth inside
   d = smax(d, -inCavity(u, v, w), 0.06);
   d = Math.min(d, teethF(u, v, w));
-  // the beard, plaited and snapped short
-  const bt = clamp01((-2.3 - v) / 2.05);
-  let beard = cone(u * 1.15, v, w, 0, -2.3, 1.7, 0, -4.35, 2.12, 0.36, 0.42) + 0.035 * Math.sin(v * 24);
-  beard = Math.max(beard, -(v + 4.05 + 0.25 * (vn(u * 3, w * 3, 2, 83) - 0.5)));
-  d = smin(d, beard + 0.04 * bt * bt, 0.2);
-  return d;
+  // the plaited false beard
+  return smin(d, beardF(u, v, w), 0.2);
 }
 /** nemes: cap, flared wings, back fall and the braided tail */
 function nemesF(u: number, v: number, w: number) {
   const au = Math.abs(u);
   let cap = ell(u, v, w, 0, 0.72, -0.3, 2.3, 2.45, 2.7);
   cap = Math.max(cap, (1.38 - v) * sstep(0.5, 1.2, w) * (1 - sstep(1.55, 1.95, au)));
-  // wings: slabs flaring out as they fall, behind the cheeks
   const outer = au - (2.25 + (1.3 - v) * 0.36), inner = 1.8 - au;
   const front = w - (0.95 - (1.4 - v) * 0.1), back = -1.6 - (1.4 - v) * 0.2 - w;
   const top = v - 1.55, bot = -2.2 - v;
   const wing = Math.max(outer, inner, front, back, top, bot);
   let d = smin(cap, wing, 0.6);
   d = smin(d, Math.max(ell(u, v, w, 0, -1.0, -1.75, 2.0, 1.9, 1.05), -3.1 - v), 0.6);
-  // the braided tail down the nape
   d = smin(d, cone(u, v, w, 0, -0.9, -2.45, 0, -3.7, -3.05, 0.55, 0.42) - 0.04 * Math.max(0, Math.sin(v * 15)), 0.3);
-  // the headband stands proud over the brow
   if (v > 1.38 && v < 1.78 && w > 0.6) d -= 0.07;
   return d;
 }
@@ -397,11 +433,7 @@ function uraeusF(u: number, v: number, w: number) {
 }
 function headF(x: number, y: number, z: number) {
   const u = (x - HC[0]) / HS, v = (y - HC[1]) / HS, w = (z - HC[2]) / HS;
-  let d = Math.min(faceF(u, v, w), nemesF(u, v, w), uraeusF(u, v, w)) * HS;
-  if (d > 0.8 || d < -0.8) return d;
-  // gentle weathering (strong carving survives)
-  d += (vn(x * 0.5, y * 0.5, z * 0.5, 91) - 0.5) * 0.1 + (vn(x * 1.8, y * 1.8, z * 1.8, 92) - 0.5) * 0.05;
-  return smax(d, -chipField(x, y, z), 0.06);
+  return Math.min(faceF(u, v, w), nemesF(u, v, w), uraeusF(u, v, w)) * HS;
 }
 function inJaw(u: number, v: number, w: number) {
   if (w < -0.1 || Math.abs(u) > 1.75 || v > -0.6) return false;
@@ -411,6 +443,37 @@ function inJaw(u: number, v: number, w: number) {
   }
   const line = mouthLine(u) + Math.max(0, 1.9 - w) * 0.18;
   return v < line;
+}
+/** the nemes bands: wide gold and lapis, an engraved line on each edge and down each centre */
+function nemesPaint(u: number, v: number, w: number, nx: number, ny: number, nz: number): number {
+  const au = Math.abs(u);
+  const px = 1 / S;
+  if (v > 1.38 && v < 1.78 && w > 0.6) {
+    // the headband: gold, a row of lapis inlays, engraved rims
+    const c = T(GOLD, nx, ny, nz, 0.1);
+    if ((v - 1.38) * HS < px * 0.95 || (1.78 - v) * HS < px * 0.95) return goldPk(GOLD.dk);
+    const a = Math.atan2(u, w);
+    if (Math.abs(v - 1.58) * HS < 0.2 && Math.abs(frac(a * 3.4) - 0.5) < 0.33) return pk(T(LAPIS, nx, ny, nz, 0.1));
+    return goldPk(c);
+  }
+  const back = w < -1.2 && v < -0.6;
+  let coord: number, mPer: number;
+  if (back) {
+    coord = v / 0.6;
+    mPer = 0.6 * HS;
+  } else {
+    const rr = Math.hypot(au, v - 0.25);
+    coord = Math.atan2(au, v - 0.25) / 0.27 + 0.5;
+    mPer = 0.27 * rr * HS;
+  }
+  const k = Math.floor(coord), f = coord - k, e = px / mPer;
+  const gold = (k & 1) === 0;
+  const R = gold ? GOLD : LAPIS;
+  const c = T(R, nx, ny, nz, 0.06);
+  const fl = gold ? VF.METAL : VF.SOLID;
+  if (f < e * 0.95) return pk(R.dk, fl);
+  if (Math.abs(f - 0.5) < e * 0.5) return pk(dn(R, c), fl);
+  return pk(c, fl);
 }
 function headPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
   const u = (x - HC[0]) / HS, v = (y - HC[1]) / HS, w = (z - HC[2]) / HS;
@@ -423,116 +486,106 @@ function headPaint(x: number, y: number, z: number, nx: number, ny: number, nz: 
   }
   const fF = faceF(u, v, w), nF = nemesF(u, v, w), uF = uraeusF(u, v, w);
   if (uF < fF && uF < nF) {
-    // the uraeus: gold, a lapis and carnelian hood, tiny glowing eyes
+    // the uraeus: gold scales in rings, a lapis-and-carnelian hood, tiny glowing eyes
     if (v > 2.98 && v < 3.1 && au > 0.06 && au < 0.12 && w > 2.55) return pk(GEM.hi, VF.GLOW);
-    if (v > 2.2 && v < 3.0 && w > 2.45 && nz > 0.4) return pk((Math.floor(v * 7) + Math.floor(au * 9)) % 2 ? LAPIS : CARN);
-    return pk(ny > 0.4 ? GOLD.hi : GOLD.base, VF.METAL);
+    if (v > 2.2 && v < 3.0 && w > 2.45 && nz > 0.4) return pk((Math.floor(v * 7) + Math.floor(au * 9)) % 2 ? T(LAPIS, nx, ny, nz) : T(CARN, nx, ny, nz));
+    const c = T(GOLD, nx, ny, nz, 0.12);
+    return goldPk(frac((v + w) / 0.2) < 0.2 ? dn(GOLD, c) : c);
   }
-  if (nF < fF - 0.02) {
-    // nemes: faded lapis and gold stripes; a gold headband with lapis inlay
-    if (v > 1.38 && v < 1.78 && w > 0.6) {
-      if (Math.abs(v - 1.58) < 0.08 && Math.floor((Math.atan2(u, w) + 3) * 6) % 2 === 0) return pk(LAPIS);
-      return pk(ny > 0.35 ? GOLD.hi : GOLD.base, VF.METAL);
-    }
-    const fade = vn(x * 0.55, y * 0.55, z * 0.55, 95);
-    if (fade < 0.3) return stone(x, y, z, nx, ny, nz, { lichen: 1.6 });
-    const onWing = au > 1.85 && v < 1.3;
-    const coord = onWing ? v * 1.0 : v < -0.6 && w < -1.2 ? v : Math.atan2(au, w + 0.4) * 2.6 + (v > 1.2 ? 0 : 0);
-    const stripe = Math.floor(coord / 0.22) & 1;
-    const base = stripe ? (fade > 0.55 ? LAPIS : LAPIS_F) : fade > 0.55 ? GOLD.base : mix(GOLD.base, LIME.base, 0.45);
-    const c = mix(base, LIME.base, 0.25 + 0.3 * (1 - fade));
-    return pk(ny > 0.6 ? mix(c, SAND, 0.3) : ny < -0.4 ? mix(c, LIME.deep, 0.3) : c, stripe ? VF.SOLID : fade > 0.55 ? VF.METAL : VF.SOLID);
-  }
-  // the broken nose: fresh pale stone on the break
-  if (au < 0.5 && v > -0.75 && v < 0.4 && Math.abs(w - (2.76 - 0.2 * (v + 0.5))) < 0.1 && nz > 0.35) return pk(mix(LIME.fresh, LIME.base, 0.35));
-  // the beard: stone with lapis left in the plait grooves
-  if (v < -2.3) {
-    if (v < -3.95) return pk(mix(LIME.fresh, LIME.base, 0.3));
-    return Math.sin(v * 24) < -0.55 && vn(x * 2, y * 2, z * 2, 97) > 0.4 ? pk(LAPIS_F) : stone(x, y, z, nx, ny, nz, { ochre: 0.5, clean: true });
+  if (nF < fF - 0.02) return nemesPaint(u, v, w, nx, ny, nz);
+  // the plaited beard: herringbone plaits
+  if (v < -2.3 && beardF(u, v, w) < 0.06) {
+    const c = T(LIME_A, nx, ny, nz, 0.04);
+    if (v < -3.38) return pk(c);
+    return pk(frac(v * 3.6 + au * 2.4) < 0.22 ? dn(LIME_A, c) : c);
   }
   // kohl liner, a gold inlay rim, the cosmetic line to the temple
-  if (w > 1.55 && au < 1.62 && v > -0.4 && v < 0.75) {
+  if (w > 1.55 && au < 1.62 && v > -0.4 && v < 0.78) {
     const l = lens(u, v, s);
-    if (l > -0.03 && l < 0.07) return pk(KOHL);
-    if (l >= 0.07 && l < 0.12) return pk(GOLD.base, VF.METAL);
-    const t = clamp01((au - 1.3) / 0.62), lv = 0.3 + 0.12 * t;
+    const upper = v > EYE_C[1] + 0.02;
+    if (l > -0.03 && l < (upper ? 0.08 : 0.025)) return pk(KOHL);
+    if (upper && l >= 0.08 && l < 0.12 && Math.abs(u) < EYE_C[0] + 0.2) return goldPk(GOLD.base);
+    const t = clamp01((au - 1.3) / 0.62), lv = 0.3 + 0.1 * t;
     if (au > 1.3 && au < 1.95 && Math.abs(v - lv) < 0.055) return pk(KOHL);
-    if (au > 1.3 && au < 1.95 && Math.abs(v - lv) < 0.085) return pk(GOLD.base, VF.METAL);
+    if (au > 1.3 && au < 1.95 && Math.abs(v - lv) < 0.085) return goldPk(GOLD.base);
   }
-  // lips: a deeper ochre, the mouth line in shadow
-  if (w > 2.0 && au < 0.7 && v < -0.92 && v > -1.66) {
-    if (Math.abs(v - mouthLine(u)) < 0.09) return pk(MOUTH.deep);
-    return pk(mix(OCHRE, LIME.base, 0.35 + 0.2 * vn(x, y, z, 12)));
+  // lips: the old red ochre paint, the mouth line in shadow
+  if (w > 2.0 && au < 0.72 && v < -0.92 && v > -1.68) {
+    if (Math.abs(v - mouthLine(u)) < 0.07) return pk(mix(MOUTH.deep, LIME_A.dk, 0.4));
+    return pk(mix(T(LIME_A, nx, ny, nz, 0.06), T(OCHRE, nx, ny, nz, 0.05), 0.45));
   }
-  return stone(x, y, z, nx, ny, nz, { ochre: 1, clean: true, lichen: v > 1.4 ? 1 : 0 });
+  return faceStone(x, y, z, nx, ny, nz);
 }
 /** cells newly exposed inside the face when the jaw drops */
 function headInner(x: number, y: number, z: number) {
   const u = (x - HC[0]) / HS, v = (y - HC[1]) / HS, w = (z - HC[2]) / HS;
   if (Math.abs(u) < 1.6 && v < -0.7 && v > -1.9 && w > 0) return pk(MOUTH.deep);
-  return pk(LIME.recess);
+  return pk(LIME_A.dk);
 }
-// brows: painted kohl arcs carved in relief (their own parts, so they cock)
+// brows: painted kohl arcs carved in relief (their own parts, so they lift and knit); level and calm
 const BROW: V3[][] = [0, 1].map((side) => {
-  const s = side === 0 ? 1 : -1, up = side === 0 ? 0.09 : 0; // the left brow is cocked
-  return [[s * 0.32, 0.64, 2.38], [s * 0.72, 0.77 + up * 0.6, 2.3], [s * 1.12, 0.81 + up, 2.14], [s * 1.5, 0.73 + up * 0.8, 1.86]] as V3[];
+  const s = side === 0 ? 1 : -1;
+  return [[s * 0.32, 0.66, 2.38], [s * 0.72, 0.78, 2.3], [s * 1.12, 0.8, 2.14], [s * 1.5, 0.72, 1.86]] as V3[];
 });
 const browF = (side: number) => (x: number, y: number, z: number) => tube((x - HC[0]) / HS, (y - HC[1]) / HS, (z - HC[2]) / HS, BROW[side], [0.1, 0.12, 0.11, 0.08]) * HS;
-// lappets: striped strips of the nemes falling in front of the shoulders onto the chest
-const LAP_T: V3 = [2.42, -1.95, 0.42], LAP_B: V3 = [2.05, -5.6, -1.9];
+// lappets: banded strips of the nemes falling in front of the shoulders onto the chest
+const LAP_T: V3 = [2.3, -1.9, 0.35], LAP_B: V3 = [1.85, -4.88, -1.95];
 function lappetF(s: number) {
-  const T = toLocal(LAP_T, s), B = toLocal(LAP_B, s);
-  const ax = norm(sub(B, T)), L = Math.hypot(B[0] - T[0], B[1] - T[1], B[2] - T[2]);
+  const Tp = toLocal(LAP_T, s), B = toLocal(LAP_B, s);
+  const ax = norm(sub(B, Tp)), L = Math.hypot(B[0] - Tp[0], B[1] - Tp[1], B[2] - Tp[2]);
   const nrm = norm([0, ax[2], -ax[1]]);
   return (x: number, y: number, z: number) => {
-    const q = sub([(x - HC[0]) / HS, (y - HC[1]) / HS, (z - HC[2]) / HS], T);
+    const q = sub([(x - HC[0]) / HS, (y - HC[1]) / HS, (z - HC[2]) / HS], Tp);
     const t = q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2];
     const n = q[0] * nrm[0] + q[1] * nrm[1] + q[2] * nrm[2] - 0.08 * Math.sin((t / L) * Math.PI);
     const ux = q[0] - ax[0] * t - nrm[0] * n;
     const half = 0.62 + 0.1 * (t / L);
-    return (rbox(ux, n, t, 0, 0, L * 0.5, half, 0.16, L * 0.5, 0.08) + (vn(x * 1.5, y * 1.5, z * 1.5, 99) - 0.5) * 0.05) * HS;
+    return rbox(ux, n, t, 0, 0, L * 0.5, half, 0.16, L * 0.5, 0.08) * HS;
   };
 }
 function toLocal(p: V3, s: number): V3 {
   return [p[0] * s, p[1], p[2]];
 }
-function lappetPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+function lappetPaint(_x: number, y: number, _z: number, nx: number, ny: number, nz: number) {
   const v = (y - HC[1]) / HS;
-  const fade = vn(x * 0.55, y * 0.55, z * 0.55, 96);
-  if (fade < 0.28) return stone(x, y, z, nx, ny, nz, { lichen: 0.8 });
-  const stripe = Math.floor(v / 0.22) & 1;
-  const c = stripe ? (fade > 0.55 ? LAPIS : LAPIS_F) : mix(GOLD.base, LIME.base, fade > 0.55 ? 0.1 : 0.45);
-  return pk(mix(c, LIME.base, 0.22), !stripe && fade > 0.55 ? VF.METAL : VF.SOLID);
+  const coord = v / 0.6, k = Math.floor(coord), f = coord - k, e = 1 / S / (0.6 * HS);
+  const gold = (k & 1) === 0;
+  const R = gold ? GOLD : LAPIS;
+  const c = T(R, nx, ny, nz, 0.06);
+  const fl = gold ? VF.METAL : VF.SOLID;
+  if (f < e * 0.95) return pk(R.dk, fl);
+  if (Math.abs(f - 0.5) < e * 0.5) return pk(dn(R, c), fl);
+  return pk(c, fl);
 }
 
-// ----------------------------------------------------------------------------- forelegs (left-local; the right side is sculpted mirrored with its own wear)
+// ----------------------------------------------------------------------------- forelegs (left-local; the right side is sculpted mirrored)
 function armF(x: number, y: number, z: number) {
   const { sh, el } = SJ;
-  let d = ell(x, y, z, 3.3, 10.9, 5.0, 0.95, 2.3, 1.65);
-  d = smin(d, ellV(x, y, z, sh, [1.95, 1.95, 1.95]), 0.8);
-  d = smin(d, coneV(x, y, z, sh, el, 1.95, 1.42), 1.0);
-  d = smin(d, ell(x, y, z, 3.8, 6.4, 3.5, 1.35, 2.0, 1.3), 1.0);
-  d = smin(d, ell(x, y, z, 3.9, 7.0, 6.3, 1.25, 1.7, 1.1), 0.8);
+  let d = ell(x, y, z, 3.5, 10.8, 5.0, 1.35, 2.7, 2.2); // the scapula and deltoid
+  d = smin(d, ellV(x, y, z, sh, [2.15, 2.15, 2.15]), 0.9);
+  d = smin(d, coneV(x, y, z, sh, el, 2.1, 1.65), 1.0);
+  d = smin(d, ell(x, y, z, 4.55, 6.5, 3.0, 1.55, 2.0, 1.6), 1.0); // the triceps behind the elbow
+  d = smin(d, ell(x, y, z, 4.45, 7.3, 6.0, 1.45, 1.9, 1.3), 0.8); // the biceps in front
   return d;
 }
 function foreF(x: number, y: number, z: number) {
   const { el, wr } = SJ;
-  let d = ellV(x, y, z, el, [1.42, 1.4, 1.45]);
-  d = smin(d, coneV(x, y, z, el, wr, 1.48, 1.12), 0.8);
-  d = smin(d, ell(x, y, z, 3.95, 3.5, 5.35, 1.3, 1.65, 1.15), 0.8);
-  d = smin(d, ell(x, y, z, 3.9, 3.8, 3.9, 0.9, 1.2, 0.7), 0.6);
+  let d = ellV(x, y, z, el, [1.65, 1.6, 1.65]);
+  d = smin(d, coneV(x, y, z, el, wr, 1.68, 1.28), 0.9);
+  d = smin(d, ell(x, y, z, 4.55, 3.9, 3.9, 1.4, 1.7, 1.3), 0.9); // the flexors behind
+  d = smin(d, ell(x, y, z, 4.45, 3.3, 5.3, 1.2, 1.6, 1.0), 0.7); // the extensors in front
   return d;
 }
 function pawF(x: number, y: number, z: number) {
   const px = x - SJ.paw[0], py = y, pz = z - SJ.paw[2];
-  const wide = 1 + 0.06 * pz;
-  let d = rbox(px / wide, py, pz, 0, 0.78, -0.25, 1.62, 0.76, 1.65, 0.62);
-  d = smin(d, ell(px, py, pz, 0, 1.15, -0.45, 1.45, 0.7, 1.5), 0.6);
-  d = smin(d, ell(px, py, pz, -0.05, 1.65, -1.7, 1.2, 1.1, 1.18), 0.7);
-  d = smin(d, ell(px, py, pz, 0, 0.95, -2.05, 0.62, 0.55, 0.46), 0.3);
-  for (let k = 0; k < 4; k++) d = smin(d, ell(px, py, pz, TOE_X[k], 1.0, 1.0, 0.5, 0.46, 0.5), 0.3);
-  d = smin(d, ell(px, py, pz, -1.66, 1.35, -1.2, 0.34, 0.42, 0.36), 0.2);
-  d = smin(d, tube(px, py, pz, [[-1.78, 1.2, -0.95], [-1.86, 0.9, -0.72], [-1.8, 0.65, -0.64]], [0.16, 0.11, 0.05]), 0.05);
+  const wide = 1 + 0.05 * pz;
+  let d = rbox(px / wide, py, pz, 0, 0.86, -0.3, 1.85, 0.84, 1.9, 0.7);
+  d = smin(d, ell(px, py, pz, 0, 1.3, -0.5, 1.65, 0.8, 1.7), 0.6);
+  d = smin(d, ell(px, py, pz, -0.05, 1.85, -1.9, 1.35, 1.25, 1.3), 0.7);
+  d = smin(d, ell(px, py, pz, 0, 1.0, -2.3, 0.7, 0.62, 0.52), 0.3);
+  for (let k = 0; k < 4; k++) d = smin(d, ell(px, py, pz, TOE_X[k], 1.1, 1.1, 0.56, 0.52, 0.56), 0.3);
+  d = smin(d, ell(px, py, pz, -1.9, 1.5, -1.3, 0.38, 0.46, 0.4), 0.2);
+  d = smin(d, tube(px, py, pz, [[-2.02, 1.35, -1.05], [-2.1, 1.0, -0.8], [-2.04, 0.72, -0.72]], [0.18, 0.12, 0.05]), 0.05);
   return Math.max(d, -py);
 }
 interface Toe {
@@ -541,65 +594,90 @@ interface Toe {
   claw: V3[];
 }
 function toeGeom(k: number): Toe {
-  const K: V3 = [SJ.paw[0] + TOE_X[k], 0.9, SJ.paw[2] + 1.0];
-  const T: V3 = [K[0] + TOE_X[k] * 0.12, 0.66, K[2] + TOE_L[k]];
-  const claw: V3[] = [[T[0], 0.72, T[2] + 0.05], [T[0], 0.56, T[2] + 0.36], [T[0], 0.24, T[2] + 0.5]];
-  return { K, T, claw };
+  const K: V3 = [SJ.paw[0] + TOE_X[k], 1.0, SJ.paw[2] + 1.15];
+  const Tp: V3 = [K[0] + TOE_X[k] * 0.12, 0.72, K[2] + TOE_L[k]];
+  const claw: V3[] = [[Tp[0], 0.78, Tp[2] + 0.05], [Tp[0], 0.6, Tp[2] + 0.42], [Tp[0], 0.26, Tp[2] + 0.58]];
+  return { K, T: Tp, claw };
 }
-function toeF(k: number, broken: boolean): Field {
+function toeF(k: number): Field {
   const g = toeGeom(k);
   return (x, y, z) => {
-    let d = coneV(x, y, z, g.K, g.T, 0.56, 0.48);
-    d = smin(d, ell(x, y, z, (g.K[0] + g.T[0]) / 2, 0.32, (g.K[2] + g.T[2]) / 2 + 0.1, 0.42, 0.28, 0.5), 0.2);
-    const claw = tube(x, y, z, broken ? g.claw.slice(0, 2) : g.claw, broken ? [0.2, 0.15] : [0.2, 0.14, 0.06]);
-    d = Math.min(d, claw);
+    let d = coneV(x, y, z, g.K, g.T, 0.62, 0.52);
+    d = smin(d, ell(x, y, z, (g.K[0] + g.T[0]) / 2, 0.34, (g.K[2] + g.T[2]) / 2 + 0.1, 0.46, 0.3, 0.54), 0.2);
+    d = Math.min(d, tube(x, y, z, g.claw, [0.22, 0.15, 0.06]));
     return Math.max(d, -y);
   };
 }
-const legPaint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => stone(x, y, z, nx, ny, nz, { lichen: 0.6, blocks: y < 3.2 });
+const legPaint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => stone(x, y, z, nx, ny, nz, y < 3.4 ? { course: 0.95, len: 1.7 } : {});
+/** gold claw caps: hammered bands */
+function clawPaint(along: number, nx: number, ny: number, nz: number) {
+  const c = T(GOLD, nx, ny, nz, 0.12);
+  return goldPk(frac(along / 0.22) < 0.25 ? dn(GOLD, c) : c);
+}
 function toePaint(k: number): Paint {
   const g = toeGeom(k);
   return (x, y, z, nx, ny, nz) => {
     const ax = Math.abs(x);
     const tz = z - g.T[2];
-    if (tz > 0.2 && Math.abs(ax - Math.abs(g.T[0])) < 0.26) return tz > 0.4 ? pk(ny > 0.3 ? GOLD.hi : GOLD.base, VF.METAL) : pk(ny > 0.3 ? 0x6e5a44 : 0x4e3e2e);
-    return stone(x, y, z, nx, ny, nz, { lichen: 0.3, blocks: true });
+    if (tz > 0.22 && Math.abs(ax - Math.abs(g.T[0])) < 0.28) return clawPaint(tz + y, nx, ny, nz);
+    // the toe in three carved segments, a pad line under it
+    const c = T(LIME_A, nx, ny, nz, 0.05);
+    const seg = (z - g.K[2]) / (g.T[2] - g.K[2]);
+    if (Math.abs(frac(seg * 2.2) - 0.5) > 0.44 && Math.abs(ny) < 0.8) return pk(LIME_A.dk);
+    if (y < 0.4 && Math.abs(ny) < 0.6) return pk(dn(LIME_A, c));
+    return pk(c);
   };
+}
+function pawPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  // the dewclaw's gold cap
+  const px = Math.abs(x) - SJ.paw[0], pz = z - SJ.paw[2];
+  if (px < -1.85 && y < 1.2 && pz > -1.2 && pz < -0.5) return clawPaint(y - pz, nx, ny, nz);
+  return stone(x, y, z, nx, ny, nz, { course: 0.95, len: 1.7 });
 }
 
 // ----------------------------------------------------------------------------- hind legs (left-local)
 function thighF(x: number, y: number, z: number) {
   const { hp, kn } = SJ;
-  let d = ell(x, y, z, 3.0, 9.3, -9.3, 1.8, 2.9, 3.2);
-  d = smin(d, coneV(x, y, z, hp, kn, 2.2, 1.35), 1.2);
-  d = smin(d, ell(x, y, z, 3.6, 6.9, -7.4, 1.35, 1.7, 1.45), 1.0);
-  d = smin(d, ell(x, y, z, 3.4, 7.6, -10.4, 1.4, 2.0, 1.6), 1.0);
+  let d = ell(x, y, z, 3.2, 8.4, -10.3, 2.0, 3.1, 3.5); // the haunch
+  d = smin(d, coneV(x, y, z, hp, kn, 2.45, 1.55), 1.2);
+  d = smin(d, ell(x, y, z, 4.0, 6.2, -7.6, 1.55, 2.0, 1.75), 1.0); // quadriceps
+  d = smin(d, ell(x, y, z, 3.7, 6.6, -11.8, 1.6, 2.3, 1.75), 1.0); // hamstrings
   return d;
 }
 function shinF(x: number, y: number, z: number) {
   const { kn, hk } = SJ;
-  let d = ellV(x, y, z, kn, [1.35, 1.35, 1.35]);
-  d = smin(d, coneV(x, y, z, kn, hk, 1.32, 0.82), 0.9);
-  d = smin(d, ell(x, y, z, 3.62, 5.0, -9.2, 1.05, 1.65, 1.2), 0.9);
-  d = smin(d, coneV(x, y, z, [3.6, 4.4, -10.4], hk, 0.45, 0.4), 0.4);
+  let d = ellV(x, y, z, kn, [1.45, 1.45, 1.45]);
+  d = smin(d, coneV(x, y, z, kn, hk, 1.42, 0.85), 0.9);
+  d = smin(d, ell(x, y, z, 4.15, 4.4, -9.0, 1.2, 1.4, 1.8), 0.9); // the calf
+  d = smin(d, coneV(x, y, z, [4.0, 3.8, -10.8], hk, 0.5, 0.45), 0.4); // the Achilles tendon
   return d;
 }
 function footF(x: number, y: number, z: number) {
-  const { hk, ank, hpaw } = SJ;
-  let d = ellV(x, y, z, hk, [0.92, 0.92, 1.0]);
-  d = smin(d, coneV(x, y, z, hk, ank, 0.86, 0.9), 0.6);
+  const { hk, hpaw } = SJ;
+  const mt: V3 = [hpaw[0], 1.0, hpaw[2] - 0.7];
+  let d = ellV(x, y, z, hk, [0.95, 0.95, 1.05]);
+  d = smin(d, coneV(x, y, z, hk, mt, 0.9, 0.95), 0.6);
   const px = x - hpaw[0], py = y, pz = z - hpaw[2];
-  d = smin(d, rbox(px, py, pz, 0, 0.66, -0.1, 1.42, 0.64, 1.5, 0.52), 0.6);
-  d = smin(d, ell(px, py, pz, 0, 1.0, -0.3, 1.25, 0.6, 1.35), 0.5);
+  d = smin(d, rbox(px, py, pz, 0, 0.72, -0.1, 1.55, 0.7, 1.6, 0.56), 0.6);
+  d = smin(d, ell(px, py, pz, 0, 1.08, -0.3, 1.35, 0.66, 1.45), 0.5);
   for (let k = 0; k < 4; k++) {
-    const tx = TOE_X[k] * 0.85, tl = TOE_L[k] * 0.8;
-    d = smin(d, cone(px, py, pz, tx, 0.75, 1.0, tx * 1.1, 0.55, 1.0 + tl, 0.45, 0.38), 0.25);
-    d = Math.min(d, tube(px, py, pz, [[tx * 1.1, 0.62, 1.05 + tl], [tx * 1.1, 0.45, 1.3 + tl], [tx * 1.1, 0.2, 1.4 + tl]], [0.19, 0.13, 0.06]));
+    const tx = TOE_X[k] * 0.88, tl = TOE_L[k] * 0.82;
+    d = smin(d, cone(px, py, pz, tx, 0.8, 1.05, tx * 1.1, 0.6, 1.05 + tl, 0.5, 0.42), 0.25);
+    d = Math.min(d, tube(px, py, pz, [[tx * 1.1, 0.66, 1.1 + tl], [tx * 1.1, 0.48, 1.38 + tl], [tx * 1.1, 0.2, 1.5 + tl]], [0.2, 0.14, 0.06]));
   }
   return Math.max(d, -py);
 }
+function footPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  const pz = z - SJ.hpaw[2];
+  for (let k = 0; k < 4; k++) {
+    const tx = TOE_X[k] * 0.88 * 1.1, tl = TOE_L[k] * 0.82;
+    if (pz > 1.2 + tl && Math.abs(Math.abs(x) - SJ.hpaw[0] - tx) < 0.26) return clawPaint(pz + y, nx, ny, nz);
+  }
+  return legPaint(x, y, z, nx, ny, nz);
+}
 
 // ----------------------------------------------------------------------------- tail
+const TUFT_C = add(TAIL[8], [0.45, 0.05, -0.9]);
 function tailF(i: number): Field {
   const a = TAIL[i], b = TAIL[i + 1];
   return (x, y, z) => {
@@ -607,15 +685,24 @@ function tailF(i: number): Field {
     d = smin(d, ellV(x, y, z, a, [TAIL_R[i] * 1.04, TAIL_R[i] * 1.04, TAIL_R[i] * 1.04]), 0.2);
     if (i === TAIL.length - 2) {
       // the tuft: chiselled locks flaring like a flame
-      const c = add(b, [0.45, 0.05, -0.9]);
+      const c = TUFT_C;
       let t = ellV(x, y, z, c, [0.95, 0.8, 1.35]);
       const ang = Math.atan2(y - c[1], x - c[0]);
       t += 0.12 * Math.max(0, Math.sin(ang * 7 + (z - c[2]) * 2.2));
       d = smin(d, t, 0.4);
     }
-    if (d > 0.6 || d < -0.6) return d;
-    return d + (vn(x * 0.9, y * 0.9, z * 0.9, 41 + i) - 0.5) * 0.12;
+    return d;
   };
+}
+function tailPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  const c = TUFT_C;
+  if (Math.hypot(x - c[0], y - c[1], (z - c[2]) * 0.7) < 1.25) {
+    const ang = Math.atan2(y - c[1], x - c[0]);
+    const k = T(LIME_A, nx, ny, nz, 0.05);
+    const g = Math.sin(ang * 7 + (z - c[2]) * 2.2);
+    return pk(g < -0.55 ? LIME_A.dk : g > 0.85 ? dn(LIME_A, k) : k);
+  }
+  return stone(x, y, z, nx, ny, nz, { course: 0.95, len: 1.9 });
 }
 
 // ----------------------------------------------------------------------------- the gem and the rig's own (low-res) eyes
@@ -631,33 +718,27 @@ function gemPaint(x: number, y: number, z: number, nx: number, ny: number, nz: n
   return pk(r < 0.5 ? GEM.hi : r < 0.82 ? GEM.base : GEM.deep, VF.GLOW);
 }
 
-/** paint a modelled eye ball (any resolution): sclera, a molten iris with radial streaks, a cat slit, a glint */
+/** paint a modelled eye ball (any resolution): a big glowing amber iris with radial streaks, a cat slit, a glint */
 export function paintEye(dx: number, dy: number, dz: number, r: number, kind: 'slit' | 'wide' | 'shut', side: number): number {
+  void r;
   const l = Math.hypot(dx, dy, dz) || 1;
   const fx = dx / l, fy = dy / l, fz = dz / l;
-  if (kind === 'shut') return pk(fz > 0.2 ? (fy > 0 ? LIME.base : LIME.shade) : LIME.deep);
-  const iris = 0.74; // cos of the iris' half angle
-  if (fz < iris) {
-    if (fz < 0.1) return pk(EYE.scleraD);
-    return pk(fy < -0.35 ? EYE.scleraD : EYE.sclera);
-  }
-  const ax = fx, ay = fy; // offsets across the front
-  const rr = Math.hypot(ax, ay) / Math.sqrt(1 - iris * iris);
-  const pw = kind === 'slit' ? 0.075 : 0.3, ph = kind === 'slit' ? 0.58 : 0.4;
-  if ((ax / pw) ** 2 + (ay / ph) ** 2 < 1) return pk(EYE.pupil);
-  // glint: upper outer
-  if (Math.hypot(ax + side * 0.2, ay - 0.24) < 0.085) return pk(EYE.glint, VF.GLOW);
-  if (rr > 0.9) return pk(EYE.ring, VF.GLOW);
-  const ang = Math.atan2(ay, ax);
-  const streak = h3(Math.floor((ang + 3.2) * 9), 1, 1, 7);
-  const c = rr < 0.42 ? EYE.iris0 : rr < 0.72 ? (streak > 0.5 ? EYE.iris1 : EYE.iris0) : streak > 0.35 ? EYE.iris2 : EYE.iris1;
-  void r;
+  if (kind === 'shut') return pk(fz > 0.2 ? (fy > 0 ? LIME_A.base : LIME_A.sh) : LIME_A.dk);
+  const iris = 0.6; // cos of the iris' half angle: a big iris, clipped top and bottom by the lids
+  if (fz < iris) return pk(fz < 0.1 ? EYE.scleraD : fy < -0.35 ? EYE.scleraD : EYE.sclera);
+  const rr = Math.hypot(fx, fy) / Math.sqrt(1 - iris * iris);
+  const pw = kind === 'slit' ? 0.075 : 0.27, ph = kind === 'slit' ? 0.62 : 0.4;
+  if ((fx / pw) ** 2 + (fy / ph) ** 2 < 1) return pk(EYE.pupil);
+  if (Math.hypot(fx + side * 0.24, fy - 0.3) < 0.09) return pk(EYE.glint, VF.GLOW);
+  if (rr > 0.92) return pk(EYE.ring, VF.GLOW);
+  const streak = frac((Math.atan2(fy, fx) / (Math.PI * 2)) * 14) < 0.34;
+  const c = rr < 0.38 ? EYE.iris0 : rr < 0.68 ? (streak ? EYE.iris1 : EYE.iris0) : streak ? EYE.iris2 : EYE.iris1;
   return pk(c, VF.GLOW);
 }
 /** a high-resolution modelled eye (pivot = the eyeball's centre, looking down +Z) */
-export function sphinxEyeModel(kind: 'slit' | 'wide' | 'shut', side: number, S_eye = 36): { model: VoxelModel; voxelSize: number } {
+export function sphinxEyeModel(kind: 'slit' | 'wide' | 'shut', side: number, S_eye = 20): { model: VoxelModel; voxelSize: number } {
   const m = new VoxelModel('sphinx_eye_' + kind);
-  const R = EYE_R * S_eye; // metres → voxels
+  const R = EYE_R * S_eye;
   const n = Math.ceil(R) + 1;
   for (let i = -n; i < n; i++)
     for (let j = -n; j < n; j++)
@@ -706,42 +787,21 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
   const want = (name: string) => (!o.only || o.only.includes(name)) && !(o.skip && o.skip.includes(name));
   const rig = new SRig('sphinx', S);
   const J = SJ;
-  // ------------------------------------------------------------ surface landmarks (cast onto the fields)
   GEM_C = (() => {
-    const p = castOnto(torsoBase, [0, 9.0, 14], [0, 0, -1]);
-    return p ? [0, 9.0, p[2] + 0.05] : [0, 9.0, 8.3];
+    const p = castOnto(torsoBase, [0, 8.9, 16], [0, 0, -1]);
+    return p ? [0, 8.9, p[2] + 0.05] : [0, 8.9, 8.3];
   })() as V3;
-  // chips
-  CHIPS = [];
-  const chipOn = (f: Field, from: V3, to: V3, r: number, n: number, seed: number) => {
-    for (let i = 0; i < n; i++) {
-      const t = h3(i, 1, 2, seed), a = h3(i, 3, 4, seed) * Math.PI * 2, b = (h3(i, 5, 6, seed) - 0.5) * 2.4;
-      const q: V3 = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t];
-      const dir: V3 = [-Math.cos(a) * Math.cos(b), -Math.sin(b), -Math.sin(a) * Math.cos(b)];
-      const st: V3 = [q[0] - dir[0] * 8, q[1] - dir[1] * 8, q[2] - dir[2] * 8];
-      const p = castOnto(f, st, dir, 16, 0.08);
-      if (!p) continue;
-      const rr = r * (0.6 + h3(i, 7, 8, seed) * 0.7);
-      CHIPS.push({ c: p, r: [rr * (0.8 + h3(i, 9, 1, seed) * 0.6), rr * (0.6 + h3(i, 2, 9, seed) * 0.5), rr * (0.8 + h3(i, 4, 1, seed) * 0.6)] });
-    }
-  };
-  chipOn(torsoBase, [0, 9.5, -12], [0, 9.6, 7], 0.75, 22, 1);
-  chipOn(headF, fromH([0, 1.6, -0.6]), fromH([0, 0.4, 1.0]), 0.36, 6, 2);
-  chipOn(pawF, [4.0, 0.9, 6.2], [4.0, 0.9, 8.6], 0.42, 4, 3);
-  chipOn((x, y, z) => pawF(-x, y, z), [-4.0, 0.9, 6.2], [-4.0, 0.9, 8.6], 0.42, 4, 4);
-  chipOn((x, y, z) => thighF(Math.abs(x), y, z), [0, 9.0, -9.5], [0, 7.0, -7.5], 0.6, 5, 5);
   // crack sites
   SITES.length = 0;
   const site = (name: string, part: string, f: Field, from: V3, dir: V3, r: number, seed: number, fdir: V3) => {
     const p = castOnto(f, from, dir, 20, 0.04) ?? from;
     SITES.push({ name, part, c: p, r, seed, dir: norm(fdir) });
   };
-  site('crack_flank', 'belly', torsoBase, [9, 9.8, -2.2], [-1, 0, 0], 2.6, 1, [0.2, -0.9, 0.35]);
-  site('crack_back', 'belly', torsoBase, [0, 18, -4.4], [0, -1, 0], 2.5, 2, [0.25, 0, 1]);
-  // the right shoulder blade and the right haunch (on the limbs themselves, so nothing covers them)
-  site('crack_shoulder', 'arm_r', (x, y, z) => armF(-x, y, z), [-9, 10.2, 5.0], [1, 0, 0], 2.1, 3, [0.1, 0.95, -0.3]);
-  site('crack_haunch', 'thigh_r', (x, y, z) => thighF(-x, y, z), [-9, 9.4, -9.4], [1, 0, 0], 2.3, 4, [0, 0.6, 0.8]);
-  site('crack_brow', 'head', headF, fromH([1.1, 1.2, 4.5]), [0, 0, -1], 1.5, 5, [0.6, 0.8, 0]);
+  site('crack_flank', 'belly', torsoBase, [10, 9.5, -2.6], [-1, 0, 0], 2.6, 1, [0.2, -0.9, 0.35]);
+  site('crack_back', 'belly', torsoBase, [0, 18, -4.6], [0, -1, 0], 2.5, 2, [0.25, 0, 1]);
+  site('crack_shoulder', 'arm_r', (x, y, z) => armF(-x, y, z), [-10, 10.2, 5.0], [1, 0, 0], 2.2, 3, [0.1, 0.95, -0.3]);
+  site('crack_haunch', 'thigh_r', (x, y, z) => thighF(-x, y, z), [-10, 8.6, -10.2], [1, 0, 0], 2.4, 4, [0, 0.6, 0.8]);
+  site('crack_brow', 'head', headF, fromH([1.1, 1.2, 4.5]), [0, 0, -1], 1.6, 5, [0.6, 0.8, 0]);
 
   // ------------------------------------------------------------ parts (parents first)
   const M: Record<string, VoxelModel> = {};
@@ -772,17 +832,16 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
   }
   for (let i = 0; i < TAIL.length - 1; i++) part('tail' + (i + 1), i === 0 ? 'hips' : 'tail' + i, TAIL[i]);
   for (const st of SITES) part(st.name, st.part, st.c);
-  /** a route that drops cells of parts we are not building this pass */
   const only = (m: VoxelModel | null) => (m && want(m.name) ? m : null);
 
   // ------------------------------------------------------------ torso: one body cut in three, sealed with buried plugs
-  const CUT_HB = -6.4, CUT_BC = 1.2;
+  const CUT_HB = -6.6, CUT_BC = 0.8;
   const torsoPart = (z: number) => (z < CUT_HB ? 'hips' : z < CUT_BC ? 'belly' : 'chest');
   if (['hips', 'belly', 'chest', 'crack_flank', 'crack_back'].some(want)) {
     const byPart: Record<string, Paint> = { hips: paintWithSites('hips', torsoPaint), belly: paintWithSites('belly', torsoPaint), chest: paintWithSites('chest', torsoPaint) };
     sculptInto(
       torsoF,
-      [-4.6, 4.6, -14.4, 4.6, 14.2, 10.6],
+      [-5.1, 3.6, -14.8, 5.1, 14.8, 10.4],
       {
         part: (x, y, z) => {
           const p = torsoPart(z);
@@ -800,7 +859,7 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
       (x, y, z, nx, ny, nz) => byPart[torsoPart(z)](x, y, z, nx, ny, nz)
     );
   }
-  if (want('neck')) sculptInto(neckF, [-3.2, 8.4, 2.8, 3.2, 15.6, 10.4], { part: () => M.neck }, (x, y, z, nx, ny, nz) => stone(x, y, z, nx, ny, nz, { lichen: 1 }));
+  if (want('neck')) sculptInto(neckF, [-3.6, 8.2, 3.0, 3.6, 16.6, 11.6], { part: () => M.neck }, neckPaint);
   // ------------------------------------------------------------ head, jaw (one face, split at the mouth), brows, lappets, eyes
   if (want('head') || want('jaw') || want('crack_brow'))
     sculptInto(
@@ -819,9 +878,9 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
     const sd = side === 0 ? 'l' : 'r', s = side === 0 ? 1 : -1;
     if (want('brow_' + sd)) {
       const pts = BROW[side].map(fromH);
-      sculptInto(browF(side), bounds(pts, 0.3), { part: () => M['brow_' + sd] }, (x, y, z, nx, ny, nz) => (vn(x * 3, y * 3, z * 3, 98) < 0.25 ? stone(x, y, z, nx, ny, nz, { clean: true }) : pk(ny > 0.5 ? mix(KOHL, LAPIS, 0.35) : KOHL)));
+      sculptInto(browF(side), bounds(pts, 0.4), { part: () => M['brow_' + sd] }, (_x, _y, _z, nx, ny, nz) => (ny > 0.55 ? pk(T(LAPIS, nx, ny, nz, -0.2)) : pk(KOHL)));
     }
-    if (want('lappet_' + sd)) sculptInto(lappetF(s), bounds([fromH(toLocal(LAP_T, s)), fromH(toLocal(LAP_B, s))], 1.2), { part: () => M['lappet_' + sd] }, lappetPaint);
+    if (want('lappet_' + sd)) sculptInto(lappetF(s), bounds([fromH(toLocal(LAP_T, s)), fromH(toLocal(LAP_B, s))], 1.4), { part: () => M['lappet_' + sd] }, lappetPaint);
     if (want('eye_' + sd)) {
       // low-res stand-in eyes (the boss swaps in high-resolution ones)
       const ec = fromH(toLocal(EYE_C, s));
@@ -829,42 +888,29 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
     }
   }
   if (want('gem')) sculptInto(gemF, [GEM_C[0] - 1.2, GEM_C[1] - 1.4, GEM_C[2] - 0.8, GEM_C[0] + 1.2, GEM_C[1] + 1.4, GEM_C[2] + 0.9], { part: () => M.gem }, gemPaint);
-  // ------------------------------------------------------------ legs (each side sculpted on its own: different wear, a snapped claw on the right)
+  // ------------------------------------------------------------ legs (each side sculpted on its own, mirrored)
   for (const sd of ['l', 'r']) {
     const s = sd === 'l' ? 1 : -1;
-    const F = (f: Field): Field => (x, y, z) => {
-      const d = f(x * s, y, z);
-      if (d > 0.6 || d < -0.6) return d;
-      return smax(d + erode(x, y, z, 0.75), -chipField(x, y, z), 0.08);
-    };
+    const F = (f: Field): Field => (x, y, z) => f(x * s, y, z);
     const B = (b: number[]) => (s > 0 ? b : [-b[3], b[1], b[2], -b[0], b[4], b[5]]);
     const limb = (name: string): { part: (x: number, y: number, z: number) => VoxelModel | null } => ({ part: (x, y, z) => only(siteOf(name, x, y, z, M) ?? M[name]) });
-    if (want('arm_' + sd) || want('crack_shoulder')) sculptInto(F(armF), B([1.2, 2.2, 1.4, 6.0, 13.6, 8.4]), limb('arm_' + sd), paintWithSites('arm_' + sd, legPaint));
-    if (want('fore_' + sd)) sculptInto(F(foreF), B([2.2, 0.6, 2.4, 5.6, 6.4, 7.2]), { part: () => M['fore_' + sd] }, legPaint);
-    if (want('paw_' + sd)) sculptInto(F(pawF), B([1.9, -0.1, 4.6, 6.1, 3.0, 9.9]), { part: () => M['paw_' + sd] }, legPaint);
+    if (want('arm_' + sd) || want('crack_shoulder')) sculptInto(F(armF), B([1.4, 3.6, 0.6, 6.9, 14.0, 8.6]), limb('arm_' + sd), paintWithSites('arm_' + sd, legPaint));
+    if (want('fore_' + sd)) sculptInto(F(foreF), B([2.6, 0.2, 1.2, 6.6, 7.0, 7.9]), { part: () => M['fore_' + sd] }, legPaint);
+    if (want('paw_' + sd)) sculptInto(F(pawF), B([1.9, -0.1, 5.3, 6.7, 3.6, 11.1]), { part: () => M['paw_' + sd] }, pawPaint);
     for (let k = 0; k < 4; k++) {
       if (!want(`toe${k + 1}_${sd}`)) continue;
       const g = toeGeom(k);
-      const broken = s < 0 && k === 2;
-      sculptInto(
-        (x, y, z) => {
-          const d = toeF(k, broken)(x * s, y, z);
-          return d > 0.5 || d < -0.5 ? d : d + (vn(x * 1.5, y * 1.5, z * 1.5, 120 + k) - 0.5) * 0.08;
-        },
-        B(bounds([g.K, g.T, g.claw[2]], 0.7)),
-        { part: () => M[`toe${k + 1}_${sd}`] },
-        toePaint(k)
-      );
+      sculptInto(F(toeF(k)), B(bounds([g.K, g.T, g.claw[2]], 0.8)), { part: () => M[`toe${k + 1}_${sd}`] }, toePaint(k));
     }
-    if (want('thigh_' + sd) || want('crack_haunch')) sculptInto(F(thighF), B([0.9, 4.0, -13.0, 5.6, 12.6, -5.2]), limb('thigh_' + sd), paintWithSites('thigh_' + sd, legPaint));
-    if (want('shin_' + sd)) sculptInto(F(shinF), B([2.0, 2.0, -12.8, 5.3, 7.6, -5.2]), { part: () => M['shin_' + sd] }, legPaint);
-    if (want('foot_' + sd)) sculptInto(F(footF), B([1.8, -0.1, -12.8, 5.3, 4.3, -7.2]), { part: () => M['foot_' + sd] }, legPaint);
+    if (want('thigh_' + sd) || want('crack_haunch')) sculptInto(F(thighF), B([0.9, 2.8, -14.4, 6.1, 12.0, -4.6]), limb('thigh_' + sd), paintWithSites('thigh_' + sd, legPaint));
+    if (want('shin_' + sd)) sculptInto(F(shinF), B([2.4, 0.8, -13.8, 5.9, 6.4, -4.4]), { part: () => M['shin_' + sd] }, legPaint);
+    if (want('foot_' + sd)) sculptInto(F(footF), B([1.9, -0.1, -13.8, 6.0, 3.2, -6.2]), { part: () => M['foot_' + sd] }, footPaint);
   }
   // ------------------------------------------------------------ tail
   for (let i = 0; i < TAIL.length - 1; i++) {
     if (!want('tail' + (i + 1))) continue;
     const b = bounds(i === TAIL.length - 2 ? [TAIL[i], TAIL[i + 1], add(TAIL[i + 1], [0.45, 0, -2.3])] : [TAIL[i], TAIL[i + 1]], TAIL_R[i] + 1.1);
-    sculptInto(tailF(i), b, { part: () => M['tail' + (i + 1)] }, (x, y, z, nx, ny, nz) => stone(x, y, z, nx, ny, nz, { lichen: 0.5 }));
+    sculptInto(tailF(i), b, { part: () => M['tail' + (i + 1)] }, tailPaint);
   }
 
   // ------------------------------------------------------------ sockets
@@ -872,10 +918,10 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
   rig.socket('throat', 'head', fromH([0, -1.3, 0.8]));
   rig.socket('head_top', 'head', fromH([0, 3.1, 2.4]));
   rig.socket('gem', 'gem', [GEM_C[0], GEM_C[1], GEM_C[2] + 0.7]);
-  rig.socket('back', 'belly', [0, 13.0, -3.4]);
+  rig.socket('back', 'belly', [0, 12.9, -3.4]);
   for (const sd of ['l', 'r']) {
     const s = sd === 'l' ? 1 : -1;
-    rig.socket('paw_' + sd, 'paw_' + sd, [J.paw[0] * s, 1.0, J.paw[2] + 0.6]);
+    rig.socket('paw_' + sd, 'paw_' + sd, [J.paw[0] * s, 1.1, J.paw[2] + 0.6]);
     rig.socket('hpaw_' + sd, 'foot_' + sd, [J.hpaw[0] * s, 0.5, J.hpaw[2]]);
   }
   rig.socket('tail_tip', 'tail8', add(TAIL[8], [0.45, 0, -1.6]));
@@ -883,9 +929,9 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
   return rig.build({
     kind: 'sphinx',
     boss: true,
-    height: 20.5,
+    height: +(HC[1] + 3.17 * HS).toFixed(2),
     radius: 6,
-    length: 33,
+    length: 35,
     noEyes: true,
     S,
     j: {
@@ -902,16 +948,21 @@ export function sphinxRig(o: SphinxBuildOpts = {}): RigSpec {
       gem: GEM_C,
       mouth: fromH([0, -1.3, 2.4]),
       lappet: [fromH(LAP_T), fromH(mirX(LAP_T))],
+      // hit-sphere centres for the torso masses (rig-local metres)
+      neckC: [0, 12.5, 7.8],
+      chestC: [0, 9.3, 4.0],
+      bellyC: [0, 8.8, -2.4],
+      hipsC: [0, 8.4, -10.2],
     },
     sites: SITES.map((st) => ({ name: st.name, part: st.part, c: st.c, r: st.r })),
     defaultExpression: 'neutral',
     expressions: {
       neutral: { jaw: 0, brow: [0, 0] },
-      smug: { jaw: 0.02, brow: [0.12, -0.04] },
+      smug: { jaw: 0.02, brow: [0.08, -0.08] },
       angry: { jaw: 0.06, brow: [-0.14, 0.14] },
       hurt: { jaw: 0.12, brow: [0.1, -0.1] },
-      laugh: { jaw: 0.22, brow: [0.18, -0.12] },
-      stunned: { jaw: 0.16, brow: [0.22, -0.22] },
+      laugh: { jaw: 0.22, brow: [0.14, -0.14] },
+      stunned: { jaw: 0.16, brow: [0.2, -0.2] },
       enraged: { jaw: 0.1, brow: [-0.22, 0.22] },
       defeated: { jaw: 0.3, brow: [0.2, -0.2] },
     },

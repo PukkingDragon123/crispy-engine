@@ -21,7 +21,7 @@
 // Weak points: the head and snout (x1.5), and the belly while he is exposed
 // after a dodged blow or a broken death roll. On land, the geysers become sand.
 import * as THREE from 'three';
-import { Boss, BossDeps } from './Boss';
+import { Boss, BossDeps, type HitSphere } from './Boss';
 import type { RayHit } from '../Ctx';
 import type { Hit } from '../combat/Damage';
 import { WaterShots } from './OasisKing';
@@ -84,7 +84,9 @@ export class CrocodileChampion extends Boss {
     this.bounty = 400 * tier;
     this.gold = 150 * tier;
     this.phases = [0.66, 0.33];
-    this.hitSpheres = [
+    // the sculpt's own hit spheres (models/nile/crocodile.ts meta.hit), so they follow the model
+    const hit = this.rig.geo.spec.meta?.hit as HitSphere[] | undefined;
+    this.hitSpheres = hit?.length ? hit : [
       { node: 'head', offset: [0, 0.42, 0.42], r: 0.72, part: 'head', weak: 1.5 },
       { node: 'head', offset: [0, 0.22, 1.1], r: 0.48, part: 'head', weak: 1.5 },
       { node: 'torso', offset: [0, 0.48, 0.22], r: 0.9, part: 'torso' },
@@ -784,6 +786,8 @@ export class CrocodileChampion extends Boss {
     this.rig = rig;
     this.root.add(rig.root);
     this.rig.setExpression('enraged');
+    const hit = spec.meta?.hit as HitSphere[] | undefined;
+    if (hit?.length) this.hitSpheres = hit;
   }
 
   // ------------------------------------------------------------------ per frame
