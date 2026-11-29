@@ -18,6 +18,7 @@
 // played out with dice, a coin or a revolver chamber (RankUpCine.GambleShow).
 // Each card is a sculpted 3D frame for its rarity carrying a photographed
 // vignette of the upgrade (SkillArt, baked a slice per frame while it rises).
+import { pxStrap } from './PixelDom';
 import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import type { Offer, UpgradeManager } from '../run/Upgrades';
@@ -92,8 +93,8 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const hintCards = (rerolls: number) =>
   TOUCH
-    ? `TAP a card to lift it, TAP it again to claim · HOLD to turn · SWIPE UP: reroll (${rerolls}) · SWIPE DOWN: banish the lifted card`
-    : `HOVER for details · CLICK or 1–4 to claim · RIGHT-DRAG to turn · R reroll (${rerolls}) · B banish`;
+    ? `TAP: lift a card · TAP AGAIN: claim it · HOLD: turn · SWIPE UP: reroll (${rerolls}) · SWIPE DOWN: banish it`
+    : `HOVER: details · CLICK / 1-4: claim · RIGHT-DRAG: turn · R: reroll (${rerolls}) · B: banish`;
 /** a touch screen: the first tap lifts a card (its ledger opens), a second tap on it claims it */
 const TOUCH = touchScreen();
 /** a chime per rarity tier, up a major arpeggio */
@@ -163,18 +164,27 @@ export class CardPicker {
   private bulletN = 0;
   private bulletHost: BulletCamHost | null = null;
   private bulletWait = 0;
+  private strap = pxStrap('');
+  private hintText = '';
 
   constructor(private ctx: Ctx, private up: UpgradeManager, private input: Input, private getHero: () => THREE.Vector3, private opts: PickerOpts = {}) {
     ctx.scene.add(this.group, this.hitGroup);
+    // the controls on the UI kit's stitched leather strap (ui/PixelDom), like the hideout's
     this.hint = document.createElement('div');
-    this.hint.style.cssText =
-      "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);font-family:'Alagard';font-size:clamp(12px,1.6vw,18px);color:#fff3d6;text-shadow:0 2px 0 #2a1810,0 0 8px rgba(0,0,0,.6);z-index:7;pointer-events:none;display:none;letter-spacing:1px;white-space:nowrap;max-width:96vw;overflow:hidden;text-overflow:ellipsis";
+    this.hint.style.cssText = 'position:absolute;left:0;right:0;bottom:5vh;text-align:center;z-index:7;pointer-events:none;display:none';
+    this.hint.appendChild(this.strap);
     ctx.engine.overlay.appendChild(this.hint);
     this.cine = new RankUpCine(ctx);
     this.offRank = ctx.events.on('rankUp', (r: number) => this.ranks.push(r));
     // the stage runs after the scene's update (camera, the hero's visibility, the stage's own particles)
     this.late = (dt, rdt) => this.lateUpdate(dt, rdt);
     ctx.engine.onAfterUpdate.push(this.late);
+  }
+
+  private setHint(s: string) {
+    if (s === this.hintText) return;
+    this.hintText = s;
+    this.strap.set(s);
   }
 
   dispose() {
@@ -271,7 +281,7 @@ export class CardPicker {
     this.bulletOn = true;
     this.bulletHost = host;
     this.busy = true;
-    this.hint.textContent = 'CLICK to skip';
+    this.setHint(TOUCH ? 'TAP: skip' : 'CLICK: skip');
     this.hint.style.display = 'block';
     return true;
   }
@@ -324,7 +334,7 @@ export class CardPicker {
     } else tCards = this.cine.again(rank);
     this.spawn(offers, tCards);
     this.phase = 'show';
-    this.hint.textContent = 'CLICK to skip';
+    this.setHint(TOUCH ? 'TAP: skip' : 'CLICK: skip');
     this.hint.style.display = 'block';
   }
 
@@ -629,7 +639,7 @@ export class CardPicker {
     }
     if (cine.inCards) {
       const ht = hintCards(this.up.rerolls);
-      if (this.hint.textContent !== ht) this.hint.textContent = ht;
+      this.setHint(ht);
     }
     // keyboard picks
     for (let i = 0; i < this.cards.length; i++) if (inp.wasPressed('Digit' + (i + 1)) && allReady) return this.pick(this.cards[i]);

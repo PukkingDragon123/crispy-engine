@@ -34,6 +34,16 @@ export const NILE_TABLE: NileSpawn[] = [
   { id: 'nileRam', from: 5, weight: 1.2, where: 'land', stand: 'cursePriest', area: { B: 1.3, C: 1.2 } },
   { id: 'bankCannon', from: 6, weight: 0.9, where: 'bank', area: { B: 1.5 } },
   { id: 'warBarge', from: 8, weight: 0.7, where: 'water', area: { B: 1.4, C: 1.2 } },
+  // the river's own teeth (NileFauna): fish and crocodiles, the croc nests on the banks
+  { id: 'nileTigerfish', from: 2, weight: 1.8, where: 'water', area: { A: 1.3, C: 0.7 } },
+  { id: 'nileCroc', from: 3, weight: 1.5, where: 'water', area: { A: 1.4 } },
+  { id: 'nilePiranha', from: 4, weight: 1.1, where: 'water', area: { A: 1.2, B: 1.1 } },
+  { id: 'nilePuffer', from: 5, weight: 1.1, where: 'water', area: { B: 1.3 } },
+  { id: 'crocNest', from: 7, weight: 0.8, where: 'bank', area: { A: 1.5, C: 0.5 } },
+  { id: 'nilePerch', from: 9, weight: 0.7, where: 'water', area: { A: 1.2, B: 1.2 } },
+  { id: 'nileCrocRoller', from: 10, weight: 0.8, where: 'water', area: { A: 1.3, B: 1.1 } },
+  { id: 'nileCatfish', from: 11, weight: 0.7, where: 'water', area: { B: 1.3, C: 1.2 } },
+  { id: 'nileWarCroc', from: 15, weight: 0.55, where: 'bank', area: { B: 1.4, C: 1.3 } },
 ];
 
 /** the river's restless dead and wildlife fill out the early hordes (and stand in for the army) */
@@ -55,6 +65,9 @@ export const NILE_THEMES = [
   { name: 'FALCON SKIES', types: ['nileFalcon', 'jackalArcher'], mult: 1.1, from: 9 },
   { name: "THE QUEEN'S WALL", types: ['nileHippo', 'nileRam', 'mummy', 'cursePriest'], mult: 0.9, from: 18 },
   { name: 'TOMB TIDE', types: ['mummy', 'husk', 'bandageWhipper'], mult: 1.2, from: 10 },
+  { name: 'RIVER TEETH', types: ['nileTigerfish', 'nilePiranha', 'nilePuffer', 'nileCroc', 'nilePerch'], mult: 1.0, from: 6 },
+  { name: "SOBEK'S BROOD", types: ['nileCroc', 'nileCrocRoller', 'crocNest', 'nileWarCroc'], mult: 0.9, from: 12 },
+  { name: 'STORM UNDER THE SURFACE', types: ['nileCatfish', 'nilePerch', 'nileTigerfish', 'reedBoat'], mult: 0.9, from: 16 },
 ];
 
 export interface NileRosterEntry {

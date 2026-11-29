@@ -22,6 +22,8 @@ import { PARCHMENT_GLSL } from '../ui/Choice';
 import { Ease } from '../../engine/Tween';
 import { nav } from '../Nav';
 import { dayReached } from '../run/Days';
+import { pxButton, pxTitle } from '../ui/PixelDom';
+import { T3D } from '../ui/Text3D';
 
 export interface RunResult {
   run: RunState;
@@ -170,14 +172,114 @@ function buildDiorama(res: RunResult) {
 function tableModel() {
   const m = new VoxelModel('table');
   const W = 60, D = 46;
+  const T = TOON.wood;
   for (let x = -W; x <= W; x++)
     for (let z = -D; z <= D; z++) {
+      // worn, rounded corners
+      const cx = Math.max(0, Math.abs(x) - (W - 4)), cz = Math.max(0, Math.abs(z) - (D - 4));
+      if (cx * cx + cz * cz > 16) continue;
       const plank = Math.floor((z + 100) / 8);
       const seam = (z + 100) % 8 === 0;
-      const c = seam ? TOON.wood.dark : plank % 2 ? TOON.wood.base : TOON.wood.shade;
-      m.set(x, 0, z, c).set(x, -1, z, TOON.wood.shade);
+      m.set(x, -1, z, T.shade);
+      if (seam) continue; // the seam is a sunk groove
+      // per-plank tone, long grain, a lighter worn rim and a couple of old rings and scorches
+      let k = 0.94 + hh(plank, 1) * 0.14 + (hh(x >> 3, plank, 2) - 0.5) * 0.08 + (hh(x, z, 3) - 0.5) * 0.05;
+      if (Math.abs(x) >= W - 1 || Math.abs(z) >= D - 1) k *= 1.12;
+      const ring = Math.hypot(x - 34, z + 20);
+      if (ring > 6 && ring < 7.4) k *= 0.8;
+      if (Math.hypot(x + 40, (z - 26) * 1.4) < 4 + hh(x, z, 4) * 2) k *= 0.62;
+      let c = tint(plank % 2 ? T.base : T.shade, k);
+      // nail heads near each plank end
+      if ((z + 100) % 8 === 4 && (Math.abs(x) === W - 3)) c = 0x34363b;
+      m.set(x, 0, z, c);
     }
-  for (const [x, z] of [[-W + 3, -D + 3], [W - 3, -D + 3], [-W + 3, D - 3], [W - 3, D - 3]]) m.box(x - 2, -36, z - 2, x + 2, -2, z + 2, TOON.wood.shade);
+  // tapered legs with a stretcher between them
+  for (const [x, z] of [[-W + 4, -D + 4], [W - 4, -D + 4], [-W + 4, D - 4], [W - 4, D - 4]]) {
+    for (let y = -36; y <= -2; y++) {
+      const r = y > -6 ? 3 : y < -30 ? 2 : 2 + (y > -18 ? 1 : 0);
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) m.set(x + dx, y, z + dz, Math.abs(dx) === r || Math.abs(dz) === r ? T.shade : T.dark);
+    }
+  }
+  for (const z of [-D + 4, D - 4]) m.box(-W + 6, -26, z - 1, W - 6, -24, z + 1, T.shade);
+  return m;
+}
+
+/** a cheap stable hash in 0..1 for the set dressing */
+function hh(a: number, b: number, c = 0) {
+  let n = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+/** a colour scaled toward dark (k < 1) or light (k > 1) */
+function tint(hex: number, k: number) {
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return (f((hex >> 16) & 255) << 16) | (f((hex >> 8) & 255) << 8) | f(hex & 255);
+}
+/**
+ * The hideout wall behind the table (0.05 m voxels, 8 m by 4.6 m): weathered vertical boards of
+ * uneven width, some sitting proud and some sunk, dark seams between them, grain, knots and grime
+ * creeping up from the floor, two nailed rails across them, a crooked patch board and a peg.
+ */
+function wallModel() {
+  const m = new VoxelModel('results-wall');
+  const X0 = -80, X1 = 80, Y0 = -12, Y1 = 80;
+  const W = [0x5a3820, 0x4a2e1a, 0x6a4426, 0x341f10];
+  const SEAM = 0x1a0d06, IRON = 0x3a3c42, IRON_HI = 0x8e9198;
+  // boards
+  let x = X0, b = 0;
+  while (x <= X1) {
+    const w = 3 + Math.floor(hh(b, 1) * 3);
+    const lift = hh(b, 2) < 0.25 ? -1 : hh(b, 2) > 0.85 ? 1 : 0;
+    const base = W[Math.floor(hh(b, 3) * 3)];
+    const knots = [hh(b, 4) * (Y1 - Y0) + Y0, hh(b, 5) < 0.5 ? hh(b, 6) * (Y1 - Y0) + Y0 : 1e9];
+    for (let i = 0; i < w && x <= X1; i++, x++) {
+      for (let y = Y0; y <= Y1; y++) {
+        m.set(x, y, -2, SEAM);
+        if (i === 0) continue; // the seam stays sunk
+        const grime = Math.max(0, 1 - (y - Y0) / 22) * 0.35;
+        const grain = (hh(x, y >> 2, b) - 0.5) * 0.16 + (hh(x, 7, b) - 0.5) * 0.12;
+        let k = 1 + grain - grime + (i === 1 ? 0.12 : i === w - 1 ? -0.14 : 0);
+        for (const ky of knots) {
+          const d = Math.hypot(i - w / 2, (y - ky) * 0.6);
+          if (d < 1.1) k *= 0.45;
+          else if (d < 2) k *= 0.78;
+        }
+        m.set(x, y, -1, tint(base, k * 0.85));
+        if (lift >= 0) m.set(x, y, 0, tint(base, k));
+        if (lift > 0 && y % 23 !== 0) m.set(x, y, 1, tint(base, k * 1.04));
+      }
+    }
+    b++;
+  }
+  // two nailed rails across the boards, a little uneven, with a nail head on every board
+  for (const [ry, h] of [[8, 3], [66, 3]]) {
+    for (let xx = X0; xx <= X1; xx++) {
+      const sag = Math.round(Math.sin(xx * 0.05 + ry) * 0.6);
+      for (let y = 0; y < h; y++) {
+        const k = 0.9 + (y === h - 1 ? 0.2 : y === 0 ? -0.18 : 0) + (hh(xx, y, ry) - 0.5) * 0.14;
+        m.set(xx, ry + y + sag, 1, tint(W[2], k));
+        m.set(xx, ry + y + sag, 2, tint(W[2], k * 1.05));
+      }
+      if (hh(xx, ry, 9) < 0.07) {
+        m.set(xx, ry + 1 + sag, 3, IRON);
+        if (hh(xx, ry, 10) < 0.5) m.set(xx, ry + 2 + sag, 3, IRON_HI);
+      }
+    }
+  }
+  // a crooked patch board nailed over a split, and an iron peg with a coil of rope hanging on it
+  for (let i = 0; i < 26; i++)
+    for (let y = 0; y < 5; y++) {
+      const yy = 34 + y + Math.round(i * 0.12);
+      const k = 1.06 + (y === 4 ? 0.14 : y === 0 ? -0.2 : 0) + (hh(i, y, 77) - 0.5) * 0.12;
+      m.set(-62 + i, yy, 1, tint(W[0], k));
+      if (i === 1 || i === 24) m.set(-62 + i, yy, 2, y === 2 ? IRON_HI : tint(W[0], k));
+    }
+  for (let z = 1; z <= 5; z++) m.set(58, 52, z, z === 5 ? IRON_HI : IRON);
+  for (let a = 0; a < 40; a++) {
+    const t = (a / 40) * Math.PI * 2;
+    const rx = Math.round(58 + Math.cos(t) * 4), ry = Math.round(46 + Math.sin(t) * 5.5);
+    for (const dz of [2, 3]) m.set(rx, ry, dz, tint(0xb8955a, 0.9 + (a % 3) * 0.08));
+  }
   return m;
 }
 
@@ -469,6 +571,7 @@ export class ResultsScene implements GameScene {
   private poster!: WantedPoster;
   private t = 0;
   private ui: HTMLDivElement;
+  private offKey: (() => void) | null = null;
   private diorama = new THREE.Group();
 
   constructor(private engine: Engine, private res: RunResult, private onAgain: () => void) {
@@ -501,8 +604,10 @@ export class ResultsScene implements GameScene {
     this.diorama.position.set(0, 0.01, 0.15);
     s.add(this.diorama);
     // the wall + pinned poster
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 6), new THREE.MeshStandardMaterial({ color: 0x3a2414, roughness: 1 }));
-    wall.position.set(0, 2, -2.2);
+    const wallGeo = buildVoxelGeometry(wallModel(), { voxelSize: 0.05, pivot: [0, 0, 0] });
+    const wall = new THREE.Mesh(wallGeo, mat);
+    wall.receiveShadow = true;
+    wall.position.set(0, 0, -2.36);
     s.add(wall);
     this.poster = new WantedPoster(eng, this.res);
     this.poster.mesh.position.set(0, 1.55, -2.15);
@@ -513,55 +618,62 @@ export class ResultsScene implements GameScene {
     this.camera.position.set(0.6, 0.9, 2.2);
     this.camera.lookAt(0, 0.1, 0.1);
     (window as any).__music?.setMood(this.res.won ? 'victory' : 'tension');
-    // UI buttons
-    this.ui.style.cssText = "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);display:flex;gap:18px;z-index:8;opacity:0;transition:opacity .6s";
-    const btn = (label: string, fn: () => void) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.style.cssText = "font-family:'Alagard';font-size:24px;padding:10px 22px;background:#7a4a28;color:#fff3d6;border:4px solid #2a1408;box-shadow:0 5px 0 #2a1408;cursor:pointer;letter-spacing:1px;pointer-events:auto";
-      b.onmouseenter = () => {
-        b.style.background = '#9a5a30';
-        eng.audio.play('ui_hover', { volume: 0.5 });
-      };
-      b.onmouseleave = () => (b.style.background = '#7a4a28');
-      b.onclick = () => {
-        eng.audio.play('ui_click', { volume: 0.7 });
-        fn();
-      };
-      this.ui.appendChild(b);
-      return b;
-    };
-    btn('RIDE AGAIN', () => this.onAgain());
-    const home = btn('HIDEOUT', () => nav.hub());
+    // UI: the hideout's own boards (ui/PixelDom: iron-cornered wood, keycaps, 3D type), swung in on their nails
+    this.ui.style.cssText = 'position:absolute;left:2vw;right:2vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:8;visibility:hidden;pointer-events:none';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;gap:14px';
+    const sfx = (w: 'hover' | 'click') => eng.audio.play(w === 'hover' ? 'ui_hover' : 'ui_click', { volume: w === 'hover' ? 0.5 : 0.7 });
+    const again = pxButton('RIDE AGAIN', () => this.onAgain(), { key: 'R', primary: true, sfx });
+    const home = pxButton('HIDEOUT', () => nav.hub(), { key: 'H', sfx });
+    row.append(again, home);
     // the first ride is over: the hideout opens (a small reveal once the poster is filled)
     const firstRide = loadSave().runs === 1;
-    if (firstRide) home.style.cssText += ';opacity:0;transform:scale(.6);transition:opacity .5s ease,transform .6s cubic-bezier(.2,1.6,.4,1),box-shadow .6s ease'
+    if (firstRide) home.style.visibility = 'hidden';
     if (this.res.banked) {
-      const b = document.createElement('div');
-      b.style.cssText = "font-family:'Alagard';font-size:20px;color:#ffd36b;text-shadow:0 3px 0 #2a1408;align-self:center";
-      b.textContent = `+${this.res.banked} gold banked`;
-      this.ui.appendChild(b);
+      const b = pxTitle(`+${this.res.banked} GOLD BANKED`, { face: T3D.gold, marks: true });
+      b.classList.add('pxd-pop');
+      this.ui.append(b);
     }
+    this.ui.append(row);
+    // keys: R rides again, H heads home (once the poster is filled)
+    const onKey = (e: KeyboardEvent) => {
+      if (this.ui.style.visibility !== 'visible' || e.repeat) return;
+      if (e.code === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; // the focused board takes it
+      if (e.code === 'KeyR' || e.code === 'Enter') again.click();
+      else if (e.code === 'KeyH' && home.style.visibility !== 'hidden') home.click();
+    };
+    window.addEventListener('keydown', onKey);
+    this.offKey = () => window.removeEventListener('keydown', onKey);
     eng.overlay.appendChild(this.ui);
     eng.input.setWantLock(false);
     // poster fills in line by line
     void (async () => {
       await eng.tweens.wait(2.2, true);
       await this.poster.fill();
-      this.ui.style.opacity = '1';
+      // the boards swing in (restarting their swing now that they show)
+      for (const el of this.ui.querySelectorAll<HTMLElement>('.pxd-btn,.pxd-pop')) {
+        const cls = el.classList.contains('pxd-btn') ? 'pxd-in' : 'pxd-pop';
+        el.classList.remove(cls);
+        void el.offsetWidth;
+        el.classList.add(cls);
+      }
+      this.ui.style.visibility = 'visible';
       if (firstRide) {
         await eng.tweens.wait(0.7, true);
         eng.audio.play('chest_unlock', { volume: 0.7 });
-        home.style.opacity = '1';
-        home.style.transform = 'scale(1)';
-        home.style.boxShadow = '0 5px 0 #2a1408,0 0 26px 6px rgba(255,210,110,.75)';
+        // the way home is found: its board drops in last and flashes once
         home.title = 'The way home is found';
-        setTimeout(() => (home.style.boxShadow = '0 5px 0 #2a1408'), 1400);
+        home.style.visibility = 'visible';
+        home.classList.remove('pxd-in');
+        void home.offsetWidth;
+        home.classList.add('pxd-in');
+        setTimeout(() => home.classList.add('pxd-shine'), 750);
       }
     })();
   }
 
   exit() {
+    this.offKey?.();
     this.ui.remove();
     this.poster?.dispose();
   }

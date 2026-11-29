@@ -5,302 +5,24 @@ import { VoxelModel } from '../../../engine/voxel/VoxelModel';
 import { Ramp } from '../style';
 import { S, StaticModel, V3, PR, rngOf, cylY, cylH, blob, seg, chunk, sandDrift, mixRGB, inCircle, mod } from './helpers';
 
-export type CactusKind = 'saguaro' | 'barrel' | 'prickly' | 'organ';
+import { cactusHD, tumbleweedHD, cowSkullHD, boneScatterHD } from './hdNature';
+import type { CactusKind } from './hdNature';
+export type { CactusKind } from './hdNature';
 
 const VS = 1 / 20;
 const FLESH = 0xd2dc94;
 const SPINE = 0xfff0c8;
 
 // ---------------------------------------------------------------------------
-// cactus generator
+// cactus generator: the HD 1/40 build (props/hdNature.ts)
 // ---------------------------------------------------------------------------
-interface CactusOpts {
-  /** 0 = intact, 1 = lost an arm + bullet holes, 2 = snapped mid-height, 3 = stump */
-  damage: number;
-}
-
-/** ribbed column: grooves carved every `ribW` around the circumference, ridge/groove colours, spine dots */
-function ribbedColumn(m: VoxelModel, cx: number, cz: number, y0: number, y1: number, r: number, g: Ramp, seed: number, domeTop = true, spineCol = SPINE) {
-  const ribs = Math.max(6, Math.round(r * 2.4));
-  const domeH = domeTop ? Math.max(2, Math.round(r * 0.9)) : 0;
-  for (let y = y0; y <= y1; y++) {
-    let rr = r;
-    if (domeTop && y > y1 - domeH) {
-      const k = (y - (y1 - domeH)) / (domeH + 0.6);
-      rr = r * Math.sqrt(Math.max(0, 1 - k * k));
-    }
-    if (rr < 0.6) {
-      m.set(cx, y, cz, g.hi);
-      continue;
-    }
-    const R = Math.ceil(rr) + 1;
-    for (let x = -R; x <= R; x++)
-      for (let z = -R; z <= R; z++) {
-        if (!inCircle(x, z, rr)) continue;
-        const outer = !inCircle(x, z, rr - 1);
-        const a = Math.atan2(z, x);
-        const ribK = mod((a / (Math.PI * 2)) * ribs + 0.5, 1);
-        const groove = outer && ribK < 0.3;
-        if (groove && rr > 2 && y < y1 - 1) continue; // carved groove
-        let c = g.base;
-        if (outer && ribK > 0.62) c = g.hi; // lit side of each ridge
-        if (outer && ribK < 0.4 && ribK >= 0.3) c = g.shade;
-        // spine dots on ridges every 5 rows (staggered per rib)
-        const ribI = Math.floor(mod((a / (Math.PI * 2)) * ribs + 0.5, ribs));
-        if (outer && ribK > 0.45 && ribK < 0.62 && mod(y + ribI * 2 + seed, 5) === 0) c = spineCol;
-        m.set(cx + x, y, cz + z, c);
-      }
-  }
-  // the groove floor (darker) so carved grooves read as shadowed lines
-  for (let y = y0; y <= y1 - domeH; y++) {
-    const R = Math.ceil(r);
-    for (let x = -R; x <= R; x++)
-      for (let z = -R; z <= R; z++) {
-        if (!m.has(cx + x, y, cz + z)) continue;
-        if (inCircle(x, z, r - 1) && !inCircle(x, z, r - 2)) {
-          const a = Math.atan2(z, x);
-          const ribK = mod((a / (Math.PI * 2)) * ribs + 0.5, 1);
-          if (ribK < 0.3) m.set(cx + x, y, cz + z, g.dark);
-        }
-      }
-  }
-}
-
-/** little cactus flower: petals in a plus, coloured centre */
-function flower(m: VoxelModel, x: number, y: number, z: number, petal: number, centre: number) {
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) m.set(x + dx, y, z + dz, petal);
-  m.set(x, y, z, centre);
-  m.set(x, y + 1, z, petal);
-}
-
-/** horizontal arm from the trunk with a rounded elbow turning upward (or a flat-cut stump) */
-function tubeArm(m: VoxelModel, d: [number, number], y: number, from: number, out: number, bend: number, ra: number, g: Ramp, stump: boolean) {
-  const ball = (cx: number, cy: number, cz: number) => {
-    const R = Math.ceil(ra) + 1;
-    for (let x = -R; x <= R; x++)
-      for (let yy = -R; yy <= R; yy++)
-        for (let z = -R; z <= R; z++) {
-          if (x * x + yy * yy + z * z > ra * ra + ra * 0.6) continue;
-          const px = Math.round(cx + x), py = Math.round(cy + yy), pz = Math.round(cz + z);
-          const c = yy > ra * 0.45 ? g.hi : yy < -ra * 0.45 ? g.shade : g.base;
-          if (!m.has(px, py, pz)) m.set(px, py, pz, c);
-        }
-  };
-  const straightEnd = stump ? out : out - bend;
-  for (let k = from; k <= straightEnd; k += 0.5) ball(d[0] * k, y, d[1] * k);
-  if (stump) {
-    const k = out + 1;
-    for (let u = -3; u <= 3; u++)
-      for (let w = -3; w <= 3; w++) {
-        if (!inCircle(u, w, ra - 0.5)) continue;
-        m.set(d[0] ? d[0] * k : u, y + w, d[1] ? d[1] * k : u, FLESH);
-      }
-    return;
-  }
-  for (let a = 0; a <= 16; a++) {
-    const t = (a / 16) * Math.PI * 0.5;
-    const k = out - bend + Math.sin(t) * bend;
-    ball(d[0] * k, y + bend - Math.cos(t) * bend, d[1] * k);
-  }
-}
-
-function saguaro(seed: number, o: CactusOpts): VoxelModel {
-  const r = rngOf(seed, 11);
-  const m = new VoxelModel('saguaro');
-  const g = PR.cactus;
-  const R = r.pick([4, 5, 5]);
-  const H = r.int(56, 78);
-  const cut = o.damage >= 3 ? Math.round(H * 0.28) : o.damage === 2 ? Math.round(H * 0.6) : H;
-  ribbedColumn(m, 0, 0, 0, Math.min(H, cut), R, g, seed, cut >= H);
-  // arms
-  const nArms = r.pick([0, 1, 2, 2, 2, 3]);
-  const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  const used = new Set<number>();
-  const arms: { d: [number, number]; y: number; out: number; up: number; ra: number }[] = [];
-  for (let i = 0; i < nArms; i++) {
-    let di = r.int(0, 3);
-    if (i === 1 && arms.length) di = dirs.findIndex((d) => d[0] === -arms[0].d[0] && d[1] === -arms[0].d[1]);
-    if (used.has(di)) di = (di + 1) % 4;
-    used.add(di);
-    const ra = Math.max(2.5, R - 1.5);
-    arms.push({ d: dirs[di], y: r.int(Math.round(H * 0.28), Math.round(H * 0.5)), out: Math.round(R + ra + r.int(5, 8)), up: r.int(10, 22), ra });
-  }
-  arms.forEach((a, ai) => {
-    if (o.damage === 1 && ai === 0) {
-      // stump of a shot-off arm: short, flat flesh-coloured end
-      tubeArm(m, a.d, a.y, R, R + 3, 0, a.ra, g, true);
-      return;
-    }
-    if (a.y > cut) return;
-    const bend = Math.round(a.ra + 2);
-    const ex = a.d[0] * a.out, ez = a.d[1] * a.out;
-    tubeArm(m, a.d, a.y, R - 1, a.out, bend, a.ra, g, false);
-    const topY = Math.min(a.y + bend + a.up, o.damage === 2 ? cut + 6 : 999);
-    ribbedColumn(m, ex, ez, a.y + bend, topY, a.ra, g, seed + ai, o.damage !== 2 || topY === a.y + bend + a.up);
-    if (o.damage === 0 && r.chance(0.5)) flower(m, ex, topY + 1, ez, r.pick([0xffffff, 0xffd8e4]), PR.paintYellow.base);
-  });
-  if (cut < H) {
-    // broken top: stepped jagged flesh
-    for (let x = -R; x <= R; x++)
-      for (let z = -R; z <= R; z++) {
-        if (!inCircle(x, z, R - 1)) continue;
-        const top = cut + ((x + z) & 1 ? 1 : 0) + (Math.abs(x) + Math.abs(z) < 3 ? 1 : 0);
-        for (let y = cut; y <= top; y++) m.set(x, y, z, y === top ? FLESH : g.base);
-      }
-  } else if (r.chance(0.65)) {
-    // crown of flowers
-    const n = r.int(3, 5);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + r.next();
-      const fx = Math.round(Math.cos(a) * 2), fz = Math.round(Math.sin(a) * 2);
-      let y = H;
-      while (m.has(fx, y, fz)) y++;
-      flower(m, fx, y, fz, r.pick([0xffffff, 0xfff4dc]), PR.paintYellow.base);
-    }
-  }
-  if (o.damage === 1) {
-    // three bullet holes
-    for (let i = 0; i < 3; i++) {
-      const y = r.int(10, Math.min(cut - 4, 40));
-      const a = r.next() * Math.PI * 2;
-      const x = Math.round(Math.cos(a) * R), z = Math.round(Math.sin(a) * R);
-      for (let d = 0; d < R; d++) {
-        const px = Math.round(Math.cos(a) * (R - d)), pz = Math.round(Math.sin(a) * (R - d));
-        if (m.has(px, y, pz)) {
-          m.set(px, y, pz, PR.cactus.dark);
-          break;
-        }
-      }
-      void x;
-      void z;
-    }
-  }
-  sandDrift(m, 0, 0, R + 3, R + 3, 2, 0, seed);
-  return m;
-}
-
-function barrelCactus(seed: number, o: CactusOpts): VoxelModel {
-  const r = rngOf(seed, 21);
-  const m = new VoxelModel('barrel_cactus');
-  const g = r.chance(0.5) ? PR.cactus : PR.green;
-  const R = r.int(7, 9);
-  const H = Math.round(R * r.range(1.3, 1.9)) - (o.damage >= 2 ? R : 0);
-  ribbedColumn(m, 0, 0, 0, H, R, g, seed, o.damage < 2, 0xe8584a);
-  if (o.damage >= 2) {
-    for (let x = -R + 1; x <= R - 1; x++) for (let z = -R + 1; z <= R - 1; z++) if (inCircle(x, z, R - 1)) m.set(x, H + ((x * z) & 1), z, FLESH);
-  } else {
-    const n = 6;
-    const pet = r.pick([0xf2c440, 0xe8584a, 0xf08a3a]);
-    let top = H;
-    while (m.has(0, top, 0)) top++;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const fx = Math.round(Math.cos(a) * 2), fz = Math.round(Math.sin(a) * 2);
-      let y = H - 1;
-      while (m.has(fx, y, fz)) y++;
-      m.set(fx, y, fz, pet);
-      m.set(fx, y + 1, fz, mixRGB(pet, 0xffffff, 0.3));
-    }
-    m.set(0, top, 0, PR.paintYellow.hi);
-  }
-  sandDrift(m, 0, 0, R + 2, R + 2, 2, 0, seed);
-  return m;
-}
-
-/** prickly pear: flat oval pads fanning out from each other's upper rims */
-function prickly(seed: number, o: CactusOpts): VoxelModel {
-  const r = rngOf(seed, 31);
-  const m = new VoxelModel('prickly');
-  const g = PR.leaf;
-  const pad = (cx: number, cy: number, cz: number, rx: number, ry: number, axis: 'x' | 'z', depth: number, idx: number) => {
-    // pad lies in the plane spanned by (axis, y); 2 thick; darker rim, lit upper half, spine dots on a grid
-    for (let a = -Math.ceil(rx); a <= rx; a++)
-      for (let b = -Math.ceil(ry); b <= ry; b++) {
-        const d = (a * a) / (rx * rx) + (b * b) / (ry * ry);
-        if (d > 1.02) continue;
-        const rim = d > 0.74;
-        for (let t = -1; t <= 0; t++) {
-          const x = axis === 'x' ? cx + a : cx + t, z = axis === 'x' ? cz + t : cz + a;
-          let c = rim ? g.shade : b > ry * 0.25 ? g.hi : g.base;
-          if (!rim && mod(a + (b >> 2) * 2 + idx, 4) === 0 && mod(b, 4) === 0) c = SPINE;
-          m.set(x, cy + b, z, c);
-        }
-      }
-    if (depth <= 0) {
-      if (o.damage === 0 && r.chance(0.8)) {
-        // tuna fruits along the top rim
-        for (const off of [-0.45, 0, 0.45]) {
-          const ax = Math.round(off * rx), by = cy + Math.round(ry * Math.sqrt(1 - off * off)) + 1;
-          const fx = axis === 'x' ? cx + ax : cx, fz = axis === 'x' ? cz : cz + ax;
-          m.box(fx, by, fz - (axis === 'x' ? 1 : 0), fx + (axis === 'x' ? 1 : 0), by + 2, fz + (axis === 'z' ? 1 : 0) - (axis === 'x' ? 0 : 0), off === 0 ? 0xb83a6a : 0xd8487a);
-          m.set(fx, by + 3, fz, 0xf8d878);
-        }
-      }
-      return;
-    }
-    const kids = depth >= 2 ? r.int(2, 3) : r.int(1, 2);
-    const angles = kids === 1 ? [r.range(-0.6, 0.6)] : kids === 2 ? [-0.55, 0.55] : [-0.75, 0, 0.75];
-    angles.forEach((ang, k) => {
-      const nrx = rx * r.range(0.8, 0.95), nry = ry * r.range(0.8, 0.95);
-      const flip = r.chance(0.4);
-      const nAxis: 'x' | 'z' = flip ? (axis === 'x' ? 'z' : 'x') : axis;
-      // point on the parent's rim in its plane, then push the child outward along that direction
-      const px = Math.sin(ang) * rx, py = Math.cos(ang) * ry;
-      const dist = 0.75;
-      const ox = Math.round(px + Math.sin(ang) * nrx * dist), oy = Math.round(py + Math.cos(ang) * nry * dist);
-      const nx = axis === 'x' ? cx + ox : cx, nz = axis === 'z' ? cz + ox : cz;
-      pad(nx, cy + oy, nz, nrx, nry, nAxis, depth - 1, idx + k + 1);
-    });
-  };
-  const depth = o.damage >= 2 ? 0 : o.damage === 1 ? 1 : 2;
-  pad(0, 8, 0, 6, 8, r.chance(0.5) ? 'x' : 'z', depth, seed);
-  m.box(-1, 0, -1, 1, 1, 0, g.shade);
-  sandDrift(m, 0, 0, 8, 8, 2, 0, seed);
-  return m;
-}
-
-function organ(seed: number, o: CactusOpts): VoxelModel {
-  const r = rngOf(seed, 41);
-  const m = new VoxelModel('organ');
-  const g = PR.cactus;
-  const n = r.int(5, 8);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r.next() * 0.4;
-    const d = i === 0 ? 0 : r.range(5, 9);
-    const x = Math.round(Math.cos(a) * d), z = Math.round(Math.sin(a) * d);
-    const rr = r.pick([2.5, 3, 3]);
-    let H = i === 0 ? r.int(56, 68) : r.int(26, 58) - Math.round(d);
-    if (o.damage >= 2) H = Math.round(H * (o.damage === 3 ? 0.3 : 0.6));
-    ribbedColumn(m, x, z, 0, H, rr, g, seed + i, o.damage < 2);
-    if (o.damage === 0 && r.chance(0.35)) flower(m, x, H + 1, z, 0xffd8e4, PR.paintYellow.base);
-  }
-  // shared base
-  cylY(m, 0, 0, 0, 3, 8, g.shade);
-  sandDrift(m, 0, 0, 9, 9, 2, 0, seed);
-  return m;
-}
-
-function buildCactus(seed: number, kind: CactusKind, damage: number) {
-  const o = { damage };
-  switch (kind) {
-    case 'barrel':
-      return barrelCactus(seed, o);
-    case 'prickly':
-      return prickly(seed, o);
-    case 'organ':
-      return organ(seed, o);
-    default:
-      return saguaro(seed, o);
-  }
-}
-
-/** seeded procedural cactus (clean ribs, arms, flowers) */
+/** seeded procedural cactus (ribs with areoles and spines, arms, blossoms and fruit) */
 export function cactus(seed = 0, kind: CactusKind = 'saguaro'): StaticModel {
-  return S(buildCactus(seed, kind, 0), VS);
+  return cactusHD(seed, kind, 0);
 }
 /** damaged states: 1 = lost an arm + bullet holes, 2 = snapped, 3 = stump */
 export function cactusDamaged(seed = 0, kind: CactusKind = 'saguaro', stage: 1 | 2 | 3 = 1): StaticModel {
-  return S(buildCactus(seed, kind, stage), VS);
+  return cactusHD(seed, kind, stage);
 }
 
 // ---------------------------------------------------------------------------
@@ -374,38 +96,9 @@ export function boulder(seed = 0): StaticModel {
 // ---------------------------------------------------------------------------
 // tumbleweed
 // ---------------------------------------------------------------------------
+/** tangle of dry twigs round a few stout stems (HD 1/48, props/hdNature.ts) */
 export function tumbleweed(seed = 0): StaticModel {
-  const r = rngOf(seed, 71);
-  const m = new VoxelModel('tumbleweed');
-  const R = 8;
-  const N = 34;
-  const pts: V3[] = [];
-  const rot = r.next() * Math.PI;
-  for (let i = 0; i < N; i++) {
-    const y = 1 - (i / (N - 1)) * 2;
-    const rad = Math.sqrt(1 - y * y);
-    const th = i * 2.399963 + rot;
-    const rr = R * r.range(0.82, 1.0);
-    pts.push([Math.cos(th) * rad * rr, y * rr * 0.92, Math.sin(th) * rad * rr]);
-  }
-  pts.forEach((p, i) => {
-    const near = pts
-      .map((q, j) => ({ j, d: (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 }))
-      .filter((e) => e.j !== i)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 2);
-    for (const e of near) {
-      const q = pts[e.j];
-      const col = (i + e.j) % 3 === 0 ? PR.twig.shade : (i + e.j) % 3 === 1 ? PR.twig.base : PR.twig.hi;
-      seg(m, [p[0], p[1] + R, p[2]], [q[0], q[1] + R, q[2]], 1, col);
-    }
-  });
-  // a few inner twigs through the middle
-  for (let i = 0; i < 6; i++) {
-    const a = pts[r.int(0, N - 1)], b = pts[r.int(0, N - 1)];
-    seg(m, [a[0] * 0.8, a[1] * 0.8 + R, a[2] * 0.8], [b[0] * 0.8, b[1] * 0.8 + R, b[2] * 0.8], 1, PR.twig.shade);
-  }
-  return S(m, VS);
+  return tumbleweedHD(seed);
 }
 
 // ---------------------------------------------------------------------------
@@ -555,15 +248,7 @@ export function cowSkullModel(): VoxelModel {
 }
 
 export function skull(kind: 'cow' | 'giant' = 'cow'): StaticModel {
-  if (kind === 'cow') {
-    const m = cowSkullModel();
-    const out = new VoxelModel('skull_cow');
-    // lying on the ground, slightly sunk
-    m.forEach((x, y, z, c, f) => out.set(x, y - 3, z, c, f));
-    out.carveWhere((_x, y) => y < 0);
-    sandDrift(out, 0, 0, 7, 9, 2, 0, 3);
-    return S(out, VS);
-  }
+  if (kind === 'cow') return cowSkullHD(); // HD 1/48 longhorn skull in a drift (props/hdNature.ts)
   // giant beast skull half-buried, 1/12
   const m = new VoxelModel('skull_giant');
   const vs = 1 / 12;
@@ -650,28 +335,8 @@ export function ribArch(seed = 0): StaticModel {
   return S(m, vs);
 }
 
-/** small scatter: femur, ribs and a little skull on the sand */
+/** femur, ribs, a vertebra and a small coyote skull in the sand (HD 1/48, props/hdNature.ts) */
 export function boneScatter(seed = 0): StaticModel {
-  const r = rngOf(seed, 101);
-  const m = new VoxelModel('bone_scatter');
-  // femur
-  const fa = r.next() * Math.PI;
-  const fx = Math.cos(fa), fz = Math.sin(fa);
-  for (let k = -7; k <= 7; k++) m.box(Math.round(fx * k), 0, Math.round(fz * k), Math.round(fx * k), 1, Math.round(fz * k), B.base);
-  for (const s of [-1, 1]) m.box(Math.round(fx * 8 * s) - 1, 0, Math.round(fz * 8 * s) - 1, Math.round(fx * 8 * s) + 1, 2, Math.round(fz * 8 * s) + 1, B.hi);
-  // ribs (curved)
-  for (let i = 0; i < 3; i++) {
-    const ox = r.int(-10, 10), oz = r.int(5, 12) * r.pick([-1, 1]);
-    for (let k = 0; k <= 8; k++) m.set(ox + k, k < 4 ? k >> 1 : (8 - k) >> 1, oz + Math.round(Math.sin(k / 8 * Math.PI) * 2), k % 4 === 0 ? B.shade : B.base);
-  }
-  // little skull
-  const sx = r.int(-8, 8), sz = r.int(-8, 8);
-  m.box(sx - 3, 0, sz - 3, sx + 3, 5, sz + 3, B.base);
-  for (const [x, y, z] of [[-3, 5, -3], [3, 5, -3], [-3, 5, 3], [3, 5, 3]]) m.del(sx + x, y, sz + z);
-  m.box(sx - 2, 3, sz + 3, sx - 1, 4, sz + 3, PR.socket.base);
-  m.box(sx + 1, 3, sz + 3, sx + 2, 4, sz + 3, PR.socket.base);
-  m.box(sx - 2, 1, sz + 3, sx + 2, 1, sz + 3, B.shade);
-  m.box(sx - 2, 6, sz - 2, sx + 2, 6, sz + 2, B.hi);
-  return S(m, VS);
+  return boneScatterHD(seed);
 }
 

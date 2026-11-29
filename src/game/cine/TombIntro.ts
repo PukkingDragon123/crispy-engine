@@ -16,6 +16,7 @@
 // SPACE / ESC / the SKIP label skip to the end. The run-side domain (run/SerketDomain.ts) picks up from
 // the same layout. API: `await playTombIntro({ engine, player, from })` (the caller restores the camera).
 import * as THREE from 'three';
+import { pxSkip } from '../ui/PixelDom';
 import type { Engine } from '../../engine/Engine';
 import type { Player } from '../player/Player';
 import { buildRigGeo, RigInstance, type RigSpec } from '../../engine/voxel/Rig';
@@ -57,13 +58,7 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
   const eng = d.engine;
   const pl = d.player;
   let skipped = false;
-  const skipEl = document.createElement('div');
-  skipEl.style.cssText = "position:absolute;right:3vw;bottom:4vh;font-family:'Alagard';font-size:18px;color:#fff3d6;opacity:.7;z-index:9;pointer-events:auto;cursor:pointer;padding:8px 12px;text-shadow:0 2px 0 #2a1408";
-  skipEl.textContent = 'SKIP >';
-  skipEl.onpointerdown = (e) => {
-    e.stopPropagation();
-    skipped = true;
-  };
+  const skipEl = pxSkip(() => (skipped = true));
   eng.overlay.append(skipEl);
   let clicked = false;
   const onKey = (e: KeyboardEvent) => {

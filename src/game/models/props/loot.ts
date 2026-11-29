@@ -4,6 +4,7 @@
 import { VoxelModel, VF } from '../../../engine/voxel/VoxelModel';
 import { Ramp } from '../style';
 import { S, StaticModel, V3, PR, rngOf, inCircle, chunk, mod, sandDrift } from './helpers';
+import { chestHD, bandageHD, daggerHD, charmHD, coinHD, ankhHD } from './hdLoot';
 
 export type ChestTier = 'wood' | 'silver' | 'gold' | 'divine';
 export interface ChestModel {
@@ -16,72 +17,9 @@ export interface ChestModel {
   basePivot: V3;
 }
 
-/** treasure chest ≈0.9×0.6 m, 1/24. Front (+Z) lock plate; domed lid hinged at the back top edge. */
+/** treasure chest ~0.9 x 0.68 m, HD 1/64 (props/hdLoot.ts). Front (+Z) lock plate; vaulted lid hinged at the back top edge. */
 export function chest(tier: ChestTier = 'wood'): ChestModel {
-  const vs = 1 / 24;
-  const base = new VoxelModel('chest_' + tier);
-  const lid = new VoxelModel('chest_lid_' + tier);
-  const T: Record<ChestTier, { body: Ramp; band: Ramp; gem?: number }> = {
-    wood: { body: PR.wood, band: PR.iron },
-    silver: { body: PR.woodDark, band: PR.silver, gem: PR.turquoise.base },
-    gold: { body: PR.barnRed, band: PR.gold, gem: PR.red.hi },
-    divine: { body: PR.lapis, band: PR.gold, gem: PR.serket.base },
-  };
-  const t = T[tier];
-  const L = 11, D = 7, H = 10;
-  const x0 = -L, x1 = L - 1, z0 = -D, z1 = D - 1;
-  const bandX = (x: number) => x === x0 || x === x1 || Math.abs(x - -6) <= 0 || Math.abs(x - 5) <= 0 || x === -7 || x === 6;
-  for (let x = x0; x <= x1; x++)
-    for (let z = z0; z <= z1; z++)
-      for (let y = 0; y <= H; y++) {
-        const shell = x === x0 || x === x1 || z === z0 || z === z1 || y === 0;
-        if (!shell) {
-          if (y === H) base.set(x, y, z, PR.socket.base);
-          continue;
-        }
-        let c = mod(y, 3) === 0 ? t.body.dark : t.body.base;
-        if (y === H) c = t.body.hi;
-        const metal = bandX(x) || y === 0 || (y === H && (z === z0 || z === z1));
-        if (metal) c = y === H || y === 0 ? t.band.hi : t.band.base;
-        base.set(x, y, z, c, metal ? VF.METAL : 0);
-      }
-  // corner caps
-  for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [0, 1, H - 1, H]) base.set(x, y, z, t.band.shade, VF.METAL);
-  // lock plate + keyhole
-  base.box(-2, 3, z1 + 1, 1, 8, z1 + 1, t.band.base, VF.METAL);
-  base.box(-1, 4, z1 + 1, 0, 6, z1 + 1, PR.socket.base);
-  base.set(-1, 7, z1 + 1, t.band.hi, VF.METAL).set(0, 7, z1 + 1, t.band.hi, VF.METAL);
-  // nail heads
-  for (const x of [x0 + 2, x1 - 2]) for (const y of [3, 7]) base.set(x, y, z1 + 1, t.band.dark, VF.METAL);
-  // domed lid: half-cylinder along x on top of the box
-  const R = D;
-  for (let x = x0; x <= x1; x++)
-    for (let zz = -R; zz <= R - 1; zz++)
-      for (let yy = 0; yy <= R; yy++) {
-        const dz = zz + 0.5;
-        const d = Math.sqrt(dz * dz + yy * yy);
-        if (d > R - 0.3) continue;
-        const outer = d > R - 1.4 || x === x0 || x === x1;
-        if (!outer) continue;
-        let c = yy > R * 0.6 ? t.body.hi : mod(Math.round(Math.atan2(yy, dz) * 4), 2) ? t.body.base : t.body.shade;
-        const metal = bandX(x) || (yy <= 1 && (zz === -R || zz === R - 1));
-        if (metal) c = yy > R * 0.6 ? t.band.hi : t.band.base;
-        lid.set(x, H + 1 + yy, zz, c, metal ? VF.METAL : 0);
-      }
-  // lid latch tongue + gem
-  lid.box(-2, H + 1, z1 + 1, 1, H + 4, z1 + 1, t.band.base, VF.METAL);
-  if (t.gem !== undefined) {
-    lid.box(-1, H + 2 + R - 2, z1 - 1, 0, H + 3 + R - 2, z1, t.gem);
-    lid.set(-1, H + 3 + R - 2, z1, 0xffffff);
-  }
-  if (tier === 'divine') {
-    // gold scarab emblem on the lid
-    const sc = ['.#..#.', '######', '.####.', '######', '.#..#.'];
-    sc.forEach((row, i) => [...row].forEach((ch, j) => ch === '#' && lid.set(-3 + j, H + 1 + R, -2 + i, PR.gold.hi, VF.METAL)));
-  }
-  const hinge: V3 = [0, H + 1, z0];
-  const b = base.bounds();
-  return { base, lid, voxelSize: vs, hinge, basePivot: [(b.minX + b.maxX + 1) / 2, b.minY, (b.minZ + b.maxZ + 1) / 2] };
+  return chestHD(tier);
 }
 
 export type OreType = 'copper' | 'silver' | 'gold' | 'turquoise' | 'amethyst';
@@ -132,68 +70,14 @@ export function oreNode(type: OreType = 'gold', seed = 0): StaticModel {
 // ---------------------------------------------------------------------------
 const IVS = 1 / 48;
 
-/** rolled linen bandage lying on its side with a loose tail and a red stripe */
+/** rolled linen bandage with an unrolled tail and a safety pin (HD 1/96, props/hdLoot.ts) */
 export function bandage(): StaticModel {
-  const m = new VoxelModel('bandage');
-  const R = 6.5, L = 6;
-  for (let x = -L; x <= L; x++)
-    for (let y = -7; y <= 7; y++)
-      for (let z = -7; z <= 7; z++) {
-        if (!inCircle(y, z, R)) continue;
-        const d = Math.sqrt(y * y + z * z);
-        const end = Math.abs(x) === L;
-        let c = PR.bandage.base;
-        if (end) c = mod(Math.round(d), 2) ? PR.bandage.shade : PR.bandage.hi; // spiral rings
-        else if (d > R - 1) c = y > 2 ? PR.bandage.hi : y < -3 ? PR.bandage.shade : PR.bandage.base;
-        if (!end && Math.abs(x) === L - 1 && d > R - 1) c = PR.red.base;
-        if (end && d < 1.6) c = PR.socket.base;
-        m.set(x, y + 8, z, c);
-      }
-  // loose tail unrolling forward along the ground
-  for (let z = 0; z <= 12; z++)
-    for (let x = -L + 1; x <= L - 1; x++) {
-      const y = z < 5 ? 1 + Math.round(Math.sqrt(Math.max(0, 25 - (z - 5) * (z - 5))) * 0.0) : 1;
-      if (z < 6) continue;
-      m.set(x, y, z, Math.abs(x) === L - 1 ? PR.red.base : z % 4 === 0 ? PR.bandage.shade : PR.bandage.base);
-    }
-  for (let x = -L + 1; x <= L - 1; x++) for (let y = 1; y <= 2; y++) m.set(x, y, 6, PR.bandage.base);
-  // safety pin
-  m.box(-2, 2, 10, 2, 2, 10, PR.silver.base, VF.METAL);
-  m.set(3, 2, 10, PR.silver.hi, VF.METAL);
-  return S(m, IVS);
+  return bandageHD();
 }
 
-/** ceremonial dagger, blade up: silver blade with fuller, gold guard, wrapped grip, gem pommel */
+/** ceremonial dagger, blade up (HD 1/128, props/hdLoot.ts) */
 export function dagger(): StaticModel {
-  const m = new VoxelModel('dagger');
-  // pommel
-  m.box(-2, 0, -2, 2, 2, 2, PR.gold.base, VF.METAL);
-  m.box(-1, 1, 2, 1, 1, 2, PR.red.hi);
-  m.set(0, 3, 0, PR.gold.shade, VF.METAL);
-  // wrapped grip
-  for (let y = 3; y <= 9; y++) m.box(-1, y, -1, 1, y, 1, mod(y, 2) ? PR.leather.base : PR.leatherDark.base);
-  // guard: wings curling up
-  m.box(-6, 10, -2, 6, 11, 2, PR.gold.base, VF.METAL);
-  for (const sx of [-1, 1]) {
-    m.box(sx * 6, 12, -1, sx * 7, 13, 1, PR.gold.hi, VF.METAL);
-    m.set(sx * 3, 11, 2, PR.lapis.hi).set(sx * 3, 11, -2, PR.lapis.hi);
-  }
-  m.box(-1, 10, 2, 1, 11, 2, PR.turquoise.hi);
-  // blade: tapering to a point, edge highlight, dark fuller line
-  const BL = 16;
-  for (let k = 0; k < BL; k++) {
-    const y = 12 + k;
-    const w = k > BL - 4 ? BL - 1 - k : 2;
-    for (let x = -w; x <= w; x++) {
-      const edge = Math.abs(x) === w;
-      const c = x === 0 && k < BL - 5 ? PR.silver.shade : edge ? PR.silver.hi : x < 0 ? PR.silver.base : PR.white.base;
-      m.set(x, y, 0, c, VF.METAL);
-      if (Math.abs(x) < w) m.set(x, y, x < 0 ? -1 : 1, x < 0 ? PR.silver.shade : PR.silver.base, VF.METAL);
-    }
-  }
-  // blood drop on the tip (it is sacrificial)
-  m.set(0, 12 + BL - 2, 1, PR.red.base);
-  return S(m, IVS);
+  return daggerHD();
 }
 
 /** round smoke bomb with brass cap, rope fuse with a spark, paper label band */
@@ -268,80 +152,19 @@ export function shieldCharm(): StaticModel {
   return S(m, IVS);
 }
 
-/** Serket's charm: gold medallion with a green gem and a scorpion relief, on a cord loop */
+/** Serket's charm: gold medallion, green cabochon, scorpion relief, bail and cord (HD 1/96, props/hdLoot.ts) */
 export function divineCharm(): StaticModel {
-  const m = new VoxelModel('divine_charm');
-  const R = 8;
-  const cy = R + 1;
-  for (let x = -R; x <= R; x++)
-    for (let y = -R; y <= R; y++) {
-      if (!inCircle(x, y, R)) continue;
-      const rim = !inCircle(x, y, R - 1.5);
-      const c = rim ? (x + y > 0 ? PR.gold.hi : PR.gold.shade) : PR.gold.base;
-      for (let z = -1; z <= (rim ? 1 : 0); z++) m.set(x, y + cy, z, z < 0 ? PR.gold.shade : c, VF.METAL);
-    }
-  // gem
-  for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) if (Math.abs(x) + Math.abs(y) <= 3) m.set(x, y + cy + 1, 1, x + y > 1 ? PR.serket.hi : x + y < -1 ? PR.serket.dark : PR.serket.base);
-  m.set(-1, cy + 2, 2, 0xffffff);
-  // scorpion tail curling around the gem
-  for (const [x, y] of [[3, -3], [4, -2], [5, 0], [5, 2], [4, 4], [2, 5], [1, 4]]) m.set(x, y + cy, 1, PR.gold.hi, VF.METAL);
-  for (const [x, y] of [[-3, -4], [-4, -4], [-5, -3], [-3, -5]]) m.set(x, y + cy, 1, PR.gold.hi, VF.METAL);
-  // bail + cord loop
-  m.box(-1, 2 * R + 1, -1, 1, 2 * R + 3, 1, PR.gold.base, VF.METAL);
-  for (let a = 0; a < 24; a++) {
-    const t = (a / 24) * Math.PI;
-    m.set(Math.round(Math.cos(t) * 5), 2 * R + 3 + Math.round(Math.sin(t) * 6), 0, PR.leather.base);
-  }
-  return S(m, IVS);
+  return charmHD();
 }
 
-/** gold coin standing on edge: raised rim, embossed scarab, reeded edge */
+/** relic gold coin standing on edge: milled edge, rim, struck ankh (HD 1/96, props/hdLoot.ts) */
 export function goldCoin(): StaticModel {
-  const m = new VoxelModel('gold_coin');
-  const R = 8;
-  const cy = R;
-  for (let x = -R; x <= R; x++)
-    for (let y = -R; y <= R; y++) {
-      if (!inCircle(x, y, R)) continue;
-      const rim = !inCircle(x, y, R - 1.4);
-      for (let z = -1; z <= 1; z++) {
-        let c = PR.gold.base;
-        if (rim) c = (x + y > 0) ? PR.gold.hi : PR.gold.shade;
-        if (Math.abs(z) === 1 && !rim) c = PR.gold.base;
-        if (Math.abs(z) === 0 && rim && mod(Math.round(Math.atan2(y, x) * 8), 2) === 0) c = PR.gold.dark;
-        m.set(x, y + cy, z, c, VF.METAL);
-      }
-      if (rim) for (const z of [-2, 2]) m.set(x, y + cy, z, x + y > 0 ? PR.gold.hi : PR.gold.base, VF.METAL);
-    }
-  // embossed scarab both faces
-  const sc = ['#.....#', '.#.#.#.', '..###..', '.#####.', '#######', '.#####.', '..###..', '.#...#.'];
-  for (const z of [-2, 2])
-    sc.forEach((row, i) => [...row].forEach((ch, j) => ch === '#' && m.set(-3 + j, cy + 3 - i, z, i < 3 ? PR.gold.hi : PR.gold.base, VF.METAL)));
-  return S(m, IVS);
+  return coinHD();
 }
 
-/** broken half of a stone ankh with gold inlay */
+/** broken limestone ankh with a gold inlay channel (HD 1/96, props/hdLoot.ts) */
 export function ankhFragment(): StaticModel {
-  const m = new VoxelModel('ankh_fragment');
-  // loop (upper part) intact, stem broken short
-  for (let a = 0; a < 64; a++) {
-    const t = (a / 64) * Math.PI * 2;
-    const x = Math.round(Math.cos(t) * 5), y = Math.round(Math.sin(t) * 6.5);
-    m.box(x - 1, y + 22, -1, x + 1, y + 22, 1, y > 3 ? PR.lime.hi : PR.lime.base);
-  }
-  m.box(-10, 13, -1, 10, 15, 1, PR.lime.base);
-  m.box(-10, 15, -1, 10, 15, 1, PR.lime.hi);
-  m.box(-2, 3, -1, 2, 12, 1, PR.lime.base);
-  // jagged break at the bottom
-  for (let x = -2; x <= 2; x++) m.box(x, 0, -1, x, 2 + mod(x * 3, 3), 1, PR.lime.shade);
-  // gold inlay line
-  for (let a = 0; a < 40; a++) {
-    const t = (a / 40) * Math.PI * 2;
-    m.set(Math.round(Math.cos(t) * 5), Math.round(Math.sin(t) * 6.5) + 22, 2, PR.gold.base, VF.METAL);
-  }
-  m.box(-8, 14, 2, 8, 14, 2, PR.gold.base, VF.METAL);
-  m.box(0, 4, 2, 0, 12, 2, PR.gold.base, VF.METAL);
-  return S(m, IVS);
+  return ankhHD();
 }
 
 /** bundle of three dynamite sticks taped together with a twisted fuse */

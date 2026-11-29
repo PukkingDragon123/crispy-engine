@@ -22,6 +22,7 @@
 // itself down when its scene is no longer current. A scene can also bind it
 // explicitly with Cinema.attach({ ctx, player, hud }).
 import * as THREE from 'three';
+import { pxSkip } from '../ui/PixelDom';
 import type { Ctx } from '../Ctx';
 import type { Player } from '../player/Player';
 import type { CameraRig } from '../player/CameraRig';
@@ -165,7 +166,7 @@ export class Cinema {
   private offBoss: (() => void) | null = null;
   private lastBoss = -1e9;
   private pendingGeo: { title: string; color?: string; t: number } | null = null;
-  private skipEl: HTMLDivElement | null = null;
+  private skipEl: HTMLElement | null = null;
   private hudWas = true;
   private readonly tick = (dt: number, rdt: number) => this.update(dt, rdt);
   private readonly onKey = (e: KeyboardEvent) => {
@@ -504,13 +505,7 @@ export class Cinema {
     eng.input.enabled = false;
     if (cut) this.ccam.take(true);
     this.secure();
-    const el = document.createElement('div');
-    el.style.cssText = "position:absolute;right:3vw;bottom:4vh;font-family:'Alagard';font-size:18px;color:#fff3d6;opacity:.7;z-index:9;pointer-events:auto;cursor:pointer;padding:8px 12px;text-shadow:0 2px 0 #2a1408";
-    el.textContent = 'SKIP >';
-    el.onpointerdown = (e) => {
-      e.stopPropagation();
-      this.skip();
-    };
+    const el = pxSkip(() => this.skip());
     eng.overlay.append(el);
     this.skipEl = el;
     window.addEventListener('keydown', this.onKey);

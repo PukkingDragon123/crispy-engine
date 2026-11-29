@@ -167,7 +167,7 @@ export const sstep = (a: number, b: number, v: number) => {
 };
 export const UI_CSS = "position:absolute;z-index:8;padding:16px 20px;background:#e8d4a4;border:4px solid #5a3418;box-shadow:0 6px 0 #2a1408;font-family:'Alagard';color:#2a1a10;font-size:17px;pointer-events:auto";
 export const BTN_CSS = "font-family:'Alagard';font-size:17px;padding:4px 12px;background:#7a4a28;color:#fff3d6;border:3px solid #2a1408;box-shadow:0 3px 0 #2a1408;cursor:pointer";
-export const HUD_CSS = "position:absolute;z-index:8;pointer-events:none;font-family:'Alagard';color:#fff3d6;text-shadow:0 2px 0 #2a1408,0 0 10px #000;white-space:nowrap";
+export const HUD_CSS = "position:absolute;z-index:8;pointer-events:none;font-family:'Alagard';color:#fff3d6;text-shadow:2px 0 0 #2a1408,-2px 0 0 #2a1408,0 2px 0 #2a1408,0 -2px 0 #2a1408,2px 2px 0 #2a1408,3px 4px 0 rgba(20,10,4,.45);white-space:nowrap";
 
 export function button(label: string, onClick: () => void, extra = '') {
   const b = document.createElement('button');

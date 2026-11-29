@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
+import { pxPaperStyle, pxStrap } from './PixelDom';
 import type { CameraRig } from '../player/CameraRig';
 import { ITEMS, ItemId } from '../player/Items';
 import { modelEntry } from '../models/lookup';
@@ -166,9 +167,10 @@ export class MeerkatTrade {
 
   constructor(private ctx: Ctx, private input: Input, private cam: CameraRig) {
     this.tip = document.createElement('div');
-    this.tip.style.cssText = "position:absolute;z-index:7;pointer-events:none;display:none;min-width:210px;max-width:290px;padding:10px 14px;background:#e8d4a4;border:3px solid #5a3418;box-shadow:0 4px 0 #2a1408;font-family:'Alagard';color:#2a1a10;font-size:15px;line-height:1.25;image-rendering:pixelated";
+    // the UI kit's hand (ui/PixelDom): the offer on torn parchment, the controls on the stitched strap
+    this.tip.style.cssText = pxPaperStyle('position:absolute;z-index:7;pointer-events:none;display:none;min-width:210px;max-width:290px;padding:0 4px;font-size:15px;line-height:1.25');
     this.bar = document.createElement('div');
-    this.bar.style.cssText = "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);z-index:7;pointer-events:none;display:none;font-family:'Alagard';font-size:20px;color:#fff3d6;text-shadow:0 3px 0 #2a1810,0 0 10px #000;text-align:center";
+    this.bar.style.cssText = 'position:absolute;left:0;right:0;bottom:5vh;z-index:7;pointer-events:none;display:none;text-align:center';
     ctx.engine.overlay.appendChild(this.tip);
     ctx.engine.overlay.appendChild(this.bar);
   }
@@ -192,7 +194,7 @@ export class MeerkatTrade {
     ctx.sfx('merchant_greet', null, 0.5, 1.9);
     ctx.toast('THE BURROW EXCHANGE', '#ffd36b', pick(LINES.greet));
     o.react('greet');
-    this.bar.innerHTML = touchText(`click a swap &nbsp;·&nbsp; ESC / T to leave`);
+    this.bar.replaceChildren(pxStrap(touchText('CLICK: make a swap · ESC / T: leave')));
     this.bar.style.display = 'block';
   }
 

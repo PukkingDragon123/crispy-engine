@@ -4,6 +4,7 @@
 // Every id here is tagged stage 'nile': the desert roster never draws them; the
 // Nile wave table picks them by id. Moves are song titles (Stones / GN'R / Beatles).
 import type { EnemyDef } from './EnemyDefs';
+import { NILE_FAUNA } from './NileFaunaDefs';
 
 const nile = (d: Omit<EnemyDef, 'stage'>): EnemyDef => ({ ...d, stage: 'nile' });
 
@@ -107,6 +108,9 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
     lore: 'Cast in the temple foundry from melted-down offering bowls. The priests are still upset.',
   }),
 };
+
+// the river's wild fauna (fish, crocodiles, nests) ride with the army: same stage, same SPAWN list
+Object.assign(NILE_ARMY, NILE_FAUNA);
 
 /** every move gets a song title (titles only), by attack index */
 export const NILE_SONGS: Record<string, string[]> = {

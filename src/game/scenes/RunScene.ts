@@ -467,6 +467,9 @@ export class RunScene implements GameScene {
         }
       },
       addBounty: (v) => this.addBounty(v),
+      stage: this.opts.stage === 'nile' ? 'nile' : 'desert',
+      // a roadside legend close by keeps the trail clear for it (run/MythRoad)
+      crowded: () => !!this.mythRoad?.track().givers.some((g) => g.pos.distanceTo(this.player.pos) < 30),
     });
     this.garments = new Garments(this.player.rig, this.cloth, this.world.groundAt);
     const v3 = new THREE.Vector3();

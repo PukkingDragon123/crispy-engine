@@ -698,6 +698,15 @@ export class AdminMode {
     r.adoptBoss(b);
     this.say(`${b.name} called up`);
   }
+  /** play a trail encounter now (run/TrailEvents: the rites, the stranger, the outlaws...) */
+  playEvent(id: string, heading: string) {
+    const r = this.run();
+    if (!r) return;
+    if (r.choice.active) return this.say('Another scene is already playing', true);
+    this.close();
+    setTimeout(() => void r.trailEvents.play(id), 200);
+    this.say(heading);
+  }
   spawnBoss(e: BossEntry, tier: number) {
     const r = this.run();
     if (!r) return;

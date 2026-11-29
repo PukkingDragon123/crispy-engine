@@ -11,6 +11,9 @@ import type { Choice, ChoiceOption } from '../ui/Choice';
 import type { StageSpec } from '../cine/Stage';
 import { npcLook } from './TravelerEscort';
 import { rnd } from '../../engine/math/rand';
+import { RITE_EVENTS, Rites } from './RiteEvents';
+import { Codex } from '../meta/Codex';
+import { loadSave, writeSave } from '../meta/Save';
 
 export interface EventDeps {
   ctx: Ctx;
@@ -20,15 +23,27 @@ export interface EventDeps {
   chest(tier: 'wood' | 'silver' | 'gold'): void;
   ambush(kind: string, n: number): void;
   addBounty(v: number): void;
+  /** the stage the run is on (some rites only happen on the river) */
+  stage?: 'desert' | 'nile';
+  /** a roadside legend (run/MythRoad) stands close by: keep the trail clear for it */
+  crowded?(): boolean;
 }
 
-interface TrailEvent {
+export type TrailOption = ChoiceOption & { run(d: EventDeps): void };
+export interface TrailEvent {
   id: string;
   heading: string;
   /** earliest wave it can show up on */
   minWave?: number;
+  /** stages it happens on (default both) */
+  stages?: ('desert' | 'nile')[];
+  /** roll weight (default 1) */
+  weight?: number;
+  /** can it happen now (e.g. organs left to give) */
+  can?(d: EventDeps): boolean;
   stage(d: EventDeps): StageSpec;
-  options: (ChoiceOption & { run(d: EventDeps): void })[];
+  /** a list, or built fresh for each showing (built before stage(), so the scene can read it) */
+  options: TrailOption[] | ((d: EventDeps) => TrailOption[]);
 }
 
 const perm = (d: EventDeps, stat: any, type: 'flat' | 'pct', value: number, source: string) => d.player.stats.add([{ stat, type, value, source }]);
@@ -181,32 +196,108 @@ const EVENTS: TrailEvent[] = [
   },
 ];
 
+/** every trail event (the admin panel lists them; ?event=<id> plays one) */
+export const TRAIL_EVENTS: TrailEvent[] = [...EVENTS, ...RITE_EVENTS];
+export const TRAIL_EVENT_LIST = TRAIL_EVENTS.map((e) => ({ id: e.id, heading: e.heading, nile: !!e.stages && !e.stages.includes('desert'), rite: RITE_EVENTS.includes(e) }));
+
+/** the trail events this save has seen (unseen ones are rolled first) */
+function seenSave(): string[] {
+  const s = loadSave() as unknown as { trailSeen?: string[] };
+  return (s.trailSeen ??= []);
+}
+
 export class TrailEvents {
   private used = new Set<string>();
+  /** the wave the last encounter followed (they never come two waves running) */
+  private lastWave = -9;
+  readonly rites: Rites;
   constructor(private d: EventDeps) {
-    (window as any).__trail = this; // dev handle: __trail.play('dynamite')
+    (window as any).__trail = this; // dev handle: __trail.play('dynamite'), __trail.play('canopic')
+    this.rites = new Rites(d);
+    // debug: ?event=<id> plays that encounter a few seconds into the ride
+    const want = new URLSearchParams(location.search).get('event');
+    if (want) {
+      let tries = 0;
+      const go = () => {
+        if (!d.ctx.world.group.parent) return;
+        if (d.choice.active || !d.player.alive) {
+          if (++tries < 20) d.ctx.engine.tweens.after(1, go, true);
+          return;
+        }
+        void this.play(want);
+      };
+      d.ctx.engine.tweens.after(4, go, true);
+    }
+  }
+  private pool(wave: number) {
+    const st = this.d.stage ?? 'desert';
+    const ok = (e: TrailEvent) => wave >= (e.minWave ?? 0) && (!e.stages || e.stages.includes(st)) && (!e.can || e.can(this.d));
+    let pool = TRAIL_EVENTS.filter((e) => ok(e) && !this.used.has(e.id));
+    if (!pool.length) {
+      // everything has played on this stretch: shuffle the old ones back in (not the last few)
+      const recent = [...this.used].slice(-4);
+      this.used = new Set(recent);
+      pool = TRAIL_EVENTS.filter((e) => ok(e) && !this.used.has(e.id));
+    }
+    return pool;
   }
   /** maybe roll an encounter after a wave */
   async maybe(wave: number) {
-    if (wave < 3 || wave % 5 === 0 || !rnd.chance(0.35)) return;
-    const pool = EVENTS.filter((e) => !this.used.has(e.id) && wave >= (e.minWave ?? 0));
+    if (wave < 3 || wave % 5 === 0 || this.d.choice.active) return;
+    // never two waves running, and never on top of a roadside legend
+    if (wave - this.lastWave < 2 || this.d.crowded?.()) return;
+    if (!rnd.chance(0.42)) return;
+    const pool = this.pool(wave);
     if (!pool.length) return;
-    await this.run(rnd.pick(pool));
+    // the ones this hunter has never met come up three times as often
+    const seen = new Set(seenSave());
+    const wt = (e: TrailEvent) => (e.weight ?? 1) * (seen.has(e.id) ? 1 : 3);
+    let r = rnd.next() * pool.reduce((a, e) => a + wt(e), 0);
+    let ev = pool[pool.length - 1];
+    for (const e of pool) if ((r -= wt(e)) <= 0) {
+      ev = e;
+      break;
+    }
+    this.lastWave = wave;
+    await this.run(ev);
   }
-  /** play one encounter now (dev / scripted) */
+  /** play one encounter now (dev / scripted / the admin panel) */
   async play(id: string) {
-    const ev = EVENTS.find((e) => e.id === id);
+    const ev = TRAIL_EVENTS.find((e) => e.id === id);
     if (ev && !this.d.choice.active) await this.run(ev);
   }
   private async run(ev: TrailEvent) {
     this.used.add(ev.id);
+    let options: TrailOption[] = [];
+    try {
+      options = typeof ev.options === 'function' ? ev.options(this.d) : ev.options;
+    } catch (e) {
+      console.warn('[trail] options failed', e);
+    }
+    if (!options.length) return;
     let spec: StageSpec = {};
     try {
       spec = ev.stage(this.d);
     } catch (e) {
       console.warn('[trail] stage failed', e);
     }
-    const i = await this.d.choice.stage(spec).show(ev.heading, ev.options, false);
-    ev.options[Math.max(0, i)].run(this.d);
+    // the book remembers every encounter (the rites have pages in Thoth's Hall)
+    const seen = seenSave();
+    if (!seen.includes(ev.id)) {
+      seen.push(ev.id);
+      writeSave(loadSave());
+    }
+    if (RITE_EVENTS.includes(ev))
+      try {
+        Codex.discover('legend', 'rite_' + ev.id, 'sight');
+      } catch (e) {
+        console.warn('[trail] codex', e);
+      }
+    const i = await this.d.choice.stage(spec).show(ev.heading, options, false);
+    try {
+      options[Math.max(0, i)].run(this.d);
+    } catch (e) {
+      console.warn('[trail] effect failed', ev.id, e);
+    }
   }
 }

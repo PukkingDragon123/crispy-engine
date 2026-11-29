@@ -18,6 +18,22 @@ import { Heightfield, MAT, type Stamp } from './Heightfield';
 import { Noise, RNG, smoothstep, clamp, lerp } from '../../engine/math/rand';
 import { layoutZones, findOpenSpot, type SubArea, type ZoneDef, type Anchor, type ThemeId, type BlockerKind, type SubAreaSpec } from './RegionGen';
 import { RiverNet, makeChannel, spline, hash2, fract, type NileChannel, type RiverHit } from './NileRiver';
+import { ROCK_SHAPES, rockProfile, type NileRock } from './NileFlow';
+
+/** the river's working life (NileLife animates them): what is done at a spot */
+export type NileJob = 'shaduf' | 'hoe' | 'fish' | 'felucca' | 'brick' | 'haul' | 'wash' | 'granary' | 'build' | 'hippo' | 'ibis' | 'heron' | 'ghost';
+export interface NileSite {
+  job: NileJob;
+  x: number;
+  z: number;
+  /** heading the scene faces (the model's +z) */
+  yaw: number;
+  zone: number;
+  /** ground under the scene's centre (m) */
+  y: number;
+  /** job specifics: a haul's track end, a boat's lane, a field's row direction */
+  data?: { x1?: number; z1?: number; ch?: number; s0?: number; s1?: number; u?: number; n?: number; ck?: number };
+}
 
 /** the river's surface height (m) in every Nile sub-area */
 export const NILE_LEVEL = 4;
@@ -120,6 +136,8 @@ export interface NileInfo {
    */
   gate: { x: number; z: number; yaw: number } | null;
   openGate?: () => void;
+  /** the people, boats and animals working the river (NileLife) */
+  sites: NileSite[];
   /** farmland crop kind at a point (-1: not a field) */
   fieldAt(x: number, z: number): number;
   foliage(x: number, z: number, h: number, mat: number, pick: number): FoliageHint | null;
@@ -649,6 +667,7 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
     if (keepR > 0) placers[zn.index].keep.push({ x: a.x, z: a.z, r: keepR });
   };
   const faceRiver = (bf: { nx: number; nz: number }) => Math.atan2(-bf.nx, -bf.nz);
+  const obsidianRocks: NileRock[] = [];
 
   for (const zn of zones) {
     const th = theme(zn.index);
@@ -794,15 +813,7 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
         break;
       }
       case 'cataract': {
-        // granite boulders shouldering the rapids, an old shrine on the bluff
-        for (let b = 0; b < 26; b++) {
-          const s = rng.range(span.a, span.b);
-          const q = pointOn(main, s, P);
-          const u = rng.range(-0.75, 0.75) * q.hw;
-          const x = q.x - q.tz * u, z = q.z + q.tx * u;
-          const bed = field.base[Math.round(x) + Math.round(z) * n];
-          anchor(zn, { kind: 'boulder', x, z, rot: rng.range(0, 6.28), scale: rng.range(1.6, 2.8), data: { y: bed - 0.3 } }, 0);
-        }
+        // granite ledges shouldering the rapids (placed with the river's rocks below), an old shrine on the bluff
         const bf = bankFrame(zn, sMid + 30, 22);
         anchor(zn, { kind: 'hieroglyphWall', x: bf.x, z: bf.z, rot: faceRiver(bf), scale: 1.3 }, 7);
         anchor(zn, { kind: 'column', x: bf.x + bf.tx * 8, z: bf.z + bf.tz * 8, rot: 0, scale: 1.4, data: { broken: true } }, 2);
@@ -816,7 +827,11 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
           const q = pointOn(main, s, P);
           const u = rng.range(-0.7, 0.7) * q.hw;
           const x = q.x - q.tz * u, z = q.z + q.tx * u;
-          anchor(zn, { kind: 'obsidian', x, z, rot: rng.range(0, 6.28), scale: rng.range(1.2, 2.2), data: { y: field.base[Math.round(x) + Math.round(z) * n] - 0.3 } }, 0);
+          const sc = rng.range(1.2, 2.2);
+          const bed = field.base[Math.round(x) + Math.round(z) * n];
+          anchor(zn, { kind: 'obsidian', x, z, rot: rng.range(0, 6.28), scale: sc, data: { y: bed - 0.3 } }, 0);
+          // the glass spires split the lava's current like the granite upstream
+          obsidianRocks.push({ x, z, r: 0.9 * sc, top: bed - 0.3 + 2.4 * sc, bed, kind: 2, yaw: 0, scale: sc, sy: 1, variant: 0, y: bed - 0.3, tx: 1, tz: 0, sp: 0 });
         }
         break;
       }
@@ -877,6 +892,13 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
 
   // ------------------------------------------------------------------ scatter (on the final ground)
   const hAt = (x: number, z: number) => field.heightAt(x, z);
+  /** cleared ground (work yards, the haul track): no crops or brush grow there (4 m cells) */
+  const cleared = new Set<number>();
+  const clear4 = (x: number, z: number, r: number) => {
+    for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++)
+      for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) if (Math.hypot(i * 4 + 2 - x, j * 4 + 2 - z) < r + 1) cleared.add(i * 4096 + j);
+  };
+  const isCleared = (x: number, z: number) => cleared.size > 0 && cleared.has(Math.floor(x / 4) * 4096 + Math.floor(z / 4));
   /** heading that turns a model's +z toward the middle of the nearest channel */
   const towardWater = (x: number, z: number) => {
     const rh = river.hit(x, z, hit);
@@ -909,6 +931,330 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
     const rh = river.hit(x, z, hit);
     return !rh || cropAt(rh, e, zoneOf(x, z).zi) < 0;
   };
+  // ------------------------------------------------------------------ the river's rocks
+  // granite ledges across the cataract (chutes left open between them), rock islands,
+  // boulders in the stream and by the banks: obstacles the current splits round (NileFlow),
+  // cover from fire, and whitewater
+  const rocks: NileRock[] = [];
+  const bedAt = (x: number, z: number) => field.base[clamp(Math.round(x), 0, n - 1) + clamp(Math.round(z), 0, n - 1) * n];
+  const addRock = (zn: ZoneDef, x: number, z: number, r: number, emerge: number, kind: 0 | 1, variant = -1) => {
+    if (!field.inBounds(x, z, 8)) return false;
+    const bed = bedAt(x, z);
+    if (bed > L + 0.25 || bed < L - 4) return false;
+    if (!rocks.every((o) => Math.hypot(o.x - x, o.z - z) > o.scale * 0.8 + r * 0.8 + 0.6)) return false;
+    if (!placers[zn.index].free(x, z, r * 0.5)) return false;
+    const v = variant >= 0 ? variant : Math.min(ROCK_SHAPES.length - 1, Math.floor(rng.range(0, ROCK_SHAPES.length)));
+    const sh = ROCK_SHAPES[v];
+    const y = bed - 0.35;
+    const sy = clamp((L + emerge - y) / (sh.h * r), 0.7, 2.4);
+    const top = y + sh.h * r * sy;
+    const f = (L - y) / (top - y);
+    const rw = f >= 1 ? r * 0.35 : r * rockProfile(f) * (1 + (sh.ex - 1) * 0.45);
+    rocks.push({ x, z, r: Math.max(0.45, rw), top, bed, kind, yaw: rng.range(0, Math.PI * 2), scale: r, sy, variant: v, y, tx: 1, tz: 0, sp: 0 });
+    return true;
+  };
+  for (const zn of zones) {
+    const th = theme(zn.index);
+    if (th === 'sphinxGate' || th === 'court' || th === 'throne' || th === 'fire') continue;
+    const span = zoneSpan(zn, 12);
+    if (!span) continue;
+    const at = (s: number, uf: number, jitter = 0) => {
+      const q = pointOn(main, s, P);
+      const u = uf * q.hw;
+      return { x: q.x - q.tz * u + q.tx * jitter, z: q.z + q.tx * u + q.tz * jitter, hw: q.hw };
+    };
+    if (th === 'cataract' || th === 'glass') {
+      const granite = th === 'cataract';
+      // ledges straight across the stream, two chutes left open in each
+      const nL = granite ? 8 : 4;
+      for (let li = 0; li < nL; li++) {
+        const s = span.a + ((span.b - span.a) * (li + 0.5)) / nL + rng.range(-7, 7);
+        const gaps = [rng.range(-0.65, -0.15), rng.range(0.15, 0.65)];
+        for (let uf = -0.98; uf < 0.98; ) {
+          const r = rng.range(1.0, granite ? 3.1 : 2.2);
+          const q = pointOn(main, s, P);
+          uf += (r * 0.8) / q.hw;
+          if (gaps.some((g) => Math.abs(uf - g) < 0.13)) {
+            uf += 0.12;
+            continue;
+          }
+          const p = at(s, uf, rng.range(-2.5, 2.5));
+          addRock(zn, p.x, p.z, r, rng.range(0.15, granite ? 1.9 : 1.1), granite ? 0 : 1);
+          uf += (r * rng.range(0.7, 1.3) + 0.5) / q.hw;
+        }
+      }
+      // loose boulders tumbled between the ledges
+      for (let b = 0; b < (granite ? 34 : 12); b++) {
+        const p = at(rng.range(span.a, span.b), rng.range(-0.92, 0.92));
+        addRock(zn, p.x, p.z, rng.range(0.7, 2.2), rng.range(-0.2, 1.2), granite ? 0 : 1);
+      }
+      // rock islands: a great whaleback with its smaller stones round it
+      for (let b = 0; b < (granite ? 3 : 1); b++) {
+        const p = at(rng.range(span.a, span.b), rng.range(-0.4, 0.4));
+        if (!addRock(zn, p.x, p.z, rng.range(4, 5.6), rng.range(1.4, 2.8), granite ? 0 : 1, 0)) continue;
+        for (let c = 0; c < 6; c++) {
+          const a = rng.range(0, Math.PI * 2), d = rng.range(5, 8);
+          addRock(zn, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, rng.range(1, 2.4), rng.range(0.2, 1.4), granite ? 0 : 1);
+        }
+      }
+    } else {
+      // river boulders: a scatter in the stream, more along the banks and on the islands
+      const nb = th === 'islands' ? 20 : MARSH_THEMES.has(th) ? 4 : spec.burned ? 6 : 9;
+      for (let b = 0; b < nb; b++) {
+        const bank = rng.chance(0.55);
+        const uf = bank ? (rng.chance(0.5) ? 1 : -1) * rng.range(0.78, 1.02) : rng.range(-0.7, 0.7);
+        const p = at(rng.range(span.a, span.b), uf);
+        const ok = addRock(zn, p.x, p.z, rng.range(0.8, bank ? 2.4 : 2.0), rng.range(0.1, 1.3), 1);
+        // a stone or two keeps it company
+        if (ok && rng.chance(0.45)) {
+          const a = rng.range(0, Math.PI * 2);
+          addRock(zn, p.x + Math.cos(a) * 3.2, p.z + Math.sin(a) * 3.2, rng.range(0.6, 1.3), rng.range(-0.1, 0.8), 1);
+        }
+      }
+    }
+  }
+  for (const rk of rocks) placers[zoneOf(rk.x, rk.z).zi].keep.push({ x: rk.x, z: rk.z, r: rk.r + 0.5 });
+  rocks.push(...obsidianRocks);
+  river.rocks = rocks;
+
+  // ------------------------------------------------------------------ the river's working life
+  // farmers, fishermen, boatmen, brick makers, haul crews, washers, scribes and builders (and
+  // the hippos and wading birds), placed where their work belongs; NileLife brings them alive
+  const sites: NileSite[] = [];
+  const flatPatch = (x: number, z: number, r: number, mat: number) => {
+    flatten(field, x, z, r, mat);
+    clear4(x, z, r + 1);
+  };
+  const site = (zn: ZoneDef, job: NileJob, keep: number, test: (x: number, z: number, e: number, h: number) => boolean, mk: (x: number, z: number, e: number, h: number) => Partial<NileSite> | null = () => ({}), tries = 160) => {
+    const pl = placers[zn.index];
+    for (let t = 0; t < tries; t++) {
+      const a = rng.range(0, Math.PI * 2), r = Math.sqrt(rng.range(0.02, 0.9)) * (zn.r - 8);
+      const x = zn.cx + Math.cos(a) * r, z = zn.cz + Math.sin(a) * r;
+      if (!field.inBounds(x, z, 10) || !pl.free(x, z, keep)) continue;
+      if (zn.mouths.some((mo) => Math.hypot(mo.x - x, mo.z - z) < 18)) continue;
+      if (arena && Math.hypot(arena.x - x, arena.z - z) < arena.r + keep + 6) continue;
+      const e = river.bankDist(x, z), h = hAt(x, z);
+      if (!test(x, z, e, h)) continue;
+      const extra = mk(x, z, e, h);
+      if (!extra) continue;
+      const st: NileSite = { job, x, z, yaw: towardWater(x, z), zone: zn.index, y: h, ...extra };
+      sites.push(st);
+      pl.keep.push({ x: st.x, z: st.z, r: keep });
+      return st;
+    }
+    return null;
+  };
+  const flatOK = (x: number, z: number, r: number, maxDh: number) => {
+    const h0 = hAt(x, z);
+    for (let a = 0; a < 8; a++) {
+      const hx = hAt(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r);
+      if (Math.abs(hx - h0) > maxDh || hx < L + 0.25) return false;
+    }
+    return field.matAt(x, z) !== MAT.TILE;
+  };
+  const wet = (lo: number, hi: number) => (x: number, z: number) => {
+    const d = L - bedAt(x, z);
+    return d > lo && d < hi;
+  };
+  const rockClear = (x: number, z: number, r: number) => rocks.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + r);
+  const lane = (zn: ZoneDef, job: NileJob, uMin: number, uMax: number, keep: number, n0 = 0) => {
+    const span = zoneSpan(zn, 16);
+    if (!span || span.b - span.a < 50) return null;
+    for (let t = 0; t < 30; t++) {
+      const s = rng.range(span.a + 10, span.b - 10);
+      const uf = (rng.chance(0.5) ? 1 : -1) * rng.range(uMin, uMax);
+      const q = pointOn(main, s, P);
+      const x = q.x - q.tz * uf * q.hw, z = q.z + q.tx * uf * q.hw;
+      if (!wet(1.1, 9)(x, z) || !rockClear(x, z, keep) || !placers[zn.index].free(x, z, keep * 0.5)) continue;
+      const st: NileSite = { job, x, z, yaw: Math.atan2(q.tx, q.tz), zone: zn.index, y: L, data: { ch: 0, s0: span.a + 8, s1: span.b - 8, u: uf, n: n0 } };
+      sites.push(st);
+      return st;
+    }
+    return null;
+  };
+  const JOBS: Partial<Record<NileTheme, [NileJob, number][]>> = {
+    reeds: [['wash', 2], ['fish', 2], ['felucca', 1], ['ibis', 1], ['hoe', 1]],
+    papyrus: [['fish', 2], ['ibis', 2], ['wash', 1], ['heron', 1]],
+    fields: [['hoe', 3], ['shaduf', 2], ['granary', 1], ['felucca', 1], ['heron', 1]],
+    hippo: [['hippo', 2], ['heron', 2], ['fish', 1], ['ibis', 1]],
+    shaduf: [['shaduf', 4], ['hoe', 2], ['brick', 1], ['wash', 1]],
+    islands: [['fish', 2], ['felucca', 2], ['heron', 2], ['hippo', 1]],
+    palms: [['build', 1], ['brick', 1], ['wash', 1], ['granary', 1], ['felucca', 1]],
+    delta: [['fish', 2], ['ibis', 2], ['felucca', 1], ['heron', 1]],
+    mouths: [['felucca', 2], ['fish', 2], ['heron', 1], ['ibis', 1]],
+    cataract: [['heron', 3], ['fish', 1]],
+    avenue: [['build', 1], ['haul', 1], ['felucca', 1]],
+    hypostyle: [['granary', 1], ['wash', 2], ['felucca', 2], ['brick', 1]],
+    colossi: [['haul', 1], ['brick', 1], ['felucca', 1], ['heron', 1]],
+    ash: [['ghost', 3]],
+    glass: [['ghost', 2]],
+    cinder: [['ghost', 3]],
+    fire: [['ghost', 2]],
+  };
+  for (const zn of zones) {
+    const th = theme(zn.index);
+    for (const [job, count] of JOBS[th] ?? []) {
+      for (let c = 0; c < count; c++) {
+        switch (job) {
+          case 'shaduf':
+            site(zn, job, 5, (x, z, e, h) => e > 1.0 && e < 3.6 && h > L + 0.25 && field.slopeAt(x, z) < 0.8 && field.matAt(x, z) !== MAT.TILE, () => ({}), 500);
+            break;
+          case 'wash':
+            site(zn, job, 8, (x, z, e, h) => e > 0.3 && e < 2.8 && h > L + 0.05 && h < L + 1.2 && rockClear(x, z, 4) && field.slopeAt(x, z) < 0.9 && field.matAt(x, z) !== MAT.TILE, () => ({}), 500);
+            break;
+          case 'hoe':
+            site(zn, job, 10, (x, z, e) => e > 8 && e < 70 && flatOK(x, z, 5, 0.5), (x, z, e) => {
+              const rh = river.hit(x, z, hit);
+              if (!rh) return null;
+              const ck = cropAt(rh, e, zn.index);
+              if (ck < 0 || ck > 2) return null;
+              return { yaw: Math.atan2(rh.tx, rh.tz), data: { ck } };
+            });
+            break;
+          case 'granary': {
+            const st = site(zn, job, 12, (x, z, e) => e > 12 && e < 70 && flatOK(x, z, 8, 1.0), () => ({}), 500);
+            if (st) {
+              flatPatch(st.x, st.z, 9, MAT.DIRT);
+              st.y = hAt(st.x, st.z);
+            }
+            break;
+          }
+          case 'brick': {
+            const st = site(zn, job, 11, (x, z, e) => e > 8 && e < 60 && flatOK(x, z, 7, 1.0), () => ({}), 500);
+            if (st) {
+              flatPatch(st.x, st.z, 8, MAT.DIRT);
+              st.y = hAt(st.x, st.z);
+            }
+            break;
+          }
+          case 'build': {
+            const st = site(zn, job, 19, (x, z, e) => e > 20 && e < 75 && flatOK(x, z, 13, 1.8), () => ({}), 700);
+            if (st) {
+              flatPatch(st.x, st.z, 15, MAT.DIRT);
+              st.y = hAt(st.x, st.z);
+            }
+            break;
+          }
+          case 'haul': {
+            // a straight track along the river for the sledge (flattened, packed earth)
+            site(zn, job, 6, (x, z, e) => e > 14 && e < 64 && flatOK(x, z, 4, 0.8), (x, z) => {
+              const rh = river.hit(x, z, hit);
+              if (!rh) return null;
+              const len = 46, ux = rh.tx, uz = rh.tz;
+              const h0 = hAt(x, z);
+              for (let k = 1; k <= 12; k++) {
+                const px = x + (ux * len * k) / 12, pz = z + (uz * len * k) / 12;
+                if (!field.inBounds(px, pz, 10) || Math.abs(hAt(px, pz) - h0) > 1.6 || river.bankDist(px, pz) < 10 || !placers[zn.index].free(px, pz, 5)) return null;
+                if (arena && Math.hypot(arena.x - px, arena.z - pz) < arena.r + 12) return null;
+              }
+              const x1 = x + ux * len, z1 = z + uz * len;
+              forRect(field, Math.min(x, x1) - 8, Math.min(z, z1) - 8, Math.max(x, x1) + 8, Math.max(z, z1) + 8, (k, px, pz) => {
+                const t = clamp(((px - x) * ux + (pz - z) * uz) / len, -0.1, 1.1);
+                const lat = Math.abs((px - x) * -uz + (pz - z) * ux);
+                const w = smoothstep(6.5, 3.5, lat) * smoothstep(-0.1, 0.02, t) * smoothstep(1.1, 0.98, t);
+                if (w <= 0) return;
+                field.base[k] = lerp(field.base[k], h0, w);
+                if (w > 0.7) field.baseMat[k] = MAT.DIRT;
+              });
+              for (let k = 0; k <= 6; k++) {
+                placers[zn.index].keep.push({ x: x + (ux * len * k) / 6, z: z + (uz * len * k) / 6, r: 6 });
+                clear4(x + (ux * len * k) / 6, z + (uz * len * k) / 6, 6);
+              }
+              return { yaw: Math.atan2(ux, uz), data: { x1, z1 } };
+            });
+            break;
+          }
+          case 'fish':
+            lane(zn, job, 0.25, 0.6, 9);
+            break;
+          case 'felucca':
+            lane(zn, job, 0.25, 0.5, 10);
+            break;
+          case 'hippo': {
+            const st = site(zn, job, 9, (x, z) => wet(1.5, 9)(x, z) && rockClear(x, z, 6), (x, z) => {
+              const rh = river.hit(x, z, hit);
+              if (!rh || (rh.main && Math.abs(rh.u) < rh.hw * 0.45)) return null;
+              return { y: L, data: { n: 2 + Math.floor(rng.range(0, 2.99)) } };
+            });
+            void st;
+            break;
+          }
+          case 'ibis':
+            site(zn, job, 7, (x, z, e, h) => (wet(0.04, 0.42)(x, z) || (e > -1 && e < 2.5 && h < L + 0.6)) && rockClear(x, z, 3), () => ({ data: { n: 5 + Math.floor(rng.range(0, 3.99)) } }));
+            break;
+          case 'heron': {
+            // a grey heron fishing the shallows, or standing on a rock in the stream
+            const perch = rocks.filter((o) => o.kind !== 2 && o.top > L + 0.5 && o.top < L + 2.6 && zoneOf(o.x, o.z).zi === zn.index && o.scale > 1.1);
+            if (perch.length && rng.chance(0.5)) {
+              const o = perch[Math.floor(rng.range(0, perch.length - 0.001))];
+              sites.push({ job, x: o.x, z: o.z, yaw: rng.range(0, Math.PI * 2), zone: zn.index, y: o.top - 0.05, data: { n: 1, ck: 1 } });
+            } else site(zn, job, 5, (x, z) => wet(0.06, 0.4)(x, z) && rockClear(x, z, 2), () => ({ data: { n: 1 } }));
+            break;
+          }
+          case 'ghost':
+            site(zn, job, 9, (x, z, e, h) => e > 3 && e < 40 && h > L + 0.3 && field.slopeAt(x, z) < 0.6, () => ({ data: { n: 3 + Math.floor(rng.range(0, 2.99)) } }));
+            break;
+        }
+      }
+    }
+  }
+  // a riverside temple in the delta (Date Palm Reach): a pylon facade on a quay, ghat stairs into
+  // the river, obelisks and seated gods; and nilometers where the farmers read the flood
+  for (const zn of zones) {
+    const th = theme(zn.index);
+    const span = zoneSpan(zn, 30);
+    if (!span) continue;
+    if (th === 'palms' || th === 'reeds') {
+      const bf = bankFrame(zn, span.a + (span.b - span.a) * (th === 'palms' ? 0.3 : 0.7), 0);
+      const top = FP + 0.9;
+      const P0 = (f: number, a: number) => ({ x: bf.rx + bf.nx * (bf.hw + f) + bf.tx * a, z: bf.rz + bf.nz * (bf.hw + f) + bf.tz * a });
+      const mid = P0(12, 0);
+      if (placers[zn.index].free(mid.x, mid.z, 16) && rockClear(P0(-2, 0).x, P0(-2, 0).z, 8)) {
+        platform(bf, -1, 26, -14, 14, top);
+        ghat(bf, 4, -6, 6, top);
+        const g = P0(19, 0);
+        zn.anchors.push({ kind: 'stoneGate', x: g.x, z: g.z, rot: faceRiver(bf), scale: 1.35 });
+        for (const sd of [-1, 1]) {
+          zn.anchors.push({ kind: 'obelisk', ...P0(8, sd * 8.5), rot: 0, scale: 1.05 });
+          zn.anchors.push({ kind: 'statue', ...P0(13, sd * 11), rot: faceRiver(bf), scale: 1.4, data: { god: sd < 0 ? 'thoth' : 'horus' } });
+          zn.anchors.push({ kind: 'nileDock', ...P0(-5, sd * 19), rot: faceRiver(bf), data: { y: L - 0.85 } });
+        }
+        placers[zn.index].keep.push({ x: mid.x, z: mid.z, r: 18 });
+        zn.pois.push({ kind: 'temple', name: th === 'palms' ? 'Temple of the Date Palms' : 'Shrine of the Landing', x: mid.x, z: mid.z, r: 16 });
+      }
+    }
+    if (th === 'fields' || th === 'hypostyle' || th === 'shaduf') {
+      // a nilometer: a stone shaft open to the river, stairs winding down its walls past the
+      // flood marks, a graduated column standing in the water at its foot
+      const bf = bankFrame(zn, span.a + (span.b - span.a) * 0.62, 0);
+      const P0 = (f: number, a: number) => ({ x: bf.rx + bf.nx * (bf.hw + f) + bf.tx * a, z: bf.rz + bf.nz * (bf.hw + f) + bf.tz * a });
+      const c = P0(7, 0);
+      if (!placers[zn.index].free(c.x, c.z, 8) || !rockClear(P0(-2, 0).x, P0(-2, 0).z, 6)) continue;
+      const top = FP + 0.7, floor = L - 1.5;
+      forRect(field, c.x - 14, c.z - 14, c.x + 14, c.z + 14, (k, x, z) => {
+        const dx = x - bf.rx, dz = z - bf.rz;
+        const f = dx * bf.nx + dz * bf.nz - bf.hw, a = dx * bf.tx + dz * bf.tz;
+        if (f < -1 || f > 12 || Math.abs(a) > 6.5) return;
+        const inner = f > 1.2 && f < 10.6 && Math.abs(a) < 4.6;
+        if (!inner) {
+          // the curb wall, and the inlet cut through it on the river side
+          field.base[k] = f < 1.2 && Math.abs(a) < 1.6 ? floor : top;
+          field.baseMat[k] = MAT.TILE;
+          return;
+        }
+        // a landing along the inland wall, stairs stepping down both side walls toward the
+        // river, the well between them open to the water
+        let hgt = floor;
+        if (10.6 - f < 1.3) hgt = top - 0.42;
+        else if (4.6 - Math.abs(a) < 1.25) hgt = top - 0.42 - Math.floor((10.6 - 1.3 - f) / 1.05 + 1) * 0.42;
+        field.base[k] = Math.max(floor, hgt);
+        field.baseMat[k] = MAT.TILE;
+      });
+      zn.anchors.push({ kind: 'column', x: c.x + bf.nx * 0.8, z: c.z + bf.nz * 0.8, rot: 0, scale: 1.05, data: { broken: false, y: floor - 0.1 } });
+      placers[zn.index].keep.push({ x: c.x, z: c.z, r: 9 });
+      zn.pois.push({ kind: 'shrine', name: 'The Nilometer', x: c.x, z: c.z, r: 8 });
+    }
+  }
   for (const zn of zones) {
     const th = theme(zn.index);
     const K = (zn.r / 64) ** 2;
@@ -933,10 +1279,13 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
       }
     }
     // lone palms leaning over the water
-    scatterIn(zn, palmKind, N(gate ? 3 : 9), 5, (x, z, e, h) => e > 2.5 && e < 9 && h > L + 0.3 && notField(x, z, e), { scale: [0.9, 1.35] });
+    scatterIn(zn, palmKind, N(gate ? 3 : 14), 5, (x, z, e, h) => e > 2.5 && e < 9 && h > L + 0.3 && notField(x, z, e), { scale: [0.9, 1.35] });
     if (!burnt) {
       // reed and papyrus beds as placed sprites on the wet margins (the foliage layer fills the rest)
-      scatterIn(zn, 'papyrus', N(MARSH_THEMES.has(th) ? 26 : 10), 2.2, (_x, _z, e, h) => e > -3 && e < 3.5 && h < L + 0.7);
+      scatterIn(zn, 'papyrus', N(MARSH_THEMES.has(th) ? 34 : 16), 2.2, (_x, _z, e, h) => e > -3 && e < 3.5 && h < L + 0.7);
+      scatterIn(zn, 'reeds', N(MARSH_THEMES.has(th) ? 14 : 8), 2.6, (_x, _z, e, h) => e > -1.5 && e < 5 && h < L + 0.9);
+      scatterIn(zn, 'oasisReeds', N(6), 3, (_x, _z, e, h) => e > -2 && e < 2.5 && h < L + 0.5);
+      scatterIn(zn, 'shrub', N(4), 6, (x, z, e, h) => e > 5 && e < 26 && h > L + 0.3 && notField(x, z, e), { scale: [0.8, 1.2] });
       scatterIn(zn, 'oasisFlowers', N(5), 3, (x, z, e, h) => e > 6 && e < 30 && h > L + 0.3 && notField(x, z, e));
       // lily pads in the calm shallows and backwaters
       scatterIn(zn, 'lilyPads', N(MARSH_THEMES.has(th) ? 9 : 3), 4, (x, z, e) => {
@@ -947,7 +1296,6 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
       // field life: farmhouses of mud brick, pots and baskets
       if (FIELD_THEMES.has(th) && !gate) {
         scatterIn(zn, 'ruinWall', N(th === 'shaduf' || th === 'fields' ? 1.6 : 0.6), 18, dryFlat(16, 90), { scale: [0.9, 1.1] });
-        scatterIn(zn, 'nileShaduf', N(th === 'shaduf' ? 3 : 1), 10, (x, z, e, h) => e > 1.2 && e < 4.5 && h > L + 0.3, { scale: [0.95, 1.1], rot: towardWater });
       }
       scatterIn(zn, 'nileDock', TEMPLE_THEMES.has(th) || gate ? 0 : rng.int(1, 2), 30, (x, z, e) => e > -5 && e < -2.5, { scale: [1, 1], data: () => ({ y: L - 0.85 }), rot: towardWater });
       scatterIn(zn, 'rock', N(3), 8, dryFlat(25, 200));
@@ -964,6 +1312,7 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
     scatterIn(zn, 'pot', N(1.4), 6, dryFlat(3, 80));
     scatterIn(zn, 'chest', 3, 12, dryFlat(6, 120), { rMin: zn.r * 0.2 });
   }
+
   // the tortoise shopkeeper's camp (the first shop of the run), within sight of the start
   const st = (() => {
     const span = zoneSpan(z0, 10);
@@ -1005,6 +1354,7 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
   field.finalize();
 
   const fieldAt = (x: number, z: number) => {
+    if (isCleared(x, z)) return -1;
     const e = river.bankDist(x, z);
     if (e < 5 || e > 90) return -1;
     const rh = river.hit(x, z, hit);
@@ -1020,6 +1370,11 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
       return fh;
     }
     const e = river.bankDist(x, z);
+    if (isCleared(x, z) && h > L + 0.1) {
+      fh.dens = 0.04;
+      fh.grp = 'turf';
+      return fh;
+    }
     if (h < L + 0.06) {
       // standing in the water: papyrus and reeds in the shallows only
       const depth = L - h;
@@ -1051,12 +1406,18 @@ export function generateNileArea(key: 'A' | 'B' | 'C', seed: number): SubArea {
         fh.grp = 'dry';
         return fh;
       }
+      // lush banks: turf, wild grasses and flowers thick by the water, thinning inland
+      if (ck < 0 && e < 16 && mat === MAT.GRASS) {
+        fh.dens = 1.5 - e * 0.07;
+        fh.grp = pick < 0.5 ? 'turf' : pick < 0.82 ? 'wild' : 'flower';
+        return fh;
+      }
     }
     return null;
   };
 
   console.log(`[nile] ${key}: ${channels.length} channels (${(main.s[main.n - 1] | 0)} m main), river ${(tRiver - t0).toFixed(0)} ms, terrain ${(tTerr - tRiver).toFixed(0)} ms, all ${(performance.now() - t0).toFixed(0)} ms`);
-  const nile: NileInfo = { key, level: L, river, burned: spec.burned, themes: spec.zones.map((z) => z.theme), arena, gate, fieldAt, foliage };
+  const nile: NileInfo = { key, level: L, river, burned: spec.burned, themes: spec.zones.map((z) => z.theme), arena, gate, sites, fieldAt, foliage };
   return {
     key,
     name: spec.name,

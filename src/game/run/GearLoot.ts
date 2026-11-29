@@ -15,6 +15,8 @@ import type { Ctx, EnemyLike } from '../Ctx';
 import type { Player } from '../player/Player';
 import type { Input } from '../../engine/Input';
 import { touchText } from '../ui/TouchControls';
+import { pxStrap, pxTitle, pxType } from '../ui/PixelDom';
+import { T3D } from '../ui/Text3D';
 import type { Ware } from '../ui/Shop';
 import { RARITY } from './Upgrades';
 import { Ease } from '../../engine/Tween';
@@ -82,7 +84,7 @@ export class GearPickups {
   constructor(private ctx: Ctx, private player: Player, public equipment: Equipment, private input: Input, private hud?: { setVisible(on: boolean): void }) {
     ctx.scene.add(this.group);
     this.ui = document.createElement('div');
-    this.ui.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7;display:none;font-family:'Alagard';color:#fff3d6;text-shadow:0 2px 0 #2a1810,0 0 12px rgba(0,0,0,0.5);letter-spacing:1px;text-align:center";
+    this.ui.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7;display:none;font-family:'Alagard';text-align:center";
     ctx.engine.overlay.appendChild(this.ui);
     this.offs.push(ctx.events.on('enemyKilled', (e: EnemyLike) => this.onKill(e)));
     this.offs.push(ctx.events.on('bossDefeated', (b: EnemyLike, escaped: boolean) => this.onBoss(b, escaped)));
@@ -249,13 +251,22 @@ export class GearPickups {
     ctx.sfx('loot_reveal', null, 0.8);
     const def = GEAR[id];
     const color = RARITY[def.rarity].color;
-    this.ui.innerHTML = touchText(
-      `<div style="position:absolute;left:0;right:0;top:7vh;font-size:44px;color:${color}">NEW GEAR</div>` +
-      `<div style="position:absolute;left:0;right:0;top:calc(7vh + 52px);font-size:18px;opacity:0.9">${SLOT_INFO[def.slot].name.toUpperCase()} SLOT${worn ? ` · replaces ${GEAR[worn].name}` : ''}</div>` +
-      (worn
-        ? `<div style="position:absolute;left:30%;top:20vh;transform:translateX(-50%);font-size:20px;color:${color}">EQUIP</div><div style="position:absolute;left:70%;top:20vh;transform:translateX(-50%);font-size:20px;opacity:0.8">KEEP CURRENT</div>`
-        : '') +
-      `<div style="position:absolute;left:0;right:0;bottom:8vh;font-size:17px">${worn ? `CLICK a card · E equip new · K keep current (+${SCRAP(id)} gold)` : `CLICK or E to equip · K leave it (+${SCRAP(id)} gold)`} · RIGHT-DRAG to turn</div>`
+    // the words in the UI kit's hand (ui/PixelDom): 3D type flanked by lotus marks in the rarity's
+    // colour, the slot line, EQUIP / KEEP CURRENT over the two cards, the controls on the strap
+    const at = (css: string, ...kids: HTMLElement[]) => {
+      const d = document.createElement('div');
+      d.style.cssText = `position:absolute;display:flex;flex-direction:column;align-items:center;${css}`;
+      d.append(...kids);
+      return d;
+    };
+    const slotLine = document.createElement('div');
+    slotLine.textContent = `${SLOT_INFO[def.slot].name.toUpperCase()} SLOT${worn ? `  ·  replaces ${GEAR[worn].name}` : ''}`;
+    slotLine.style.cssText = `font-size:16px;line-height:18px;margin-top:4px;${pxType(T3D.cream)}`;
+    const keys = worn ? `CLICK: a card · E: equip new · K: keep current (+${SCRAP(id)} gold) · RIGHT-DRAG: turn` : `CLICK / E: equip · K: leave it (+${SCRAP(id)} gold) · RIGHT-DRAG: turn`;
+    this.ui.replaceChildren(
+      at('left:0;right:0;top:6vh', pxTitle('NEW GEAR', { face: color, size: 24, marks: true }), slotLine),
+      ...(worn ? [at('left:30%;top:20vh;transform:translateX(-50%)', pxTitle('EQUIP', { face: color })), at('left:70%;top:20vh;transform:translateX(-50%)', pxTitle('KEEP CURRENT', { face: T3D.dim }))] : []),
+      at('left:0;right:0;bottom:6vh', pxStrap(touchText(keys)))
     );
     this.ui.style.display = 'block';
     const cam = ctx.camera;

@@ -317,7 +317,7 @@ export class MenuScene implements GameScene {
     this.wind = eng.audio.loop('wind_loop', 0.32);
     this.crickets = eng.audio.loop('night_loop', 0.12);
     eng.input.setWantLock(false);
-    this.msg.style.cssText = "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);font-family:'Alagard';font-size:19px;letter-spacing:1px;color:#fff3d6;text-shadow:0 3px 0 #2a1408,0 0 14px #000;z-index:7;pointer-events:none;opacity:0;transition:opacity .5s;text-align:center";
+    this.msg.style.cssText = "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);font-family:'Alagard';font-size:16px;letter-spacing:1px;color:#fff3d6;text-shadow:1px 0 0 #2a1408,-1px 0 0 #2a1408,0 1px 0 #2a1408,0 -1px 0 #2a1408,2px 2px 0 #2a1408,2px 3px 0 rgba(20,10,4,.45);z-index:7;pointer-events:none;opacity:0;transition:opacity .5s;text-align:center";
     eng.overlay.appendChild(this.msg);
     eng.tweens.after(1.2, () => this.say('Click a sign  ·  arrows + Enter'), true);
     this.built = true;

@@ -14,6 +14,7 @@ import { ENEMIES } from '../enemies/EnemyDefs';
 import { NILE_ARMY } from '../enemies/NileArmyDefs';
 import { BOSS_WAVES, BOSS_LIST, areaFor, bossLabel, isMajor, bossMoves, moveTitle } from './AdminData';
 import type { AdminMode } from './AdminMode';
+import { TRAIL_EVENT_LIST } from '../run/TrailEvents';
 
 export type TabId = 'jump' | 'move' | 'cheat' | 'give' | 'spawn' | 'save' | 'boss';
 const TABS: [TabId, string][] = [['jump', 'JUMP'], ['move', 'MOVE'], ['cheat', 'CHEAT'], ['give', 'GIVE'], ['spawn', 'SPAWN'], ['save', 'SAVE'], ['boss', 'BOSS']];
@@ -77,6 +78,7 @@ export class AdminPanel {
   // GIVE / SPAWN filters
   private giveCat = 'all';
   private spawnBosses = false;
+  private spawnEvents = false;
   private spawnAlpha = false;
   private spawnCount = 1;
   private spawnTier = 1;
@@ -627,8 +629,21 @@ export class AdminPanel {
   private tabSpawn() {
     const a = this.a, r = a.run();
     let x = 14;
-    x = this.btn(x, 45, 'FOES', () => ((this.spawnBosses = false), (this.scroll.spawn = 0)), { on: !this.spawnBosses }) + 2;
-    x = this.btn(x, 45, 'BOSSES', () => ((this.spawnBosses = true), (this.scroll.spawn = 0)), { on: this.spawnBosses }) + 12;
+    x = this.btn(x, 45, 'FOES', () => ((this.spawnBosses = false), (this.spawnEvents = false), (this.scroll.spawn = 0)), { on: !this.spawnBosses && !this.spawnEvents }) + 2;
+    x = this.btn(x, 45, 'BOSSES', () => ((this.spawnBosses = true), (this.spawnEvents = false), (this.scroll.spawn = 0)), { on: this.spawnBosses && !this.spawnEvents }) + 2;
+    x = this.btn(x, 45, 'EVENTS', () => ((this.spawnEvents = true), (this.scroll.spawn = 0)), { on: this.spawnEvents, tip: 'Trail encounters and rites (also ?event=<id>)' }) + 12;
+    if (this.spawnEvents) {
+      if (!r) return this.label('Events play during a run.', this.W / 2, 120, SOFT, 'center');
+      const list = TRAIL_EVENT_LIST;
+      this.list('spawn', 14, 66, this.W - 42, 150, 15, 2, list.length, (i, rx, ry, rw, hov) => {
+        const e = list[i];
+        if (hov) this.rowPlate(rx, ry, rw - 3, 14);
+        pixelText(this.c, this.fitText(e.heading, rw - 90), rx + 4, ry - 1, { size: 16, color: INK, lip: LIP });
+        pixelText(this.c, e.nile ? 'NILE' : e.id.toUpperCase(), rx + rw - 6, ry - 1, { size: 16, color: e.nile ? '#1f5a6a' : SOFT, align: 'right' });
+      }, (i) => a.playEvent(list[i].id, list[i].heading), (i) => `${list[i].heading.toUpperCase()}: ?event=${list[i].id}`);
+      this.label('The scene plays a few metres ahead of the camera', 14, 222, SOFT);
+      return;
+    }
     if (!this.spawnBosses) {
       x = this.btn(x, 45, 'ALPHA', () => (this.spawnAlpha = !this.spawnAlpha), { on: this.spawnAlpha, tip: 'Mutated elites' }) + 8;
       for (const n of [1, 3, 10]) x = this.btn(x, 45, `x${n}`, () => (this.spawnCount = n), { on: this.spawnCount === n, w: 30 }) + 2;

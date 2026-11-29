@@ -19,6 +19,7 @@ import type { Ctx, RayHit } from '../Ctx';
 import type { Enemies, Enemy, ExternalTarget, PlayerLink } from './Enemies';
 import { ENEMIES, EnemyDef, waveScale } from './EnemyDefs';
 import { NILE_SOLDIERS } from './NileArmyDefs';
+import { NileFauna } from './NileFauna';
 import type { Hit } from '../combat/Damage';
 import { StatusSet } from '../combat/Status';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
@@ -790,11 +791,14 @@ export class NileFleet {
   private hooked: { world: any; groundAt: any; surface: any; normal: any } | null = null;
   private flatLevel: number | null = null;
   private riverOut = { u: 0, hw: 0, tx: 0, tz: 1 };
+  /** the river's wild fish and crocodiles (the stage fleet owns them; a boss's own fleet does not) */
+  fauna: NileFauna | null = null;
 
-  constructor(d: FleetDeps) {
+  constructor(d: FleetDeps, o: { fauna?: boolean } = {}) {
     this.ctx = d.ctx;
     this.player = d.player;
     this.enemies = d.enemies;
+    if (o.fauna !== false && !d.enemies.faunaHook) this.fauna = new NileFauna(d);
     this.enemies.vesselSpawner = (id, x, z, o) => this.spawn(id, x, z, o);
     NileFleet.current = this;
     this.hook();
@@ -1076,6 +1080,7 @@ export class NileFleet {
 
   // ------------------------------------------------------------------ per frame
   update(dt: number) {
+    this.fauna?.update(dt);
     if (!this.hulls.length) return;
     this.hook();
     // the flagship too: its owner (the boss) steers it, the fleet floats it before the crew think
@@ -1091,6 +1096,8 @@ export class NileFleet {
   dispose() {
     this.clear();
     this.unhook();
+    this.fauna?.dispose();
+    this.fauna = null;
     if (NileFleet.current === this) NileFleet.current = null;
     if (this.enemies.vesselSpawner) this.enemies.vesselSpawner = null;
     if (typeof window !== 'undefined' && (window as any).__fleet === this) delete (window as any).__fleet;

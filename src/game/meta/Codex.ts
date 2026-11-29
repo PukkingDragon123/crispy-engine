@@ -20,6 +20,7 @@ import { SUBAREAS } from '../world/RegionGen';
 import { blueprintDefs, RELICS, REGION_NAMES, WEAPON_UPGRADES } from './Blueprints';
 import { LEDGER, type LoreStat } from './Lore';
 import type { EventBus } from '../Ctx';
+import { RITE_CODEX } from '../run/RiteCodex';
 
 export type CodexCat = 'bounty' | 'boss' | 'wildlife' | 'loot' | 'blueprint' | 'place' | 'legend';
 /** how far an entry is known: seen it, claimed it (killed / defeated / found / owned), mastered it */
@@ -291,6 +292,8 @@ function legendEntries(): CodexEntry[] {
   const out: CodexEntry[] = LEGENDS.map((l, i) => ({ key: 'legend:' + l.id, cat: 'legend', id: l.id, n: i + 1, name: l.name, title: l.title, lore: l.lore, model: l.model, hint: l.hint, pts: { sight: 25 }, via: l.via }));
   // Sundown's Ledger: the pages of his own story (meta/Lore), opened through play (Codex.loreCheck)
   for (const p of LEDGER) out.push({ key: 'legend:' + p.id, cat: 'legend', id: p.id, n: out.length + 1, name: p.name, title: p.title, lore: p.lore, model: p.model, hint: p.hint, pts: { sight: 20 }, via: p.via });
+  // the trail rites (run/RiteEvents): met on the trail between waves
+  for (const r of RITE_CODEX) out.push({ key: 'legend:rite_' + r.id, cat: 'legend', id: 'rite_' + r.id, n: out.length + 1, name: r.name, title: r.title, lore: r.lore, model: r.model, hint: r.hint, pts: { sight: 15 } });
   return out;
 }
 

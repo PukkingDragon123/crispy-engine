@@ -228,8 +228,11 @@ export function drawBarFill(c: Ctx2, x: number, y: number, w: number, h: number,
   px(c, ix + fw - 1, iy, 1, ih, pal.h ?? '#ffffff');
 }
 
+let keyMeasure: Ctx2 | null = null;
 export function keycap(label: string) {
-  const w = Math.max(14, label.length * 7 + 7);
+  // sized to the label as set (a fixed 7 px a letter let wide words like ESC spill over the cap)
+  keyMeasure ??= document.createElement('canvas').getContext('2d')!;
+  const w = Math.max(14, label.length * 7 + 7, Math.ceil(measure(keyMeasure, label, 16)) + 5);
   return cached(`key:${label}`, w, 15, (c) => {
     // the authored key cap (bone face, lit top, deep bottom lip) stretched to the label
     c.drawImage(nine(HUD_ART.nine_key, w, 15, 5), 0, 0);

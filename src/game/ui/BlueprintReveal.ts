@@ -9,6 +9,8 @@ import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
+import { pxPaperStyle, pxStrap, pxTitle, pxType } from './PixelDom';
+import { T3D } from './Text3D';
 import { Ease } from '../../engine/Tween';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { buildRigGeo, RigInstance } from '../../engine/voxel/Rig';
@@ -199,7 +201,7 @@ export class BlueprintReveal {
     this.group.visible = false;
     ctx.scene.add(this.group);
     this.ui = document.createElement('div');
-    this.ui.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7;display:none;font-family:'Alagard';color:#fff3d6;text-shadow:0 2px 0 #2a1810,0 0 12px rgba(0,0,0,0.55);letter-spacing:1px;text-align:center";
+    this.ui.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:7;display:none;font-family:'Alagard';text-align:center";
     ctx.engine.overlay.appendChild(this.ui);
   }
 
@@ -245,14 +247,32 @@ export class BlueprintReveal {
     const col = bpColor(job.id);
     const hex = bpHex(job.id);
     const cnt = Blueprints.count();
-    this.ui.innerHTML =
-      `<div style="position:absolute;left:0;right:0;top:6vh;font-size:46px;color:${col};opacity:0" data-a>BLUEPRINT FOUND</div>` +
-      `<div style="position:absolute;left:0;right:0;top:calc(6vh + 54px);font-size:17px;opacity:0" data-a>${def.line}</div>` +
-      `<div style="position:absolute;left:50%;transform:translateX(-50%);bottom:9vh;width:min(760px,90vw);opacity:0" data-b>` +
-      `<div style="font-size:34px;color:${col}">${def.name.toUpperCase()}</div>` +
-      `<div style="font-size:17px;margin-top:8px;line-height:1.35;color:#f6e8c8">${def.desc}</div>` +
-      `<div style="font-size:15px;margin-top:10px;color:#e0b373">PERMANENTLY UNLOCKED · ${cnt.found} / ${cnt.total} BLUEPRINTS</div></div>` +
-      `<div style="position:absolute;left:0;right:0;bottom:3vh;font-size:16px;opacity:0" data-b>${touchText('E · CLICK · SPACE to roll it up')}</div>`;
+    // the words in the UI kit's hand (ui/PixelDom): a 3D-type title flanked by lotus marks in the
+    // plan's own colour, the item's name, its note on torn parchment, the controls on the strap
+    const el = (css: string, kids: (HTMLElement | string)[], tag: 'a' | 'b') => {
+      const d = document.createElement('div');
+      d.style.cssText = css + ';opacity:0';
+      d.setAttribute('data-' + tag, '');
+      d.append(...kids);
+      return d;
+    };
+    const center = 'display:flex;flex-direction:column;align-items:center';
+    const line = document.createElement('div');
+    line.textContent = def.line;
+    line.style.cssText = `font-size:16px;line-height:18px;margin-top:4px;padding:0 12px;${pxType(T3D.cream)}`;
+    const paper = document.createElement('div');
+    paper.style.cssText = pxPaperStyle('width:100%;padding:2px 10px 0;font-size:16px;line-height:19px;text-align:center');
+    const desc = document.createElement('div');
+    desc.textContent = def.desc;
+    const tally = document.createElement('div');
+    tally.textContent = `PERMANENTLY UNLOCKED  ·  ${cnt.found} / ${cnt.total} BLUEPRINTS`;
+    tally.style.cssText = 'margin-top:6px;color:#8a2016';
+    paper.append(desc, tally);
+    this.ui.replaceChildren(
+      el(`position:absolute;left:0;right:0;top:5vh;${center}`, [pxTitle('BLUEPRINT FOUND', { face: col, size: 24, marks: true }), line], 'a'),
+      el(`position:absolute;left:50%;transform:translateX(-50%);bottom:calc(5vh + 44px);width:min(680px,92vw);${center};gap:6px`, [pxTitle(def.name.toUpperCase(), { face: col }), paper], 'b'),
+      el(`position:absolute;left:0;right:0;bottom:2vh;${center}`, [pxStrap(touchText('E / CLICK / SPACE: roll it up'))], 'b')
+    );
     this.ui.style.display = 'block';
     const fade = (sel: string, d: number) => eng.tweens.after(d, () => this.ui.querySelectorAll<HTMLElement>(sel).forEach((e) => {
       e.style.transition = 'opacity .35s';

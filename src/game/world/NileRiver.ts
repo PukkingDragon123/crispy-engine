@@ -42,6 +42,8 @@ export interface RiverHit {
   tz: number;
 }
 
+import type { NileRock } from './NileFlow';
+
 const FINE = 2;
 const COARSE = 8;
 /** fine grid reach past the bank (m) */
@@ -49,6 +51,8 @@ export const FINE_REACH = 72;
 const COARSE_REACH = 320;
 
 export class RiverNet {
+  /** obstacles standing in the current (NileGen places them; NileFlow bends the flow round them) */
+  rocks: NileRock[] = [];
   readonly n: number;
   readonly cn: number;
   /** packed (channel << 20 | segment) of the nearest segment, -1 out of reach */

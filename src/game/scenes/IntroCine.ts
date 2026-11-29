@@ -24,6 +24,7 @@
 // Returns { skipped }. Unless skipped, the run's interactive tutorial
 // (run/Tutorial.ts) takes over from here; skipping the intro skips it too.
 import * as THREE from 'three';
+import { pxSkip } from '../ui/PixelDom';
 import type { Engine } from '../../engine/Engine';
 import type { CameraRig } from '../player/CameraRig';
 import type { Player } from '../player/Player';
@@ -369,13 +370,7 @@ export async function playIntro(d: IntroDeps): Promise<IntroResult> {
   const { engine: eng, cam, player, world } = d;
   const camera = cam.camera;
   let skipped = false;
-  const skip = document.createElement('div');
-  skip.style.cssText = "position:absolute;right:3vw;bottom:4vh;font-family:'Alagard';font-size:18px;color:#fff3d6;opacity:.75;z-index:9;pointer-events:auto;cursor:pointer;padding:8px 12px;text-shadow:0 2px 0 #2a1408";
-  skip.textContent = 'SKIP >';
-  skip.onpointerdown = (e) => {
-    e.stopPropagation();
-    skipped = true;
-  };
+  const skip = pxSkip(() => (skipped = true));
   eng.overlay.append(skip);
   // response picking (keys, mouse, touch)
   let pick = -1;

@@ -10,7 +10,9 @@ export type AiKind =
   | 'bomber' | 'support' | 'sniper' | 'fleer' | 'ambusher' | 'whipper' | 'lobber'
   | 'pack' | 'burrower' | 'skitter' | 'constrictor'
   /** boats and shore batteries: Enemies.spawn hands them to the Nile fleet (NileFleet) */
-  | 'vessel';
+  | 'vessel'
+  /** river fauna (fish, crocodiles, nests): Enemies.spawn hands them to the Nile fauna (NileFauna) */
+  | 'aquatic';
 
 export type AttackKind = 'melee' | 'burst' | 'fan' | 'ring' | 'spiral' | 'snipe' | 'lob' | 'leap' | 'charge' | 'explode' | 'aura' | 'lasso' | 'whip' | 'music' | 'volley' | 'dive' | 'vortex' | 'stream' | 'howl';
 

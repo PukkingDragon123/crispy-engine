@@ -8,6 +8,7 @@ import { cowSkullModel } from './nature';
 import { NOCOL } from './ruins';
 import { hash3, noise as noiseField } from '../../../engine/math/rand';
 import { WOOD, WoodName, WoodSpecies, Mat, Axis, woodGrain, oak, pine, scratches, agedPaper, blackIron, rustedIron, tin, brass, leather, weathered, darkWood, paintedWood, timber, split, wrapBand, nailHead, ironStrap, knotHole, wormHoles, bulletHole, bolt, chainLinks, sandMat, fieldStone, sandstone, chipEdges, chipPaint, horseshoe, ropeLashing, ropeLine } from '../materials';
+import { wagonWheelHD, potHD } from './hdWestern';
 
 const VS = 1 / 20;
 /** seeded 2D noise helper (-1..1) for the props in this file */
@@ -770,21 +771,9 @@ function wheelModel(R: number, wood: Ramp = PR.wood, spokes = 10): VoxelModel {
   return m;
 }
 
+/** wagon wheel lying flat (even seeds) or standing half sunk (odd): HD 1/40 (props/hdWestern.ts) */
 export function wagonWheel(seed = 0): StaticModel {
-  const m = new VoxelModel('wagon_wheel');
-  const R = 13;
-  const w = wheelModel(R, PR.wood, 10);
-  if (mod(seed, 2) === 1) {
-    // leaning upright against nothing — standing slightly sunk in sand
-    w.forEach((x, y, z, c, f) => m.set(x, y + R - 1, z, c, f));
-    m.carveWhere((_x, y) => y < 0);
-    sandDrift(m, 0, 0, 6, 4, 3, 0, seed);
-  } else {
-    // lying flat
-    w.forEach((x, y, z, c, f) => m.set(x, z + 2, y, c, f));
-    sandDrift(m, 0, 0, R + 3, R + 3, 2, 0, seed);
-  }
-  return S(m, VS);
+  return wagonWheelHD(seed);
 }
 
 /** covered wagon (1/16): bed, four wheels, canvas bonnet on hoops, seat & tongue. seed 2 = broken */
@@ -1633,47 +1622,9 @@ export function cattleSkullPost(seed = 0): StaticModel {
   return S(m, VS);
 }
 
-/** terracotta pots: 0 amphora, 1 round jar with lid, 2 pair of small pots. painted band */
+/** terracotta pots: 0 amphora, 1 lidded jar, 2 a pair of small pots. HD 1/40 (props/hdWestern.ts) */
 export function pot(seed = 0): StaticModel {
-  const m = new VoxelModel('pot');
-  const k = mod(seed, 3);
-  const tc = PR.terracotta;
-  const band = (y: number, x: number, z: number) => {
-    const a = Math.atan2(z, x);
-    return mod(Math.round((a / (Math.PI * 2)) * 24) + y, 4) < 2 ? PR.paintWhite.base : PR.ink.base;
-  };
-  const vase = (cx: number, cz: number, H: number, prof: (t: number) => number, bandY: number[]) => {
-    for (let y = 0; y <= H; y++) {
-      const rr = prof(y / H);
-      const R = Math.ceil(rr) + 1;
-      for (let x = -R; x <= R; x++)
-        for (let z = -R; z <= R; z++) {
-          if (!inCircle(x, z, rr)) continue;
-          const outer = !inCircle(x, z, rr - 1);
-          if (!outer && y > 1 && y < H) continue;
-          let c = outer && y > H * 0.6 ? tc.hi : tc.base;
-          if (bandY.includes(y) && outer) c = band(y, x, z);
-          if (y === H && !outer) c = tc.dark;
-          m.set(cx + x, y, cz + z, c);
-        }
-    }
-  };
-  if (k === 0) {
-    vase(0, 0, 22, (t) => 2.5 + Math.sin(Math.min(1, t * 1.15) * Math.PI) * 5 - (t > 0.82 ? 2.5 : 0), [9, 10]);
-    for (const sx of [-1, 1]) {
-      m.box(sx * 5, 15, 0, sx * 6, 15, 0, tc.shade);
-      m.box(sx * 6, 15, 0, sx * 6, 19, 0, tc.shade);
-      m.box(sx * 4, 19, 0, sx * 6, 19, 0, tc.shade);
-    }
-  } else if (k === 1) {
-    vase(0, 0, 14, (t) => 3 + Math.sin(t * Math.PI) * 5, [6, 7]);
-    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) if (inCircle(x, z, 3.6)) m.set(x, 15, z, tc.shade);
-    m.box(0, 16, 0, 0, 17, 0, tc.dark);
-  } else {
-    vase(-4, 0, 12, (t) => 2 + Math.sin(t * Math.PI) * 3.5, [5]);
-    vase(5, 2, 8, (t) => 2 + Math.sin(t * Math.PI) * 3, [4]);
-  }
-  return S(m, VS);
+  return potHD(seed);
 }
 
 /** woven rug, 1 voxel thick, Navajo-style diamonds, tassels. 1/20 */

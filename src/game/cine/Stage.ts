@@ -63,9 +63,42 @@ export interface StageLine {
   who?: number | 'sundown';
   text: string;
 }
+/** what a custom set hands back to the stage (run/RiteKit builds these for the trail rites) */
+export interface StageSpeaker {
+  head(out: THREE.Vector3): THREE.Vector3;
+  voice: VoiceId;
+  talk?(sec: number): void;
+  /** camera distance for this speaker's medium shot (m) */
+  near?: number;
+}
+export interface StageSetLive {
+  /** real time, every frame of the scene (also while it lingers in the world) */
+  update?(rdt: number, phase: ChoiceStage['phase'], picked: number): void;
+  dispose?(): void;
+  /** speakers after the actors: line `who` = actors.length + index */
+  speakers?: StageSpeaker[];
+}
+export interface StageSetKit {
+  ctx: Ctx;
+  /** stage coordinates -> world on the ground: [metres to the right, metres toward the hunter] */
+  at(r: number, f: number, out?: THREE.Vector3): THREE.Vector3;
+  /** yaw that faces the hunter */
+  faceH: number;
+  right: THREE.Vector3;
+  toH: THREE.Vector3;
+  anchor: THREE.Vector3;
+  hunter: THREE.Vector3;
+  kit: CineKit | null;
+}
 export interface StageSpec {
   actors?: StageActor[];
   props?: StageProp[];
+  /** a custom set: builds and animates its own scenery and speakers (owns its disposal) */
+  set?: (k: StageSetKit) => StageSetLive | void;
+  /** how far toward the hunter the options lie (m; default 2 with a cast, 0 without) */
+  front?: number;
+  /** 'cards': the table they are dealt on (a static model key) */
+  table?: string;
   lines?: StageLine[];
   presenter?: 'post' | 'items' | 'sand' | 'cards';
   opener?: 'dynamite';
@@ -178,6 +211,7 @@ export class ChoiceStage {
   private readonly lateFn = (rdt: number) => this.late(rdt);
   private readonly ownTick = (_dt: number, rdt: number) => this.ccam.apply(rdt);
   private clickQueued = false;
+  private live: StageSetLive | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -234,7 +268,7 @@ export class ChoiceStage {
     const player = cin?.player;
     this.hunter.copy(player ? player.pos : cam.position);
     const rigCine = cin?.cam.cine;
-    const hasActors = !!sp.actors?.length;
+    const hasActors = !!sp.actors?.length || !!sp.set;
     let fwd: THREE.Vector3;
     if (rigCine && !hasActors) {
       // someone else framed a spot (a landmark door): set the scene there, facing their camera
@@ -306,10 +340,17 @@ export class ChoiceStage {
       npc.update(0.016);
       this.actors.push({ npc, pinch: null, root: npc.root, pos: npc.pos, voice: a.voice ?? 'outlaw', height: npc.height, walkOff: null });
     }
+    // ---- a custom set (the trail rites: shrines, gods, monsters)
+    if (sp.set)
+      try {
+        this.live = sp.set({ ctx, at: (r, f, out) => this.at(r, f, out), faceH, right: this.right, toH: this.toH, anchor: this.anchor, hunter: this.hunter, kit: this.kit }) || null;
+      } catch (e) {
+        console.warn('[stage] set failed', e);
+      }
     // ---- the options, as things in the scene (hidden until the choice)
     const pres = sp.presenter ?? (this.options.every((o) => o.title.trim() === '?') ? 'cards' : 'post');
     const n = this.options.length;
-    const front = hasActors ? 2.0 : 0;
+    const front = sp.front ?? (hasActors ? 2.0 : 0);
     this.presenterAt.copy(this.at(0, front));
     if (pres === 'post') this.buildPost(hasActors);
     else if (pres === 'cards') this.buildCards();
@@ -385,7 +426,7 @@ export class ChoiceStage {
 
   /** face-down cards on a crate table */
   private buildCards() {
-    const sm = staticModel('crate_table_1', this.mat) ?? staticModel('table_bare', this.mat);
+    const sm = (this.spec.table ? staticModel(this.spec.table, this.mat) : null) ?? staticModel('crate_table_1', this.mat) ?? staticModel('table_bare', this.mat);
     const pos = this.at(0, 0.9);
     let top = 0.8;
     if (sm) {
@@ -476,6 +517,8 @@ export class ChoiceStage {
       if (n) return n.getWorldPosition(out);
       return out.copy(this.hunter).add(new THREE.Vector3(0, 1.5, 0));
     }
+    const sk = this.spk(i);
+    if (sk) return sk.head(out);
     const a = this.actors[i] ?? this.actors[0];
     if (!a) return out.copy(this.anchor).add(new THREE.Vector3(0, 1.5, 0));
     const n = a.npc?.rig.nodes['head'] ?? a.pinch?.root;
@@ -484,6 +527,12 @@ export class ChoiceStage {
       return a.pinch ? out.add(new THREE.Vector3(0, 0.25, 0)) : out;
     }
     return out.copy(a.pos).add(new THREE.Vector3(0, a.height * 0.85, 0));
+  }
+
+  /** a speaker of the custom set (indices after the actors) */
+  private spk(i: number | 'sundown') {
+    if (i === 'sundown' || !this.live?.speakers) return null;
+    return this.live.speakers[i - this.actors.length] ?? null;
   }
 
   private establishing(k: number) {
@@ -495,7 +544,7 @@ export class ChoiceStage {
   private chooseShot(rdt: number) {
     const c = this.presenterAt;
     const base = c.clone().addScaledVector(this.toH, 3.3).addScaledVector(this.right, 0.7).add(new THREE.Vector3(0, 1.45, 0));
-    const look = c.clone().lerp(this.anchor.clone().add(new THREE.Vector3(0, 1.1, 0)), this.actors.length ? 0.3 : 0).add(new THREE.Vector3(0, 0.25, 0));
+    const look = c.clone().lerp(this.anchor.clone().add(new THREE.Vector3(0, 1.1, 0)), this.actors.length || this.live ? 0.3 : 0).add(new THREE.Vector3(0, 0.25, 0));
     // hovering leans the lens toward a thing (gently: a full push would slide the
     // others out from under the cursor); picking pushes all the way in on it
     const want = this.picked >= 0 ? this.picked : this.hovered;
@@ -523,6 +572,12 @@ export class ChoiceStage {
     if (click) this.clickQueued = true;
     // actors live on real time (the world itself is paused)
     for (const a of this.actors) this.animActor(a, rdt);
+    try {
+      this.live?.update?.(rdt, this.phase, this.picked);
+    } catch (e) {
+      console.warn('[stage] set update failed', e);
+      this.live = null;
+    }
     this.updateOpener(rdt);
     if (this.phase === 'intro') {
       this.establishing(ease(this.pt / 2.4));
@@ -578,10 +633,12 @@ export class ChoiceStage {
     this.ctx.scene.add(t.mesh);
     this.line = t;
     this.speaker = who;
-    this.speakingVoice = who === 'sundown' ? 'sundown' : (this.actors[who as number]?.voice ?? 'outlaw');
+    const sk = this.spk(who);
+    this.speakingVoice = who === 'sundown' ? 'sundown' : (this.actors[who as number]?.voice ?? sk?.voice ?? 'outlaw');
     this.speakingPos.copy(head);
     const a = typeof who === 'number' ? this.actors[who] : null;
     if (a?.npc) a.npc.talk = 0.6 + l.text.length * 0.035;
+    sk?.talk?.(0.6 + l.text.length * 0.035);
     this.lineHold = 0.9 + l.text.length * 0.018;
   }
 
@@ -600,7 +657,7 @@ export class ChoiceStage {
     const other = who === 'sundown' ? this.headOf(0) : this.headOf('sundown');
     const dir = head.clone().sub(other).setY(0).normalize();
     // a medium shot of whoever speaks, from the listener's side, a little off-axis
-    const near = who === 'sundown' ? 2.1 : this.actors[who as number]?.pinch ? 1.6 : 2.7;
+    const near = who === 'sundown' ? 2.1 : this.actors[who as number]?.pinch ? 1.6 : (this.spk(who)?.near ?? 2.7);
     const pos = head.clone().addScaledVector(dir, -near).addScaledVector(new THREE.Vector3(-dir.z, 0, dir.x), near * 0.32).add(new THREE.Vector3(0, -0.12, 0));
     const look = head.clone().add(new THREE.Vector3(0, -0.15, 0));
     // the first line gets a slow push from the establishing shot
@@ -906,6 +963,12 @@ export class ChoiceStage {
       this.cin?.hud?.setVisible(this.hudWas);
     }
     this.phase = 'gone';
+    try {
+      this.live?.dispose?.();
+    } catch (e) {
+      console.warn('[stage] set dispose failed', e);
+    }
+    this.live = null;
     for (const a of this.actors) {
       if (this.kit) this.kit.sandPop({ x: a.pos.x, y: a.pos.y + 0.3, z: a.pos.z }, 0.9);
       a.npc?.dispose();

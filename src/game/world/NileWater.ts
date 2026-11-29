@@ -19,6 +19,8 @@ import type { Heightfield } from './Heightfield';
 import { RiverNet, swellAt, SWELL, hash2, type RiverHit } from './NileRiver';
 import { BURN, BURN_GLSL, burnAt } from './NileBurn';
 import { globalUniforms, atmoFogUniforms } from '../../engine/render/VoxelMaterial';
+import { FlowField, FLOW_GLSL, MAX_RING, MAX_VORT, type FlowOut, type DynOut, type VortexOpts, type WaveOpts } from './NileFlow';
+export type { VortexOpts, WaveOpts } from './NileFlow';
 
 export interface WaterSample {
   /** surface height (m), including swells */
@@ -37,6 +39,8 @@ export interface WaterSample {
   molten: boolean;
   /** swell amplitude here (m) */
   amp: number;
+  /** whitewater here (0..~1.5: round rocks, in their wakes) */
+  white?: number;
 }
 
 /** what every water body in the game answers (the Nile river, the oasis pool) */
@@ -60,6 +64,16 @@ export interface WaterSurface {
   wake(x: number, z: number, vx: number, vz: number, size?: number): void;
   /** something hit the water: spray and rings */
   splash(x: number, z: number, size?: number): void;
+  /**
+   * A whirlpool (a boss's maelstrom, a drain): the surface sags into a funnel, the current
+   * sweeps round it (strength = m/s at `radius`, + counter-clockwise seen from above) and
+   * draws everything afloat in. Returns an id for moveVortex / endVortex. No-op on still water.
+   */
+  addVortex(x: number, z: number, radius: number, strength: number, o?: VortexOpts): number;
+  moveVortex(id: number, x: number, z: number, strength?: number, radius?: number): boolean;
+  endVortex(id: number): void;
+  /** an expanding surface wave (a slam, a breach, a hull's surge; dirX/dirZ for a one-sided surge) */
+  pushWave(x: number, z: number, o?: WaveOpts): void;
   update(dt: number, time: number, focus: THREE.Vector3, fx: any): void;
   dispose(): void;
 }
@@ -74,6 +88,8 @@ const PLATE_S = 7, PLATE_U = 4.5;
 const vert = /* glsl */ `
 attribute vec4 aRiv;   // s, u, amp, bed depth
 attribute vec3 aFlow;  // flow x, z, standing-wave share
+attribute vec4 aRk;    // the nearest rock's flow frame: along, across (m), radius, speed into it
+attribute float aUn;   // across the channel / half width (signed)
 uniform float uWaveT;
 uniform vec4 uSw1; // l1 c1 a1 l0
 uniform vec4 uSw2; // a0 l2 c2 a2
@@ -83,7 +99,10 @@ varying vec4 vRiv;
 varying vec3 vFlow;
 varying vec3 vN;
 varying float vCrest;
+varying vec4 vRk;
+varying float vUn;
 ${BURN_GLSL}
+${FLOW_GLSL}
 #include <fog_pars_vertex>
 float prof(float ph){ float f = fract(ph); return f < 0.74 ? -1.0 + 2.0 * smoothstep(0.0, 1.0, f / 0.74) : 1.0 - 2.0 * smoothstep(0.0, 1.0, (f - 0.74) / 0.26); }
 float swell(float s, float u, float amp, float stand, float t) {
@@ -108,9 +127,18 @@ void main(){
     float hu = (swell(aRiv.x, aRiv.y + 0.5, amp, aFlow.z, uWaveT) - h) / 0.5;
     g = (T * hs + Nn * hu) * fade;
   }
+  // whirlpools and surge waves (NileFlow): the funnel sags, the ring crests lift
+  float hd = 0.0;
+  if (uDynN > 0.5 && fade > 0.0) {
+    hd = dynH(wp0.xz);
+    g += vec2(dynH(wp0.xz + vec2(0.5, 0.0)) - hd, dynH(wp0.xz + vec2(0.0, 0.5)) - hd) * 2.0 * fade;
+  }
   vN = normalize(vec3(-g.x, 1.0, -g.y));
   vCrest = amp > 0.001 ? h / (amp * (uSw1.z + uSw2.x * aFlow.z) + 0.12) : 0.0;
-  p.y += h * fade;
+  vCrest = max(vCrest, hd * 2.2);
+  vRk = aRk;
+  vUn = aUn;
+  p.y += (h + hd) * fade;
   vec4 w = modelMatrix * vec4(p, 1.0);
   vW = w.xyz;
   vRiv = aRiv;
@@ -131,7 +159,13 @@ varying vec4 vRiv;
 varying vec3 vFlow;
 varying vec3 vN;
 varying float vCrest;
+varying vec4 vRk;
+varying float vUn;
 ${BURN_GLSL}
+uniform vec4 uVort[${MAX_VORT}];
+uniform vec4 uRing[${MAX_RING}];
+uniform vec4 uRingP[${MAX_RING}];
+uniform float uDynN;
 #include <fog_pars_fragment>
 float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -203,6 +237,76 @@ void main(){
   float wn = h21(cell + floor(uTime * 9.0) * 7.0);
   if (wk > 0.55 || churn * (0.5 + 0.5 * wn) > 0.45) foam = 1.0;
   else if (wk > 0.36 || churn > 0.3) ink = max(ink, 1.0 - foam);
+  // ------------------------------------------------ the current made visible
+  float sk = smoothstep(0.6, 3.6, spd);
+  // slick lines: long thin glassy streaks drawn out along the current, scrolling downstream
+  float slick = 0.0;
+  if (spd > 0.5) {
+    vec2 s0 = vec2(dot(q0, FT) * 0.045, dot(q0, FN) * 1.9), s1 = vec2(dot(q1, FT) * 0.045, dot(q1, FN) * 1.9);
+    float sl = mix(vn(s1 + 31.0), vn(s0 + 31.0), w0);
+    if (sl > 0.905 - 0.05 * sk) slick = 0.16 + 0.2 * sk;
+    else if (sl > 0.87 - 0.05 * sk && sl < 0.88 - 0.05 * sk) ink = max(ink, 0.35 * sk);
+  }
+  // seam lines: broken foam where the fast channel shears past the slack water by the banks
+  float un = abs(vUn);
+  float seam = abs(un - 0.66 - 0.05 * sin(vRiv.x * 0.045 + uTime * 0.25 + sign(vUn) * 2.0));
+  if (seam < 0.006 + 0.008 * sk && spd > 0.7 && vn(vec2(vRiv.x * 0.22 - uTime * spd * 0.35, vUn * 7.0)) > 0.42) foam = 1.0;
+  // rapids: white water breaking on the standing waves, the troughs between them churned
+  float stand = vFlow.z;
+  if (stand > 0.05) {
+    if (vCrest > 0.6 - stand * 0.4 && h21(floor(vW.xz * 8.0) + floor(uTime * 6.0) * 3.0) > 0.3 - stand * 0.2) foam = 1.0;
+    if (n > thr - stand * 0.2) foam = 1.0;
+  }
+  // rocks in the stream: a collar of foam hugging the stone (fatter on its upstream face),
+  // churned water streaming off in its wake, eddy lines peeling off both flanks
+  if (vRk.z > 0.01) {
+    float Rr = vRk.z, ra = vRk.x, rb = vRk.y, rsp = vRk.w;
+    float rr = length(vec2(ra, rb));
+    float rd = rr - Rr;
+    float rk = clamp(rsp / 3.0, 0.0, 1.4);
+    float coll = 0.14 + 0.1 * hp + rk * (0.25 + 0.6 * max(0.0, -ra / max(rr, 0.01))) + 0.06 * sin(uTime * 3.0 + hp * 6.0);
+    if (rd < coll) foam = 1.0; else if (rd < coll + 0.07) ink = max(ink, 1.0 - foam);
+    if (ra > 0.0 && rk > 0.05) {
+      float wd = Rr * (1.0 + 0.14 * ra / Rr);
+      float lw = exp(-(rb / wd) * (rb / wd)) * smoothstep(Rr * 0.3, Rr * 1.1, ra) * exp(-(ra - Rr) / (4.5 * Rr));
+      vec2 wq = vec2((ra - uTime * rsp * 0.9) * 0.5, rb * 1.7 / Rr);
+      float wv = vn(wq) * 0.6 + vn(wq * 2.3 + 4.1) * 0.4;
+      if (wv > 0.9 - lw * 0.55 * rk) foam = 1.0;
+      else if (wv > 0.86 - lw * 0.55 * rk) ink = max(ink, 1.0 - foam);
+      float el = abs(abs(rb) - wd * 0.95);
+      if (el < 0.05 + 0.06 * rk && ra < Rr * 9.0 * (0.4 + rk) && vn(vec2(ra * 0.6 - uTime * rsp * 0.6, rb * 0.5)) > 0.38) foam = 1.0;
+    }
+  }
+  // whirlpools: spiral arms of foam wound into the funnel; surge waves: foam on the crests
+  if (uDynN > 0.5) {
+    for (int i = 0; i < ${MAX_VORT}; i++) {
+      vec4 v = uVort[i];
+      if (v.z <= 0.0) continue;
+      vec2 d2 = px - v.xy;
+      float d = length(d2) / v.z;
+      if (d > 2.6) continue;
+      float ang = atan(d2.y, d2.x);
+      float arm = fract((ang * sign(v.w) + log(max(d, 0.05)) * 2.4) / 2.0944 + uTime * 0.45);
+      float strength = clamp(abs(v.w) * 1.2, 0.0, 1.0) * smoothstep(2.6, 1.2, d);
+      if (arm < 0.16 * strength && d > 0.12) foam = 1.0;
+      else if (arm < 0.21 * strength && d > 0.12) ink = max(ink, 1.0 - foam);
+      col = mix(col, uDeep * 0.55, smoothstep(1.0, 0.0, d) * strength * 0.6);
+    }
+    for (int i = 0; i < ${MAX_RING}; i++) {
+      vec4 r = uRing[i];
+      vec4 q = uRingP[i];
+      if (q.x <= 0.0) continue;
+      vec2 d2 = px - r.xy;
+      float d = length(d2);
+      float lobe = 1.0;
+      if (q.w > 0.0) lobe = pow(max(0.0, dot(d2 / max(d, 0.01), q.yz)), q.w);
+      float xi = (d - r.z) / r.w;
+      float cr = exp(-xi * xi) * lobe * clamp(q.x * 2.2, 0.0, 1.0);
+      if (cr > 0.5 && h21(cell + floor(uTime * 8.0)) > 0.25) foam = 1.0;
+      else if (cr > 0.36) ink = max(ink, 1.0 - foam);
+    }
+  }
+  col = mix(col, uFoam, slick * (1.0 - foam));
   col = mix(col, col * uInk, ink * 0.75);
   col = mix(col, uFoam * (rel > -0.045 ? 1.0 : 0.86), foam);
   col += glint * (1.0 - foam);
@@ -281,12 +385,21 @@ export class NileWater implements WaterSurface {
   private fallV = 0;
   private emitAcc = 0;
   private ambT = 0;
+  /** the rocks' disturbance of the current, whirlpools and surge waves (NileFlow) */
+  readonly flow: FlowField;
+  private fo: FlowOut = { fx: 0, fz: 0, white: 0, inside: false };
+  private dy: DynOut = { fx: 0, fz: 0, h: 0 };
+  private _f = { x: 0, z: 0 };
+  private rockT = 0;
 
   constructor(public field: Heightfield, public river: RiverNet, look: WaterLook) {
     this.level = river.level;
+    this.flow = new FlowField(river.rocks, river.level);
+    this.frameRocks();
     const W = new THREE.Vector4();
     this.u = {
       ...atmoFogUniforms(),
+      ...this.flow.u,
       uTime: globalUniforms.uTime,
       uSunDirW: globalUniforms.uSunDirW,
       uSunCol: globalUniforms.uSunCol,
@@ -365,7 +478,12 @@ export class NileWater implements WaterSurface {
     const nk = h.hw < 4 ? 0 : h.hw > 9 ? 1 : (h.hw - 4) / 5;
     out.amp = h.e < 0 ? h.rough * dk * nk * (1 - 0.55 * r) : 0;
     out.stand = Math.max(0, Math.min(1, h.rough - 1));
-    const sp = h.speed * (1 - 0.65 * r) * inside;
+    // the current runs fastest down the deep middle of the channel and slackens toward
+    // the banks and over the shallows (a shear profile across, a depth factor)
+    const ru = Math.min(1, Math.abs(h.u) / Math.max(1, h.hw));
+    const shear = 0.16 + 0.84 * Math.pow(Math.max(0, 1 - ru * ru), 0.55);
+    const dsp = depth <= 0 ? 0.35 : Math.min(1, 0.4 + depth / 2.2);
+    const sp = h.speed * shear * dsp * inside;
     out.fx = h.tx * sp;
     out.fz = h.tz * sp;
     return out;
@@ -389,10 +507,27 @@ export class NileWater implements WaterSurface {
       gx = h.tx * hs - h.tz * hu;
       gz = h.tz * hs + h.tx * hu;
     }
+    let fx = p.fx, fz = p.fz;
+    out.white = 0;
+    if (h && (fx !== 0 || fz !== 0) && this.flow.rocks.length) {
+      const ro = this.flow.rockFlow(x, z, fx, fz, this.fo);
+      fx = ro.fx;
+      fz = ro.fz;
+      out.white = ro.white;
+    }
+    if (this.flow.busy && depth0 > 0.05) {
+      const d = this.flow.dyn(x, z, this.dy);
+      fx += d.fx;
+      fz += d.fz;
+      sh += d.h;
+      const hx = this.flow.dyn(x + 0.5, z, this.dy).h, hz = this.flow.dyn(x, z + 0.5, this.dy).h;
+      gx += (hx - d.h) * 2;
+      gz += (hz - d.h) * 2;
+    }
     out.h = L + sh;
     out.depth = out.h - bed;
-    out.fx = p.fx;
-    out.fz = p.fz;
+    out.fx = fx;
+    out.fz = fz;
     out.gx = gx;
     out.gz = gz;
     out.lava = lava;
@@ -450,6 +585,31 @@ export class NileWater implements WaterSurface {
   splash(x: number, z: number, size = 1) {
     if (this.splashes.length < 24) this.splashes.push({ x, z, s: size });
   }
+  addVortex(x: number, z: number, radius: number, strength: number, o?: VortexOpts) {
+    return this.flow.addVortex(x, z, radius, strength, o);
+  }
+  moveVortex(id: number, x: number, z: number, strength?: number, radius?: number) {
+    return this.flow.moveVortex(id, x, z, strength, radius);
+  }
+  endVortex(id: number) {
+    this.flow.endVortex(id);
+  }
+  pushWave(x: number, z: number, o?: WaveOpts) {
+    this.flow.pushWave(x, z, o);
+  }
+
+  /** each rock's flow frame: the undisturbed current where it stands */
+  private frameRocks() {
+    const prm = { amp: 0, stand: 0, fx: 0, fz: 0 };
+    for (const rk of this.river.rocks) {
+      const h = this.river.hit(rk.x, rk.z, this.hit);
+      this.params(h, Math.max(0.6, this.level - rk.bed), prm);
+      const sp = Math.hypot(prm.fx, prm.fz);
+      rk.sp = sp;
+      rk.tx = sp > 1e-3 ? prm.fx / sp : 1;
+      rk.tz = sp > 1e-3 ? prm.fz / sp : 0;
+    }
+  }
 
   // ------------------------------------------------------------------ mesh
   private build() {
@@ -470,7 +630,7 @@ export class NileWater implements WaterSurface {
     const level = (ox: number, oz: number, wetC: Uint8Array, bedC: Float32Array, step: number) => {
       const Gs = G / step;
       const vid = new Int32Array((Gs + 1) * (Gs + 1)).fill(-1);
-      const pos: number[] = [], riv: number[] = [], flo: number[] = [], idx: number[] = [];
+      const pos: number[] = [], riv: number[] = [], flo: number[] = [], rka: number[] = [], una: number[] = [], idx: number[] = [];
       const vtx = (i: number, j: number) => {
         const k = i + j * (Gs + 1);
         if (vid[k] >= 0) return vid[k];
@@ -484,7 +644,16 @@ export class NileWater implements WaterSurface {
         // tile-local positions (the LOD sits at the tile centre)
         pos.push(lx - TILE / 2, 0, lz - TILE / 2);
         riv.push(h ? h.s : 0, h ? h.u : 0, step > 1 ? 0 : p.amp, depth);
-        flo.push(p.fx, p.fz, p.stand);
+        // the static flow already bent round the rocks; the nearest rock's frame for its foam
+        const ro = h && (p.fx !== 0 || p.fz !== 0) ? this.flow.rockFlow(x, z, p.fx, p.fz, this.fo, false) : null;
+        flo.push(ro ? ro.fx : p.fx, ro ? ro.fz : p.fz, p.stand);
+        const rk = this.flow.nearestRock(x, z);
+        if (rk) {
+          const dx = x - rk.x, dz = z - rk.z;
+          const sub = Math.min(1, Math.max(0.3, (rk.top - L + 0.3) / 0.6 + 0.3));
+          rka.push(dx * rk.tx + dz * rk.tz, dx * -rk.tz + dz * rk.tx, rk.r, rk.sp * sub);
+        } else rka.push(0, 0, 0, 0);
+        una.push(h ? h.u / Math.max(1, h.hw) : 0);
         return vid[k];
       };
       for (let j = 0; j < Gs; j++)
@@ -499,6 +668,8 @@ export class NileWater implements WaterSurface {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('aRiv', new THREE.Float32BufferAttribute(riv, 4));
       g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flo, 3));
+      g.setAttribute('aRk', new THREE.Float32BufferAttribute(rka, 4));
+      g.setAttribute('aUn', new THREE.Float32BufferAttribute(una, 1));
       g.setIndex(idx);
       g.boundingBox = new THREE.Box3(new THREE.Vector3(-TILE / 2, -1.5, -TILE / 2), new THREE.Vector3(TILE / 2, 1.5, TILE / 2));
       g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -545,6 +716,7 @@ export class NileWater implements WaterSurface {
     this.crustT += dt * CRUST_V;
     this.u.uWaveT.value = this.waveT;
     this.u.uCrustT.value = this.crustT;
+    this.flow.update(dt, (x, z) => this.flowAt(x, z, this._f));
     const P = fx?.p;
     // the rider: velocity from the focus track
     if (Number.isNaN(this.last.x)) this.last.copy(focus);
@@ -587,6 +759,41 @@ export class NileWater implements WaterSurface {
     this.splashes.length = 0;
     // ambience near the hunter: rapids mist, embers and smoke off the lava, falling ash
     if (P) this.ambience(P, focus, dt, burnK);
+    if (P) this.rockSpray(P, focus, dt, burnK);
+  }
+
+  /** spray thrown up off the rocks the current breaks on, mist over the cataract chutes */
+  private rockSpray(P: any, focus: THREE.Vector3, dt: number, burnK: number) {
+    this.rockT -= dt;
+    if (this.rockT > 0) return;
+    this.rockT = 0.08;
+    const l = this.flow.near(focus.x, focus.z);
+    const seen = new Set<number>();
+    const R = this.river.rocks;
+    // the rocks round the hunter (the reach cells cover ~90 m of the bigger stones)
+    for (let ox = -1; ox <= 1; ox++)
+      for (let oz = -1; oz <= 1; oz++) {
+        const c = ox === 0 && oz === 0 ? l : this.flow.near(focus.x + ox * 24, focus.z + oz * 24);
+        if (c) for (const i of c) seen.add(i);
+      }
+    for (const i of seen) {
+      const rk = R[i];
+      if (rk.sp < 1.1 || rk.top < this.level - 0.2) continue;
+      const d = Math.hypot(rk.x - focus.x, rk.z - focus.z);
+      if (d > 60 || Math.random() > 0.55) continue;
+      const lava = burnK > 0.3 && burnAt(rk.x, rk.z) > 0.5;
+      // the upstream face, where the stream piles up against the stone
+      const a = (Math.random() - 0.5) * 2.2;
+      const ux = -rk.tx * Math.cos(a) + rk.tz * Math.sin(a), uz = -rk.tz * Math.cos(a) - rk.tx * Math.sin(a);
+      const x = rk.x + ux * (rk.r + 0.15), z = rk.z + uz * (rk.r + 0.15), y = this.level + 0.12;
+      const k = Math.min(1.6, rk.sp / 2.6);
+      if (lava) {
+        P.emit({ pos: { x, y, z }, count: 2, vel: { x: ux * 1.2, y: 1.8 * k, z: uz * 1.2 }, spread: 0.8, gravity: 6, drag: 0.6, life: [0.3, 0.7], size: [0.06, 0.02], sprite: 'spark', additive: true, color: [0xffe08a, 0xff9a3a] });
+        continue;
+      }
+      P.emit({ pos: { x, y, z }, count: Math.round(3 + 4 * k), vel: { x: ux * 1.6 * k + rk.tx * 0.8, y: 1.6 + 2.4 * k, z: uz * 1.6 * k + rk.tz * 0.8 }, spread: 1.1, jitter: 0.25, gravity: 11, drag: 0.5, life: [0.35, 0.8], size: [0.07, 0.035], sprite: ['dot3', 'dot4'], color: [0xffffff, 0xeefcff, 0xcdf2f6] });
+      if (k > 0.9 && Math.random() < 0.35) P.emit({ pos: { x: x + rk.tx * rk.r, y: y + 0.3, z: z + rk.tz * rk.r }, count: 1, vel: { x: rk.tx * rk.sp * 0.5, y: 0.45, z: rk.tz * rk.sp * 0.5 }, spread: 0.4, life: [1.1, 2.0], size: [0.8, 2.2], sprite: ['puff0', 'puff1'], color: 0xf4fbff, alpha: 0.26, drag: 0.8 });
+    }
   }
 
   private riderSpray(P: any, at: THREE.Vector3, s: WaterSample, sp: number, carve: number, side: number, lava: boolean, dt: number) {
@@ -709,6 +916,14 @@ export class FlatWater implements WaterSurface {
   }
   wake() {}
   splash() {}
+  addVortex() {
+    return 0;
+  }
+  moveVortex() {
+    return false;
+  }
+  endVortex() {}
+  pushWave() {}
   update() {}
   dispose() {}
 }

@@ -47,6 +47,10 @@ export function touchText(s: string) {
   return s;
 }
 const TOUCH_WORDS: [RegExp, string][] = [
+  [/CLICK: a card · E: equip new · K: keep current/g, 'TAP A CARD: the new one equips, yours stays'],
+  [/CLICK \/ E: equip · K: leave it/g, 'TAP: equip it · TWO FINGERS: leave it'],
+  [/RIGHT-DRAG: turn/g, 'HOLD: turn'],
+  [/ESC \/ T: leave/g, 'TWO FINGERS: leave'],
   [/RIGHT-DRAG to turn/g, 'HOLD to turn'],
   [/right-click shoots/g, 'hold to shoot'],
   [/press 1-\d+, click or tap/g, 'tap'],
@@ -56,6 +60,7 @@ const TOUCH_WORDS: [RegExp, string][] = [
   [/CLICK a card · E equip new · K keep current/g, 'TAP a card: the new one equips, yours stays'],
   [/CLICK or E to equip · K leave it/g, 'TAP it to equip · TWO FINGERS: leave it'],
   [/E · CLICK · SPACE to roll it up/g, 'TAP to roll it up'],
+  [/E \/ CLICK \/ SPACE: roll it up/g, 'TAP: roll it up'],
   [/ESC \/ T to leave/g, 'TWO FINGERS to leave'],
   [/ESC to ([a-z ]+)/g, 'TWO FINGERS to $1'],
   [/ESC leaves/g, 'TWO FINGERS: leave'],

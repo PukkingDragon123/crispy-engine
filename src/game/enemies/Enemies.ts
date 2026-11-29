@@ -309,7 +309,7 @@ export class Enemy implements EnemyLike {
   mark: MarkHandle | null = null;
   spiral = rnd.next() * 10;
   /** standing on something that moves (a Nile boat's deck): it carries / re-places this enemy every frame */
-  mount: { place(e: Enemy, dt: number): void } | null = null;
+  mount: { place(e: Enemy, dt: number): void; pose?(e: Enemy, dt: number): void } | null = null;
   constructor(public def: EnemyDef, public alpha: boolean, wave: number, render: EnemyRender) {
     const sc = waveScale(wave);
     this.scale = alpha ? 1.32 : 1;
@@ -502,11 +502,14 @@ export class Enemies implements EnemyApi {
   // ------------------------------------------------------------- spawning
   /** boats and shore batteries (ai 'vessel') are spawned by the Nile fleet; returns their first crewman */
   vesselSpawner: ((defId: string, x: number, z: number, opts: { alpha?: boolean }) => Enemy | null) | null = null;
+  /** river fauna (ai 'aquatic': fish, crocodiles, nests): the Nile fauna takes the new enemy over (NileFauna) */
+  faunaHook: ((e: Enemy, opts: { alpha?: boolean }) => void) | null = null;
 
   spawn(defId: string, x: number, z: number, opts: { alpha?: boolean; emerge?: Enemy['emerge']; focus?: FocusTarget | null } = {}) {
     const def = ENEMIES[defId];
     if (!def) return null;
     if (def.ai === 'vessel') return this.vesselSpawner?.(defId, x, z, opts) ?? null;
+    if (def.ai === 'aquatic' && !this.faunaHook) return null;
     const e = new Enemy(def, !!opts.alpha, this.wave, this.render);
     e.focus = opts.focus ?? null;
     const g = this.ctx.world.groundAt(x, z);
@@ -522,6 +525,7 @@ export class Enemies implements EnemyApi {
       e.stateT = 0.6;
     }
     this.list.push(e);
+    if (def.ai === 'aquatic') this.faunaHook?.(e, opts);
     if (e.emerge === 'sand') {
       this.ctx.fx.sandBurst({ x, y: g, z }, 0.8);
       this.ctx.sfx('sand_rise', { x, y: g, z }, 0.6);
@@ -1694,6 +1698,7 @@ export class Enemies implements EnemyApi {
         }
       }
       this.animate(e, dt, time);
+      e.mount?.pose?.(e, dt);
     }
     // easier fights: early / mid-wave shots fly slower and volleys are thinner (bosses keep their full patterns)
     this.proj.speedMul = clamp(0.68 + this.wave * 0.008, 0.68, 1);
@@ -3182,6 +3187,7 @@ export class Enemies implements EnemyApi {
         }
       } else e.pos.y = g;
       this.animate(e, dt, time);
+      e.mount?.pose?.(e, dt);
       if (a.impact) {
         a.impact = false;
         const p = { x: e.pos.x, y: g + 0.1, z: e.pos.z };

@@ -810,9 +810,35 @@ export class HallUI {
     }
   }
 
+  /** the controls on a lapis strap with gold rope edges, every key on a little papyrus chip
+   *  (the hideout's strap grammar in Thoth's colours: "A / D  choose · Esc  back") */
   private drawHint(s: HallUIState) {
     if (s.touch || !s.hint) return;
-    this.ink(s.hint, this.W / 2, this.H - 22, '#e8dcc0', 14, 'center', true, 0.85);
+    const S = this.S;
+    const segs = s.hint.split('·').map((q) => q.trim()).filter(Boolean).map((q) => {
+      const m = /^(.+?)(?:\s{2,}|:\s*)(.+)$/.exec(q);
+      return m ? { key: m[1].trim(), txt: m[2].trim() } : { key: '', txt: q };
+    });
+    let fs = 14;
+    const kw = (k: string) => Math.ceil((this.tw(k, fs) + 10) / S) * S;
+    const total = () => segs.reduce((a, g) => a + (g.key ? kw(g.key) + 5 : 0) + this.tw(g.txt, fs), 0) + 14 * (segs.length - 1);
+    while (fs > 11 && total() + 40 > this.W) fs--;
+    const tot = total();
+    const bw = Math.ceil((tot + 28) / S), bh = 12;
+    const y0 = this.H - bh * S - 6;
+    this.blit(lapisPlate(bw, bh, false, 5), Math.round(this.W / 2 - (bw * S) / 2), y0, 0.94);
+    let x = Math.round(this.W / 2 - tot / 2);
+    const ty = y0 + Math.round((bh * S - fs) / 2);
+    for (const g of segs) {
+      if (g.key) {
+        const w = kw(g.key);
+        this.blit(papyrus(w / S, 8, 3, false), x, y0 + Math.round((bh * S - 8 * S) / 2));
+        this.ink(g.key, x + w / 2, ty, '#2a1a0e', fs, 'center');
+        x += w + 5;
+      }
+      this.ink(g.txt, x, ty, '#f4e6c2', fs, 'left', true);
+      x += this.tw(g.txt, fs) + 14;
+    }
   }
 
   private drawTip(tip: HallUIState['tip']) {
