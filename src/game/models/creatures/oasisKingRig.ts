@@ -8,10 +8,14 @@
 //   spines), fin_dorsal, leg_fl/fr → foot_fl/fr, leg_bl/br → foot_bl/br (stubby
 //   salamander legs with webbed, clawed toes — adapted to land),
 //   body → tail1 → tail2 → tail3 (adipose + anal fins, forked caudal fin).
-// Hide: pale belly → olive flanks → dark mottled back, a dotted lateral line,
-// wet glints, old scars, leeches, two rusted harpoons with frayed rope, and a
-// crown of moss, lily pads and a lotus growing on its flat head.
+// Hide (designed for a value hierarchy that reads from a 3/4 view): a pale belly,
+// chin and thick lips, olive flanks with pale spots, a dark back with soft-rimmed
+// blotches, the lateral line's groove and pores, long slime streaks; big gold
+// eyes in pale fleshy rims; strong sprawled legs with wrinkle bands over pale
+// undersides; old scars, leeches, two rusted harpoons with frayed rope, and a
+// small marsh garden (moss, reeds, a pad and a lotus bud) on its shoulders.
 import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
+import { facets } from '../enemies/sdf';
 import {
   CRig, VoxelModel, VF, units, sculpt, mottledHide, wetGlints, paintM, fin, spine, tooth, barbel, curve, leaf, band, wetEye, mixc, mulc, sstep, clamp01, exposed, cap, ell, hash3, noise, norm3, sub3, add3, scl3, type SPrim,
 } from './oasisKit';
@@ -22,7 +26,49 @@ const v = U.v;
 const n = U.n;
 
 const HIDE = { back: 0x34371f, side: 0x6b6a3b, belly: 0xd8cd9b, blotch: 0x1d2014, fleck: 0xbab58a };
-const LIP = 0xb79a76, LIP_D = 0x8e7254;
+const LIP = 0xe4cfa2, LIP_D = 0xb89f74;
+// the designed hide (value hierarchy: a pale belly, chin and lips, olive flanks, a dark mottled back)
+const HD = { belly: 0xe6dbb4, bellyD: 0xcdbf95, low: 0xaaa36c, side: 0x6f6d3b, sideD: 0x58572f, back: 0x393a20, blot: 0x1d2012, spot: 0x9a955f, pore: 0xe2dcb6, groove: 0x2a2a18 };
+const fr = (v: number) => v - Math.floor(v);
+const latY = (Z: number) => 1.92 + ((Z + 7.5) / 11.3) * 0.5;
+/** pale belly with transverse folds, a crisp wavy countershading line, olive flanks with pale spots,
+ *  a dark back with soft-rimmed blotches (cell pattern, not speckle), the lateral line's pores */
+function kingHide(x: number, y: number, z: number): number {
+  const X = (x + 0.5) * VS, Y = (y + 0.5) * VS, Z = (z + 0.5) * VS;
+  const wav = 0.08 * Math.sin(Z * 2.3 + X * 0.8) + 0.05 * Math.sin(Z * 5.1);
+  const bTop = 1.3 + wav + Math.max(0, Z - 4.4) * 0.26; // the chin and lower jaw stay pale
+  if (Y < bTop - 0.1) return fr(Z / 0.24 + Math.abs(X) * 0.08) < 0.13 ? HD.bellyD : HD.belly;
+  if (Y < bTop + 0.06) return HD.low;
+  const back = Y > 2.28 + wav * 1.4;
+  let c = back ? HD.back : HD.side;
+  if (Z < 3.75 && Z > -7.6 && Math.abs(X) > 0.25) {
+    const ly = latY(Z);
+    if (Math.abs(Y - ly) < 0.026) return HD.groove; // the lateral line
+    if (Math.abs(Y - ly - 0.06) < 0.028 && fr(Z / 0.17) < 0.4) return HD.pore; // its pores
+  }
+  const [e, h] = facets(X * 0.9, Y * 1.25, Z * 0.75, back ? 0.62 : 0.48);
+  if (h < (back ? 0.42 : 0.3)) c = e < VS * 0.9 ? mixc(c, HD.blot, 0.35) : back ? HD.blot : HD.sideD;
+  else if (!back && h > 0.86 && e > 0.09) c = HD.spot;
+  else if (e < VS * 0.7) c = mixc(c, HD.blot, 0.24); // the reticulated net between the cells
+  // the flank's muscle segments (myosepta): chevrons pointing forward from the lateral line
+  if (Z < 3.6 && Z > -7.4 && fr((Z + Math.abs(Y - latY(Z)) * 0.6) / 0.44) < 0.09) c = mixc(c, HD.blot, 0.2);
+  return c;
+}
+/** slime: long wet streaks running down the body on sky-facing hide (not per-voxel glints) */
+function slime(m: VoxelModel, seed: number) {
+  const out: [number, number, number, number][] = [];
+  m.forEach((x, y, z, c) => {
+    if (m.has(x, y + 1, z)) return;
+    const X = (x + 0.5) * VS, Y = (y + 0.5) * VS, Z = (z + 0.5) * VS;
+    if (Y < 1.35) return;
+    const row = Math.floor((X * 1.6 + Y * 0.5) / 0.2);
+    const k = hash3(row, seed, 3);
+    if (k > 0.5) return;
+    if (fr((Z + k * 7) / (0.9 + k)) > 0.16) return;
+    out.push([x, y, z, mixc(c, 0xe4ecd6, 0.38)]);
+  });
+  for (const [x, y, z, c] of out) m.set(x, y, z, c, VF.METAL | VF.SOFTAO);
+}
 const MOUTH = { palate: 0x9a3c3a, ridge: 0x7a2a2c, throat: 0x2a0a0c, tongue: 0xb65c52, teeth: 0xe9dcc0, teethD: 0xc4b292 };
 const FIN = { membrane: 0x484328, ray: 0x29261a, edge: 0x7c7656 };
 const WHISK = { top: 0x29231a, under: 0x5c5238, tip: 0xa29470 };
@@ -88,7 +134,8 @@ function build(): RigSpec {
     // adipose fin: a fleshy ridge on the back of the tail
     E([0, 3.05, -3.6], [0.16, 0.38, 0.95], [0.18, 0, 0]),
   ];
-  const hide = mottledHide({ ...HIDE, bellyTop: 1.25, backLow: 2.35, cell: 1.1, seed: 7, vs: VS });
+  const hide = kingHide;
+  void mottledHide;
   // skin folds behind the head, faint wrinkles everywhere (organic, never a bare primitive)
   const disp = (x: number, y: number, z: number) => {
     const X = x * VS, Y = y * VS, Z = z * VS;
@@ -121,11 +168,14 @@ function build(): RigSpec {
     return mixc(MOUTH.palate, MOUTH.throat, depth * depth * 0.9);
   }, false);
   // thick fleshy lips around the whole gape
-  paintM(whole, VS, (X, Y, Z) => Z > 5.2 && Math.abs(Y - lipY(X, Z)) < 0.2 && !inCavity(X, Y, Z, 1.12), (c, x, y, z) => mixc(c, hash3(x, y, z) > 0.7 ? LIP_D : LIP, 0.75), false);
+  paintM(whole, VS, (X, Y, Z) => Z > 5.2 && Math.abs(Y - lipY(X, Z)) < 0.22 && !inCavity(X, Y, Z, 1.12), (_c, x, y, z) => {
+    const d = Math.abs((y + 0.5) * VS - lipY((x + 0.5) * VS, (z + 0.5) * VS));
+    return d > 0.17 ? LIP_D : d < 0.07 ? mixc(LIP, MOUTH.throat, 0.55) : LIP;
+  }, false);
   // tongue on the jaw floor
   sculpt(whole, [E([0, 1.12, 5.9], [0.95, 0.2, 1.25]), E([0, 1.15, 6.6], [0.75, 0.16, 0.6])], (x, y, z) => (hash3(x, y, z) > 0.8 ? mulc(MOUTH.tongue, 0.86) : MOUTH.tongue), { k: n(0.2), under: true });
   // the dotted lateral line from the gill to the tail
-  paintM(whole, VS, (X, Y, Z) => Z < 3.7 && Z > -7.6 && Math.abs(X) > 0.25 && Math.abs(Y - (1.92 + ((Z + 7.5) / 11.3) * 0.5)) < 0.035, (c, x, y, z) => (hash3(x, y, z) > 0.35 ? mixc(c, 0xdcd8b4, 0.55) : c), false);
+
   // old scars across the back (pale, puckered edges)
   const scars: [number, number, number, number][] = [[0.5, 2.3, 1.7, 0.6], [-0.9, 1.4, -1.8, -0.3], [0.2, -3.0, 0.9, -4.2], [-1.4, 4.6, -0.6, 5.6]];
   paintM(whole, VS, (X, Y, Z) => {
@@ -136,7 +186,7 @@ function build(): RigSpec {
       if (Math.hypot(X - x0 - dx * t, Z - z0 - dz * t) < 0.075) return true;
     }
     return false;
-  }, (c, x, y, z) => (hash3(x, y, z) > 0.5 ? 0xb89c86 : 0x9a7c6a), false);
+  }, () => 0xb89c86, false);
   // ------------------------------------------------------------- cut into parts
   const body = rig.part('body', undefined, v(0, 1.95, 0.4));
   const belly = rig.part('belly', 'body', v(0, 1.22, 1.2));
@@ -179,17 +229,16 @@ function build(): RigSpec {
 
   // ------------------------------------------------------------- eyes in fleshy sockets
   for (const s of [1, -1]) {
-    const ec: V3 = v(1.96 * s, 2.56, 6.05);
-    const er = n(0.25);
-    ell(head, ec, [er * 1.12, er * 1.12, er * 1.12], 0, { carve: true });
-    // a raised fleshy rim around the socket
-    ell(head, ec, [er * 1.45, er * 1.3, er * 1.4], (x, y, z) => mixc(HIDE.side, 0x8e8458, hash3(x, y, z) * 0.5), {
-      keep: (lx) => lx * s > 0.25,
-      under: true,
-    });
+    const ec: V3 = v(2.02 * s, 2.6, 6.05);
+    const er = n(0.38);
     ell(head, ec, [er * 1.08, er * 1.08, er * 1.08], 0, { carve: true });
+    // a pale fleshy rim round the socket (a dark lid line above it) so the eye reads on the dark head
+    paintM(head, VS, (X, Y, Z) => {
+      const d = Math.hypot(X - 2.02 * s, Y - 2.6, Z - 6.05);
+      return d > 0.38 && d < 0.6;
+    }, (_c, _x, y) => ((y + 0.5) * VS > 2.6 + 0.3 ? 0x2a2a18 : (y + 0.5) * VS > 2.6 + 0.12 ? 0x8a8456 : 0xc8bc8c));
     const eye = rig.part(s > 0 ? 'eye_l' : 'eye_r', 'head', ec);
-    wetEye(eye, ec, er, [0.88 * s, 0.32, 0.36], { sclera: 0x2a2012, iris: 0xc9952c, irisEdge: 0x6a4210, pupil: 0x060404, irisR: 0.9, pupilR: 0.42 });
+    wetEye(eye, ec, er, [0.88 * s, 0.3, 0.38], { sclera: 0x2a1e10, iris: 0xf0b844, irisEdge: 0x7a4810, pupil: 0x050303, irisR: 0.9, pupilR: 0.38 });
   }
   // nostrils: front tubes and rear pits with short nasal barbels
   for (const s of [1, -1]) {
@@ -291,20 +340,25 @@ function build(): RigSpec {
   ], { ...FIN, th: 2, ragged: 0.2, seed: 7, bulge: [n(0.15), 0, 0] });
 
   // ------------------------------------------------------------- stubby walking legs (webbed, clawed)
-  const skin = (x: number, y: number, z: number) => mixc(hide(x, y, z), HIDE.side, 0.25);
+  // legs: olive with darker wrinkle bands over pale undersides and feet, so they read against the body
+  const skin = (x: number, y: number, z: number) => {
+    const X = (x + 0.5) * VS, Y = (y + 0.5) * VS, Z = (z + 0.5) * VS;
+    if (Y < 0.42) return fr(Z / 0.2 + Math.abs(X) * 0.3) < 0.14 ? HD.bellyD : 0xc8bc8c;
+    if (fr((Y * 2.2 + Math.abs(X) * 0.35 + Z * 0.15) / 0.26) < 0.2) return HD.sideD;
+    return Y < 0.75 ? 0x8e8a54 : 0x7a7843;
+  };
   const legDef: { name: string; hip: [number, number, number]; knee: [number, number, number]; palm: [number, number, number]; toes: number[]; size: number }[] = [
-    { name: 'f', hip: [1.62, 1.18, 2.3], knee: [2.4, 0.72, 2.42], palm: [2.56, 0.13, 2.7], toes: [-0.15, 0.3, 0.75, 1.2], size: 1 },
-    { name: 'b', hip: [1.45, 1.12, -1.4], knee: [2.15, 0.68, -1.5], palm: [2.32, 0.13, -1.38], toes: [0.15, 0.6, 1.05, 1.5], size: 1.08 },
+    { name: 'f', hip: [1.7, 1.22, 2.3], knee: [2.82, 0.86, 2.5], palm: [3.02, 0.16, 2.82], toes: [-0.15, 0.3, 0.75, 1.2], size: 1.4 },
+    { name: 'b', hip: [1.55, 1.15, -1.4], knee: [2.62, 0.82, -1.58], palm: [2.86, 0.16, -1.36], toes: [0.15, 0.6, 1.05, 1.5], size: 1.48 },
   ];
   for (const L of legDef) {
     const up = rig.part('leg_' + L.name + 'l', 'body', v(...L.hip));
     const ft = rig.part('foot_' + L.name + 'l', 'leg_' + L.name + 'l', v(...L.knee));
     const s = L.size;
-    sculpt(up, [C(L.hip, L.knee, 0.44 * s, 0.33 * s), E([(L.hip[0] + L.knee[0]) / 2, (L.hip[1] + L.knee[1]) / 2 + 0.05, (L.hip[2] + L.knee[2]) / 2], [0.46 * s, 0.38 * s, 0.42 * s])], skin, { k: n(0.2) });
-    const ank: [number, number, number] = [L.palm[0] - 0.08, 0.26, L.palm[2] - 0.12];
-    sculpt(ft, [C(L.knee, ank, 0.33 * s, 0.25 * s), E(L.palm, [0.42 * s, 0.14, 0.44 * s]), E([L.knee[0], L.knee[1] + 0.02, L.knee[2]], [0.34 * s, 0.3 * s, 0.34 * s])], skin, { k: n(0.16) });
-    // elbow wrinkles
-    paintM(ft, VS, (_X, Y) => Y > 0.4 && Y < 0.7 && Math.sin(Y * 60) > 0.6, (c) => mulc(c, 0.84));
+    const mid: [number, number, number] = [(L.hip[0] + L.knee[0]) / 2, (L.hip[1] + L.knee[1]) / 2 + 0.06, (L.hip[2] + L.knee[2]) / 2];
+    sculpt(up, [C(L.hip, L.knee, 0.42 * s, 0.3 * s), E(mid, [0.44 * s, 0.34 * s, 0.38 * s]), E([mid[0] - 0.1, mid[1] + 0.12, mid[2] + 0.1], [0.3 * s, 0.24 * s, 0.26 * s])], skin, { k: n(0.2) });
+    const ank: [number, number, number] = [L.palm[0] - 0.08, 0.3, L.palm[2] - 0.12];
+    sculpt(ft, [C(L.knee, ank, 0.3 * s, 0.21 * s), E(L.palm, [0.36 * s, 0.13, 0.4 * s]), E([L.knee[0], L.knee[1] + 0.02, L.knee[2]], [0.3 * s, 0.27 * s, 0.3 * s]), E([(L.knee[0] + ank[0]) / 2 + 0.04, (L.knee[1] + ank[1]) / 2, (L.knee[2] + ank[2]) / 2 - 0.06], [0.24 * s, 0.22 * s, 0.24 * s])], skin, { k: n(0.16) });
     // toes fanning out, webbing between them, dark hooked claws
     const tips: V3[] = [];
     const bases: V3[] = [];
@@ -312,77 +366,70 @@ function build(): RigSpec {
       const d = [Math.sin(a), 0, Math.cos(a)];
       const base: [number, number, number] = [L.palm[0] + d[0] * 0.3 * s, 0.12, L.palm[2] + d[2] * 0.3 * s];
       const tip: [number, number, number] = [L.palm[0] + d[0] * 0.78 * s, 0.07, L.palm[2] + d[2] * 0.78 * s];
-      sculpt(ft, [C(base, tip, 0.12 * s, 0.085 * s), E([(base[0] + tip[0]) / 2, 0.12, (base[2] + tip[2]) / 2], [0.11 * s, 0.1, 0.11 * s])], skin, { k: n(0.08) });
-      tooth(ft, v(tip[0] + d[0] * 0.03, 0.08, tip[2] + d[2] * 0.03), v(tip[0] + d[0] * 0.2, 0.0, tip[2] + d[2] * 0.2), n(0.06), 0x2a2216, [0, n(0.03), 0]);
+      sculpt(ft, [C(base, tip, 0.11 * s, 0.075 * s), E([(base[0] + tip[0]) / 2, 0.12, (base[2] + tip[2]) / 2], [0.1 * s, 0.1, 0.1 * s])], skin, { k: n(0.08) });
+      tooth(ft, v(tip[0] + d[0] * 0.03, 0.09, tip[2] + d[2] * 0.03), v(tip[0] + d[0] * 0.3, 0.0, tip[2] + d[2] * 0.3), n(0.08), 0x2a2216, [0, n(0.04), 0]);
       tips.push(v(tip[0], 0.1, tip[2]));
       bases.push(v(base[0], 0.13, base[2]));
     }
     for (let i = 0; i < tips.length - 1; i++)
-      fin(ft, [[bases[i], tips[i]], [bases[i + 1], tips[i + 1]]], { membrane: 0x8a7a58, ray: 0x6e6046, edge: 0xa8986e, th: 1, ragged: 0.35 });
+      fin(ft, [[bases[i], tips[i]], [bases[i + 1], tips[i + 1]]], { membrane: 0xa89a70, ray: 0x7e7050, edge: 0xc4b68a, th: 1, ragged: 0.2 });
   }
   rig.mirror('leg_fl', 'leg_fr');
   rig.mirror('foot_fl', 'foot_fr', 'leg_fr');
   rig.mirror('leg_bl', 'leg_br');
   rig.mirror('foot_bl', 'foot_br', 'leg_br');
 
-  // ------------------------------------------------------------- a crown of moss, lily pads and a lotus
-  const headTop = (x: number, z: number) => {
-    // highest head voxel in a column (metres)
-    let best = -1;
-    for (let y = n(3.6); y > n(1.8); y--)
-      if (head.has(x, y, z)) {
-        best = y;
-        break;
-      }
-    return best;
+  // ------------------------------------------------------------- a small marsh garden on the shoulders (it must not steal the head's focus)
+  const bodyTop = (x: number, z: number) => {
+    for (let y = n(3.9); y > n(2.4); y--) if (body.has(x, y, z)) return y;
+    return -1;
   };
-  const moss: [number, number, number, number][] = [];
-  head.forEach((x, y, z) => {
-    if (head.has(x, y + 1, z)) return;
-    const X = M(x), Z = M(z);
-    const r = Math.hypot(X / 1.25, (Z - 5.0) / 1.15) + noise.n2(X * 2.3, Z * 2.3) * 0.25;
-    if (r > 1) return;
-    const h = 1 + (hash3(x, y, z) > 0.55 ? 1 : 0) + (r < 0.6 && hash3(x * 3, y, z) > 0.6 ? 1 : 0);
-    for (let k = 1; k <= h; k++) moss.push([x, y + k, z, hash3(x, y + k, z) > 0.6 ? 0x5a7a2e : hash3(x, z, y) > 0.5 ? 0x3e5c22 : 0x6e8e38]);
-  });
-  for (const [x, y, z, c] of moss) head.set(x, y, z, c, VF.SOFTAO);
-  const pads: [number, number, number, number][] = [[-0.95, 4.55, 0.62, 0.4], [1.0, 4.95, 0.55, 2.1], [0.15, 3.95, 0.5, 4.0]];
-  for (const [px, pz, R, rot] of pads) {
-    const cx = Math.round(n(px)), cz = Math.round(n(pz));
-    const top = headTop(cx, cz);
-    if (top < 0) continue;
-    const cy = top + 2.2;
-    const RR = n(R);
-    for (let x = Math.floor(cx - RR); x <= cx + RR; x++)
-      for (let z = Math.floor(cz - RR); z <= cz + RR; z++) {
-        const dx = x - cx, dz = z - cz;
-        const d = Math.hypot(dx, dz) / RR;
-        const a = Math.atan2(dz, dx) - rot;
-        const notch = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.22 && d > 0.08;
-        if (d > 1 || notch) continue;
-        const yy = Math.round(cy + d * d * 1.4 - hash3(x, z, 2) * 0.4);
-        const vein = Math.abs(Math.sin(a * 7)) < 0.18;
-        head.set(x, yy, z, d > 0.9 ? 0x7aae46 : vein ? 0x3e6e24 : hash3(x, z, 5) > 0.9 ? 0x9ac65a : 0x4f8a2e, VF.SOFTAO);
-        head.set(x, yy - 1, z, 0x6a2a3a);
-      }
-  }
-  // the lotus on the crown: two whorls of cupped petals around a golden seed pod
   {
-    const lx = Math.round(n(0.12)), lz = Math.round(n(5.05));
-    const top = headTop(lx, lz);
-    const base: V3 = [lx + 0.5, top + 3, lz + 0.5];
-    ell(head, base, [n(0.18), n(0.12), n(0.18)], 0x5a7a2e);
-    for (let w = 0; w < 2; w++) {
-      const N = w ? 6 : 8;
-      for (let i = 0; i < N; i++) {
-        const a = (i / N) * Math.PI * 2 + w * 0.4;
-        const out: V3 = [Math.cos(a), 0, Math.sin(a)];
-        const len = n(w ? 0.42 : 0.55), lift = w ? 1.25 : 0.75;
-        const rib = curve([add3(base, scl3(out, n(0.06))), add3(base, add3(scl3(out, len * 0.55), [0, len * 0.35 * lift, 0])), add3(base, add3(scl3(out, len * 0.75), [0, len * 0.95 * lift, 0]))], 6);
-        leaf(head, rib, (t) => n(0.13) * Math.sin(Math.min(1, t * 1.15) * Math.PI) + 0.6, [-out[0], 0.6, -out[2]], { blade: w ? 0xfbe2ea : 0xf4c2d2, vein: w ? 0xf0b2c4 : 0xe48aa8, margin: 0xe0607e, cup: 1.4, th: 1 });
-      }
+    // a thin moss mat in two muted greens, close to the back's value, with a ragged, organic edge
+    const GX = 0.35, GZ = 2.55;
+    const moss: [number, number, number, number][] = [];
+    body.forEach((x, y, z) => {
+      if (body.has(x, y + 1, z)) return;
+      const X = M(x), Z = M(z);
+      const r = Math.hypot((X - GX) / 0.85, (Z - GZ) / 0.7) + 0.18 * Math.sin(Math.atan2(Z - GZ, X - GX) * 5 + 1.3);
+      if (r > 1) return;
+      const c = fr(X * 3.1 + Z * 2.3) < 0.5 ? 0x46562a : 0x3a4822;
+      moss.push([x, y + 1, z, c]);
+      if (r < 0.55 && fr(X * 5.3 - Z * 4.1) < 0.4) moss.push([x, y + 2, z, 0x52632f]);
+    });
+    for (const [x, y, z, c] of moss) body.set(x, y, z, c, VF.SOFTAO);
+    // a few reeds and rushes, bent by the walk
+    const reeds: [number, number, number, number][] = [[0.15, 2.35, 0.75, 0.2], [0.32, 2.3, 0.62, -0.1], [0.55, 2.5, 0.85, 0.3], [0.05, 2.75, 0.5, -0.25], [0.68, 2.72, 0.58, 0.15], [0.4, 2.85, 0.7, 0.05]];
+    for (const [rx, rz, h, lean] of reeds) {
+      const x0 = Math.round(n(rx)), z0 = Math.round(n(rz));
+      const t = bodyTop(x0, z0);
+      if (t < 0) continue;
+      const b: V3 = [x0 + 0.5, t + 1, z0 + 0.5];
+      const pts = curve([b, add3(b, v(lean * 0.3, h * 0.55, -0.05)), add3(b, v(lean, h, -0.18))], 6);
+      barbel(body, pts, n(0.035), n(0.018), (tt) => mixc(0x5e7030, 0x9a9a52, tt * tt));
+      if (h > 0.7) ell(body, add3(b, v(lean * 0.85, h * 0.9, -0.15)), [n(0.035), n(0.08), n(0.035)], 0x5a3a24); // a cattail head
     }
-    ell(head, add3(base, [0, n(0.16), 0]), [n(0.12), n(0.08), n(0.12)], (x, y, z) => (hash3(x, y, z) > 0.6 ? 0xd8a830 : 0xc8d050));
+    // one small lily pad and a closed lotus bud
+    const px = Math.round(n(0.62)), pz = Math.round(n(2.3));
+    const pt = bodyTop(px, pz);
+    if (pt > 0) {
+      const RR = n(0.3);
+      for (let x = Math.floor(px - RR); x <= px + RR; x++)
+        for (let z = Math.floor(pz - RR); z <= pz + RR; z++) {
+          const d = Math.hypot(x - px, z - pz) / RR, a = Math.atan2(z - pz, x - px);
+          if (d > 1 || (Math.abs(a - 0.6) < 0.25 && d > 0.1)) continue;
+          const top = bodyTop(x, z);
+          if (top < 0) continue;
+          body.set(x, top + 2, z, d > 0.85 ? 0x6a8a3a : Math.abs(Math.sin(a * 6)) < 0.2 ? 0x3c5a22 : 0x4c6e2c, VF.SOFTAO);
+        }
+    }
+    const bx0 = Math.round(n(0.2)), bz0 = Math.round(n(2.55));
+    const bt = bodyTop(bx0, bz0);
+    if (bt > 0) {
+      const b: V3 = [bx0 + 0.5, bt + 1, bz0 + 0.5];
+      barbel(body, curve([b, add3(b, v(0.02, 0.22, 0.02)), add3(b, v(0.05, 0.4, 0.0))], 5), n(0.03), n(0.025), () => 0x5a7030);
+      ell(body, add3(b, v(0.05, 0.5, 0)), [n(0.08), n(0.12), n(0.08)], (_x, y) => (y + 0.5 - b[1] > n(0.55) ? 0xf0b8c8 : 0xd88aa4));
+    }
   }
 
   // ------------------------------------------------------------- old harpoons, rope, leeches
@@ -414,7 +461,7 @@ function build(): RigSpec {
   // ------------------------------------------------------------- finishing
   for (const name of ['body', 'belly', 'head', 'tail1', 'tail2', 'tail3', 'gill_l', 'gill_r', 'leg_fl', 'foot_fl', 'leg_bl', 'foot_bl', 'leg_fr', 'foot_fr', 'leg_br', 'foot_br']) {
     const m = rig.m(name);
-    wetGlints(m, 0.035, name.length * 7, (_x, y) => y * VS > 1.3 || name.startsWith('foot') || name.startsWith('leg'));
+    slime(m, name.length * 7);
   }
   // sockets
   rig.socket('mouth', 'head', v(0, 1.62, 7.3));

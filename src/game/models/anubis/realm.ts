@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { VoxelModel, VF } from '../../../engine/voxel/VoxelModel';
 import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
+import { anubisGodRig, ANUBIS_TRIAL_SCALE } from '../characters/anubis';
 import type { Ramp } from '../style';
 import { TRig, ell, seg, chain, rbox, carveEll, toonShade } from '../enemies/tk';
 
@@ -1610,7 +1611,9 @@ export const REALM_MODELS: Record<string, () => RigSpec | StaticModel> = {
   realm_dais: daisModel,
   realm_brazier: brazierModel,
   realm_scales: scalesRig,
-  realm_anubis_soul: anubisSoulRig,
+  // the Weighing's Anubis is the sculpted god (characters/anubis.ts) at the trial's scale; the older
+  // soul build (anubisSoulRig) stays for reference
+  realm_anubis_soul: () => anubisGodRig(ANUBIS_TRIAL_SCALE, 'realm_anubis_soul'),
   realm_anubis_eye: anubisEyeModel,
   realm_wraith: wraithRig,
   realm_spirit_hand: spiritHandRig,

@@ -1,32 +1,25 @@
 // AVATAR OF KHONSU (first boss) + THE HAND OF KHONSU.
 //
-// Khonsu, the moon god who crosses the night sky. His avatar is a towering,
-// hunched mummy (~3 m to the crown of the head, 1/56 m voxels). Aged linen is
-// wrapped tight over a gaunt body (ribs, spine, collarbones and knees show
-// through) in layered, sagging bands with cross-straps, resin stains and dust,
-// and torn gaps that open onto a starry void inside him. Face fully in voxels:
-// a dark gap in the wraps, deep slanted sockets with tiny moon-silver pinpoint
-// pupils, heavy linen brows, a polished silver falcon nose-hook, a gaunt jaw
-// with dry teeth, the braided sidelock of youth. Lunar crown: a hand-beaten
-// silver crescent (asymmetric horns, chipped, layered spine) cradling a
-// cratered gold full moon on a flared modius, with bead charms hanging at the
-// temples. Usekh collar, moon-scarab pectoral, gold & lapis bands, and a huge
-// hand-forged CRESCENT-MOON SCYTHE (`weapon`, fore_r; meta.weaponTip, socket
-// `blade_tip`) with charms on chains. Everything that moves is its own part:
-// jaw, brows, crown charms, scythe charms and the grip ribbon, and every loose
-// wrap ribbon (`ribbon1`…). Longer wrap streamers from `cape_anchor` are engine
-// cloth (meta.cloth.cape).
-// `khonsu_avatar_enraged` (phase 3): stained wraps unravelling, wide void tears,
-// broken collar beads, cracked crown disc, broken horn, chipped blade.
+// Khonsu, the moon god who crosses the night sky. His avatar is a towering, hunched mummy with the
+// head of a falcon of the moon (~3 m to the crown of the head, 3.75 m to the scythe, 1/56 m voxels).
+// The body, its linen and the falcon head are sculpted in khonsuHD.ts (helical overlapping strips,
+// crossing straps, usekh collar, crescent pectoral, inlaid belt, pleated apron; a slate hood over a
+// pale face, a hooked beak with a gold cere, glowing moon eyes in gold eye-rings, a feather ruff).
+// This file adds the hand-forged pieces: the lunar crown (a chipped silver crescent cradling a
+// cratered gold moon on a flared modius) with bead charms at the temples, the loose wrap ribbons
+// (`ribbon1`...), and the huge CRESCENT-MOON SCYTHE (`weapon`, fore_r; meta.weaponTip, socket
+// `blade_tip`) with charms on chains. Everything that moves is its own part: jaw (the lower
+// mandible), brows, eyes, crown charms, scythe charms, the grip ribbon and every ribbon. Longer wrap
+// streamers from `cape_anchor` are engine cloth (meta.cloth.cape).
+// `khonsu_avatar_enraged` (phase 3): red-silver eyes, a flared ruff and crest, torn strips over the
+// starry void, glowing rents, the chest torn open on a burning moon core, the crown disc cracked
+// and bleeding light, a broken horn, a chipped blade, lost beads.
 //
-// The Hand (1/24 m, ~12 m): moon-silver divine skin with a faint star speckle,
-// tendons, knuckle wrinkles, palm lines, nails, gold rings, and a faint crescent
-// glyph on the palm (its only glow). Linen wraps at the wrist tear apart into
-// threads, loose ribbons (rig parts) and a billowing cloud. Rig: `palm` root
-// (wrist at origin, fingers +Y, palm faces +Z, thumb on +X), fingers f1 (index)
-// … f4 (little) × 3 phalanges, thumb t_1..t_3, each pivot at its knuckle;
-// +rotation.x curls a finger into the palm.
+// The Hand (khonsuHD.ts, 1/24 m, ~12 m): rig `palm` root (wrist at origin, fingers +Y, palm faces
+// +Z, thumb on +X), fingers f1 (index) ... f4 (little) x 3 phalanges, thumb t_1..t_3, each pivot at
+// its knuckle; +rotation.x curls a finger into the palm; loose wraps `ribbon1..6` swing.
 import { TRig, Ramp, RigSpec, VoxelModel, V3, ell, seg, chain, bossExpressions, rbox, VF } from './tk';
+import { khonsuBodyHD, khonsuHandHD, KHONSU_AT } from './khonsuHD';
 
 // ----------------------------------------------------------------------------- palette (natural, aged; clear colour regions)
 const LINEN: Ramp = { base: 0xcdbf9f, shade: 0xa99b7c, hi: 0xe2d7ba, dark: 0x766a50 };
@@ -355,208 +348,10 @@ export function khonsuAvatarRig(o: { enraged?: boolean } = {}): RigSpec {
   const rig = new TRig(E ? 'khonsu_avatar_enraged' : 'khonsu_avatar', VS);
   const metal: number = VF.METAL;
 
-  // ------------------------------------------------------------------ pelvis + pleated kilt with a gold hem
-  const pel = rig.part('pelvis', undefined, Z.P([0.5, 41, 0.5]));
-  Z.ell(pel, 0, 42.5, 0, 9.4, 5, 6.8, MARK);
-  Z.ell(pel, 0, 38.6, -0.5, 8.6, 3.6, 6, MARK);
-  Z.ell(pel, 0, 39, -4.8, 7.6, 4, 3.2, MARK); // buttocks
-  {
-    const [y0, y1] = Z.rng(30.5, 41.5), [x0, x1] = Z.rng(-7, 7), [zz0, zz1] = Z.rng(5.6, 8.4);
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++)
-        for (let z = zz0; z <= zz1; z++) {
-          const yb = y / S, xb = x / S, zb = z / S;
-          // asymmetric, sagging hem; pleats fan out toward the bottom
-          const hemY = 31 + Math.sin(xb * 0.7 + 0.4) * 0.6 + (xb > 0 ? 0.5 : 0);
-          if (yb < hemY) continue;
-          const w = 4.1 + (41.5 - yb) * 0.17;
-          if (Math.abs(xb) > w || zb > 5.6 + 1.3 + Math.cos(xb * 2.2 - (41.5 - yb) * 0.1) * 0.4) continue;
-          const hem = yb < hemY + 0.9 || Math.abs(xb) > w - 0.6;
-          pel.set(x, y, z, hem ? GOLD.base : Math.floor((xb + 20 + (41.5 - yb) * 0.06) / 0.95) % 2 ? MARK : STRAP, hem ? VF.METAL : VF.SOLID);
-        }
-    for (const s of [1, -1]) Z.blob(pel, s * 9.4, 36.5, 0, 0.9, 3.8, 4.4, MARK, 31 + s, 0.18, 1.4); // side flaps
-  }
-  // ------------------------------------------------------------------ legs (gaunt: knee caps, shin ridge, tendons, shaped wrapped feet)
-  const th = rig.part('thigh_l', 'pelvis', Z.P([6.5, 40, 0.5]));
-  Z.seg(th, [6, 40, 0], [6.8, 23, 1], 4.4, MARK, undefined, 3.4);
-  Z.ell(th, 6.4, 33, 1.4, 4.1, 7, 4.3, MARK);
-  Z.ell(th, 8, 30, -0.5, 2, 6, 2.8, MARK);
-  const sh = rig.part('shin_l', 'thigh_l', Z.P([7.3, 22.5, 1.5]));
-  Z.ell(sh, 6.8, 22, 1.3, 3.6, 3.3, 3.6, MARK);
-  Z.blob(sh, 6.8, 22.4, 4.4, 2, 2.2, 1.2, MARK, 41); // knee cap
-  Z.seg(sh, [6.8, 21, 1], [6.8, 6, -0.6], 3.2, MARK, undefined, 2.2);
-  Z.ell(sh, 6.8, 16, -1.4, 2.9, 5, 2.7, MARK); // calf
-  Z.seg(sh, [6.8, 20, 3.3], [6.8, 7, 1.9], 0.75, MARK); // shin bone ridge
-  Z.seg(sh, [6.8, 9, -2.7], [6.8, 3.5, -3.1], 0.95, MARK); // achilles
-  Z.blob(sh, 6.8, 2.4, -1.8, 2.2, 2.4, 2.1, MARK, 42); // heel
-  Z.blob(sh, 6.8, 0.75, 1.6, 2.15, 0.85, 4.6, MARK, 44, 0.12, 1.2); // sole: flat, splayed, uneven
-  Z.blob(sh, 6.8, 2.4, 2.4, 2.2, 1.5, 3.4, MARK, 43); // instep
-  for (let t = 0; t < 5; t++) {
-    const tx = 5.2 + t * 0.95, len = t === 0 ? 2.6 : 2.2 - t * 0.25;
-    Z.seg(sh, [tx, 0.95, 5.6], [tx + (t - 2) * 0.12, 0.85, 5.8 + len], 0.55 - t * 0.04, MARK);
-  }
-  // ------------------------------------------------------------------ torso: lean & hunched — ribs, spine, shoulder blades, collarbones
-  const T = rig.part('torso', 'pelvis', Z.P([0.5, 46, 0.5]));
-  Z.ell(T, 0, 49, 0.6, 8.6, 6.4, 6.4, MARK); // sunken belly
-  Z.ell(T, 0, 56.5, 2.2, 11.6, 9, 8.2, MARK);
-  Z.ell(T, 0.4, 60, -3.2, 11, 6.2, 6.4, MARK); // hump (slightly off-centre)
-  for (const s of [1, -1]) {
-    Z.ell(T, s * 6.5, 63, -1, 5.4, 3.3, 4.6, MARK); // trapezius
-    Z.blob(T, s * 5.6, 59, -8, 3.8, 4.4, 1.6, MARK, 50 + s); // shoulder blade
-    Z.seg(T, [s * 2, 63.6, 6.2], [s * 10.2, 63.1, 2.6], 0.9, MARK); // collarbone
-    for (let i = 0; i < 5; i++) {
-      const y = 49.5 + i * 2.1;
-      Z.seg(T, [s * 6, y + 0.8, 6.8 - i * 0.1], [s * (10.2 - i * 0.2), y, 1.4], 0.65, MARK); // ribs through the wraps
-    }
-  }
-  for (let y = 47; y <= 64; y += 1.6) Z.blob(T, 0, y, -6 - (y - 47) * 0.22, 1.15, 0.7, 1.05, MARK, Math.round(y * 3)); // vertebrae
-  Z.seg(T, [0, 62, 1], [0, 69, 4.5], 3.9, MARK, undefined, 3.3);
-  Z.seg(T, [2.1, 63, 3.3], [1.3, 68.5, 6.2], 0.75, MARK); // neck tendons
-  Z.seg(T, [-2.1, 63, 3.3], [-1.3, 68.5, 6.2], 0.75, MARK);
-  // ------------------------------------------------------------------ head (pushed forward on the neck)
-  const H = rig.part('head', 'torso', Z.P([0.5, 67.5, 4.5]));
-  Z.ell(H, 0, 74, 5, 6.3, 7, 6.9, MARK);
-  Z.ell(H, 0, 69.6, 7, 4.6, 3.4, 4.8, MARK);
-  Z.ell(H, 0, 72.2, 9.3, 3.9, 2.8, 2.4, MARK); // cheekbones under the wraps
-  Z.blob(H, 0, 77.4, 10.2, 1.5, 1.2, 1.5, MARK, 61); // central brow
-  for (const s of [1, -1]) Z.blob(H, s * 6.2, 74, 4, 1.2, 2, 1.5, MARK, 62 + s); // wrapped ears
-  // ------------------------------------------------------------------ arms (long, sinewy)
-  const A = rig.part('arm_l', 'torso', Z.P([12.5, 61, 0.5]));
-  Z.ell(A, 12, 60, 0, 4.8, 4.8, 4.8, MARK);
-  Z.seg(A, [13, 59, 0], [15, 46, -1], 3.7, MARK, undefined, 3.1);
-  Z.ell(A, 14, 52, 1.4, 3, 4.6, 2.8, MARK); // biceps
-  Z.ell(A, 14.4, 51, -2.6, 2.7, 5, 2.2, MARK); // triceps
-  const F = rig.part('fore_l', 'arm_l', Z.P([15.5, 46, -0.5]));
-  Z.ell(F, 15, 46, -1, 3.1, 3, 3.1, MARK);
-  Z.blob(F, 15.2, 46.6, -3.4, 1.4, 1.7, 1.2, MARK, 71); // elbow point
-  Z.seg(F, [15, 45, -1], [15.5, 33, 1], 3.0, MARK, undefined, 2.3);
-  Z.ell(F, 15, 41.5, 0.2, 2.9, 5, 2.9, MARK);
-  Z.seg(F, [16.4, 44, 1.3], [16.4, 35, 2], 0.6, MARK); // forearm tendon
-  Z.blob(F, 16.7, 33.5, 0.6, 0.9, 1, 0.9, MARK, 72); // wrist bone
-  // claw hand: bony knuckles, long jointed fingers curling forward, black nails
-  Z.blob(F, 15.5, 29.2, 0.9, 2.5, 3.1, 1.9, MARK, 79, 0.14, 1.1); // bony palm
-  Z.blob(F, 15.4, 31.6, 0.7, 2.1, 1.4, 1.7, MARK, 78, 0.14, 1); // heel of the hand
-  for (let i = 0; i < 4; i++) {
-    const x = 13.6 + i * 1.45;
-    const ln = i === 1 || i === 2 ? 0.9 : 0;
-    Z.blob(F, x, 26.6, 0.8, 0.75, 0.75, 1.1, MARK, 80 + i);
-    Z.chain(F, [[x, 26.5, 1], [x - 0.15, 22.5 - ln, 2.2], [x - 0.2, 19.4 - ln, 4], [x - 0.1, 17.8 - ln, 5.6]], [0.74, 0.66, 0.56, 0.46], MARK);
-    Z.blob(F, x - 0.15, 22.5 - ln, 2.1, 0.74, 0.7, 0.74, MARK, 84 + i); // joint
-    Z.seg(F, [x - 0.15, 18.6 - ln, 4.8], [x - 0.1, 17.4 - ln, 6], 0.44, TOOTH[1]); // bone tip
-    Z.blob(F, x - 0.1, 17.2 - ln, 6.2, 0.42, 0.52, 0.38, SOCKET[0], 88 + i, 0.3); // nail
-  }
-  Z.chain(F, [[13, 29, 2.3], [11.8, 26.2, 3.7], [11.9, 23.8, 4.9], [12.2, 22.6, 5.7]], [0.88, 0.75, 0.6, 0.46], MARK);
-  Z.blob(F, 12.2, 22.3, 5.9, 0.42, 0.48, 0.38, SOCKET[0], 92, 0.3);
-
-  // ------------------------------------------------------------------ organic: sags & swellings on every wrapped part (before the tears)
-  for (const [p, s] of [['pelvis', 1], ['thigh_l', 2], ['shin_l', 3], ['torso', 4], ['head', 5], ['arm_l', 6], ['fore_l', 7]] as [string, number][]) lumpify(Z, rig.m(p), s * 17, p === 'head' ? 0.55 : 0.85);
-
-  // ------------------------------------------------------------------ the face (fully voxel)
-  // 1) a dark, ragged gap between the wraps across the eyes
-  {
-    const [x0, x1] = Z.rng(-7, 7), [y0, y1] = Z.rng(72, 77.5);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) {
-        const xb = x / S, yb = y / S;
-        const rag = (vnoise(x, y, 0, 0.8 * S, 5) - 0.5) * 0.5;
-        if ((xb / 6.6) ** 2 + ((yb - 74.8) / (2.0 + rag)) ** 2 > 1) continue;
-        const z = zfAt(H, x, y);
-        if (z < -999) continue;
-        H.del(x, y, z);
-        H.set(x, y, z - 1, vnoise(x, y, z, 1.5 * S, 3) < 0.75 ? SOCKET[0] : SOCKET[1]);
-      }
-  }
-  // 2) deep slanted sockets with tiny moon-silver pinpoint pupils
-  const eyeC: V3[] = [];
-  for (const s of [1, -1]) {
-    const cxb = s * 3.15, cyb = 74.7;
-    const [x0, x1] = Z.rng(cxb - 2.2, cxb + 2.2), [y0, y1] = Z.rng(cyb - 1.8, cyb + 1.8);
-    const phi = s * 0.3, cs = Math.cos(phi), sn = Math.sin(phi);
-    const ee = (x: number, y: number) => {
-      const dx = x / S - cxb, dy = y / S - cyb;
-      return ((dx * cs + dy * sn) / 1.8) ** 2 + ((-dx * sn + dy * cs) / 1.15) ** 2;
-    };
-    let zTop = -9999;
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (ee(x, y) <= 1) zTop = Math.max(zTop, zfAt(H, x, y));
-    const D = Math.round(3 * S);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) {
-        const e = ee(x, y);
-        if (e > 1.5) continue;
-        if (e <= 1) {
-          const depth = Math.round(D * (1 - e * 0.35)); // funnel: deeper in the middle
-          for (let d = 0; d <= depth + 2; d++) H.del(x, y, zTop - d);
-          H.set(x, y, zTop - depth - 1, SOCKET[0]);
-          H.set(x, y, zTop - depth - 2, SOCKET[0]);
-        }
-        for (let z = zTop; z > zTop - D - 3; z--) if (H.has(x, y, z) && isSurf(H, x, y, z)) H.set(x, y, z, e < 1.25 ? SOCKET[0] : SOCKET[1]);
-      }
-    const px = Math.round(cxb * S), py = Math.round(cyb * S);
-    const pz = zTop - D;
-    H.set(px, py, pz, PUPIL[0], VF.EMISSIVE).set(px, py - 1, pz, PUPIL[1]); // a cold pinpoint, one voxel bright
-    eyeC.push([px + 0.5, py + 0.5, pz + 0.5]);
-  }
-  // 3) heavy linen brows (rig parts — the engine tilts them for expressions)
-  const brow = rig.part('brow_l', 'head', Z.P([3.3, 77.4, 10.4]));
-  Z.blob(brow, 3.4, 77.1, 10.6, 3.4, 1.4, 2.0, MARK, 95, 0.16, 1.2);
-  Z.blob(brow, 3.2, 77.8, 10.3, 3.0, 0.8, 1.8, STRAP, 96, 0.16, 1.2);
-  // 4) polished silver falcon nose-hook
-  {
-    const [y0, y1] = Z.rng(70.9, 79.2), [x0, x1] = Z.rng(-1.3, 1.3);
-    for (let y = y0; y <= y1; y++) {
-      const yb = y / S;
-      const w = 0.45 + Math.max(0, Math.min(1, (yb - 71) / 7)) * 0.75;
-      const hook = yb < 73.2 ? Math.pow(1 - (yb - 70.9) / 2.3, 1.4) * 1.5 : 0;
-      for (let x = x0; x <= x1; x++) {
-        const xb = x / S;
-        if (Math.abs(xb) > w) continue;
-        const base = zfAt(H, x, Math.min(y, Math.round(78 * S)));
-        if (base < -999) continue;
-        const thick = Math.round((1.1 + hook) * S * (1 - (Math.abs(xb) / w) * 0.5));
-        for (let d = 1; d <= thick; d++) H.set(x, y, base + d, yb > 78 ? GOLD.base : Math.abs(xb) < 0.22 ? MOON.hi : d === thick ? MOON.base : MOON.shade, metal);
-      }
-    }
-  }
-  // 5) the jaw: split off the lower face; dark mouth, dry teeth in a slit of the wraps
-  const J = rig.part('jaw', 'head', Z.P([0.5, 71.5, 4.5]));
-  {
-    const mv: V3[] = [];
-    H.forEach((x, y, z) => {
-      if (y / S <= 70.6 && z / S >= 5.8) mv.push([x, y, z]);
-    });
-    for (const [x, y, z] of mv) {
-      const c = col(H, x, y, z);
-      H.del(x, y, z);
-      J.set(x, y, z, c === -1 ? MARK : c);
-    }
-    const [x0, x1] = Z.rng(-3.4, 3.4), [y0, y1] = Z.rng(68.6, 71.4), [zz0, zz1] = Z.rng(4.6, 10);
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = zz0; z <= zz1; z++) if (H.has(x, y, z) && isSurf(H, x, y, z)) H.set(x, y, z, SOCKET[0]);
-    const [sx0, sx1] = Z.rng(-2.2, 2.6), [sy0, sy1] = Z.rng(69.9, 70.6);
-    for (let x = sx0; x <= sx1; x++)
-      for (let y = sy0; y <= sy1; y++) {
-        const xb = x / S;
-        if (y / S > 70.25 + Math.sin(xb * 1.7) * 0.25) continue; // ragged slit
-        const z = zfAt(J, x, y);
-        if (z < -999) continue;
-        J.del(x, y, z);
-        const tooth = vnoise(x, 0, 0, 0.55 * S, 21) > 0.48;
-        J.set(x, y, z - 1, tooth ? (vnoise(x, 0, 0, 1.1 * S, 22) > 0.5 ? TOOTH[0] : TOOTH[1]) : SOCKET[0]);
-      }
-  }
-  // 6) sidelock of youth: a heavy three-strand braid from the right temple, gold clasps
-  {
-    const pts: V3[] = [[-6.4, 76.5, 2], [-7.6, 71, 2.6], [-8.2, 66, 3.1], [-7.2, 62.4, 4.4], [-5.8, 61.6, 5.4]];
-    const tmp = new VoxelModel('lock');
-    Z.chain(tmp, pts, [1.35, 1.25, 1.15, 1.0, 0.8], HAIR[0]);
-    tmp.forEach((x, y, z) => {
-      const yb = y / S, q = (x + z) / S;
-      const strand = ((Math.floor(yb * 1.6 + q * 1.4) % 3) + 3) % 3;
-      let c = HAIR[strand];
-      if (Math.abs(yb - 71) < 0.45 || Math.abs(yb - 66) < 0.45) c = GOLD.base;
-      H.set(x, y, z, c, c === GOLD.base ? metal : VF.SOLID);
-    });
-    Z.blob(H, -5.8, 60.8, 5.6, 0.7, 1.1, 0.7, HAIR[1], 97, 0.3); // the tuft at the end
-  }
+  // ------------------------------------------------------------------ the sculpted body: wraps, regalia, the falcon head (khonsuHD.ts)
+  const B = khonsuBodyHD(rig, E);
+  const H = B.head;
+  const eyeC = B.eyeC;
   // 7) the lunar crown — hand-beaten, chipped and layered, never a perfect primitive
   {
     const [x0, x1] = Z.rng(-13, 13), [y0, y1] = Z.rng(79.6, 101), [zz0, zz1] = Z.rng(-1, 10);
@@ -642,7 +437,12 @@ export function khonsuAvatarRig(o: { enraged?: boolean } = {}): RigSpec {
           for (let t = 0; t <= 1; t += 0.5 / S) {
             const xb = line[i][0] + (line[i + 1][0] - line[i][0]) * t, yb = line[i][1] + (line[i + 1][1] - line[i][1]) * t;
             const x = Math.round(xb * S), y = Math.round(yb * S);
-            for (let z = Math.round(2.4 * S); z <= Math.round(7.5 * S); z++) if (H.has(x, y, z)) H.set(x, y, z, 0x140e0a);
+            for (let z = Math.round(2.4 * S); z <= Math.round(7.5 * S); z++)
+              for (const dx of [-1, 0, 1]) {
+                // the disc cracks and bleeds moonlight: a white-hot seam, cold blue light at its lips
+                if (!H.has(x + dx, y, z)) continue;
+                H.set(x + dx, y, z, dx === 0 ? 0xffffff : 0x9fd2ff, VF.EMISSIVE | VF.GLOW | VF.SOLID);
+              }
           }
       const del: V3[] = [];
       H.forEach((x, y, z) => {
@@ -653,205 +453,32 @@ export function khonsuAvatarRig(o: { enraged?: boolean } = {}): RigSpec {
   }
   // 8) bead charms hanging at the temples from the modius (rig parts; mirrored to the right)
   {
-    const cc = rig.part('crown_charm_l', 'head', Z.P([5.3, 80.8, 7.4]));
+    // they hang beside the falcon's head, behind the eyes
+    const cc = rig.part('crown_charm_l', 'head', Z.P([6.5, 80.8, 1.8]));
     for (let i = 0; i < 4; i++) {
       const yb = 80.2 - i * 1.25;
-      Z.blob(cc, 5.3 + Math.sin(i * 1.3) * 0.12, yb, 7.6, 0.66, 0.6, 0.62, i % 2 ? GOLD.base : i === 2 ? CARNELIAN : LAPIS.base, 100 + i, 0.25, 0.5, i % 2 ? metal : VF.SOLID);
+      Z.blob(cc, 6.5 + Math.sin(i * 1.3) * 0.12, yb, 1.8, 0.66, 0.6, 0.62, i % 2 ? GOLD.base : i === 2 ? CARNELIAN : LAPIS.base, 100 + i, 0.25, 0.5, i % 2 ? metal : VF.SOLID);
     }
-    crescentCharm(Z, cc, 5.3, 74.2, 7.6, 1.55, MOON.base, 105);
+    crescentCharm(Z, cc, 6.5, 75.0, 1.8, 1.1, MOON.base, 105);
   }
 
-  // ------------------------------------------------------------------ mirror, then the right hand becomes a fist around the haft
+  // ------------------------------------------------------------------ the right temple charm mirrors the left; the haft the right fist grips
   rig.mirrorLR();
-  const FR = rig.m('fore_r');
   const HX = -15.5, HZ = 1, HR = 1.5; // haft axis (base) and radius
   const haftX = (yb: number) => HX + 0.18 * Math.sin(yb * 0.09); // hand-made: the haft is not perfectly straight
   const haftZ = (yb: number) => HZ + 0.12 * Math.sin(yb * 0.07 + 1);
-  {
-    const del: V3[] = [];
-    FR.forEach((x, y, z) => {
-      if (y / S <= 32.4) del.push([x, y, z]);
-    });
-    for (const [x, y, z] of del) FR.del(x, y, z);
-    Z.blob(FR, -15.6, 28.8, 0.6, 2.9, 3.5, 2.6, MARK, 120, 0.12, 1.3); // the clenched palm
-    for (let i = 0; i < 4; i++) {
-      // each finger wraps around the front of the haft and tucks its tip back in
-      const y = 26.4 + i * 1.5 - (i === 3 ? 0.3 : 0);
-      Z.chain(FR, [[-18.0, y + 0.2, 1.8], [-17.2, y, 3.7], [-15.4, y - 0.1, 4.2], [-13.4, y, 3.3], [-13.3, y + 0.1, 1.6]], [0.7, 0.72, 0.72, 0.68, 0.55], MARK);
-      Z.blob(FR, -17.6 + i * 0.05, y + 0.4, 2.6, 0.72, 0.62, 0.66, TORN, 110 + i, 0.2, 0.6); // knuckle
-    }
-    Z.chain(FR, [[-13.2, 31.4, 1.6], [-13.4, 32.6, 3.6], [-15.0, 33.1, 4.6], [-16.4, 32.6, 4.4]], [0.95, 0.85, 0.72, 0.6], MARK); // thumb over the top
-    const [x0, x1] = Z.rng(HX - HR - 0.6, HX + HR + 0.6), [y0, y1] = Z.rng(24, 34), [zz0, zz1] = Z.rng(HZ - HR - 0.6, HZ + HR + 0.6);
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = zz0; z <= zz1; z++) if (Math.hypot(x / S - haftX(y / S), z / S - haftZ(y / S)) <= HR + 0.15) FR.del(x, y, z);
-    lumpify(Z, FR, 130, 0.6);
-  }
-
-  // ------------------------------------------------------------------ starry tears
-  const tears: [string, V3, V3][] = [
-    ['torso', [8.4, 50.5, 4.2], [3.6, 4.6, 4]],
-    ['torso', [-7.5, 59.5, -7], [3.4, 3.4, 3.4]],
-    ['thigh_l', [7.4, 33, 4], [2.4, 3.6, 3]],
-  ];
-  if (E)
-    tears.push(
-      ['torso', [-6, 54, 9.5], [4.4, 5, 4]],
-      ['torso', [3, 47, 7.5], [3.4, 3, 3]],
-      ['torso', [0, 58, -9.5], [5, 4, 4]],
-      ['thigh_l', [5, 28, 3.5], [3, 4, 3]],
-      ['shin_l', [8, 14, 3], [2.5, 3.5, 2.5]],
-      ['arm_l', [15, 54, 3], [2.5, 3.5, 3]],
-      ['pelvis', [-6, 40, 6.5], [3, 3, 3]],
-      ['head', [-4.5, 78, 9], [2, 2.4, 2.4]]
-    );
-  tears.forEach(([p, c, r], i) => voidTear(Z, rig.m(p), c, r, i * 13 + (E ? 5 : 0)));
-
-  // ------------------------------------------------------------------ wraps on every body part: layered relief, chest straps, colour
-  const wrapParts: [string, number, number, number][] = [
-    ['pelvis', 0, 0.35, 0.2], ['thigh_l', 1, 0.45, 0.3], ['thigh_r', 2, -0.45, 0.3], ['shin_l', 3, 0.5, 0.25], ['shin_r', 4, -0.5, 0.25],
-    ['torso', 5, 0.16, 0.08], ['arm_l', 6, 0.5, 0.35], ['arm_r', 7, -0.5, 0.35], ['fore_l', 8, 0.55, 0.3], ['fore_r', 9, -0.55, 0.3], ['jaw', 10, 0.1, 0.05],
-  ];
-  for (const [p, s, tx, tz] of wrapParts) raiseBands(Z, rig.m(p), { s, tx, tz, period: p === 'torso' ? 2.6 : 3 });
-  const headTx = (yb: number) => (yb > 77.2 ? 0.36 : yb > 72 ? 0.06 : -0.3); // crossing layers of wraps
-  raiseBands(Z, H, { s: 21, period: 2.4, tz: 0.04, txFn: headTx });
-  {
-    // chest cross straps (raised, slightly wandering)
-    const add: V3[] = [];
-    T.forEach((x, y, z) => {
-      const xb = x / S, yb = y / S;
-      if (z / S < 1 || yb < 44 || yb > 63 || T.has(x, y, z + 1)) return;
-      for (const sg of [1, -1]) if (Math.abs(xb - sg * (yb - 53) * 0.82 - Math.sin(yb * 0.6) * 0.3) < 0.85) add.push([x, y, z]);
-    });
-    for (const [x, y, z] of add) T.set(x, y, z + 1, STRAP);
-  }
-  for (const [p, s, tx, tz] of wrapParts) wrapPaint(Z, rig.m(p), L, { s, tx, tz, stain: E ? 0.32 : 0.22, period: p === 'torso' ? 2.6 : 3 });
-  wrapPaint(Z, H, L, { s: 21, period: 2.4, tz: 0.04, txFn: headTx, stain: E ? 0.3 : 0.24 });
-  for (const b of ['brow_l', 'brow_r']) wrapPaint(Z, rig.m(b), L, { s: 22, period: 1.2, tx: 0, tz: 0 });
-
-  // ------------------------------------------------------------------ jewellery (organic: uneven, layered, a little askew)
-  // belt: gold with lapis/carnelian inlays of uneven widths, a silver crescent buckle
-  bandY(Z, pel, 44.6, 46.4, (xb, yb) => {
-    if (Math.abs(yb - 44.7) < 0.2 || Math.abs(yb - 46.3) < 0.2) return GOLD.dark;
-    const k = Math.floor((xb + 30 + Math.sin(xb * 0.8) * 0.4) / 1.6) % 3;
-    return k === 0 ? LAPIS.base : k === 1 ? GOLD.base : CARNELIAN;
-  }, metal, undefined, 0.25);
-  {
-    const [x0, x1] = Z.rng(-2.6, 2.6), [y0, y1] = Z.rng(43.4, 47.8);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) {
-        const xb = x / S, yb = y / S;
-        const a = Math.hypot(xb, yb - 45.5), b = Math.hypot(xb - 0.25, yb - 46.7);
-        if (a <= 2.4 + 0.15 * vnoise(x, y, 0, 0.6 * S, 13) && b >= 1.7) {
-          const z = zfAt(pel, x, y);
-          if (z > -999) for (let d = 1; d <= 2; d++) pel.set(x, y, z + d, b < 1.95 ? MOON.hi : d === 2 ? MOON.base : MOON.shade, metal);
-        }
-      }
-  }
-  // usekh collar: bead rows sagging a little to the left, irregular beads, teardrop fringe
-  {
-    const todo: [number, number, number, number][] = [];
-    T.forEach((x, y, z) => {
-      const xb = x / S, yb = y / S, zb = z / S;
-      if (yb < 53.5 || zb < -1.5 || !isSurf(T, x, y, z) || (T.has(x, y, z + 1) && T.has(x, y + 1, z))) return;
-      const r = Math.hypot(xb, (yb - 64.5 + xb * 0.04) * 1.15);
-      if (r < 6 || r > 12.3) return;
-      if (vnoise(x, y, z, 1.25 * S, 91) > (E ? 0.74 : 0.92)) return; // missing beads
-      const ang = Math.atan2(xb, -(yb - 64.5));
-      const bl = 0.85 + 0.15 * Math.sin(ang * 7 + r);
-      const bead = Math.floor((ang * r) / bl);
-      const sep = Math.abs((ang * r) / bl - bead - 0.5) > 0.38;
-      let c: number;
-      if (r < 6.7 || Math.abs(r - 8.1) < 0.22 || Math.abs(r - 10.05) < 0.22 || r > 11.5) c = GOLD.base;
-      else if (r < 7.95) c = sep ? LAPIS.dark : LAPIS.base;
-      else if (r < 9.85) c = sep ? MOON.shade : MOON.base;
-      else c = sep ? GOLD.dark : bead % 2 ? TURQ : CARNELIAN;
-      todo.push([x, y, z, c]);
-    });
-    for (const [x, y, z, c] of todo) {
-      const fl = c === LAPIS.base || c === LAPIS.dark || c === TURQ || c === CARNELIAN ? VF.SOLID : metal;
-      T.set(x, y, z, c, fl);
-      if (!T.has(x, y, z + 1) && z / S > 1) T.set(x, y, z + 1, c, fl); // stands off the wraps
-    }
-    for (let i = -10; i <= 10; i++) {
-      const xb = i * 1.05;
-      const yb = 64.5 - xb * 0.04 - Math.sqrt(Math.max(0, 12.3 * 12.3 - xb * xb)) / 1.15 - 0.4;
-      if (yb < 53) continue;
-      const x = Math.round(xb * S), y = Math.round(yb * S);
-      const z = zfAt(T, x, y + 1);
-      if (z < -999) continue;
-      if (E && h3(i, 3, 1) < 0.3) continue;
-      Z.blob(T, xb, yb - 0.9, z / S + 0.6, 0.42, 0.8, 0.38, GOLD.base, 140 + i, 0.2, 0.5, metal); // teardrop
-    }
-  }
-  // moon-scarab pectoral, hanging a little askew
-  {
-    const rot = 0.1, cr = Math.cos(rot), sr = Math.sin(rot);
-    const [x0, x1] = Z.rng(-10.5, 10.5), [y0, y1] = Z.rng(47, 60);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) {
-        const xr = x / S, yr = y / S - 53;
-        const xb = xr * cr - yr * sr, yb = xr * sr + yr * cr + 53;
-        const zs = zfAt(T, x, y);
-        if (zs < -999) continue;
-        const put = (c: number, h: number, fl: number = metal) => {
-          for (let d = 1; d <= Math.max(1, Math.round(h * S)); d++) T.set(x, y, zs + d, c, fl);
-        };
-        const body = (xb / 2.6) ** 2 + ((yb - 51) / 3.2) ** 2;
-        const head = (xb / 1.4) ** 2 + ((yb - 54.6) / 0.9) ** 2;
-        if (body <= 1) {
-          let c = MOON.base;
-          if (Math.abs(xb) < 0.2 && yb < 53) c = MOON.dark; // elytra split
-          else if (Math.abs(yb - 53.1) < 0.2) c = MOON.dark; // pronotum line
-          else if (body > 0.75) c = MOON.shade;
-          put(c, 1.1 + (1 - body) * 0.6);
-          continue;
-        }
-        if (head <= 1) {
-          put(MOON.hi, 0.9);
-          continue;
-        }
-        const ax = Math.abs(xb);
-        if (ax > 2.4 && ax < 10.2) {
-          const yc = 51.6 + (ax - 2.4) * 0.28;
-          const half = 1.6 - (ax - 2.4) * 0.09 - (xb < 0 ? 0.15 : 0);
-          if (Math.abs(yb - yc) <= half) {
-            const fb = Math.floor((ax - 2.4) / 0.9);
-            let c = fb % 3 === 0 ? GOLD.base : fb % 3 === 1 ? LAPIS.base : TURQ;
-            if (yb - yc > half - 0.35) c = GOLD.hi;
-            put(c, 0.6, c === GOLD.base || c === GOLD.hi ? metal : VF.SOLID);
-            continue;
-          }
-        }
-        let leg = false;
-        for (const [lx, ly] of [[2.4, 49.6], [2.6, 51.2], [2.2, 52.6]])
-          if (Math.abs(ax - lx - 0.6) < 0.25 && Math.abs(yb - ly) < 0.6) leg = true;
-        if (leg) {
-          put(MOON.shade, 0.6);
-          continue;
-        }
-        const a = Math.hypot(xb, yb - 57.2), b = Math.hypot(xb, yb - 58.6);
-        if (a <= 3 && b >= 2.25) put(MOON.hi, 0.8);
-        else if (Math.hypot(xb, yb - 57.9) <= 1.35) put(GOLD.hi, 0.7);
-      }
-  }
-  // arm & wrist bands (wavy edges), armlets, anklets
-  for (const s of ['l', 'r']) {
-    bandY(Z, rig.m('arm_' + s), 52, 54.4, (_x, yb) => (Math.abs(yb - 53.2) < 0.4 ? LAPIS.base : Math.abs(yb - 52.1) < 0.2 || Math.abs(yb - 54.3) < 0.2 ? GOLD.dark : GOLD.base), metal, undefined, 0.3);
-    bandY(Z, rig.m('arm_' + s), 57, 57.8, () => MOON.base, metal, undefined, 0.25);
-    bandY(Z, rig.m('fore_' + s), 33.2, 35.4, (xb, yb) => (Math.abs(yb - 34.3) < 0.35 ? (Math.floor((xb + 40) / 0.8) % 2 ? MOON.base : LAPIS.base) : GOLD.base), metal, undefined, 0.2);
-    bandY(Z, rig.m('shin_' + s), 4.8, 6.2, (_x, yb) => (Math.abs(yb - 5.5) < 0.25 ? LAPIS.base : GOLD.shade), metal, undefined, 0.3);
-  }
 
   // ------------------------------------------------------------------ loose wrap ribbons — each its own rig part
   const rb: [string, V3, number][] = [
     ['fore_l', [16.8, 45, -3], 8], ['fore_r', [-16.8, 44, -3], 9],
     ['pelvis', [9.6, 40, 3.6], 13], ['pelvis', [-9.6, 39, 2.6], 10], ['pelvis', [3.6, 31.4, 7.2], 5],
     ['shin_l', [9.2, 21, 2.6], 6], ['shin_r', [-9.2, 20, 1.8], 7],
-    ['head', [1, 73, -2.5], 9], ['arm_l', [17, 52, 0.8], 6],
+    ['arm_l', [17, 52, 0.8], 6],
   ];
   if (E)
     rb.push(
       ['arm_r', [-17, 56, 0], 14], ['torso', [8, 52, 8], 14], ['torso', [-10, 49, 5.4], 18], ['pelvis', [-6.4, 37, 6.6], 16],
-      ['thigh_l', [10, 33, 1.8], 12], ['thigh_r', [-10, 30, 2.6], 15], ['fore_l', [17.6, 38, 0.8], 13], ['head', [-6, 70, 5], 10], ['shin_l', [4.2, 12, 3.4], 8]
+      ['thigh_l', [10, 33, 1.8], 12], ['thigh_r', [-10, 30, 2.6], 15], ['fore_l', [17.6, 38, 0.8], 13], ['shin_l', [4.2, 12, 3.4], 8]
     );
   rb.forEach(([p, at, len], i) => addRibbon(rig, Z, p, `ribbon${i + 1}`, at, len, L, i * 1.3, 1.4, 0.9, 0.2));
 
@@ -978,24 +605,23 @@ export function khonsuAvatarRig(o: { enraged?: boolean } = {}): RigSpec {
     // the grip ribbon
     addRibbon(rig, Z, 'weapon', 'grip_ribbon', [HX + 0.6, 35.6, HZ + 1.9], 9, L, 170, 1.1, 0.6, 0.3);
   }
-  // finish metals on the body parts
-  for (const p of rig.parts) if (p.name !== 'weapon') metalFinish(p.model, [GOLD, MOON]);
+  // finish the crown's and the charms' metal (the sculpted parts carry their own plane tones)
+  for (const p of rig.parts) if (p.name === 'head' || /charm/.test(p.name)) metalFinish(p.model, [GOLD, MOON]);
 
-  // ------------------------------------------------------------------ sockets, hollow, build
-  rig.socket('cape_anchor', 'torso', Z.P([0.5, 62, -10]));
-  rig.socket('chest', 'torso', Z.P([0.5, 56, 11.5]));
-  rig.socket('head_top', 'head', Z.P([0.5, 100.5, 4.5]));
-  rig.socket('hand_l', 'fore_l', Z.P([16, 27, 1.5]));
+  // ------------------------------------------------------------------ sockets, build (parts stay solid)
+  rig.socket('cape_anchor', 'torso', KHONSU_AT.cape);
+  rig.socket('chest', 'torso', KHONSU_AT.chest);
+  rig.socket('head_top', 'head', KHONSU_AT.headTop);
+  rig.socket('hand_l', 'fore_l', KHONSU_AT.handL);
   rig.socket('hand_r', 'fore_r', Z.P([HX + 0.5, 28.5, HZ + 0.5]));
   rig.socket('blade_tip', 'weapon', tip);
   rig.socket('eye_glint_l', 'head', eyeC[0]);
   rig.socket('eye_glint_r', 'head', eyeC[1]);
-  for (const p of rig.parts) fastHollow(p.model);
   return rig.build({
     kind: 'khonsu',
     boss: true,
     height: 3.0,
-    headY: 74 * S * VS,
+    headY: KHONSU_AT.headY,
     crownTop: 100 * S * VS,
     radius: 0.62,
     weaponTip: tip,
@@ -1005,283 +631,11 @@ export function khonsuAvatarRig(o: { enraged?: boolean } = {}): RigSpec {
     cloth: { cape: [L.base, L.dark, GOLD.base] },
     swing: rig.parts.filter((p) => /^(ribbon\d+|charm\d|grip_ribbon|crown_charm_[lr])$/.test(p.name)).map((p) => p.name),
     enraged: E,
-    noEyes: true,
+    eyes: 'voxel',
   });
 }
 
 // ============================================================================= HAND
 export function khonsuHandRig(): RigSpec {
-  const VS = 1 / 24;
-  const Z = new Sc(24 / 9);
-  const S = Z.S;
-  const SKIN: Ramp = { base: 0xc2cce2, shade: 0x939fbc, hi: 0xe6ecf8, dark: 0x67738f };
-  const NAIL = 0xeae6f0;
-  const SK = 0x030405; // skin marker
-  const CREASE = 0x060708;
-  const VEIN = 0x060709;
-  const WRINKLE = 0x06070a;
-  const rig = new TRig('khonsu_hand', VS);
-
-  // ------------------------------------------------------------------ palm: a rounded, tapered, slightly cupped slab
-  const palm = rig.part('palm', undefined, Z.P([0.5, 0, 0.5]));
-  {
-    const [x0, x1] = Z.rng(-16.5, 16.5), [y0, y1] = Z.rng(-1, 37.5), [zz0, zz1] = Z.rng(-7.5, 6);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++)
-        for (let z = zz0; z <= zz1; z++) {
-          const xb = x / S, yb = y / S, zb = z / S;
-          const sm = Math.max(0, Math.min(1, yb / 20));
-          let hw = 10.4 + 5 * sm * sm * (3 - 2 * sm);
-          if (yb > 33.5) hw -= (yb - 33.5) * 0.9;
-          if (xb < 0 && yb > 24) hw -= (yb - 24) * 0.14; // the little-finger edge curves in
-          const back = -5.0 - 0.7 * Math.max(0, Math.min(1, (yb - 8) / 22));
-          const cup = 1.25 * Math.max(0, 1 - ((xb / 7.5) ** 2 + ((yb - 19.5) / 9.5) ** 2));
-          const front = 3.6 - cup + (yb < 9 ? 0.6 : 0);
-          const zc = (front + back) / 2, hz = (front - back) / 2;
-          const ux = Math.abs(xb) / hw, uz = (zb - zc) / hz;
-          if (ux ** 4 + uz ** 2 > 1) continue;
-          if (yb > 36.6 - ux * ux * 2.5 - (xb < 0 ? (-xb / 15) * 2.8 : 0)) continue; // knuckle line slopes toward the little finger
-          palm.set(x, y, z, SK);
-        }
-    Z.blob(palm, 9.6, 10, 2.5, 6.2, 8.8, 3.3, SK, 1, 0.08, 4); // thenar (thumb pad)
-    Z.blob(palm, -8.6, 9.5, 2.0, 5.2, 9.8, 2.9, SK, 2, 0.08, 4); // hypothenar
-    Z.blob(palm, 0, 2.2, 1.0, 10.5, 3.6, 4.4, SK, 3, 0.06, 4); // heel
-    for (const kx of [9.5, 2.5, -4.5, -10.5]) Z.blob(palm, kx, 34.8, -4.9, 3.1, 2.4, 2.0, SK, 4 + kx, 0.1, 1.5); // knuckles
-    for (const kx of [9.5, 2.5, -4.5, -10.5]) Z.blob(palm, kx, 35, 2.6, 3.0, 2.0, 1.8, SK, 9 + kx, 0.1, 1.5); // pads under the fingers
-    for (const kx of [9.5, 2.5, -4.5, -10.5]) Z.seg(palm, [kx * 0.32, 3, -5.35], [kx * 0.95, 33, -5.85], 0.75, SK, undefined, 0.85); // tendons
-    Z.chain(palm, [[1.5, 2, -5.4], [4.2, 12, -5.6], [7.2, 22, -5.7], [8.4, 28, -5.6]], [0.45, 0.45, 0.42, 0.38], VEIN);
-    Z.chain(palm, [[-2.5, 2, -5.4], [-4.6, 13, -5.6], [-3.6, 23, -5.7]], [0.42, 0.42, 0.38], VEIN);
-    Z.chain(palm, [[4.2, 12, -5.6], [1.8, 19, -5.7], [-0.6, 26, -5.6]], [0.4, 0.38, 0.35], VEIN);
-  }
-  // ------------------------------------------------------------------ fingers: tapering phalanges, joints, pads, nails, rings
-  const fingers: { n: string; x: number; y: number; w: number; L: number[]; rest: V3[] }[] = [
-    { n: 'f1', x: 9.5, y: 36, w: 3.55, L: [13, 9, 7.5], rest: [[0.1, 0, -0.07], [0.16, 0, 0], [0.12, 0, 0]] },
-    { n: 'f2', x: 2.5, y: 37.5, w: 3.65, L: [14, 10, 8], rest: [[0.08, 0, -0.01], [0.14, 0, 0], [0.12, 0, 0]] },
-    { n: 'f3', x: -4.5, y: 36.5, w: 3.4, L: [13, 9.5, 7.5], rest: [[0.12, 0, 0.05], [0.17, 0, 0], [0.13, 0, 0]] },
-    { n: 'f4', x: -10.5, y: 33, w: 2.95, L: [10, 7.5, 6], rest: [[0.16, 0, 0.14], [0.2, 0, 0], [0.15, 0, 0]] },
-  ];
-  const zc = -0.6;
-  for (const f of fingers) {
-    let y0 = f.y;
-    let parent = 'palm';
-    for (let k = 0; k < 3; k++) {
-      const name = `${f.n}_${k + 1}`;
-      const m = rig.part(name, parent, Z.P([f.x + 0.5, y0, zc + 0.5]), f.rest[k]);
-      const y1 = y0 + f.L[k];
-      const r0 = f.w * (1 - k * 0.11), r1 = f.w * (1 - (k + 1) * 0.11);
-      Z.seg(m, [f.x, y0 + 0.4, zc], [f.x, y1 - (k === 2 ? r1 * 0.55 : 0.4), zc], r0, SK, undefined, r1);
-      Z.blob(m, f.x, (y0 + y1) / 2, zc + r0 * 0.42, r0 * 0.78, (y1 - y0) * 0.36, r0 * 0.6, SK, k * 7 + f.x, 0.06, 3); // pad
-      Z.blob(m, f.x, y0 + 0.9, zc - r0 * 0.5, r0 * 0.74, 1.7, 1.5, SK, k * 9 + f.x, 0.1, 1.2); // knuckle
-      const [cx0, cx1] = Z.rng(f.x - r0, f.x + r0);
-      for (const dy of k === 0 ? [1.1, 1.8] : [0.6, 1.3]) {
-        const y = Math.round((y0 + dy) * S);
-        for (let x = cx0; x <= cx1; x++) {
-          const z = zfAt(m, x, y);
-          if (z > -999 && Math.abs(x / S - f.x) < r0 * 0.8) m.set(x, y, z, CREASE);
-        }
-      }
-      if (k > 0)
-        for (const dy of [-0.4, 0.5, 1.3]) {
-          for (let x = cx0; x <= cx1; x++) {
-            const xr = (x / S - f.x) / r0;
-            if (Math.abs(xr) > 0.7) continue;
-            const y = Math.round((y0 + dy + xr * xr * 0.8) * S);
-            const z = zbAt(m, x, y);
-            if (z < 999) m.set(x, y, z, WRINKLE);
-          }
-        }
-      if (k === 2) {
-        // nail plate with lunula, cuticle and a pale free edge, raised off the back of the fingertip
-        const [ny0, ny1] = Z.rng(y1 - 5.6, y1 - 0.6);
-        for (let y = ny0; y <= ny1; y++)
-          for (let x = cx0; x <= cx1; x++) {
-            const xb = x / S, yb = y / S;
-            if (Math.abs(xb - f.x) > r1 * 0.74) continue;
-            const z = zbAt(m, x, y);
-            if (z > 999) continue;
-            const fromBase = yb - (y1 - 5.6);
-            let c = NAIL;
-            if (fromBase < 0.35) c = SKIN.shade; // cuticle
-            else if (fromBase < 1.3 && Math.abs(xb - f.x) < r1 * 0.45) c = 0xf7f2f8; // lunula
-            else if (yb > y1 - 1.4) c = 0xfbfaff; // free edge
-            m.set(x, y, z, c, VF.METAL);
-            if (fromBase > 0.35) m.set(x, y, z - 1, c, VF.METAL);
-          }
-      }
-      if (k === 0 && (f.n === 'f1' || f.n === 'f3')) {
-        // a hand-made gold ring: uneven band, a raised bezel and its stone
-        const [ry0, ry1] = Z.rng(y0 + 5.4, y0 + 7.2), [rx0, rx1] = Z.rng(f.x - r0 - 0.8, f.x + r0 + 0.8), [rz0, rz1] = Z.rng(zc - r0 - 0.8, zc + r0 + 0.8);
-        for (let y = ry0; y <= ry1; y++)
-          for (let x = rx0; x <= rx1; x++)
-            for (let z = rz0; z <= rz1; z++) {
-              const ax = x / S - f.x, az = z / S - zc, ang = Math.atan2(ax, az);
-              const d = Math.hypot(ax, az);
-              const half = 0.85 + 0.15 * Math.sin(ang * 3 + f.x);
-              if (Math.abs(y / S - (y0 + 6.3 + 0.12 * Math.sin(ang * 2))) > half || d > r0 + 0.34 || d < r0 - 0.4) continue;
-              m.set(x, y, z, Math.abs(y / S - (y0 + 6.3)) < 0.18 ? GOLD.dark : GOLD.base, VF.METAL);
-            }
-        Z.blob(m, f.x, y0 + 6.3, zc - r0 - 0.4, 1.25, 1.2, 0.5, GOLD.hi, 20 + f.x, 0.15, 0.6, VF.METAL); // bezel
-        Z.blob(m, f.x, y0 + 6.3, zc - r0 - 0.85, 0.9, 0.9, 0.5, f.n === 'f1' ? 0xdbe6ff : LAPIS.hi, 24 + f.x, 0.15, 0.5, f.n === 'f1' ? VF.METAL : VF.SOLID);
-      }
-      parent = name;
-      y0 = y1;
-    }
-  }
-  // thumb: from the heel of the hand, angled out (+X) and forward
-  const tp: V3[] = [[12, 8, 1.5], [18, 17, 4], [21.5, 25, 5.5], [23.5, 32, 6]];
-  {
-    let parent = 'palm';
-    for (let k = 0; k < 3; k++) {
-      const name = `t_${k + 1}`;
-      const m = rig.part(name, parent, Z.P([tp[k][0] + 0.5, tp[k][1], tp[k][2] + 0.5]), k === 0 ? undefined : [0.08, 0, 0]);
-      const r0 = 4.4 - k * 0.55, r1 = 4.4 - (k + 1) * 0.55;
-      Z.seg(m, tp[k], tp[k + 1], r0, SK, undefined, r1);
-      Z.blob(m, tp[k][0] + (tp[k + 1][0] - tp[k][0]) * 0.5, tp[k][1] + (tp[k + 1][1] - tp[k][1]) * 0.5, tp[k][2] + 1.8, r0 * 0.75, 3, r0 * 0.6, SK, 30 + k, 0.06, 3); // pad
-      if (k === 2) {
-        const [x1, y1] = tp[3];
-        const [ny0, ny1] = Z.rng(y1 - 5, y1 - 0.4), [nx0, nx1] = Z.rng(x1 - 2, x1 + 2);
-        for (let y = ny0; y <= ny1; y++)
-          for (let x = nx0; x <= nx1; x++) {
-            if (Math.abs(x / S - x1) > 1.7) continue;
-            const z = zbAt(m, x, y);
-            if (z > 999) continue;
-            m.set(x, y, z, y / S > y1 - 1.3 ? 0xfbfaff : NAIL, VF.METAL);
-            m.set(x, y, z - 1, NAIL, VF.METAL);
-          }
-      }
-      parent = name;
-    }
-  }
-  // ------------------------------------------------------------------ palm lines
-  const line = (pts: [number, number][]) => {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
-      const n = Math.ceil(Math.hypot(bx - ax, by - ay) * S * 1.5);
-      for (let j = 0; j <= n; j++) {
-        const t = j / n;
-        const x = Math.round((ax + (bx - ax) * t) * S), y = Math.round((ay + (by - ay) * t) * S);
-        const z = zfAt(palm, x, y);
-        if (z > -999) palm.set(x, y, z, CREASE);
-      }
-    }
-  };
-  line([[-13.5, 27.5], [-7, 28.3], [0, 29.4], [6.5, 31.2]]); // heart line
-  line([[-12, 22.8], [-4, 23.2], [3.5, 24.2], [9.5, 26]]); // head line
-  line([[8.5, 27.5], [5.2, 22], [3.8, 15], [4.6, 8], [7, 2.5]]); // life line
-  line([[-1, 6], [-0.6, 14], [0.2, 22]]); // fate line
-  line([[-9, 1.4], [0, 0.9], [9, 1.4]]); // wrist crease
-
-  // ------------------------------------------------------------------ wrist wraps tearing apart into threads, ribbons and cloud
-  {
-    const [x0, x1] = Z.rng(-18.5, 18.5), [y0, y1] = Z.rng(-38, -0.5), [zz0, zz1] = Z.rng(-16.5, 14.5);
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++)
-        for (let z = zz0; z <= zz1; z++) {
-          const xb = x / S, yb = y / S, zb = z / S;
-          const t = -yb / 36;
-          const ang = Math.atan2(zb + 0.5, xb);
-          const R = 12.0 + t * 3.0 + 0.4 * Math.sin(2 * ang + yb * 0.1) + 0.55 * Math.sin(yb * 0.33 + ang * 1.5) + (vnoise(x, y, z, 4 * S, 6) - 0.5) * 1.1; // sagging, bunching, uneven sleeve
-          const d = Math.hypot(xb / 1.15, (zb + 0.5) / 0.8);
-          const u = (yb + xb * 0.33 + zb * 0.12 + 40) / 2.8;
-          const band = Math.floor(u), f = u - band;
-          const proud = ((band % 3) + 3) % 3 === 0 ? 0.5 : 0; // layered: every third band stands proud
-          if (d > R + proud || d < R - 2.0) continue;
-          const sector = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 9);
-          const endT = 0.45 + 0.55 * h3(band, sector, 1);
-          if (t > endT) continue; // this band has torn away here
-          let c = proud ? mixc(LINEN.base, LINEN.hi, 0.55) : band % 3 === 1 ? LINEN.base : mixc(LINEN.base, LINEN.shade, 0.35);
-          if (f < 0.12) c = LINEN.shade;
-          if (t > endT - 0.05) c = LINEN.dark; // frayed lip
-          if (vnoise(x, y, z, 9 * S * 0.4, 3) > 0.72) c = mixc(c, RESIN, 0.35);
-          palm.set(x, y, z, c);
-        }
-    Z.blob(palm, 0, -0.6, -0.5, 11.8, 1.2, 8.2, SK, 40, 0.05, 3); // a skin cap at the wrist
-    // threads hanging from the torn bands
-    for (let i = 0; i < 40; i++) {
-      const a = h3(i, 2, 3) * Math.PI * 2;
-      const R = 12.8 + h3(i, 4, 5) * 2;
-      const xb = Math.cos(a) * R * 1.15, zb = Math.sin(a) * R * 0.8 - 0.5;
-      const yTop = -14 - h3(i, 6, 7) * 18, len = 4 + h3(i, 8, 9) * 9;
-      const N = Math.round(len * S);
-      for (let j = 0; j < N; j++) {
-        const x = Math.round((xb + Math.sin(j * 0.15 + i) * 0.5) * S), y = Math.round(yTop * S) - j, z = Math.round(zb * S);
-        palm.set(x, y, z, j > N * 0.7 ? LINEN.dark : LINEN.shade);
-      }
-    }
-    // the cloud swallowing the forearm: a billowing mass of noise-shaped lumps, flat underside, lit from above
-    const lumps: [number, number, number, number][] = [];
-    for (let i = 0; i < 26; i++) {
-      const a = h3(i, 1, 2) * Math.PI * 2, r = 5 + h3(i, 3, 4) * 15;
-      lumps.push([Math.cos(a) * r, -33 - h3(i, 5, 6) * 7 + (r < 9 ? 2.5 : 0), Math.sin(a) * r * 0.85, 3.2 + h3(i, 7, 8) * 4.2]);
-    }
-    const [cx0, cx1] = Z.rng(-26, 26), [cy0, cy1] = Z.rng(-45, -24), [cz0, cz1] = Z.rng(-22, 22);
-    for (let x = cx0; x <= cx1; x++)
-      for (let z = cz0; z <= cz1; z++)
-        for (let y = cy0; y <= cy1; y++) {
-          const xb = x / S, yb = y / S, zb = z / S;
-          let f = -1;
-          for (const [lx, ly, lz, lr] of lumps) {
-            if (Math.abs(xb - lx) > lr * 1.3 || Math.abs(zb - lz) > lr * 1.3 || Math.abs(yb - ly) > lr) continue;
-            const dd = Math.hypot(xb - lx, (yb - ly) * 1.25, zb - lz) / lr;
-            if (1 - dd > f) f = 1 - dd;
-          }
-          f += (vnoise(x, y, z, 2.2 * S, 77) - 0.5) * 0.45;
-          if (f <= 0 || f > 0.3) continue; // only the outer skin of the cloud
-          if (yb < -41.5 + vnoise(x, 0, z, 3 * S, 78) * 1.6) continue; // flattened underside
-          const c = yb > -31.5 ? 0xf1f4fa : yb > -36.5 ? 0xdde3ee : 0xc3cbdb;
-          palm.set(x, y, z, c);
-        }
-  }
-  // loose wrap ribbons curling off the wrist — rig parts so they can drift
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.4;
-    addRibbon(rig, Z, 'palm', `ribbon${i + 1}`, [Math.cos(a) * 14.4, -12 - (i % 3) * 5, Math.sin(a) * 10.4], 15 + (i % 3) * 5, LINEN, i * 2.1, 2.6, 2.2, 0);
-  }
-  // ------------------------------------------------------------------ skin finish in clear regions: tone, creases, veins, star speckle
-  for (const p of rig.parts) {
-    const m = p.model;
-    const todo: [number, number, number, number, number][] = [];
-    m.forEach((x, y, z, c, f) => {
-      if (c === CREASE) todo.push([x, y, z, SKIN.shade, VF.SOLID]);
-      else if (c === VEIN) todo.push([x, y, z, mixc(SKIN.base, 0x8a9cc8, 0.45), VF.SOLID]);
-      else if (c === WRINKLE) todo.push([x, y, z, mixc(SKIN.base, SKIN.shade, 0.6), VF.SOLID]);
-      else if (c === SK) {
-        const yb = y / S;
-        let v = yb > 44 ? mixc(SKIN.base, SKIN.hi, 0.25) : SKIN.base; // fingers a step lighter
-        if (vnoise(x, y, z, 14, 41) > 0.68) v = mixc(v, 0xb4b2e0, 0.3); // a faint nebula wash
-        const back = !m.has(x, y, z - 1) && z / S < -1;
-        const hv = h3(x, y, z, 31);
-        if (back ? hv < 0.012 : hv < 0.003) v = 0xffffff;
-        else if (back && hv < 0.017) v = 0xfff0c4;
-        todo.push([x, y, z, v, f]);
-      }
-    });
-    for (const [x, y, z, v, f] of todo) m.set(x, y, z, v, f);
-  }
-  // faint crescent-and-disc glyph burnt into the palm (the only glow)
-  {
-    const [x0, x1] = Z.rng(-10, 10), [y0, y1] = Z.rng(9, 31);
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++) {
-        const xb = x / S, yb = y / S;
-        const a = Math.hypot(xb, yb - 18.6), b = Math.hypot(xb, yb - 21.6);
-        const cres = a <= 8.4 && b >= 7.5 && yb <= 25.5;
-        const disc = Math.abs(Math.hypot(xb, yb - 21.8) - 4.1) < 0.42;
-        if (!cres && !disc) continue;
-        const z = zfAt(palm, x, y, Math.round(8 * S));
-        if (z > -999) palm.set(x, y, z, cres ? 0xd9cfa6 : 0xc9bf98, cres ? VF.EMISSIVE : VF.SOLID);
-      }
-  }
-  metalFinish(rig.m('f1_1'), [GOLD]);
-  metalFinish(rig.m('f3_1'), [GOLD]);
-  for (const p of rig.parts) fastHollow(p.model);
-  return rig.build({
-    kind: 'khonsu_hand',
-    height: (36 + 38 + 36) / 9,
-    palmCenter: [0, 19 / 9, 4 / 9],
-    fingertip: [2.5 / 9, (37.5 + 32) / 9, -0.6 / 9],
-    wristRadius: 13 / 9,
-    curlAxis: 'x+',
-    swing: rig.parts.filter((p) => /^ribbon\d+$/.test(p.name)).map((p) => p.name),
-  });
+  return khonsuHandHD();
 }

@@ -637,6 +637,8 @@ export class AnubisTrial {
         m.renderOrder = r === this.anubis ? 3 : 0;
         r.nodes[p.name].add(m);
       });
+    // the glowing trial eyes sit over the sculpted ones (which stay hidden here so they never z-fight)
+    for (const r of [this.anubis, this.anubisMirror]) for (const e of ['eye_l', 'eye_r']) if (r.nodes[e]) r.setPartVisible(e, false);
     const eye = this.stat('realm_anubis_eye', 'center');
     this.eyeMat = makeVoxelMaterial({ emissiveStrength: 0 });
     this.mats.push(this.eyeMat);
