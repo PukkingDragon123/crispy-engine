@@ -15,6 +15,11 @@
 //   Taxman                     (33%) the admiral sounds his war horn: every crewman
 //                              shoots at once and both mortars fire
 //   Chinese Democracy          (33%) enraged: fire on deck, faster broadsides, both sides
+//   Immigrant Song             she heels over in a hard turn and throws her wake at the
+//                              hunter: two surge walls roll off her side (jump them)
+// The river answers her: under way, her bow wave shoves the hunter aside and her wake
+// throws him outward; every ball that lands in the river raises a splash column
+// that tosses the board; a ram pushes a surge ahead of the bronze snout.
 // Weak points: each gun port (destroy it to silence it, a big chunk of her hp),
 // the steering oars (x1.6, x2.4 after a missed ram), the admiral (x2.2).
 // Her crew are ordinary soldiers standing on the deck (the Nile fleet carries them);
@@ -30,6 +35,7 @@ import { modelEntry } from '../models/lookup';
 import { RigEyes } from '../fx/FaceFx';
 import { warshipGeo, warshipGeoNow } from './nile/warshipGeo';
 import { clamp, damp, rnd } from '../../engine/math/rand';
+import { RiverPowers } from './nile/RiverPowers';
 
 const COL = '#ffc860';
 const _v = new THREE.Vector3();
@@ -57,6 +63,9 @@ export class Warship extends Boss {
   private enraged = false;
   private exposedT = 0;
   private boardCd = 0;
+  /** the river as a weapon (wakes, surges, splash columns): bosses/nile/RiverPowers */
+  readonly river: RiverPowers;
+  private queue: string[] = [];
   private lastCallout = '';
   private hornT = 0;
   private sinkingT = -1;
@@ -87,7 +96,7 @@ export class Warship extends Boss {
     // the run's fleet carries her crew and her deck (a fleet of her own outside the Nile stage)
     let f = NileFleet.current;
     if (!f) {
-      f = new NileFleet({ ctx: d.ctx, player: d.player as any, enemies: d.enemies });
+      f = new NileFleet({ ctx: d.ctx, player: d.player as any, enemies: d.enemies }, { fauna: false });
       this.ownFleet = true;
     }
     this.fleet = f;
@@ -118,6 +127,7 @@ export class Warship extends Boss {
       this.admiral.setExpression('smug');
     }
     if (!d.enemies.qte) d.enemies.qte = d.qte;
+    this.river = new RiverPowers({ ctx: d.ctx, player: d.player, enemies: d.enemies });
   }
 
   protected hitKind() {
@@ -196,6 +206,8 @@ export class Warship extends Boss {
     const g = 14;
     const vx = (at.x - from.x) / T, vz = (at.z - from.z) / T, vy = (at.y - from.y) / T + 0.5 * g * T;
     this.d.enemies.proj.spawn({ kind: 'cannon', x: from.x, y: from.y, z: from.z, vx, vy, vz, dmg, life: T + 2, sourceId: this.id, r: 0.55 });
+    // the ball raises a column of river where it lands: it tosses the board
+    if (this.river.wet(at.x, at.z, 0.4)) this.river.column(at.x, at.z, { kind: 'water', delay: T, warn: false, boil: false, r: 2.4, h: 8, dmg: 0, knock: 8 });
     const ctx = this.ctx;
     const l = Math.hypot(vx, vz) || 1;
     ctx.fx.muzzle(from, { x: vx / l, y: 0.1, z: vz / l }, 0xffd890, true);
@@ -293,10 +305,12 @@ export class Warship extends Boss {
         ['ram', p >= 1 ? 1.6 : 0],
         ['board', p >= 1 && this.boardCd <= 0 ? 1.6 : 0],
         ['taxman', p >= 2 ? 1.4 : 0],
+        ['immigrant', 1.3 + p * 0.3],
       ];
-      const k = rnd.weighted(pool.filter(([n, w]) => w > 0 && n !== last), (o) => o[1])[0];
+      const k = this.queue.shift() ?? rnd.weighted(pool.filter(([n, w]) => w > 0 && n !== last), (o) => o[1])[0];
       last = k;
-      if (k === 'revolution') await this.revolution();
+      if (k === 'immigrant') await this.immigrantSong();
+      else if (k === 'revolution') await this.revolution();
       else if (k === 'knocking') await this.knocking();
       else if (k === 'ram') await this.roughJustice();
       else if (k === 'board') await this.allTogetherNow();
@@ -386,6 +400,8 @@ export class Warship extends Boss {
     this.warn.lane(this.pos.x + dir.x * 14, this.pos.z + dir.z * 14, dir.x, dir.z, 40, 8, W, 'grab');
     ctx.sfx('boss_roar', this.pos, 0.9, 0.5);
     await this.wait(W);
+    // the bronze snout drives a surge before it
+    this.river.wave(this.pos.x + dir.x * 17, this.pos.z + dir.z * 17, { dirX: dir.x, dirZ: dir.z, spread: 4, amp: 1.3, speed: 17, width: 3, range: 30, dmg: 8, knock: 6 });
     let hit = false;
     for (let t = 0; t < 3.0; t += 0.05) {
       h.goal = { x: this.pos.x + dir.x * 60, z: this.pos.z + dir.z * 60 };
@@ -423,6 +439,48 @@ export class Warship extends Boss {
       ctx.sfx('counter_clang', this.pos, 0.8, 0.6);
     }
     await this.wait(0.8);
+  }
+
+  /** dev/test: queue a move (revolution, knocking, ram, board, taxman, immigrant) */
+  debug(name: string) {
+    this.queue.unshift(name);
+  }
+
+  /** "Immigrant Song": a hard turn; she heels over and throws her wake at the hunter in two surge walls */
+  private async immigrantSong() {
+    const ctx = this.ctx;
+    const h = this.hull;
+    if (!h) return this.wait(0.5);
+    this.callout('Immigrant Song');
+    this.admiralSays(rnd.pick(['Hard about!', 'Give him our wake!', 'Drown the dog!']));
+    this.hornT = 0.8;
+    const side = this.hunterSide();
+    // swing the stern away from him: the turn heaps the river up along her flank
+    const yaw0 = this.yaw;
+    for (let t = 0; t < 1.2; t += 0.1) {
+      h.goal = { x: this.pos.x + Math.sin(yaw0 - side * 1.2) * 40, z: this.pos.z + Math.cos(yaw0 - side * 1.2) * 40 };
+      h.goalSpeed = 9;
+      h.turnRate = 0.5;
+      await this.wait(0.1);
+    }
+    const n = new THREE.Vector3(Math.cos(this.yaw) * side, 0, -Math.sin(this.yaw) * side);
+    const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const beam = ((h.meta.beam as number) ?? 9) * 0.5;
+    const len = ((h.meta.length as number) ?? 34) * 0.5;
+    const W = 0.7 * this.haste;
+    this.warn.lane(this.pos.x + n.x * beam, this.pos.z + n.z * beam, n.x, n.z, 30, len * 1.6, W, 'heavy');
+    ctx.sfx('quake_rumble', this.pos, 0.9, 0.7);
+    await this.wait(W);
+    for (const along of [len * 0.45, -len * 0.45]) {
+      const x = this.pos.x + n.x * (beam + 1) + f.x * along, z = this.pos.z + n.z * (beam + 1) + f.z * along;
+      this.river.wave(x, z, { dirX: n.x, dirZ: n.z, spread: 2.2, amp: 1.6 + this.phase * 0.2, speed: 11, width: 3.4, range: 34, dmg: 15 * this.dmgK(), knock: 10 });
+      this.fleet.splash(x, z, 2.4);
+      await this.wait(0.35);
+    }
+    ctx.shake(0.3);
+    h.turnRate = 0;
+    h.goalSpeed = 5;
+    await this.wait(1.0 * this.haste);
   }
 
   /** "All Together Now": boarding parties put out in skiffs, fresh soldiers take the deck */
@@ -543,7 +601,10 @@ export class Warship extends Boss {
       this.pos.copy(h.pos);
       this.yaw = h.yaw;
       this.vel.copy(h.vel);
+      // under way, her bow wave and wake shove the board
+      if (this.alive && this.sinkingT < 0) this.river.hullWake(this.pos.x, this.pos.z, this.yaw, Math.hypot(this.vel.x, this.vel.z), (h.meta.beam as number) ?? 9, (h.meta.length as number) ?? 34, dt);
     }
+    this.river.update(dt);
     const fx = this.rig.material.userData.fx?.value;
     if (fx) fx.x = this.flash * 0.5;
     this.animateShip(dt);
@@ -620,6 +681,7 @@ export class Warship extends Boss {
   }
 
   dispose() {
+    this.river.clear();
     if (this.hull) this.hull.dispose();
     this.hull = null;
     this.root.removeFromParent();

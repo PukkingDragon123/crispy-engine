@@ -125,7 +125,8 @@ export const ROCK_SY = [1, 1.8];
  * pivot at the centre of its base. kind 0 granite, 1 boulder, 2 charred boulder (the burnt river).
  */
 export function riverRock(shape: number, R: number, sy: number, kind: 0 | 1 | 2, seed = 0): NM {
-  const vs = 0.1;
+  // big stones are big blocks: coarser voxels the larger the rock (the pixel skin carries the grain)
+  const vs = R < 1.5 ? 0.1 : R < 3 ? 0.15 : 0.22;
   const rng = new RNG(911 + shape * 31 + Math.round(R * 10) * 7 + seed * 131 + kind * 5);
   const nz = new Noise(77 + shape * 13 + seed);
   const sh = ROCK_SHAPES[shape];
@@ -531,7 +532,7 @@ export const WORKS = {
 };
 /** the pylon going up: courses of sandstone blocks stepping down from the centre, unfinished, blocks waiting */
 export function pylonWorks(seed = 0): NM {
-  const b = new B('pylonWorks' + seed, 1 / 10);
+  const b = new B('pylonWorks' + seed, 1 / 7);
   const rng = new RNG(700 + seed);
   const { x: px, z: pz, hx, hz } = WORKS.pylon;
   const course = 0.55;
@@ -547,12 +548,12 @@ export function pylonWorks(seed = 0): NM {
         b.slab([px + xb + w / 2, y + course / 2, pz], [w / 2 - 0.02, course / 2 - 0.02, hz - inset], 0, (x, yy, z) => {
           const s = hash3(x >> 2, c, z >> 3);
           return jit(s < 0.2 ? SANDSTONE.hi : s > 0.85 ? SANDSTONE.shade : SANDSTONE.base, x, yy, z, 0.03);
-        }, 0.2, c * 31 + Math.round(xb * 10));
+        }, 0.07, c * 31 + Math.round(xb * 10));
       xb += w;
     }
   }
   // the gateway passage through the middle, its lintel not yet set
-  for (let y = 0; y < 4.4; y += 0.1) for (let x = -1.4; x <= 1.4; x += 0.1) for (let z = -hz - 0.2; z <= hz + 0.2; z += 0.1) b.m.del(Math.round((px + x) * 10), Math.round(y * 10), Math.round((pz + z) * 10));
+  for (let y = 0; y < 4.4; y += 1 / 7) for (let x = -1.4; x <= 1.4; x += 1 / 7) for (let z = -hz - 0.2; z <= hz + 0.2; z += 1 / 7) b.m.del(Math.round((px + x) * 7), Math.round(y * 7), Math.round((pz + z) * 7));
   // blocks waiting on the ground, one half-dressed with its guide lines
   for (let k = 0; k < 6; k++) {
     const x = 1.5 + rng.range(0, 8), z = 2.5 + rng.range(0, 5);

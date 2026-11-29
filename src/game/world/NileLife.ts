@@ -332,6 +332,7 @@ export class NileLife {
     this.buildRocks(nile.river.rocks);
     this.buildCrowds();
     for (const s of nile.sites) this.addSite(s);
+    this.layoutStatics();
     this.spawnFloaters();
     ctx.engine.onAfterUpdate.push(this.hook);
     this.off.push(ctx.events.on('explosion', (p: { x: number; z: number }, r: number) => this.danger.push({ x: p.x, z: p.z, r: Math.max(18, (r ?? 3) * 6), t: this.time, hard: true })));
@@ -780,7 +781,6 @@ export class NileLife {
     this.danger = this.danger.filter((d) => now - d.t < 4);
     for (const st of this.sites) {
       if (st.dist > 260) continue;
-      st.clock += 0;
       let lvl = 0, tx = st.tx, tz = st.tz;
       let best = 34;
       for (const e of list) {
@@ -830,7 +830,6 @@ export class NileLife {
     if (!this.ctx.world.group.parent) return this.dispose();
     if (dt <= 0) return;
     this.time += dt;
-    if (!this.statics.size || [...this.statics.values()].some((s) => !s.b)) this.layoutStatics();
     const cam = this.ctx.camera;
     cam.getWorldPosition(_cam);
     cam.updateMatrixWorld();
@@ -1144,9 +1143,10 @@ export class NileLife {
         ps.drop += bend * 0.12;
         ps.a('head', -0.35 + bend * 0.2);
         f.yaw = st.s.yaw + st.psi * 0.75;
-        const p = this.local(st, 0.5 * Math.cos(st.psi * 0.75) + 1.55 * Math.sin(st.psi * 0.75) * 0, 1.55);
+        const p = this.local(st, 0.5, 1.55);
         f.x = p.x;
         f.z = p.z;
+        f.y = this.ground(p.x, p.z);
         break;
       }
       case 'hoe':
@@ -1708,9 +1708,11 @@ export class NileLife {
             ps.a('shin_l', Math.max(0, s) * 0.6);
             ps.a('shin_r', Math.max(0, -s) * 0.6);
           }
-          ps.a('neck', 1.25 + 0.1 * Math.sin(b.ph * 7));
-          ps.a('head', 0.55 + 0.25 * Math.max(0, Math.sin(b.ph * 9)));
-          ps.pitch = 0.18;
+          ps.a('neck', 1.85 + 0.1 * Math.sin(b.ph * 7));
+          ps.a('head', 0.75 + 0.25 * Math.max(0, Math.sin(b.ph * 9)));
+          ps.lr('shin', 0.2);
+          ps.pitch = 0.36;
+          ps.drop = 0.03;
         } else {
           ps.a('neck', -0.1);
           ps.a('head', 0.15, Math.sin(b.ph * 0.8) * 0.6);
@@ -1735,7 +1737,7 @@ export class NileLife {
         }
       }
       const dist = Math.hypot(b.x - _cam.x, b.z - _cam.z);
-      place(_m, b.x, b.y, b.z, b.yaw, ps.pitch);
+      place(_m, b.x, b.y - ps.drop, b.z, b.yaw, ps.pitch);
       rig.add(_m, ps.ang, dist, skip);
     }
     I.end();

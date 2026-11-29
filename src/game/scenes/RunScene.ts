@@ -15,6 +15,7 @@ import { Enemies } from '../enemies/Enemies';
 import { ENEMIES } from '../enemies/EnemyDefs';
 import { NileFleet } from '../enemies/NileFleet';
 import { WorldLife } from '../world/WorldLife';
+import { NileLife } from '../world/NileLife';
 import { Pickups } from '../run/Pickups';
 import { WaveDirector, WaveSpec } from '../run/WaveDirector';
 import { Days, dayLabel } from '../run/Days';
@@ -480,6 +481,7 @@ export class RunScene implements GameScene {
     this.pickups = new Pickups(this.ctx, () => this.player);
     this.pickups.onBounty = (v) => this.addBounty(v);
     new WorldLife(this.ctx, () => this.player); // angry trees + water physics (self-ticking, see world/WorldLife)
+    if (this.opts.stage === 'nile') new NileLife(this.ctx, () => this.player); // the working river: rocks, people, boats, birds, drift (world/NileLife)
     this.director = new WaveDirector(this.ctx, this.enemies, () => this.player);
     this.wireEvents();
     this.progress = new ProgressLadder({ engine: e, ctx: this.ctx, hud: this.hud, director: this.director, world: this.world, shop: this.shop, camera: this.camera });

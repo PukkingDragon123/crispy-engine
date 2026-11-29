@@ -13,7 +13,7 @@
 import { VoxelModel, VF, mix, mulRGB } from '../../../engine/voxel/VoxelModel';
 import { RNG } from '../../../engine/math/rand';
 import * as MT from '../materials';
-import { fbm, n3, pick, ell, cap, tube, spline, h3, hollow, M, type Mat, type V3 } from '../hdkit';
+import { fbm, n3, pick, ell, cap, tube, spline, h3, M, type Mat, type V3 } from '../hdkit';
 
 const boneMat = (o: Parameters<typeof MT.boneMat>[0]) => M(MT.boneMat(o));
 const rngOf = (seed: number, salt = 0) => new RNG(((seed + 1) * 2654435761 + salt * 97531) >>> 0);
@@ -358,7 +358,6 @@ function organ(seed: number, dmg: number) {
 export function cactusHD(seed = 0, kind: CactusKind = 'saguaro', damage = 0) {
   const m = kind === 'barrel' ? barrelCactus(seed, damage) : kind === 'prickly' ? prickly(seed, damage) : kind === 'organ' ? organ(seed, damage) : saguaro(seed, damage);
   m.carveWhere((_x, y) => y < 0);
-  hollow(m, 2);
   return { model: m, voxelSize: 1 / 40 };
 }
 
@@ -477,7 +476,6 @@ export function cowSkullHD() {
   rot.forEach((x, y, z, c, f) => m.set(x, y + 6, z, c, f));
   m.carveWhere((_x, y) => y < 0);
   sandMound(m, 0, 0, 16, 14, 4, 3);
-  hollow(m, 2);
   return { model: m, voxelSize: 1 / 48 };
 }
 

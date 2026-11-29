@@ -14,6 +14,10 @@
 //   Yer Blues                a fan of river-water slugs spat from the jaws
 //   All Down the Line        (66%) he calls a reed skiff of the Queen's soldiers
 //   Estranged                (33%) enraged: chained moves, the sun disc burns
+//   Echoes                   he dives and the river spins into a maelstrom round the
+//                            hunter; he circles in the funnel, then breaches at its heart
+//   The Ocean                a tidal tail slap: he rears and brings his tail down flat,
+//                            surge waves roll across the river at the hunter (jump them)
 // Weak points: the head and snout (x1.5), and the belly while he is exposed
 // after a dodged blow or a broken death roll. On land, the geysers become sand.
 import * as THREE from 'three';
@@ -21,6 +25,7 @@ import { Boss, BossDeps } from './Boss';
 import type { RayHit } from '../Ctx';
 import type { Hit } from '../combat/Damage';
 import { WaterShots } from './OasisKing';
+import { RiverPowers } from './nile/RiverPowers';
 import { buildRigGeo, RigInstance, type RigSpec } from '../../engine/voxel/Rig';
 import { modelEntry } from '../models/lookup';
 import { clamp, damp, dampAngle, rnd } from '../../engine/math/rand';
@@ -42,6 +47,9 @@ interface WaterLike {
 
 export class CrocodileChampion extends Boss {
   private shots: WaterShots;
+  /** the river as a weapon (whirlpools, surge waves): bosses/nile/RiverPowers */
+  readonly river: RiverPowers;
+  private queue: string[] = [];
   /** 0 standing .. 1 fully under the river */
   private under = 0;
   private underT = 0;
@@ -85,6 +93,7 @@ export class CrocodileChampion extends Boss {
       { node: 'tail2', offset: [0, -0.12, -0.3], r: 0.4, part: 'tail' },
     ];
     this.shots = new WaterShots(d.ctx, d.player);
+    this.river = new RiverPowers({ ctx: d.ctx, player: d.player, enemies: d.enemies });
     this.shots.murk = 0.3;
     if (!d.enemies.qte) d.enemies.qte = d.qte;
     this.setExpr('angry');
@@ -309,11 +318,15 @@ export class CrocodileChampion extends Boss {
         ['rain', 1.6],
         ['bite', d < 12 ? 2 : 0.8],
         ['spit', d > 8 ? 1.6 : 0.6],
+        ['echoes', wet ? 1.6 + this.phase * 0.5 : 0],
+        ['ocean', wet && d > 7 ? 1.8 + this.phase * 0.4 : 0],
       ];
-      const opts = pool.filter(([k]) => k !== last);
-      const k = rnd.weighted(opts, (o) => o[1])[0];
+      const opts = pool.filter(([k, w]) => k !== last && w > 0);
+      const k = this.queue.shift() ?? rnd.weighted(opts, (o) => o[1])[0];
       last = k;
-      if (k === 'undercover') await this.undercover();
+      if (k === 'echoes') await this.echoes();
+      else if (k === 'ocean') await this.theOcean();
+      else if (k === 'undercover') await this.undercover();
       else if (k === 'roll') await this.letItBleed();
       else if (k === 'tail') await this.shattered();
       else if (k === 'rain') await this.rain();
@@ -375,6 +388,7 @@ export class CrocodileChampion extends Boss {
     this.liftO = 2.6;
     this.jawT = 1;
     this.burst(at.x, at.z, 2.6);
+    if (this.riverY(at.x, at.z) !== null) this.river.wave(at.x, at.z, { amp: 0.7, speed: 9, width: 2.4, range: 14, dmg: 0, knock: 0, lip: false });
     ctx.sfx('explosion', at, 0.9, 0.6);
     ctx.shake(0.6);
     const pd = Math.hypot(this.player.pos.x - at.x, this.player.pos.z - at.z);
@@ -617,6 +631,112 @@ export class CrocodileChampion extends Boss {
     await this.wait(0.5 * this.haste);
   }
 
+  /** dev/test: queue a move (undercover, roll, tail, rain, bite, spit, echoes, ocean) */
+  debug(name: string) {
+    this.queue.unshift(name);
+  }
+
+  /** "Echoes": he dives, the river spins into a maelstrom round the hunter, he circles in the funnel and breaches at its heart */
+  private async echoes() {
+    const ctx = this.ctx;
+    const pp0 = this.playerPos().clone();
+    const a0 = rnd.next() * Math.PI * 2;
+    const cx = pp0.x + Math.sin(a0) * 3, cz = pp0.z + Math.cos(a0) * 3;
+    if (this.riverY(cx, cz) === null || !this.deep(cx, cz, 0.8)) return this.undercover();
+    this.callout('Echoes');
+    this.stop();
+    this.roar(0.75);
+    this.swimT = 1;
+    this.underT = 1;
+    this.burst(this.pos.x, this.pos.z, 1.8);
+    await this.wait(0.5);
+    const R = 10 + this.phase * 1.5;
+    const whirl = this.river.whirlpool(cx, cz, { r: R, strength: 7.5 + this.phase * 2 + (this.tierN - 1) * 1.2, life: 5.4, dmg: 9 + this.phase * 2 });
+    // he rides the funnel under the water: a V of foam winding inward
+    const T = 3.4 * this.haste + 0.4;
+    for (let t = 0; t < T; t += 0.05) {
+      const a = a0 + t * 1.7;
+      const r = R * (0.85 - (t / T) * 0.55);
+      const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+      const vx = (x - this.pos.x) / 0.05, vz = (z - this.pos.z) / 0.05;
+      this.pos.x = x;
+      this.pos.z = z;
+      this.yaw = Math.atan2(vx, vz);
+      this.water?.wake?.(x, z, vx, vz, 2.2);
+      if (rnd.chance(0.5)) ctx.fx.bubbles({ x, y: this.surfaceAt(x, z) + 0.05, z }, 2);
+      await this.wait(0.05);
+    }
+    // the breach at the heart of the funnel
+    const at = new THREE.Vector3(cx, 0, cz);
+    const W = 0.75 * this.haste;
+    this.warn.circle(cx, cz, 3.6, W, 'grab');
+    ctx.sfx('quake_rumble', at, 0.8, 0.8);
+    const dodged = await this.windup(W, at, () => Math.hypot(this.player.pos.x - cx, this.player.pos.z - cz) < 3.8, true);
+    this.river.endWhirl(whirl);
+    this.pos.set(cx, this.pos.y, cz);
+    this.underT = 0;
+    this.swimT = 0;
+    this.under = 0.2;
+    this.liftO = 3;
+    this.jawT = 1;
+    this.burst(cx, cz, 3);
+    this.river.wave(cx, cz, { amp: 1.1, speed: 10, width: 2.8, range: 18, dmg: 0, knock: 0 });
+    ctx.sfx('explosion', at, 1, 0.55);
+    ctx.shake(0.7);
+    if (!dodged && Math.hypot(this.player.pos.x - cx, this.player.pos.z - cz) < 3.8 && this.player.pos.y < this.surfaceAt(cx, cz) + 3) {
+      this.player.takeHit({ base: 32, kind: 'phys', source: 'contact', knock: 12, status: [{ id: 'bleed', stacks: 2, dur: 4 }] }, at);
+      this.player.board.impulse.add(_w.set(0, 10, 0));
+    }
+    for (let t = 0; t < 0.6; t += 0.05) {
+      this.liftO = damp(this.liftO, 0, 6, 0.05);
+      await this.wait(0.05);
+    }
+    this.liftO = 0;
+    this.jawT = 0;
+    if (dodged) this.openUp(2.4);
+    await this.wait(0.5 * this.haste);
+  }
+
+  /** "The Ocean": a tidal tail slap. He turns his back, rears, and brings the tail down flat; surges roll at the hunter */
+  private async theOcean() {
+    const ctx = this.ctx;
+    const pp = this.playerPos();
+    const to = Math.atan2(pp.x - this.pos.x, pp.z - this.pos.z);
+    const tx = this.pos.x + Math.sin(to) * 3.5, tz = this.pos.z + Math.cos(to) * 3.5;
+    if (this.riverY(tx, tz) === null) return this.shattered();
+    this.callout('The Ocean');
+    this.stop();
+    // turn the tail on the hunter and rear up
+    const y0 = to + Math.PI;
+    for (let t = 0; t < 0.45; t += 0.03) {
+      this.yaw = y0 + Math.PI * 0.35 * (1 - t / 0.45);
+      this.liftO = (t / 0.45) * 0.9;
+      this.tailSweep = t / 0.45;
+      await this.wait(0.03);
+    }
+    const W = 0.65 * this.haste;
+    this.warn.wedge(tx, tz, to, 34, 0.55, W + 0.2, 'heavy');
+    ctx.sfx('whoosh_big', this.pos, 0.9, 0.5);
+    await this.wait(W);
+    const n = 1 + Math.min(2, this.phase);
+    for (let i = 0; i < n; i++) {
+      // the slap: the tail comes down flat on the river
+      this.tailSweep = 1;
+      this.pitchO = -0.25;
+      this.burst(tx, tz, 2.8);
+      ctx.sfx('explosion_big', { x: tx, y: this.surfaceAt(tx, tz), z: tz }, 0.8, 0.5);
+      ctx.shake(0.5);
+      this.river.wave(tx, tz, { dirX: Math.sin(to), dirZ: Math.cos(to), spread: 3, amp: 1.5 + this.phase * 0.3, speed: 12 + this.phase, width: 3.2, range: 38, dmg: 18 + this.phase * 4, knock: 10 });
+      await this.wait(0.18);
+      this.pitchO = 0;
+      this.tailSweep = 0.5;
+      if (i < n - 1) await this.wait(0.55 * this.haste);
+    }
+    this.tailSweep = 0;
+    this.liftO = 0;
+    await this.wait(0.6 * this.haste);
+  }
+
   /** "All Down the Line": he calls a reed skiff of the Queen's soldiers */
   private async allDownTheLine() {
     this.callout('All Down the Line');
@@ -705,6 +825,7 @@ export class CrocodileChampion extends Boss {
       b.vel.set(0, 0, 0);
     }
     this.shots.update(dt);
+    this.river.update(dt);
   }
 
   protected animate(dt: number) {
@@ -747,6 +868,7 @@ export class CrocodileChampion extends Boss {
 
   dispose() {
     this.shots.clear();
+    this.river.clear();
     super.dispose();
   }
 }

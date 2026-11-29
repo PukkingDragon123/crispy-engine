@@ -9,7 +9,7 @@
 //                    spiny jointed legs. Same parts, sockets and meta sizes as before.
 import { VoxelModel, VF, mix, mulRGB } from '../../../engine/voxel/VoxelModel';
 import type { RigSpec, PartSpec, V3 } from '../../../engine/voxel/Rig';
-import { fbm, n3, pick, ell, cap, tube, h3, hollow, mirrorX, type Mat } from '../hdkit';
+import { fbm, n3, pick, ell, cap, tube, h3, mirrorX, type Mat } from '../hdkit';
 
 const DUNG = [0x2e1e10, 0x3e2814, 0x5c3e22, 0x7a5530, 0x936a40];
 const STRAW = [0x9a7a2c, 0xc8a84a, 0xe8c868];
@@ -55,7 +55,6 @@ export function dungBombModel(): { model: VoxelModel; voxelSize: number; meta: R
   const fuse: V3[] = [[-0.5, 24, -0.5], [0.5, 28, 0], [2.5, 31, 0.5], [4.5, 33, 0.5], [6, 35.5, 0]];
   tube(m, fuse, () => 0.85, (x, y, z) => ((y + z) & 1 ? 0x6a5430 : 0x94764a));
   m.set(6, 36, 0, 0xffd27a, VF.EMISSIVE).set(6, 37, 0, 0xff8a3a, VF.EMISSIVE).set(5, 36, 0, 0x3a2a1a);
-  hollow(m, 2);
   return { model: m, voxelSize: VS, meta: { fuseTip: [6.5 * VS, 37.5 * VS, 0.5 * VS], radius: 0.1 } };
 }
 
@@ -82,7 +81,6 @@ export function rubberDuckModel(): { model: VoxelModel; voxelSize: number; meta:
     ell(m, [sx * 4.6 - 0.5, 27.5, 11], [1.9, 2.3, 1.6], 0x141010, VF.METAL);
     m.set(Math.round(sx * 4.6 - 0.5 + (sx > 0 ? -0.6 : 0.4)), 28, 12, 0xffffff);
   }
-  hollow(m, 2);
   return { model: m, voxelSize: VS, meta: { height: 34 * VS, squashPivot: [0, 0, 0] } };
 }
 
@@ -106,7 +104,6 @@ export function dungBallModel(): { model: VoxelModel; voxelSize: number; meta: R
   }
   ell(m, [12, 33, 6], [2.4, 2, 2.2], (x, y) => pick([0x6a6258, 0x958c7e, 0xb8b0a2], 0.4 + (y - 33) * 0.2));
   tube(m, [[-6, 36, 3], [-9, 41, 4], [-11, 45, 4]], (t) => 1 - t * 0.5, (x, y, z) => (Math.abs(x + 0.5 + 6 + (y - 36) * 0.5) < 0.6 ? 0xb0a99c : 0xf4f0e8));
-  hollow(m, 2);
   return { model: m, voxelSize: VS, meta: { radius: 0.3 } };
 }
 
@@ -179,7 +176,7 @@ export function dumbScarabRig(): RigSpec {
     const rn = p.name.replace(/_l(\d*)$/, '_r$1');
     parts.push({ name: rn, model: mirrorX(p.model, rn), pivot: [-p.pivot[0], p.pivot[1], p.pivot[2]], attach: [-p.attach[0], p.attach[1], p.attach[2]], parent: p.parent });
   }
-  for (const p of parts) if (!/^eye_/.test(p.name)) hollow(p.model, 2);
+
   void mix;
   void mulRGB;
   return { name: 'dumb_scarab', voxelSize: VS, parts, sockets: { push: { part: 'head', at: [0, 3 * K, 10 * K] } }, meta: { length: 16 / 30, height: 10 / 30, radius: 0.16 } };

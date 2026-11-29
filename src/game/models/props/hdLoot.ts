@@ -14,7 +14,7 @@
 //                  onto the ground with soft folds and a frayed end, a steel safety pin.
 import { VoxelModel, VF, mix, mulRGB } from '../../../engine/voxel/VoxelModel';
 import * as MT from '../materials';
-import { goldM, silverM, steelM, fbm, n3, pick, ell, cap, tube, h3, hollow, M, type Mat, type V3 } from '../hdkit';
+import { goldM, silverM, fbm, n3, pick, ell, cap, tube, h3, M, type Mat, type V3 } from '../hdkit';
 
 type MMat = Mat;
 const woodGrain = (o: Parameters<typeof MT.woodGrain>[0]) => M(MT.woodGrain(o));
@@ -248,7 +248,6 @@ export function chestHD(tier: ChestTier = 'wood') {
       }
   }
   if (tier === 'gold' || tier === 'divine') ell(lid, [-0.5, HB + 5, Z1 + 2.5], [1.6, 1.6, 1.1], (x, y) => pick(gem, 0.4 + (y - HB - 5) * 0.3));
-  hollow(base, 3);
   const hinge: V3 = [0, HB, Z0];
   const b = base.bounds();
   return { base, lid, voxelSize: vs, hinge, basePivot: [(b.minX + b.maxX + 1) / 2, b.minY, (b.minZ + b.maxZ + 1) / 2] as V3 };

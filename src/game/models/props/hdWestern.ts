@@ -7,7 +7,7 @@
 //      pots (one chipped and cracked). Throwing rings, hollow open mouths, rim chips.
 import { VoxelModel, VF, mix, mulRGB } from '../../../engine/voxel/VoxelModel';
 import * as MT from '../materials';
-import { fbm, n3, pick, ell, cap, tube, h3, hollow, M, type Mat, type V3 } from '../hdkit';
+import { fbm, n3, pick, ell, cap, tube, h3, M, type Mat, type V3 } from '../hdkit';
 
 const woodGrain = (o: Parameters<typeof MT.woodGrain>[0]) => M(MT.woodGrain(o));
 const blackIron = (s?: number, r?: number) => M(MT.blackIron(s, r));
@@ -108,7 +108,6 @@ export function wagonWheelHD(seed = 0) {
     w.forEach((x, y, z, c, f) => m.set(x, z + 8, y, c, f));
     drift(m, 30, 30, 3, seed);
   }
-  hollow(m, 2);
   return { model: m, voxelSize: 1 / 40 };
 }
 
