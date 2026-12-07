@@ -17,7 +17,7 @@ import {
 import { driedBody, driedHead, driedEyes } from '../enemies/figure/flesh';
 import { ropeBelt } from '../enemies/real/husk';
 import { jackalBody } from '../enemies/jackal';
-import { mummyBody } from '../enemies/mummy';
+import { bandageWhipperRigHD } from '../enemies/undead';
 import { liftSpec } from '../enemies/human';
 
 const EXPR = defaultExpressions(['neutral', 'angry', 'hurt', 'surprised', 'laugh', 'dead', 'stunned', 'happy']);
@@ -692,52 +692,9 @@ export function jackalArcherRig(o: VariantOpts = {}): RigSpec {
 }
 
 // ============================================================================ BANDAGE WHIPPER (mummy)
+/** the Bandage Whipper: built by the shared undead kit (enemies/undead.ts) */
 export function bandageWhipperRig(o: VariantOpts = {}): RigSpec {
-  const a = !!o.alpha;
-  const F = new Fig();
-  const { base } = mummyBody(F, { alpha: a, variant: 0, boneArmR: true, collar: a });
-  // the right arm is unwrapped bone (he made the whip out of it): weathered, torn wraps at the shoulder
-  ageBones(F, { seed: 43, skip: ['pelvis', 'torso', 'head', 'jaw', 'eye_l', 'eye_r', 'brow_l', 'brow_r', 'arm_l', 'fore_l', 'thigh_l', 'shin_l', 'thigh_r', 'shin_r'] });
-  frayStrip(F.s('arm_r'), -10, -7, -2, 43, 2, 5, clothC(base, 4, { fold: 2 }), 7);
-  // gold scarab amulet on the chest (the alpha keeps the full collar)
-  const tr = F.s('torso');
-  const z = frontZ(tr.m, 0, 37) + 1;
-  for (const [x, y, c] of [[-1, 37, 0x2a4a9a], [0, 37, 0x2a4a9a], [-1, 36, 0x2a4a9a], [0, 36, 0x2a4a9a], [-2, 37, METAL.gold[0]], [1, 37, METAL.gold[0]], [-1, 38, 0x2e9a8a], [0, 38, 0x2e9a8a]] as number[][]) tr.m.set(x, y, z, c);
-  // broken shackle on the left wrist
-  const fl = F.s('fore_l');
-  for (const y of [26, 27]) wrapShell(fl, y, y, y === 26 ? METAL.iron[0] : METAL.iron[2], () => true, VF.METAL);
-  for (const [x, y, zz] of [[11, 25, 2], [12, 24, 2], [12, 23, 3], [13, 22, 3]] as G[]) fl.m.set(x, y, zz, METAL.iron[1], VF.METAL);
-  // canopic jar on the left hip, jackal-head lid
-  const pv = F.s('pelvis');
-  pv.rbox([7.6, 18.0, -1.5], [10.4, 23.0, 1.5], 0.8, 0xd8b27e);
-  pv.rbox([7.8, 23.0, -1.3], [10.2, 25.0, 1.3], 0.6, 0x3a3446);
-  pv.m.set(8, 25, 0, 0x3a3446).set(9, 25, -1, 0x3a3446).set(8, 26, -1, 0x3a3446).set(9, 20, 2, 0x2a4a9a);
-  // the whip: a long unravelled bandage from the bone fist, trailing forward
-  const wp = F.part('whip', 'fore_r', F.J.hand_r);
-  const pts: G[] = a
-    ? [[-9, 20, 1], [-10, 13, 2], [-11, 6, 4], [-11, 1.5, 9], [-8, 0.5, 16], [-3, 0.5, 21], [2, 1, 24], [5, 1.5, 25]]
-    : [[-9, 20, 1], [-10, 13, 2], [-11, 6, 4], [-10, 1.5, 9], [-7, 0.5, 14], [-3, 1, 18], [-1, 1.5, 20]];
-  const strip = (t: number): CSpec => (Math.floor(t * 18) % 2 ? mulRGB(base, 0.9) : base);
-  lineG(wp, pts, strip);
-  lineG(wp, pts.map((p) => [p[0] + 1, p[1], p[2]] as G), strip);
-  if (a) {
-    // nemes headdress: striped gold/lapis cloth with lappets
-    const hat = new VoxelModel('hat');
-    for (let y = 50; y <= 64; y++) {
-      const hx = y >= 63 ? 6.4 : 8.4;
-      for (let x = -9; x < 9; x++) for (let z = -10; z <= 7; z++) {
-        const ax = Math.abs(x + 0.5);
-        const shell = (ax <= hx && ax > hx - 1.2) || z === -10 || y >= 63;
-        if (!shell || ax > hx || (y >= 63 && (z < -9 || z > 6)) || (z > 1 && y < 58 && ax < 7.5)) continue;
-        hat.set(x, y, z, (y & 1) ? METAL.gold[0] : 0x2a4a9a, (y & 1) ? VF.METAL : VF.SOLID);
-      }
-    }
-    for (const s1 of [1, -1]) for (let y = 38; y <= 50; y++) for (let x = 7; x <= 8; x++) for (let z = 0; z <= 3; z++) hat.set(s1 > 0 ? x : -1 - x, y, z, (y & 1) ? METAL.gold[0] : 0x2a4a9a, (y & 1) ? VF.METAL : VF.SOLID);
-    for (let x = -7; x <= 6; x++) hat.set(x, 58, 7, METAL.gold[2], VF.METAL);
-    hat.set(-1, 59, 8, 0xb8322a).set(0, 59, 8, 0xb8322a).set(-1, 60, 8, METAL.gold[2], VF.METAL).set(0, 60, 8, METAL.gold[2], VF.METAL);
-    addHat(F, { model: hat, top: 65 });
-  }
-  return done(F, a ? 'bandage_whipper_alpha' : 'bandage_whipper', 'bandage_whipper', { alpha: a, top: headTop(F), radius: 0.34 });
+  return bandageWhipperRigHD({ alpha: !!o.alpha });
 }
 
 void cap;

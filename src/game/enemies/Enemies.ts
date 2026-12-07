@@ -570,8 +570,8 @@ export class Enemies implements EnemyApi {
       let part = 'torso';
       let head = false;
       if (e.skel === 'humanoid') {
-        // cartoon proportions: the big skull starts at ~70% of the height
-        if (rel > 0.7) {
+        // cartoon proportions: the big skull starts at ~70% of the height (true-size rigs say where in meta.headFrac)
+        if (rel > ((e.batch.meta?.headFrac as number | undefined) ?? 0.7)) {
           part = 'head';
           head = true;
         } else if (rel < 0.38) part = lateral > 0 ? 'thigh_l' : 'thigh_r';

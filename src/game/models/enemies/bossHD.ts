@@ -48,7 +48,7 @@ function measureHeight(rb: RBm, vs: number) {
   return top * vs;
 }
 /** a fist round a grip through g along unit axis a; b = the back-of-hand side; k scales it */
-function fistF(g: V, a: V, b: V, wrist: V, k = 1) {
+export function fistF(g: V, a: V, b: V, wrist: V, k = 1) {
   const c = nrm(cross(a, b));
   const cd = dot(sub(g, wrist), c) > 0 ? c : mul(c, -1); // fingers curl away from the wrist
   const P = (ka: number, kb: number, kc: number): V => add(g, add(mul(a, ka * k), add(mul(b, kb * k), mul(cd, kc * k))));

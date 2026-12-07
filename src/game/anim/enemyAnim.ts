@@ -923,6 +923,12 @@ function humanoid(e: Enemy, a: EnemyAnim, env: AnimEnv, ap: AttackPhase) {
   S(e, 'hat', -a.flP.x * 0.5 - a.lean.x * 0.3, 0, a.flR.x * 0.4);
   S(e, 'coat', 0.1 + sp * 0.03 + Math.sin(t * 6 + e.quirk) * 0.04 * moving, 0, 0);
   S(e, 'tail', Math.sin(t * 5 + e.quirk * 5) * 0.35, Math.sin(t * 3.5) * 0.45 + a.turn * -0.1, 0);
+  // loose linen ends (the undead kit) trail and flutter; the bandage whip's links drag, lift and crack
+  for (let n = 1; n <= 4; n++) S(e, 'bandage' + n, 0.06 + sp * 0.06 + Math.sin(t * 4.2 + n * 1.7 + e.quirk) * (0.08 + 0.06 * moving), 0, Math.sin(t * 3.1 + n * 2.3) * 0.1);
+  if (e.batch.partIndex['whip2'] !== undefined) {
+    const lash = -ap.antic * 0.35 + ap.follow * 0.45 + ap.strike * 0.1;
+    for (let n = 2; n <= 4; n++) S(e, 'whip' + n, lash * (n - 1) * 0.5 + Math.sin(t * 2.4 - n * 0.9 + e.quirk) * 0.04, Math.sin(t * 1.7 - n * 0.8) * 0.1 * (1 + moving) - a.turn * 0.08 * n, 0);
+  }
   if (e.state === 'hidden') S(e, 'weed', t * 4, 0, 0);
   if (e.def.id === 'bomberHusk' && kind !== 'explode') A(e, 'head', 0, Math.sin(t * 17) * 0.18, 0);
   // squash & stretch on impacts

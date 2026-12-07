@@ -80,7 +80,7 @@ export interface EnemyDef {
 export const ENEMIES: Record<string, EnemyDef> = {
   husk: {
     id: 'husk', name: 'Sand Husk', title: 'Dried & Dangerous', rig: 'husk', rigAlpha: 'husk_alpha',
-    hp: 24, armor: 0, physRes: 0, magicRes: 0, statusRes: { burn: -0.5 }, speed: 3.6, radius: 0.45, height: 1.75,
+    hp: 24, armor: 0, physRes: 0, magicRes: 0, statusRes: { burn: -0.5 }, speed: 3.6, radius: 0.45, height: 1.72,
     ai: 'chaser', attacks: [{ kind: 'melee', range: 1.9, cooldown: 1.5, windup: 0.55, dmg: 8 }, { kind: 'vortex', range: 9, cooldown: 7, windup: 1, dmg: 6, radius: 7, alphaOnly: true }],
     contact: 3, bounty: 3, gold: [0, 2], hitKind: 'linen', weakness: 'Burns easily. Crumbles to headshots.',
     firstWave: 1, weight: 10, group: [3, 6], burnMul: 1.6, lore: 'Outlaws Set buried alive, now hungry for the living. They claw out of the dunes when the storm sings.',
@@ -94,7 +94,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   mummy: {
     id: 'mummy', name: 'Cursed Mummy', title: 'Wrapped in Spite', rig: 'mummy', rigAlpha: 'mummy_alpha',
-    hp: 120, armor: 45, physRes: 0.1, magicRes: 0.25, statusRes: { poison: 0.3, curse: 1, burn: -1 }, speed: 2.7, radius: 0.55, height: 1.8,
+    hp: 120, armor: 45, physRes: 0.1, magicRes: 0.25, statusRes: { poison: 0.3, curse: 1, burn: -1 }, speed: 2.7, radius: 0.55, height: 1.72,
     ai: 'tank', attacks: [{ kind: 'melee', range: 2.3, cooldown: 2, windup: 0.75, dmg: 18, status: [{ id: 'curse', stacks: 2, dur: 6 }] }, { kind: 'aura', range: 5, cooldown: 3, windup: 0.4, dmg: 3, radius: 5, status: [{ id: 'curse', stacks: 1, dur: 5 }] }],
     contact: 8, bounty: 12, gold: [2, 5], hitKind: 'linen', weakness: 'Heavily armored — break armor or set the linen on fire (burn ×2). Immune to curses.',
     firstWave: 6, weight: 4, burnMul: 2, lore: 'Sekhmet\'s rage sleeps in their linen. Their hearts still beat, glowing and wrong.',
@@ -215,7 +215,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   bandageWhipper: {
     id: 'bandageWhipper', name: 'Bandage Whipper', title: 'Unravelling Menace', rig: 'bandage_whipper', rigAlpha: 'bandage_whipper_alpha',
-    hp: 75, armor: 25, physRes: 0.05, magicRes: 0.2, statusRes: { curse: 1, burn: -1 }, speed: 3.4, radius: 0.5, height: 1.95,
+    hp: 75, armor: 25, physRes: 0.05, magicRes: 0.2, statusRes: { curse: 1, burn: -1 }, speed: 3.4, radius: 0.5, height: 1.86,
     ai: 'whipper', attacks: [{ kind: 'whip', range: 8, minRange: 2, cooldown: 2.6, windup: 0.7, dmg: 14, status: [{ id: 'slow', stacks: 1, dur: 1.5 }] }],
     contact: 6, bounty: 10, gold: [1, 4], hitKind: 'linen', weakness: 'Whip has a long telegraph — side-step it. Burns easily.', burnMul: 2,
     firstWave: 22, weight: 2, lore: 'Unwrapped one arm to make a better weapon. Regrets nothing.',
@@ -255,7 +255,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   // ------------------------------------------------------------ Khonsu's court
   cursePriest: {
     id: 'cursePriest', name: 'Curse Priest', title: 'Keeps the Moon Awake', rig: 'curse_priest', rigAlpha: 'curse_priest_alpha',
-    hp: 55, armor: 10, physRes: 0, magicRes: 0.3, statusRes: { curse: 1, burn: -0.5 }, speed: 3.4, radius: 0.45, height: 2.3,
+    hp: 55, armor: 10, physRes: 0, magicRes: 0.3, statusRes: { curse: 1, burn: -0.5 }, speed: 3.4, radius: 0.45, height: 1.8,
     ai: 'support', attacks: [{ kind: 'fan', range: 24, minRange: 5, cooldown: 3.4, windup: 0.85, dmg: 7, count: 5, spread: 0.6, speed: 11, proj: 'curse', status: [{ id: 'curse', stacks: 1, dur: 5 }] }, { kind: 'ring', range: 9, cooldown: 7, windup: 1.0, dmg: 6, count: 14, speed: 9, proj: 'curse' }],
     contact: 4, bounty: 11, gold: [2, 5], hitKind: 'linen', burnMul: 1.6, special: 'ward', moveTitles: { ward: "Mother's Little Helper" },
     weakness: 'While a priest chants, its moon-thread wards the Avatar of Khonsu (he takes far less damage). Cut the thread: kill the priests first.',

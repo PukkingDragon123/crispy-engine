@@ -31,6 +31,7 @@ Sandworms are frozen: ask the user before touching them.
 - Rolling Stone
 - Big Bertha
 - Ra, fire falcon and vulture
+- Undead: mummy, bandage whipper, husks, curse priest (later: finer head grid, priest eye glow)
 
 ## Next (in order)
 
@@ -39,7 +40,7 @@ Sandworms are frozen: ask the user before touching them.
 - Fire falcon: the wings are flat planks and the body is a lump.
 - Vulture: the wings are planks and the body is a white ball.
 
-**B. Undead**
+**B. [done] Undead**
 - mummy (enemies/mummy.ts): box head with square eyes and box-tube limbs, the laziest silhouette.
 - bandage_whipper (variants/humanoids.ts): another box head.
 - husk and husk_alpha (enemies/husk.ts and real/husk.ts): brick skull, and a muddy monochrome that vanishes on sand.
