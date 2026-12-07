@@ -44,7 +44,8 @@ export class Ledger {
   private root: HTMLDivElement;
   private el: HTMLDivElement;
   private detail: HTMLDivElement;
-  constructor(parent: HTMLElement, private stats: StatSheet) {
+  /** `notes`: the ride's notes, newest last (the HUD's toast log): every note said on the trail stays readable here */
+  constructor(parent: HTMLElement, private stats: StatSheet, private notes?: () => { text: string; sub?: string }[]) {
     // the run dims behind the sheet (the HUD stays there, quiet, but nothing fights the page)
     this.root = document.createElement('div');
     this.root.style.cssText = 'position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(14,8,4,.45);pointer-events:none';
@@ -108,10 +109,33 @@ export class Ledger {
       row.append(n, val);
       rows.appendChild(row);
     }
+    // the trail notes: what the HUD said lately (it shows two at a time and lets the small ones go)
+    const said = this.notes?.().slice(-8).reverse() ?? [];
+    let notes: HTMLDivElement | null = null;
+    if (said.length) {
+      notes = document.createElement('div');
+      notes.style.cssText = `margin-top:10px;color:${INK}`;
+      const h = document.createElement('div');
+      h.textContent = 'TRAIL NOTES';
+      h.style.cssText = 'color:#8a2a18;text-align:center;margin-bottom:2px';
+      notes.appendChild(h);
+      for (const n of said) {
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:1px 4px;border-bottom:2px dotted rgba(122,84,48,.4)';
+        row.textContent = n.text;
+        if (n.sub) {
+          const sub = document.createElement('span');
+          sub.textContent = '  ' + n.sub;
+          sub.style.color = INK_DIM;
+          row.appendChild(sub);
+        }
+        notes.appendChild(row);
+      }
+    }
     const foot = document.createElement('div');
     foot.style.cssText = 'text-align:center;margin-top:10px;line-height:0';
     foot.appendChild(pxStrap('TAB: close'));
-    this.el.append(title, sub, core, rows, foot);
+    this.el.append(title, sub, core, rows, ...(notes ? [notes] : []), foot);
     this.el.querySelectorAll<HTMLElement>('[data-stat]').forEach((row) => {
       row.onmouseenter = (e) => this.showDetail(row.dataset.stat as StatId, e as MouseEvent);
       row.onmousemove = (e) => this.place(e as MouseEvent);

@@ -20,7 +20,7 @@ import { SLOT, type ArsenalAnchors } from './ArsenalHud';
 import { shadowOffset, variant } from './HudSprites';
 import { nine, strip3, type PixelSprite } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
-import { text3d, text3dReveal, uiMark, T3D } from './Text3D';
+import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { blitObj } from './HudSprites';
 import { DayPlaque } from './DayPlaque';
 import { soulSocket, vesselWidth, type VesselAnchor } from './HudVessels';
@@ -143,6 +143,12 @@ interface Toast {
   sub?: string;
   t: number;
   big: boolean;
+  /** a one-liner (a find, a trick, flavour): waits behind the rest and rides along with others like it */
+  low?: boolean;
+  /** seconds spent waiting in the queue */
+  wait?: number;
+  /** how many times it was said (x2, x3) */
+  n?: number;
 }
 interface HP {
   x: number;
@@ -165,6 +171,21 @@ export class Hud {
   ctx: CanvasRenderingContext2D;
   scale = 2;
   toasts: Toast[] = [];
+  /** CALM HUD: at most two small notes show at once; the rest wait here (the one-liners merge as they wait) */
+  private queue: Toast[] = [];
+  /** title cards wait their turn here: one banner at a time */
+  private bigQ: Toast[] = [];
+  /** every note of the ride, newest last (the hunter's ledger lists them, so nothing said is lost) */
+  log: { text: string; sub?: string; color: string }[] = [];
+  /** the bottom of the top-right corner cluster (the day plaque and hourglass when they sit small), HUD px */
+  private cornerBottom = 0;
+  /** the vessels and the bounty rail fade back while they are full and still */
+  private hpIdle = 0;
+  private hpFade = 1;
+  private stIdle = 0;
+  private stFade = 1;
+  private lastHpF = -1;
+  private lastStF = -1;
   visible = true;
   suppressHint = false;
   private w = 0;
@@ -299,21 +320,31 @@ export class Hud {
   toast(t: string, color = UI.text, sub?: string, big = false) {
     this.recent.push({ text: t, sub, at: this.t });
     if (this.recent.length > 12) this.recent.shift();
-    // the same message never stacks twice: refresh the live one instead
-    const ex = this.toasts.find((x) => x.text === t);
+    this.log.push({ text: t, sub, color });
+    if (this.log.length > 40) this.log.shift();
+    // the same message never stacks twice: the live (or waiting) one counts it instead
+    const ex = this.toasts.find((x) => x.text === t) ?? this.queue.find((x) => x.text === t) ?? this.bigQ.find((x) => x.text === t);
     if (ex) {
-      ex.t = Math.min(ex.t, 0.05);
+      if (this.toasts.includes(ex)) ex.t = Math.min(ex.t, 0.05);
       if (sub) ex.sub = sub;
+      else ex.n = (ex.n ?? 1) + 1;
       return;
     }
-    // a new title card replaces the previous one instead of stacking on it
-    if (big) this.toasts = this.toasts.filter((x) => !x.big);
-    this.toasts.push({ text: t, color, sub, t: 0, big });
-    // keep the right-hand column short: at most 3 small toasts at once
-    while (this.toasts.filter((x) => !x.big).length > 3) {
-      const i = this.toasts.findIndex((x) => !x.big);
-      this.toasts.splice(i, 1);
-    }
+    const q: Toast = { text: t, color, sub, t: 0, big, low: !big && !sub, wait: 0, n: 1 };
+    // title cards queue for the banner spot; notes queue for the corner column (Hud.update lets them in)
+    (big ? this.bigQ : this.queue).push(q);
+  }
+  /** a title card holds the top of the screen right now */
+  get titleCardUp() {
+    return this.toasts.some((t) => t.big);
+  }
+  private get plaque() {
+    return this.painters.find((p): p is DayPlaque => p instanceof DayPlaque) ?? null;
+  }
+  /** the action: the middle third of the screen across, from under the top band to over the bottom HUD (HUD px).
+   *  Only the critical prompt sits here; markers and notes fade back or keep out. */
+  inAction(x: number, y: number) {
+    return x > this.w / 3 && x < (this.w * 2) / 3 && y > this.h * 0.24 && y < this.h * 0.84;
   }
   /** stamina ran dry (the 'staminaEmpty' event): the venom vessel flashes and shakes */
   staminaEmpty() {
@@ -358,12 +389,12 @@ export class Hud {
   }
   /** the lowest HUD px of the top-centre cluster (day plaque with its tag and warning, hourglass, boss bar) */
   topCentreBottom() {
-    const dp = this.painters.find((p): p is DayPlaque => p instanceof DayPlaque);
-    return Math.max(this.topClear, dp?.bottom ?? 0);
+    const dp = this.plaque;
+    return Math.max(this.topClear, dp && !dp.compact ? dp.bottom : 0);
   }
-  /** a big title card is up (side notes such as the ledger's first-time tips step back for it) */
+  /** a banner is up, a title card or the day plaque's (side notes such as the ledger's first-time tips wait for it) */
   get bigToast() {
-    return this.toasts.some((t) => t.big);
+    return this.titleCardUp || !!this.plaque?.bannerUp;
   }
   /** toasts of the last few seconds with their age (s) */
   recentToasts() {
@@ -646,25 +677,41 @@ export class Hud {
       // stamina: Player.stamina / staminaMax; the board's boost meter stands in until a player carries one
       const stam = s.stamina !== undefined && (s.staminaMax ?? 0) > 0 ? Math.max(0, Math.min(1, s.stamina / s.staminaMax!)) : Math.max(0, Math.min(1, s.boost));
       let x: number, y: number, itemX: number, itemY: number, stx: number, sty: number;
+      // calm: a full, still vessel fades back (the heart stays); any change brings it straight up again
+      const hpF = s.shield > 0 ? -1 : frac, stF = stam;
+      this.hpIdle = hpF >= 0.999 && Math.abs(hpF - this.lastHpF) < 1e-4 ? this.hpIdle + dt : 0;
+      this.stIdle = stF >= 0.999 && Math.abs(stF - this.lastStF) < 1e-4 ? this.stIdle + dt : 0;
+      this.lastHpF = hpF;
+      this.lastStF = stF;
+      const fadeTo = (cur: number, idle: number) => cur + ((idle > 2 ? 0.32 : 1) - cur) * Math.min(1, dt * (idle > 2 ? 1.5 : 12));
+      this.hpFade = fadeTo(this.hpFade, this.hpIdle);
+      this.stFade = fadeTo(this.stFade, this.stIdle);
       if (this.use3D) {
         // the SOUL VESSEL with the heart on its medallion and the VENOM VESSEL under it (ui/HudVessels, drawn by Hud3D)
         x = 6 - slide * 220;
         const cy = H - 31;
         y = cy - 8;
-        this.anchors.soul = { x, cy, len: SOUL_LEN, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake };
+        this.anchors.soul = { x, cy, len: SOUL_LEN, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: this.hpFade };
         const vx = x + 14, vcy = H - 13;
-        this.anchors.venom = { x: vx, cy: vcy, len: VENOM_LEN, frac: stam, speed: s.speed, empty: this.stamEmpty };
+        this.anchors.venom = { x: vx, cy: vcy, len: VENOM_LEN, frac: stam, speed: s.speed, empty: this.stamEmpty, fade: this.stFade };
         const sk = soulSocket(x, cy);
         // (the heart rig's pivot sits up and left of its middle: this centres it on the medallion)
         this.anchors.heart = { x: sk.x + 5, y: sk.y + 5, frac };
         // the reading beside the stopper: an ankh, the soul left, the soul it can hold
         const tx = Math.round(x + vesselWidth('soul', SOUL_LEN) + 3);
         const pulse = low && Math.sin(this.t * 9) > 0;
-        this.lt(() => blitObj(c, sprite(ART.glyph_ankh), tx + sx, cy - 5 + sy + (pulse ? -1 : 0), 1, 1));
         const hpS = `${Math.ceil(s.hp)}`;
-        this.tl(c, hpS, tx + 10 + sx, cy - 8 + sy, pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : UI.text, 16);
         const hw = Math.ceil(measure(c, hpS, 16));
-        this.tl(c, `/${Math.round(s.maxHp)}`, tx + 10 + hw + sx, cy - 8 + sy, UI.textDim, 16);
+        {
+          const hA = this.hpFade, hpCol = pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : UI.text, mx = `/${Math.round(s.maxHp)}`;
+          this.lt(() => {
+            blitObj(c, sprite(ART.glyph_ankh), tx + sx, cy - 5 + sy + (pulse ? -1 : 0), 1, hA);
+            c.globalAlpha = hA;
+            text(c, hpS, tx + 10 + sx, cy - 8 + sy, hpCol, 16);
+            text(c, mx, tx + 10 + hw + sx, cy - 8 + sy, UI.textDim, 16);
+            c.globalAlpha = 1;
+          });
+        }
         // the speed reading only speaks up on the move (a calm HUD: no "0 m/s" sitting there at rest)
         this.speedA += ((s.speed > 4 ? 1 : 0) - this.speedA) * Math.min(1, dt * 4);
         if (this.speedA > 0.03) {
@@ -727,8 +774,13 @@ export class Hud {
       this.anchors.items.length = 0;
       for (let ii = 0; ii < s.items.length; ii++) {
         const it = s.items[ii];
+        // calm: an empty consumable slot is not shown (the next one closes up)
+        if (it.count <= 0) {
+          this.anchors.items.push({ x: ix + 11, y: itemY + 11, size: 22, model: '', count: 0 });
+          continue;
+        }
         this.blit(slot(22, 5), ix, itemY);
-        this.anchors.items.push({ x: ix + 11, y: itemY + 11, size: 22, model: it.count > 0 ? it.model ?? '' : '', count: it.count });
+        this.anchors.items.push({ x: ix + 11, y: itemY + 11, size: 22, model: it.model ?? '', count: it.count });
         if (it.icon && !(this.use3D && this.items3D[ii])) this.spr(it.icon, ix + 7, itemY + 6);
         if (!this.touch) this.blit(keycap(it.key), ix + 3, itemY - 12);
         if (it.count > 1) this.tl(c, 'x' + it.count, ix + 14, itemY + 10, UI.text, 16);
@@ -783,6 +835,7 @@ export class Hud {
     }
 
     // ---------------------------------------------------------- wave sign / boss banner (top center)
+    this.cornerBottom = 0;
     if (this.use3D) {
       this.outlawBase.plaque = null;
       this.outlawBase.watch = null;
@@ -801,13 +854,23 @@ export class Hud {
       // (with the day system on, the day plaque (run/Days.ts, ui/DayPlaque) replaces the leather plaque)
       this.outlawBase.plaque = this.timeHud ? null : { x: cx, y: py, label: s.waveLabel, time: tl < 900 ? `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}` : null, drop };
       const glass = this.slots.get('hourglass');
-      if (glass) {
+      // the day plaque's banner has the top centre for its two seconds; then the plaque and the hourglass sit
+      // small in the top-right corner, over the mission notes, and the top of the screen stays open
+      const corner = !!glass && !!this.plaque?.compact;
+      if (glass && corner) {
+        const gk = k * 0.8;
+        glass.k = gk;
+        glass.x = Math.round(W - 8 - (glass.w / 2) * gk) + slide * 200;
+        glass.y = Math.round(6 + (glass.h / 2) * gk);
+        glass.visible = true;
+      } else if (glass) {
         glass.x = cx;
         glass.y = Math.round(py + 14 * k + 8 * k + (glass.h / 2) * k) - drop;
         glass.k = k;
         glass.visible = true;
       }
-      this.topClear = glass ? glass.y + Math.round((glass.h / 2) * k) : Math.round(py + 44 * k);
+      this.cornerBottom = corner ? Math.max(glass!.y + Math.round((glass!.h / 2) * glass!.k), this.plaque!.bottom) : 0;
+      this.topClear = corner ? 0 : glass ? glass.y + Math.round((glass.h / 2) * k) : Math.round(py + 44 * k);
       this.outlawBase.watch = brk && !glass ? { left: s.intermission!, total: s.intermissionTotal ?? 30, bell: s.bell ?? 0 } : null;
       if (brk && !glass) {
         // beside the watch: how to cut the break short
@@ -974,8 +1037,10 @@ export class Hud {
           }
           // never on the day plaque and the hourglass
           if (Math.abs(mx - W / 2) < 170) my = Math.max(my, this.topCentreBottom() + 10);
-          ar.markers.push({ x: mx, y: my, kind: t.kind, edge, ang });
-          if (hw) this.tl(c, `${Math.round(d)} m`, mx - (edge ? Math.cos(ang) * 8 : 0), my + 14, 'rgba(255,236,190,0.95)', 16, 'center');
+          // over the action the pin shrinks back and keeps its distance to itself
+          const calm = !edge && this.inAction(mx, my);
+          ar.markers.push({ x: mx, y: my, kind: t.kind, edge, ang, calm });
+          if (hw && !calm) this.tl(c, `${Math.round(d)} m`, mx - (edge ? Math.cos(ang) * 8 : 0), my + 14, 'rgba(255,236,190,0.95)', 16, 'center');
         }
       }
       this.anchors.arsenal = ar;
@@ -983,7 +1048,7 @@ export class Hud {
     // combat heat: shots flying, a boss up, aiming or a fresh wound
     const hot = s.hitMarker > 0 || s.killMarker > 0 || !!s.boss || s.aiming || this.hpFlash > 0;
     this.heat += ((hot ? 1 : 0) - this.heat) * Math.min(1, dt * (hot ? 6 : 0.7));
-    this.anchors.paper = { right: W - 8 + slide * 220, y: 10 * k, k, compact: H < 250 || W < 520, speed: s.speed, heat: this.heat };
+    this.anchors.paper = { right: W - 8 + slide * 220, y: Math.max(10 * k, this.cornerBottom + 6), k, compact: H < 250 || W < 520, speed: s.speed, heat: this.heat };
     if (s.objective && !this.use3D) {
       const ow = Math.max(150, Math.ceil(Math.max(measure(c, s.objective.text, 16), measure(c, s.objective.sub, 16))) + 20);
       const ox = W - ow - 8 + slide * 200, oy = 8;
@@ -1080,63 +1145,91 @@ export class Hud {
       }
       const bob = Math.round(Math.sin(this.t * 5) * 2);
       const col = Math.sin(this.t * 6) > 0 ? UI.brass.h : UI.brass.l;
+      // (over the action it stays, faint)
+      if (!off && this.inAction(mx, my)) c.globalAlpha = 0.35;
       for (let i = 0; i < 6; i++) px(c, Math.round(mx) - 5 + i, Math.round(my) - 10 + bob + i, 11 - i * 2, 1, i === 0 ? UI.wood.o : col);
       px(c, Math.round(mx) - 1, Math.round(my) - 18 + bob, 3, 7, col);
       px(c, Math.round(mx) - 1, Math.round(my) - 8 + bob, 3, 2, col);
+      c.globalAlpha = 1;
     }
 
     // ---------------------------------------------------------- toasts: floating 3D type, no plates
-    // they keep to the right margin under the mission note, live briefly and sink back while the fight is hot
+    // CALM: at most two small notes at once in the right-hand third, under the mission notes; the rest queue.
+    // Notes with a line under them (quests, hints) go first; one-liners (finds, flavour) wait and ride along
+    // together, and a one-liner that waited too long leaves the screen (it stays in the ledger's notes).
+    // Title cards take the banner spot at the top one at a time, never while the day plaque's banner is up.
     const heatA = 1 - this.heat * 0.3; // (still easy to read mid-fight)
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const q = this.queue[i];
+      q.wait = (q.wait ?? 0) + dt;
+      if (q.low && q.wait > 6) this.queue.splice(i, 1);
+    }
+    while (this.toasts.filter((x) => !x.big).length < 2 && this.queue.length) {
+      let qi = this.queue.findIndex((x) => !x.low);
+      if (qi < 0) qi = 0;
+      const nx = this.queue.splice(qi, 1)[0];
+      if (nx.low) {
+        const more = this.queue.filter((x) => x.low);
+        if (more.length) {
+          nx.sub = more.map((m) => m.text + ((m.n ?? 1) > 1 ? ` x${m.n}` : '')).join(', ');
+          this.queue = this.queue.filter((x) => !x.low);
+        }
+      }
+      nx.t = 0;
+      this.toasts.push(nx);
+    }
+    if (!this.titleCardUp && this.bigQ.length && !this.plaque?.bannerUp) this.toasts.push({ ...this.bigQ.shift()!, t: 0 });
+    const colW = Math.max(120, Math.min(196, Math.round(W / 3) - 18));
     let ty = Math.round(Math.max(H * 0.2, this.use3D ? this.paperBottom + 6 : 0));
     let colL = W, colB = 0;
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       const tt = this.toasts[i];
       tt.t += dt;
-      // (long enough to read a two-line hint once)
-      const life = tt.big ? 2.1 : tt.sub ? 2.6 : 1.5;
+      // (long enough to read a short hint once; they leave quickly)
+      const life = tt.big ? 2.1 : tt.sub ? 2.5 : 1.4;
       if (tt.t > life) {
         this.toasts.splice(i, 1);
         continue;
       }
       if (tt.big) {
-        // big title: drops in high over the action, clear of the rider, as bold 3D type
-        const k = Math.min(1, tt.t / 0.4);
-        const out = tt.t > life - 0.35 ? (life - tt.t) / 0.35 : 1;
-        // below the day plaque (its tag and warning too) and the hourglass, above the rider
-        const yy = Math.round(Math.max(H * 0.27, this.topCentreBottom() + 8) + (1 - easeOutBack(k)) * -16);
+        // a title card: drops into the banner spot at the top centre, over the top band, clear of the action
+        const k = Math.min(1, tt.t / 0.3);
+        const out = tt.t > life - 0.25 ? (life - tt.t) / 0.25 : 1;
+        const yy = Math.round(Math.max(H * 0.08, this.topCentreBottom() + 6) + (1 - easeOutBack(k)) * -16);
         c.globalAlpha = out * Math.min(1, k * 2.5) * heatA;
         // the letters pop in one by one; a brass lotus blooms up off the title's left shoulder, a scarab gem
         // hangs off its right foot (an asymmetric pair), both breathing gently while it stays
         const tw2 = pixelTextWidth(tt.text, 32) / 2;
-        text3dReveal(c, tt.text, cx, yy, { size: 32, face: T3D.cream, align: 'center', depth: 3 }, tt.t / 0.45);
+        text3dReveal(c, tt.text, cx, yy, { size: 32, face: T3D.cream, align: 'center', depth: 2 }, tt.t / 0.45);
         const bloom = easeOutBack(Math.min(1, Math.max(0, (tt.t - 0.3) / 0.3)));
         if (bloom > 0) {
           blitObj(c, uiMark('lotus'), cx - tw2 - 12, yy + 2 - bloom * 6 + Math.sin(this.t * 2.2) * 1.2, 2, Math.min(1, bloom));
           blitObj(c, uiMark('gem'), cx + tw2 + 9, yy + 26 + Math.round(Math.sin(this.t * 2.2 + 1.6)), 1, Math.min(1, bloom));
         }
-        if (tt.sub && k > 0.6) text3dReveal(c, tt.sub, cx, yy + 34, { face: T3D.gold, align: 'center' }, (tt.t - 0.35) / 0.35);
+        if (tt.sub && k > 0.6) {
+          const ln = wrapLines(tt.sub, Math.round(W / 3), 2);
+          ln.forEach((l, j) => text3dReveal(c, l, cx, yy + 34 + j * 14, { ...TYPE.note, align: 'center' }, (tt.t - 0.35) / 0.35));
+        }
         c.globalAlpha = 1;
         continue;
       }
-      const inK = Math.min(1, tt.t / 0.22);
-      const out = tt.t > life - 0.3 ? (life - tt.t) / 0.3 : 1;
-      const xr = W - 12 + Math.round((1 - easeOutBack(inK)) * 50);
+      const inK = Math.min(1, tt.t / 0.15);
+      const out = tt.t > life - 0.18 ? (life - tt.t) / 0.18 : 1;
+      const xr = W - 12 + Math.round((1 - easeOutBack(inK)) * 40);
       c.globalAlpha = out * Math.min(1, inK * 1.6) * heatA;
-      // whole words slide in from the right margin (a letter-by-letter reveal read as clipped labels);
-      // a little scarab gem ticks it off at the left, winking when it lands
-      const tw = text3d(c, tt.text, xr, ty, { face: inkFor(tt.color), align: 'right' });
+      // whole words slide in from the right margin; a little scarab gem ticks it off at the left
+      const title = (tt.n ?? 1) > 1 ? `${tt.text} x${tt.n}` : tt.text;
+      const tw = text3d(c, title, xr, ty, { ...TYPE.body, face: inkFor(tt.color), align: 'right' });
       // a brass rule draws itself in under the words, a bud at its tip, a glint running along it once
-      brassRule(c, xr, ty + 14, Math.round(tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.1) / 0.35)))), tt.t);
+      brassRule(c, xr, ty + 14, Math.round(tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3)))), tt.t);
       const wink = tt.t < 0.45 ? 1 + Math.round(Math.sin(tt.t * 40) * 0.5) : 1;
       blitObj(c, uiMark('gem'), xr - tw - 8, ty + 6 + Math.round(Math.sin(this.t * 3 + i * 1.3) * 0.8), wink, 1);
-      // the hint under it keeps to the right margin: a sentence a line, at most four, never across the middle
-      // (a fourth line rather than a cut word)
-      const subs = tt.sub ? wrapLines(tt.sub, Math.min(270, Math.round(W * 0.42)), 4) : [];
-      subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 14, { face: T3D.dim, align: 'right', depth: 1 }));
+      // the hint under it: short lines in the corner column, at most three (the whole note is kept in the ledger)
+      const subs = tt.sub ? wrapLines(tt.sub, colW, 3) : [];
+      subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' }));
       c.globalAlpha = 1;
       colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
-      ty += 20 + subs.length * 14 + 1;
+      ty += 20 + subs.length * 13 + 2;
       colB = ty;
     }
     this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };

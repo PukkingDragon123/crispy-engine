@@ -430,7 +430,7 @@ export class RunScene implements GameScene {
     this.populateZone(this.world.sa.zones[0]);
     if (this.world.sa.zones[1]) this.populateZone(this.world.sa.zones[1]);
     this.spawnQuests();
-    this.ledger = new Ledger(e.overlay, this.player.stats);
+    this.ledger = new Ledger(e.overlay, this.player.stats, () => this.hud.log);
     if (isTouchDevice()) {
       this.touch = new TouchControls(e.overlay, e.input, this.qte);
       this.touch.attach({ hud: this.hud, hudScene: this.hud3d.scene, player: this.player, pinch: this.skills.pinchRoot, enemies: this.enemies });
@@ -893,9 +893,12 @@ export class RunScene implements GameScene {
     this.waveIntroT = 0;
     // the Nile's gate bosses are carved off-thread a few waves ahead
     if (this.opts.stage === 'nile') nilePrewarm(this.ctx, s.n);
-    const label = s.boss === 'major' ? 'THE RECKONING' : s.boss === 'mini' ? 'WANTED' : dayLabel(s.n) ?? (s.theme ? s.theme.name : `WAVE ${s.n}`);
-    // the wave title is cast in voxel letters in the world, not a flat banner
-    this.hud3d.cutIn(label, s.boss !== 'none' ? '#ff8a4a' : '#ffd36b', 'determined');
+    // one banner at a time: a boss wave is cast in voxel letters in the world; any other wave is announced by the
+    // day plaque's banner (its name and hour, ui/DayPlaque), which then shrinks into the corner
+    if (s.boss !== 'none' || !this.days) {
+      const label = s.boss === 'major' ? 'THE RECKONING' : s.boss === 'mini' ? 'WANTED' : dayLabel(s.n) ?? (s.theme ? s.theme.name : `WAVE ${s.n}`);
+      this.hud3d.cutIn(label, s.boss !== 'none' ? '#ff8a4a' : '#ffd36b', 'determined');
+    }
     this.ctx.sfx('wave_start', null, 0.7);
     this.ctx.shake(0.25);
     this.ctx.sfx('quake_rumble', null, 0.4);

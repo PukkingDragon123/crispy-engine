@@ -70,6 +70,9 @@ export class OutlawHud {
   private barShown = 0;
   private barLead = 0;
   private barFlash = 0;
+  private railIdle = 0;
+  private railLast = -1;
+  private railA = 1;
   // plaque
   private sw: Swing = { a: 0, v: 0 };
   private lastLabel = '';
@@ -226,6 +229,12 @@ export class OutlawHud {
         if (Math.abs(f - this.barShown) < 0.002) this.barShown = f;
         this.barLead = Math.max(this.barShown, f > was ? f : this.barLead - dt * 0.8);
         this.barFlash = Math.max(0, this.barFlash - dt * 2.5);
+        // calm HUD: the rail fades back while the bounty sits still, and comes straight up when it moves
+        this.railIdle = f !== this.railLast || this.barFlash > 0 ? 0 : this.railIdle + dt;
+        this.railLast = f;
+        this.railA += ((this.railIdle > 4 ? 0.45 : 1) - this.railA) * Math.min(1, dt * (this.railIdle > 4 ? 1.5 : 12));
+        const a0 = c.globalAlpha;
+        c.globalAlpha = a0 * this.railA;
         c.drawImage(bountyRail(bw, bh), x0 - 3, top - 1);
         const ix = x0 + 1, iy = top + 2, iw = bw - 2, ih = bh - 4;
         const fw = Math.round(iw * this.barShown), lw = Math.round(iw * this.barLead);
@@ -253,6 +262,7 @@ export class OutlawHud {
         // crisp outlined type over the rail: the label left, the running figure right
         pixelText(c, 'BOUNTY', x0, top - fs + 1, { size: fs, color: '#e2c48c', align: 'left', outline: '#1a0e06' });
         pixelText(c, amt, x0 + bw, top - fs + 1 - Math.round(Math.abs(this.boardKick.a) * 2), { size: fs, color: this.barLead > this.barShown + 0.01 ? '#ffffff' : '#fff2cc', align: 'right', outline: '#1a0e06' });
+        c.globalAlpha = a0;
       }
     }
 

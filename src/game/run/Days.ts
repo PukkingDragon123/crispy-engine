@@ -92,7 +92,7 @@ interface Dir {
   nextWave: number;
   phase: string;
   timer: number;
-  spec: { duration: number; boss: string } | null;
+  spec: { duration: number; boss: string; theme?: { name: string } } | null;
   breakLeft: number;
   breakTotal: number;
   timeLeft: number;
@@ -374,7 +374,13 @@ export class Days {
     else if (brk && ns === 4) warn = { title: 'THE WITCHING HOUR', sub: 'DARKEST BEFORE THE DAWN', kind: 'night' };
     else if (brk && ns === 0 && d.nextWave > 1) warn = { title: 'DAWN BREAKS', sub: `DAY ${dayOf(d.nextWave)} RISES`, kind: 'dawn' };
     else if (!brk && slot >= 3 && d.timer < 5 && d.phase !== 'idle') warn = { title: slot === 3 ? 'NIGHT FALLS' : 'THE WITCHING HOUR', sub: 'MORE OF THEM, AND MEANER', kind: 'night' };
-    return { visible: d.wave > 0 && !boss && this.r.hud.visible, day: dayOf(w), slot, done, inBreak: brk, tag, urgent, warn, clock: this.clock() % 1 };
+    // the banner's tag names the wave (its song when it has one) and the hour; a break keeps its countdown
+    const theme = !brk ? d.spec?.theme?.name : undefined;
+    const banner = brk ? null : slot === 3 ? `NIGHTFALL  WAVE ${w}` : `${theme ? theme.toUpperCase() : `WAVE ${w}`}  ${PHASE_NAME[phaseOf(w)]}`;
+    return {
+      visible: d.wave > 0 && !boss && this.r.hud.visible, day: dayOf(w), slot, done, inBreak: brk, tag, urgent, warn, clock: this.clock() % 1,
+      key: brk ? `b${d.nextWave}` : `w${w}`, banner, blocked: this.r.hud.titleCardUp,
+    };
   }
 
   private glassState() {

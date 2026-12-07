@@ -31,6 +31,12 @@ export interface PlaqueState {
   warn: { title: string; sub: string; kind: 'night' | 'dawn' } | null;
   /** the time of day 0..1 (Days.clock): Khepri's place on the rim */
   clock?: number;
+  /** which wave or break this is: a new one raises the banner */
+  key?: string;
+  /** what the banner's tag announces (the wave's name and hour); the plain tag when absent */
+  banner?: string | null;
+  /** another banner holds the top of the screen (a title card): this one waits its turn */
+  blocked?: boolean;
 }
 
 const P = (ch: string) => HUD_PAL[ch];
@@ -180,6 +186,21 @@ const MOON: PixelSprite[] = [
 export class DayPlaque implements HudPainter {
   /** where it was drawn (HUD px), for the hourglass beside it */
   rect = { x: 0, y: 0, w: 0, h: 0, shown: false };
+  /** ONE BANNER AT A TIME: a new wave, break or warning raises the plaque as a banner at the top centre for
+   *  about two seconds (queued behind any title card), then it shrinks into the top-right corner with the
+   *  hourglass, small, where it stays out of the action. The HUD reads `compact` to lay the corner out. */
+  compact = false;
+  private bannerT = 0;
+  private pending = false;
+  private lastKey = '';
+  private bannerTag: string | null = null;
+  private warnSeen = false;
+  /** the plaque eases between the banner spot and the corner */
+  private pos = { x: 0, y: 0, init: false };
+  /** the banner is up (title cards wait for it) */
+  get bannerUp() {
+    return this.rect.shown && !this.compact;
+  }
   private t = 0;
   private drop = 1;
   private lastDay = -1;
@@ -202,7 +223,22 @@ export class DayPlaque implements HudPainter {
       this.drop = 1;
       return;
     }
-    const small = H < 260 || W < 420;
+    // the banner queue: a new wave or break, or a warning, asks for the banner; it waits while a title card holds the top
+    if ((st.key ?? '') !== this.lastKey) {
+      this.lastKey = st.key ?? '';
+      this.pending = true;
+      this.bannerTag = st.banner ?? null;
+    }
+    if (st.warn && !this.warnSeen) this.pending = true;
+    this.warnSeen = !!st.warn;
+    if (this.pending && !st.blocked && this.bannerT <= 0) {
+      this.pending = false;
+      this.bannerT = st.warn ? 3 : 2.2;
+      this.drop = Math.max(this.drop, 0.5);
+    }
+    this.bannerT = Math.max(0, this.bannerT - dt);
+    this.compact = this.bannerT <= 0;
+    const small = this.compact || H < 260 || W < 420;
     const fs = small ? 16 : 32;
     const label = `DAY ${st.day}`;
     const tw = Math.ceil(pixelTextWidth(label, fs));
@@ -215,7 +251,11 @@ export class DayPlaque implements HudPainter {
     this.drop = Math.max(0, this.drop - dt * 2.2);
     const bounce = this.drop > 0 ? Math.round(-Math.pow(this.drop, 2) * 50 + Math.sin(this.drop * 9) * this.drop * 4) : 0;
     const at = this.slot?.() ?? { x: Math.round(W / 2), y: 4 };
-    const x = Math.round(at.right !== undefined ? at.right - w : (at.x ?? W / 2) - w / 2), y = Math.round(at.y) + bounce;
+    const tx0 = at.right !== undefined ? at.right - w : (at.x ?? W / 2) - w / 2;
+    if (!this.pos.init) Object.assign(this.pos, { x: tx0, y: at.y, init: true });
+    this.pos.x += (tx0 - this.pos.x) * Math.min(1, dt * 9);
+    this.pos.y += (at.y - this.pos.y) * Math.min(1, dt * 9);
+    const x = Math.round(this.pos.x), y = Math.round(this.pos.y) + bounce;
     this.rect = { x, y, w, h, shown: true };
     const cv = cartouche(w, h);
     blitObj(c, cv, x + w / 2, y + h / 2, 3);
@@ -239,17 +279,19 @@ export class DayPlaque implements HudPainter {
       const spr = i < st.done ? PIP_DONE : i === st.slot && !st.inBreak ? (Math.sin(this.t * 3.2) > 0 ? PIP_NOW : PIP_NOW2) : night ? PIP_NIGHT : PIP_DAY;
       c.drawImage(sprite(spr), px - 3, py - 3);
     }
-    // the tag on its cords
+    // the tag on its cords (as a banner it announces the wave; in the corner it keeps the count)
     const tfs = 16;
-    const ttw = Math.ceil(pixelTextWidth(st.tag, tfs));
+    const tagText = !this.compact && this.bannerTag ? this.bannerTag : st.tag;
+    const ttw = Math.ceil(pixelTextWidth(tagText, tfs));
     const tgw = ttw + 16, tgh = 17;
-    const tx = Math.round(x + w / 2 - tgw / 2), ty = y + h + 4 + Math.round(Math.sin(this.t * 1.3) * 0.6);
+    // (never under the hourglass beside it: a wide tag slides left and hangs from the plaque's right end)
+    const tx = Math.round(Math.min(x + w / 2 - tgw / 2, at.right !== undefined ? at.right + 4 - tgw : Infinity)), ty = y + h + 4 + Math.round(Math.sin(this.t * 1.3) * 0.6);
     c.fillStyle = P('K');
-    for (const cx of [tx + 6, tx + tgw - 7]) c.fillRect(cx, y + h - 3, 1, ty - (y + h - 3) + 1);
+    for (const cx of [Math.max(tx + 6, x + 6), Math.min(tx + tgw - 7, x + w - 7)]) c.fillRect(cx, y + h - 3, 1, ty - (y + h - 3) + 1);
     blitObj(c, tagFrame(tgw, tgh), tx + tgw / 2, ty + tgh / 2, 2);
-    pixelText(c, st.tag, tx + tgw / 2, ty + 2, { size: tfs, color: st.urgent ? '#a8221a' : '#3a200e', align: 'center' });
-    // the night (or dawn) warning drops in under the tag
-    const want = st.warn ? 1 : 0;
+    pixelText(c, tagText, tx + tgw / 2, ty + 2, { size: tfs, color: st.urgent && tagText === st.tag ? '#a8221a' : '#3a200e', align: 'center' });
+    // the night (or dawn) warning drops in under the tag (part of the banner: the corner keeps quiet)
+    const want = st.warn && !this.compact ? 1 : 0;
     if (st.warn) this.lastWarn = st.warn;
     this.warnK += (want - this.warnK) * Math.min(1, dt * (want ? 6 : 9));
     const wv = this.lastWarn;

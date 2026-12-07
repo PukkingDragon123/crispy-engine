@@ -195,7 +195,7 @@ export interface ArsenalAnchors {
   /** the carried-guns strip: its centre and one slot per gun */
   strip: { x: number; y: number; slots: { x: number; id: GunId; active: boolean }[] } | null;
   /** treasure markers, HUD px; edge = clamped to the screen border, ang = direction to the target */
-  markers: { x: number; y: number; kind: 'x' | 'blueprint' | 'map'; edge: boolean; ang: number }[];
+  markers: { x: number; y: number; kind: 'x' | 'blueprint' | 'map'; edge: boolean; ang: number; calm?: boolean }[];
 }
 
 interface Flyer {
@@ -413,7 +413,8 @@ export class ArsenalHud {
       o.root.visible = true;
       o.root.position.set(mk.x * s, -mk.y * s, 20);
       const bob = Math.sin(this.t * 2.4 + i) * 1.5;
-      const size = (mk.kind === 'x' ? 32 : 27) * k;
+      // (over the action, calm HUD: the pin shrinks back)
+      const size = (mk.kind === 'x' ? 32 : 27) * k * (mk.calm ? 0.55 : 1);
       o.model.scale.setScalar((size * s) / (o.model.userData.size || 1));
       o.model.position.set(0, (bob + (mk.edge ? 0 : 12 * k)) * s, 0);
       // turn gently (never edge-on) so the prop always reads

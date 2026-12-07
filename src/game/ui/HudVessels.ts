@@ -23,6 +23,8 @@ export type VesselKind = 'soul' | 'venom';
 
 /** where a vessel sits (HUD px) and what it holds: Hud lays these out, Hud3D draws them */
 export interface VesselAnchor {
+  /** 0..1 how present it is (a full, still vessel fades back) */
+  fade?: number;
   /** the left edge of the whole piece and the tube's centre line */
   x: number;
   cy: number;
@@ -66,7 +68,7 @@ uniform vec2 uSize;
 uniform vec4 uTube;  // x0, x1, cy, R (quad px)
 uniform vec2 uSpan;  // where the visible liquid starts and ends
 uniform vec4 uSock;  // medallion centre, radius, heartbeat
-uniform float uKind, uTime, uFront, uTrail, uLevel, uLean, uShield, uHurt, uLow, uFlash, uPulse, uCracks;
+uniform float uKind, uTime, uFront, uTrail, uLevel, uLean, uShield, uHurt, uLow, uFlash, uPulse, uCracks, uFade;
 uniform float uWave[NW];
 uniform vec4 uWisp[NWS];
 uniform float uWispA[NWS];
@@ -372,6 +374,8 @@ void main(){
     }
   }
   if (col.a < 0.01) discard;
+  // calm HUD: a full, still vessel fades back; the soul's medallion (the heart's seat) stays
+  if (uKind > 0.5 || p.x > uSock.x + uSock.z + 1.0) col.a *= uFade;
   gl_FragColor = col;
 }`;
 
@@ -408,7 +412,7 @@ export class LiquidVessel {
     this.u = {
       uSize: { value: new THREE.Vector2(1, 1) }, uTube: { value: new THREE.Vector4() }, uSpan: { value: new THREE.Vector2() }, uSock: { value: new THREE.Vector4() },
       uKind: { value: kind === 'soul' ? 0 : 1 }, uTime: { value: 0 }, uFront: { value: 0 }, uTrail: { value: 0 }, uLevel: { value: 0 }, uLean: { value: 0 },
-      uShield: { value: 0 }, uHurt: { value: 0 }, uLow: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: -1 }, uCracks: { value: 0 },
+      uShield: { value: 0 }, uFade: { value: 1 }, uHurt: { value: 0 }, uLow: { value: 0 }, uFlash: { value: 0 }, uPulse: { value: -1 }, uCracks: { value: 0 },
       uWave: { value: this.wave }, uWisp: { value: v4() }, uWispA: { value: new Float32Array(NWS) },
       uPart: { value: Array.from({ length: NP }, () => new THREE.Vector4()) }, uPartK: { value: new Float32Array(NP) },
     };
@@ -462,6 +466,7 @@ export class LiquidVessel {
     m.position.set((qx + ox + qw / 2) * s, -(qy + oy + qh / 2) * s, -1000);
     m.scale.set(qw * s, qh * s, 1);
     const u = this.u;
+    u.uFade.value = a.fade ?? 1;
     (u.uSize.value as THREE.Vector2).set(qw, qh);
     (u.uTube.value as THREE.Vector4).set(x0, x1, cy, R);
     (u.uSpan.value as THREE.Vector2).set(xs, xe);

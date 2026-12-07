@@ -27,17 +27,25 @@ export const T3D = {
   bone: '#f4ecdc',
 } as const;
 
+/** the HUD's type scale: a title, its body line and a quiet note (Alagard 16 is the one crisp size; the
+ *  voices differ by colour and weight, so every screen sets them the same way) */
+export const TYPE = {
+  title: { face: T3D.brass, depth: 1, shadow: 0.45 },
+  body: { face: T3D.cream, depth: 1, shadow: 0.4 },
+  note: { face: T3D.dim, depth: 1, shadow: 0.3 },
+} as const;
+
 export interface Text3DOpts {
   /** font size in HUD px (16 is Alagard's own pixel size) */
   size?: number;
   /** face colour (any CSS colour) */
   face: string;
   align?: 'left' | 'center' | 'right';
-  /** extrusion depth in HUD px (default 2 at size 16, scaled with the size) */
+  /** extrusion depth in HUD px (default 1 at size 16, scaled with the size) */
   depth?: number;
   /** rim colour round the silhouette (default a deep tone of the face) */
   rim?: string;
-  /** drop-shadow strength 0..1 (default 0.6) */
+  /** drop-shadow strength 0..1 (default 0.4) */
   shadow?: number;
 }
 
@@ -75,8 +83,9 @@ const PAD = 6;
 /** the cached sprite of a line of 3D type */
 export function text3dCanvas(str: string, o: Text3DOpts): Text3DSprite {
   const size = Math.max(6, Math.round(o.size ?? 16));
-  const depth = Math.max(1, Math.round(o.depth ?? Math.max(1, (size / 16) * 2)));
-  const sh = o.shadow ?? 0.6;
+  // (lighter type, user note: one step of extrusion at the body size, a softer shadow)
+  const depth = Math.max(1, Math.round(o.depth ?? Math.max(1, size / 16)));
+  const sh = o.shadow ?? 0.4;
   const key = `${str}|${size}|${o.face}|${depth}|${o.rim ?? ''}|${sh}`;
   const hit = cache.get(key);
   if (hit) return hit;

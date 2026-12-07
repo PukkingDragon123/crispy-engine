@@ -280,7 +280,8 @@ export class SoulGlassHud {
     this.vel.y += ((ty - this.pos.y) * kS - this.vel.y * cS) * dt;
     this.pos.x += this.vel.x * dt;
     this.pos.y += this.vel.y * dt;
-    if (!carried && this.mode !== 'release' && this.pos.distanceTo(this.home) > 600) this.pos.copy(this.home);
+    // (it glides between the banner spot and the corner; only a far jump, a resize, snaps)
+    if (!carried && this.mode !== 'release' && this.pos.distanceTo(this.home) > 1600) this.pos.copy(this.home);
     this.scale += (tScale - this.scale) * Math.min(1, dt * (carried ? 22 : 10));
     // tilt: swings against the throw, wobbles on the spring
     const tRot = this.mode === 'shake' ? -this.vel.x * 0.0011 + 0.42 * this.shakeK * Math.sin(this.shakeT * 34.5 + 0.9) : this.mode === 'lift' ? -0.22 : 0;

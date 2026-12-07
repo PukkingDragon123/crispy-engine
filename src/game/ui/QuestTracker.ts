@@ -242,11 +242,15 @@ export class QuestTracker {
         c.globalAlpha = this.show * (1 - (r - 5) / 7) * 0.8;
         c.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + 6 + Math.sin(a) * r * 0.4), 1, 1);
       }
-      c.globalAlpha = this.show;
-      blitObj(c, pin, x, y - 8 + bob, 2, this.show);
-      text3d(c, dtext, x, y + 2 + bob, { face: T3D.gold, align: 'center', depth: 1 });
-      // the quest's name only while it is still far off (up close the place speaks for itself)
-      if (dist > 30) text3d(c, q.title, x, y - 30 + bob, { face: T3D.cream, align: 'center', depth: 1 });
+      // calm HUD: over the action (the middle third) the pin stays, faint, and keeps its words to itself
+      const calm = this.d.hud.inAction(x, y);
+      c.globalAlpha = this.show * (calm ? 0.4 : 1);
+      blitObj(c, pin, x, y - 8 + bob, 2, this.show * (calm ? 0.4 : 1));
+      if (!calm) {
+        text3d(c, dtext, x, y + 2 + bob, { face: T3D.gold, align: 'center', depth: 1 });
+        // the quest's name only while it is still far off (up close the place speaks for itself)
+        if (dist > 30) text3d(c, q.title, x, y - 30 + bob, { face: T3D.cream, align: 'center', depth: 1 });
+      }
       this.bob.on = false;
       return;
     }
@@ -288,9 +292,10 @@ export class QuestTracker {
     const near = dist < 60;
     const bob = Math.round(Math.sin(this.t * 2.6 + g.pos.x) * 1.5);
     const spr = g.open ? sprite(GIVER) : sprite(GIVER, SWAP_DIM, 'dim');
-    blitObj(c, spr, x, y - 6 + bob, 2, this.show * (near ? 1 : 0.85));
+    const calm = this.d.hud.inAction(x, y);
+    blitObj(c, spr, x, y - 6 + bob, 2, this.show * (near ? 1 : 0.85) * (calm ? 0.4 : 1));
     const label = near ? g.name : `${Math.round(dist)} m`;
-    text3d(c, label, x, y + 2 + bob, { face: g.open ? T3D.cream : T3D.dim, align: 'center', depth: 1 });
+    if (!calm) text3d(c, label, x, y + 2 + bob, { face: g.open ? T3D.cream : T3D.dim, align: 'center', depth: 1 });
   }
 
   // ---------------------------------------------------------------- the plaque under the notes

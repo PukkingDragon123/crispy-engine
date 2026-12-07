@@ -47,7 +47,7 @@ import { blueprintScroll } from '../models/props/treasure';
 import { signpost } from '../models/props/western';
 import { sculpt, Surf, fbm3, h3, mixc, mulc, clamp, clamp01, len2, sdRoundBox2, TAU, METAL, KNZ } from './HudKit';
 import { SpriteBank, Shot, Sprite, blitC, blitObj, variant, wrap, pixelText, pixelTextWidth } from './HudSprites';
-import { text3d, text3dReveal, uiMark, T3D } from './Text3D';
+import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { sprite, nine, SWAP_DIM, HUD_PAL } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
 import { Blueprints } from '../meta/Blueprints';
@@ -535,7 +535,8 @@ export class ProgressLadder {
       const col = (this.d.hud as unknown as { noteCol?: { left: number; bottom: number } }).noteCol;
       const tr = this.tipRect;
       const overTip = !!tr && x > tr.x - 16 && x < tr.x + tr.w + 16 && y > tr.y - 24 && y < tr.y + tr.h + 12;
-      const under = overTip || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
+      const overAction = (this.d.hud as unknown as { inAction?: (x: number, y: number) => boolean }).inAction?.(x, y) ?? false;
+      const under = overTip || overAction || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
       C.under += (under - C.under) * Math.min(1, dt * 8);
       const bob = Math.round(Math.sin(this.t * 2.2) * 1.5);
       const al = C.show * this.show * C.under;
@@ -606,8 +607,16 @@ export class ProgressLadder {
       this.tip = null;
       return;
     }
-    const tw = Math.max(...lines.map((l) => pixelTextWidth(l, 16)));
-    const W = Math.min(272, Math.max(160, Math.ceil((tw + 24) / 16) * 16)), H = 52;
+    // calm HUD: the note keeps to the left third (never over the rider and the aim), its two lines re-set short
+    const maxW = Math.max(120, Math.floor(this.w / 3) - x0 - 22);
+    const body: string[] = [];
+    for (const wd of `${lines[1]} ${lines[2]}`.split(/\s+/)) {
+      const cur = body[body.length - 1];
+      if (cur !== undefined && pixelTextWidth(cur + ' ' + wd, 16) <= maxW) body[body.length - 1] = cur + ' ' + wd;
+      else body.push(wd);
+    }
+    const tw = Math.max(pixelTextWidth(lines[0], 16), ...body.map((l) => pixelTextWidth(l, 16)));
+    const W = Math.min(maxW + 24, Math.max(120, tw + 24)), H = 24 + body.length * 14;
     const inK = clamp01(T.t / 0.45), outK = clamp01((T.t - (DUR - 0.5)) / 0.5);
     const e = 1 - Math.pow(1 - inK, 3) - outK * outK;
     const x = Math.round(x0 - (W + 30) * (1 - e));
@@ -624,9 +633,8 @@ export class ProgressLadder {
     c.globalAlpha = vis;
     const sw = Math.round(sway);
     blitObj(c, uiMark('lotus'), x + 8, yy + 11 + sw + Math.sin(T.t * 2) * 1.1, 1, vis);
-    text3dReveal(c, lines[0], x + 18, yy + 5 + sw, { face: T3D.brass }, T.t / 0.4);
-    text3d(c, lines[1], x + 18, yy + 21, { face: T3D.cream, depth: 1 });
-    text3d(c, lines[2], x + 18, yy + 35, { face: T3D.cream, depth: 1 });
+    text3dReveal(c, lines[0], x + 18, yy + 5 + sw, TYPE.title, T.t / 0.4);
+    body.forEach((l, j) => text3d(c, l, x + 18, yy + 21 + j * 14, TYPE.body));
     c.globalAlpha = 1;
     c.restore();
   }

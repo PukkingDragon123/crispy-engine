@@ -100,13 +100,17 @@ export class GearHud {
     const visible = hud.visible && A.slide < 0.98;
     this.root.visible = visible;
     if (!visible) return;
-    // sit right of the consumable slots (or above the heart if there are none)
-    const last = A.items[A.items.length - 1];
-    const x0 = last ? last.x + last.size / 2 + 6 + PW / 2 : A.heart.x + 30;
-    const y0 = last ? last.y : A.heart.y - 23;
+    // sit right of the consumables that show (or where the first would be, or above the heart)
+    const filled = A.items.filter((it) => it.count > 0);
+    const last = filled[filled.length - 1], first = A.items[0];
+    const x0 = last ? last.x + last.size / 2 + 6 + PW / 2 : first ? first.x - first.size / 2 + PW / 2 : A.heart.x + 30;
+    const y0 = last ? last.y : first ? first.y : A.heart.y - 23;
+    // calm HUD: only the sockets that hold something show, closed up left to right
+    let col = 0;
     for (let i = 0; i < this.slots.length; i++) {
       const sl = this.slots[i];
       const id = this.eq.get(sl.slot);
+      sl.socket.visible = sl.gem.visible = !!id;
       if (id !== sl.id) {
         sl.model?.removeFromParent();
         sl.model = id ? buildGearDisplay(id, this.mat, gearGlassMaterial(true), 1) : null;
@@ -116,7 +120,8 @@ export class GearHud {
         sl.id = id;
       }
       sl.pop = Math.max(0, sl.pop - dt * 2.5);
-      const cx = (x0 + i * (PW + 2)) * s, cy = -y0 * s;
+      if (!id) continue;
+      const cx = (x0 + col++ * (PW + 2)) * s, cy = -y0 * s;
       const bob = Math.sin(this.t * 1.7 + i) * 0.4 * s;
       sl.socket.position.set(cx, cy + bob, -6 * s);
       sl.socket.scale.setScalar(s);
