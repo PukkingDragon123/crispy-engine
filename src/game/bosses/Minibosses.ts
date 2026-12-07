@@ -297,7 +297,8 @@ export class DustMarshal extends Boss {
     const pp = this.playerPos();
     const a = Math.atan2(this.pos.x - pp.x, this.pos.z - pp.z) + (rnd.chance(0.5) ? 1 : -1) * 0.9;
     const R = clamp(this.distToPlayer(), 10, 18);
-    const mv = this.moveTo(pp.x + Math.sin(a) * R, pp.z + Math.cos(a) * R, 7 + this.tier, 2.2);
+    // he can fall mid-strafe (a wait below throws first): the walk's own cancel must not go unheard
+    const mv = this.quiet(this.moveTo(pp.x + Math.sin(a) * R, pp.z + Math.cos(a) * R, 7 + this.tier, 2.2));
     for (let i = 0; i < 3 + this.tier; i++) {
       this.anim.aimR = 1;
       this.anim.aimL = i % 2;

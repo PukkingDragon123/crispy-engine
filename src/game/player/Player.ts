@@ -595,6 +595,11 @@ export class Player {
       this.kit?.post(dt, this.pa);
       this.dodgeVisuals(dt);
       this.smoke.update(dt, this.pa.idleW > 0.8, this.alive && this.rig.root.visible);
+    } else if (dt > 1e-6) {
+      // the bail poses him itself, but the hurt flash and the dodge afterimages still fade
+      // (frozen, a hard hit left him glowing white with jade copies hanging in the air for the whole fall)
+      this.fadeFlash(dt);
+      this.ageGhosts(dt);
     }
     this.barrelSmoke(dt);
     if (this.ctx.faces) {
@@ -1273,12 +1278,23 @@ export class Player {
     ctx.events.emit('perfectDodge');
   }
 
+  /** hurt flash and boost glow decay */
+  private fadeFlash(dt: number) {
+    const fxu = this.material.userData.fx.value;
+    fxu.x = damp(fxu.x, 0, 12, dt);
+    fxu.z = this.board.boosting ? 0.8 : damp(fxu.z, 0, 4, dt);
+  }
+
   /** the lean into the dodge, and the jade afterimages left along its path */
   private dodgeVisuals(dt: number) {
     if (this.dodgeT > 0) {
       const k = 1 - this.dodgeT / DODGE.iframes;
       this.tilt.rotateZ(this.dodgeLean * 0.62 * Math.sin(Math.max(0, k) * Math.PI));
     }
+    this.ageGhosts(dt);
+  }
+
+  private ageGhosts(dt: number) {
     for (let i = this.ghostQueue.length - 1; i >= 0; i--) {
       this.ghostQueue[i] -= dt;
       if (this.ghostQueue[i] <= 0) {
@@ -1532,10 +1548,7 @@ export class Player {
       this.cast.apply(this.rig, this.action.name, Math.min(1, this.action.t / this.action.dur), this.castAim ?? this.aimPoint, this.animT);
     }
     A.finish(I);
-    // hurt flash decay
-    const fxu = this.material.userData.fx.value;
-    fxu.x = damp(fxu.x, 0, 12, dt);
-    fxu.z = this.board.boosting ? 0.8 : damp(fxu.z, 0, 4, dt);
+    this.fadeFlash(dt);
     // muzzle world position
     const mz = this.gun.geo.spec.meta?.muzzle as [number, number, number] | undefined;
     const frame = this.gun.nodes['frame'];

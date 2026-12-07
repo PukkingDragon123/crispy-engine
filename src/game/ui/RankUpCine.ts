@@ -106,7 +106,8 @@ class ShockRing {
       for (let j = 0; j <= NS; j++) {
         const a = (j / NS) * Math.PI * 2;
         const x = Math.cos(a) * r, z = Math.sin(a) * r;
-        pos.push(x, groundAt(at.x + x, at.z + z) - at.y + 0.06, z);
+        const gy = groundAt(at.x + x, at.z + z) - at.y;
+        pos.push(x, (Number.isFinite(gy) ? gy : 0) + 0.06, z);
         aux.push(r, j / NS);
       }
     }

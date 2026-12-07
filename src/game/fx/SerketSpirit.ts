@@ -507,13 +507,17 @@ export class LightSigil {
   constructor(parent: THREE.Object3D, at: THREE.Vector3, yaw: number, groundAt: (x: number, z: number) => number, scale = 1) {
     sigilGeo ??= buildVoxelGeometry(sigilModel(), { voxelSize: SIGIL_VS, pivot: [0, 0, 0] });
     const g = sigilGeo.clone();
-    // drape it over the sand
+    // a non-finite yaw or spot (a NaN aim from a broken pose) would poison every vertex: lie flat instead
+    if (!Number.isFinite(yaw)) yaw = 0;
+    if (!Number.isFinite(at.x + at.y + at.z)) at = new THREE.Vector3();
+    // drape it over the sand (a sample the ground cannot answer stays level with the centre)
     const pos = g.getAttribute('position') as THREE.BufferAttribute;
     const cs = Math.cos(yaw), sn = Math.sin(yaw);
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i) * scale, lz = pos.getZ(i) * scale;
       const wx = at.x + lx * cs + lz * sn, wz = at.z - lx * sn + lz * cs;
-      pos.setY(i, groundAt(wx, wz) - at.y + 0.035 + pos.getY(i) * 0.25);
+      const gy = groundAt(wx, wz);
+      pos.setY(i, (Number.isFinite(gy) ? gy - at.y : 0) + 0.035 + pos.getY(i) * 0.25);
     }
     pos.needsUpdate = true;
     g.computeBoundingSphere();

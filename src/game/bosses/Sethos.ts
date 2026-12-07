@@ -115,10 +115,10 @@ export class Sethos extends Boss {
       const pv = this.player.board.vel;
       const at = this.playerPos().clone().addScaledVector(_v.set(pv.x, 0, pv.z), 0.5).add(new THREE.Vector3((rnd.next() - 0.5) * 4, 0, (rnd.next() - 0.5) * 4));
       strikes.push(
-        this.slam(at, 2.6, 22 + this.form * 5, 0.7, 'fire').then(() => {
+        this.quiet(this.slam(at, 2.6, 22 + this.form * 5, 0.7, 'fire').then(() => {
           ctx.sfx('thunder', at, 0.7);
           ctx.particles.emit({ pos: { x: at.x, y: at.y + 6, z: at.z }, count: 10, spread: 0.4, up: -20, life: [0.12, 0.2], size: [0.3, 0.6], sprite: 'spark', color: 0xff6040, additive: true });
-        })
+        }))
       );
       await this.wait(0.22);
     }
@@ -205,7 +205,7 @@ export class Sethos extends Boss {
       const pp = this.playerPos();
       const at = new THREE.Vector3(pp.x + (rnd.next() - 0.5) * 18, 0, pp.z + (rnd.next() - 0.5) * 18);
       if (i % 3 === 0) at.set(pp.x, 0, pp.z);
-      all.push(this.slam(at, 3, 26, 1.1, 'fire'));
+      all.push(this.quiet(this.slam(at, 3, 26, 1.1, 'fire')));
       await this.wait(0.16);
     }
     await Promise.all(all);

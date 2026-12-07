@@ -164,6 +164,11 @@ export abstract class Boss implements ExternalTarget {
     await this.ctx.engine.tweens.wait(s);
     this.check();
   }
+  /** a move started alongside others (awaited later): if the fight ends before it is awaited, its cancel is not an unhandled rejection */
+  protected quiet<T>(p: Promise<T>) {
+    p.catch(() => {});
+    return p;
+  }
   /** walk/run to a point (resolves on arrival or timeout) */
   async moveTo(x: number, z: number, speed: number, timeout = 4) {
     this.moveTarget = new THREE.Vector3(x, 0, z);

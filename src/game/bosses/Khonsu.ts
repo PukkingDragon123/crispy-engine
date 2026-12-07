@@ -405,7 +405,7 @@ export class KhonsuAvatar extends Boss {
     const hits: Promise<void>[] = [];
     for (let i = 0; i < n; i++) {
       const at = this.predicted(0.5 + rnd.next() * 0.4).add(_w.set((rnd.next() - 0.5) * 7, 0, (rnd.next() - 0.5) * 7));
-      hits.push(this.slam(at, 2.6, 18, 0.9, 'curse'));
+      hits.push(this.quiet(this.slam(at, 2.6, 18, 0.9, 'curse')));
       await this.wait(0.2 * this.haste);
     }
     await Promise.all(hits);
@@ -688,7 +688,13 @@ export class KhonsuAvatar extends Boss {
       this.lunar.crack(1);
       this.pendingRite = true;
     }
-    if (p === 2) void this.descend();
+    if (p === 2)
+      void this.descend().catch(() => {
+        // cut short (he fell or the fight ended mid-cinematic): hand the camera and the frame back
+        this.d.cam.setCine(null);
+        this.ctx.engine.letterbox(false, 0.3);
+        this.invulnerable = false;
+      });
   }
 
   private enrage() {

@@ -235,6 +235,14 @@ export class CardPicker {
 
   // ---------------------------------------------------------------- flow
 
+  /** the hunter is down (dying, weighed in the Duat, the run over) or the pause menu is up */
+  private holdOff() {
+    const cur = this.ctx.engine.current as any;
+    if (!cur) return true;
+    const h = this.heroNow() as any;
+    return !!(cur.dying || cur.trial || cur.gameOver || cur.pausedByUser || (h && h.alive === false));
+  }
+
   /** another cinematic holds the lens (a boss arrival, an area title, the zone flyover): the rank-up waits for it */
   private lensBusy() {
     const cur = this.ctx.engine.current as any;
@@ -595,6 +603,8 @@ export class CardPicker {
     // the bullet-cam plays first (driven from the late hook, after the world has moved)
     if (this.bulletOn) return;
     if (!this.busy && this.queue > 0) {
+      // never over a death, the Duat or the run's end: the rank-up waits until he is back in the hunt
+      if (!this.active && this.holdOff()) return;
       // a rank-up never cuts into another cinematic: it waits (a few seconds at most) for the lens
       if (!this.active && this.ranks.length && this.bulletWait < 6 && this.lensBusy()) {
         this.bulletWait += rdt;

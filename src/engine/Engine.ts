@@ -111,6 +111,11 @@ export class Engine {
   private drawn = new Set<THREE.BufferGeometry>();
   /** empty draws skipped so far (see the renderBufferDirect wrapper; read by perf tools) */
   skippedDraws = 0;
+  /**
+   * headless playtest mode (?draw=N): draw the scene on every Nth frame only, ?draw=0 never (the game
+   * logic then runs at full speed under a software renderer; perf tools set it back to 1 to measure)
+   */
+  drawEvery = ((v) => (Number.isFinite(v) ? Math.max(0, Math.round(v)) : 1))(+(new URLSearchParams(location.search).get('draw') ?? 1));
 
   constructor(public container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -485,7 +490,7 @@ export class Engine {
         for (const f of this.onAfterUpdate.slice()) guard('afterUpdate', () => f(dt, rdt));
         this.guardCamera(cur.camera);
         guard('audio', () => this.audio.setListener(cur.camera));
-        if (!this.covered && !this.contextLost) {
+        if (!this.covered && !this.contextLost && this.drawEvery > 0 && this.frame % this.drawEvery === 0) {
           guard('render', () => {
             const rp = this.post.renderPass;
             lodBefore(rp.scene, rp.camera, this.post.composer.renderTarget1.height);
@@ -496,7 +501,7 @@ export class Engine {
             }
           });
           guard('postRender', () => cur.postRender?.(this.renderer));
-        }
+        } else if (this.drawEvery !== 1) guard('render', () => this.post.renderPass.scene.updateMatrixWorld()); // skipped draw: world matrices still advance
       }
       this.input.endFrame();
       this.frame++;

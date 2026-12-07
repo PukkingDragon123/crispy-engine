@@ -213,8 +213,10 @@ export class CameraRig {
       this.cur.set(cx + (this.cine.pos.x - cx) * e, cy + (this.cine.pos.y - cy) * e, cz + (this.cine.pos.z - cz) * e);
       this.look.set(lx + (this.cine.look.x - lx) * e, ly + (this.cine.look.y - ly) * e, lz + (this.cine.look.z - lz) * e);
     } else {
-      this.cur.lerp(new THREE.Vector3(cx, cy, cz), smoothK);
+      this.cur.lerp(_want.set(cx, cy, cz), smoothK);
       this.look.set(lx, ly, lz);
+      // the eased boom never sinks into a dune that rises under it faster than it follows
+      this.cur.y = Math.max(this.cur.y, this.groundAt(this.cur.x, this.cur.z) + 0.35);
     }
     const cam = this.camera;
     cam.position.copy(this.cur);
@@ -247,3 +249,4 @@ export class CameraRig {
     this.camera.getWorldDirection(dir);
   }
 }
+const _want = new THREE.Vector3();

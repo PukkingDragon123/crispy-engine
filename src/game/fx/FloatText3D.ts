@@ -128,10 +128,17 @@ export class FloatText3D {
     }
     this.draw();
     this.fade += (this.fadeTarget - this.fade) * Math.min(1, dt * 6);
-    this.mat.opacity = this.fade;
-    this.mesh.visible = this.fade > 0.01;
     this.mesh.position.copy(this.anchor);
     this.mesh.position.y += Math.sin(this.t * 1.4) * 0.05;
+    // near-lens fade: drawn on top of everything, so a line the camera brushes past (a bark
+    // during the bullet-cam or a rank-up fly-by) would fill the screen with pale slabs
+    _w.copy(this.mesh.position);
+    if (this.mesh.parent) _w.applyMatrix4(this.mesh.parent.matrixWorld);
+    const d = _w.distanceTo(_c.setFromMatrixPosition(camera.matrixWorld));
+    const h = this.o.size;
+    const lens = Math.min(1, Math.max(0, (d - (h + 0.3)) / (1.2 * h + 0.3)));
+    this.mat.opacity = this.fade * lens;
+    this.mesh.visible = this.fade * lens > 0.01;
     this.mesh.quaternion.copy(camera.quaternion);
     const s = (1 + this.hover * 0.12) * (0.92 + 0.08 * this.fade);
     this.mesh.scale.set(this.base.x * s, this.base.y * s, 1);
@@ -145,6 +152,9 @@ export class FloatText3D {
     this.mesh.geometry.dispose();
   }
 }
+
+const _w = new THREE.Vector3();
+const _c = new THREE.Vector3();
 
 function wrapText(text: string, max: number) {
   const out: string[] = [];

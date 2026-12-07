@@ -357,7 +357,11 @@ export class Warnings {
       b.mat.userData.fx.value.x = flash ? 0.75 : 0;
       b.mat.userData.fx.value.z = 0.6 + 0.5 * Math.sin(b.t * rate);
       const fade = u > 0.94 ? 1 - (u - 0.94) / 0.06 : 1;
-      b.mat.opacity = b.rimMat.opacity = fade;
+      // drawn over everything: one hanging right at the lens (a foe brushing the camera) would be a pale slab
+      // across the view, so it melts away up close
+      const lens = Math.min(1, Math.max(0, (dist - 1.4) / 1.6));
+      b.mat.opacity = b.rimMat.opacity = fade * lens;
+      b.core.visible = b.rim.visible = lens > 0.02;
     }
     // ground markers
     for (let i = this.marks.length - 1; i >= 0; i--) {

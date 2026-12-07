@@ -177,6 +177,9 @@ export class WaveDirector {
    * `now` skips the break.
    */
   start(n: number, now = false) {
+    // a stale arm (the break was cut short and this wave already began): never restart a running wave
+    // (it spawned its boss a second time)
+    if (!now && n <= this.wave && (this.phase === 'intro' || this.phase === 'combat' || this.phase === 'boss')) return;
     if (this.phase === 'break' && !now) {
       this.nextWave = n;
       if (!this.armed && !this.rung && this.breakLeft > 3) this.ctx.toast('INTERMISSION', '#e0b373', `${Math.ceil(this.breakLeft)} s of calm. Relocate, shop, heal. Hold H to shake the hourglass.`);
@@ -306,7 +309,8 @@ export class WaveDirector {
 
   /** called by RunScene after the intro cinematic */
   beginCombat() {
-    if (!this.spec) return;
+    // once per wave: a second call (two starts in quick succession) would bring a second boss
+    if (!this.spec || this.phase !== 'intro') return;
     this.phase = this.spec.boss !== 'none' ? 'boss' : 'combat';
     this.timer = 0;
     // open hot: the first pack is already on its way
