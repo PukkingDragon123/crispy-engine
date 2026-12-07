@@ -76,7 +76,12 @@ Sandworms are frozen: ask the user before touching them.
 - Sundown: fix the head read and keep the design. Use three values (dark carapace, light bone face plate with bright modelled eyes, iron jaw). Use a darker amber chitin and black boots. Fold the pincer arms at rest.
 - Mark: a polish pass.
 
-**G.** NPCs, Thoth and turtle polish.
+**G. Families not yet covered** (one agent each, in order)
+- G1. Cave: bat, goblin, goblin slinger, crystal crab (+v1, alphas); bomb scarab and golden scarab (registryVariants); cave crystals, stalactites, stalagmites, mushrooms.
+- G2. Nile fauna (registryNileFauna): tigerfish, piranha, perch, catfish, puffer, crocs (roller, war croc), hatchling, croc nest.
+- G3. Cleopatra set (registryCleopatra): lion, lioness, guard (shadow figure rules for humans), Cleopatra, barge.
+- G4. Creatures and NPCs (registryCreatures): meerkats and stall/warren, jerboas, toads, camel, sand hippo, heal cactus. Tortoise shopkeeper and turtle house are frozen; Thoth is per the user's latest note, do not touch.
+- G5. Mark polish; Serket and the scorpion girl review.
 
 **H.** Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
 
