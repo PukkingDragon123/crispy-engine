@@ -7,7 +7,8 @@ import { Tweens, Ease, reportError } from './Tween';
 import { AudioEngine } from './audio/AudioEngine';
 import { globalUniforms } from './render/VoxelMaterial';
 import { clamp, damp } from './math/rand';
-import { lodBefore, lodAfter } from './render/RigLod';
+import { lodBefore, lodAfter, rigShadowBefore, rigShadowAfter } from './render/RigLod';
+import { shadowLodBefore, shadowLodAfter } from './render/ShadowLod';
 
 export interface GameScene {
   scene: THREE.Scene;
@@ -159,6 +160,19 @@ export class Engine {
       }
       this.drawn.add(geometry);
       rbd(camera, scene, geometry, material, object, group);
+    };
+    // the shadow pass draws registered meshes from their coarser stand-ins (render/ShadowLod) and
+    // live rigs whole (render/RigLod)
+    const smr = r.shadowMap.render.bind(r.shadowMap);
+    r.shadowMap.render = (lights, scene, camera) => {
+      try {
+        shadowLodBefore();
+        rigShadowBefore(lights);
+        smr(lights, scene, camera);
+      } finally {
+        rigShadowAfter();
+        shadowLodAfter();
+      }
     };
     this.post = new PostStack(r, this.emptyScene, this.emptyCam, this.width, this.height);
     this.post.setSize(this.width, this.height, this.quality.pixelRatio * this.renderScale);

@@ -1,7 +1,7 @@
 // Instanced rigs for the river's crowds (NileLife): every worker, bird and hippo of one
-// kind is drawn by one instanced mesh per rig part (and level of detail), posed on the CPU
-// by forward kinematics from a joint-angle buffer, so forty farmers cost a few dozen
-// draws instead of hundreds of meshes.
+// kind is drawn by one instanced mesh per level of detail holding every part at once
+// (render/RigTex), posed on the CPU by forward kinematics from a joint-angle buffer, so
+// forty farmers cost a draw or two instead of hundreds of meshes.
 //  - LOD: full voxel detail near, the part models downsampled 2x and 4x further out,
 //    nothing past `hide`.
 //  - The shadow look for people (every human is a black, featureless shadow): black, no
@@ -11,9 +11,12 @@ import * as THREE from 'three';
 import type { RigGeo } from '../../engine/voxel/Rig';
 import { downsampleModel } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
-import { atmoFogUniforms, ensureInstFx } from '../../engine/render/VoxelMaterial';
+import { atmoFogUniforms, ensureInstFx, makeVoxelMaterial, voxelOptionsOf, type VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { RigTexture, mergeRigParts, rigDepthMaterial, rigVertex, type RigUniforms } from '../../engine/render/RigTex';
+import { setShadowCount, setShadowGeo } from '../../engine/render/ShadowLod';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _s2 = new THREE.Vector3();
+const _sph = new THREE.Sphere();
 
 // ------------------------------------------------------------------ the shadow material (instanced)
 const VS = /* glsl */ `
@@ -90,17 +93,34 @@ export interface InstRigOpts {
   /** downsample the near level too (big, distant-seen crowds) */
   nearDown?: number;
 }
-interface PartLod {
-  meshes: THREE.InstancedMesh[];
+/** a whole-rig material for one level (render/RigTex): the crowd shader or a voxel material, posed from `u` */
+function rigMaterial(base: THREE.Material, u: RigUniforms): THREE.Material {
+  if ((base as THREE.ShaderMaterial).isShaderMaterial) {
+    const b = base as THREE.ShaderMaterial;
+    // the same uniform objects (the ghosts' clock ticks on the base material)
+    const sh = { vertexShader: b.vertexShader, uniforms: { ...b.uniforms } };
+    rigVertex(sh, u);
+    const m = new THREE.ShaderMaterial({ vertexShader: sh.vertexShader, fragmentShader: b.fragmentShader, uniforms: sh.uniforms, fog: b.fog, transparent: b.transparent, depthWrite: b.depthWrite, defines: { ...b.defines, USE_RIGTEX: '' } });
+    m.userData = { ...b.userData };
+    return m;
+  }
+  return makeVoxelMaterial({ ...(voxelOptionsOf(base) ?? {}), rig: u, share: base as VoxelMaterial });
+}
+
+interface RigLevel {
+  mesh: THREE.InstancedMesh;
+  rt: RigTexture;
+  mat: THREE.Material;
+  depth: THREE.Material | null;
 }
 export class InstRig {
   readonly n: number;
   readonly index: Record<string, number>;
   /** parents before children */
   private order: number[];
-  private parts: PartLod[] = [];
+  /** one instanced draw per level of detail, every part at once (render/RigTex) */
+  private levels: RigLevel[] = [];
   private counts = [0, 0, 0];
-  private own: THREE.BufferGeometry[] = [];
   /** world matrices of the last figure added (for sockets / held tools) */
   readonly world: THREE.Matrix4[];
   readonly group = new THREE.Group();
@@ -120,27 +140,36 @@ export class InstRig {
     for (let i = 0; i < this.n; i++) visit(i);
     this.order = order;
     const vs = geo.spec.voxelSize;
-    for (const p of geo.parts) {
-      const lods: THREE.InstancedMesh[] = [];
-      for (let l = 0; l < 3; l++) {
-        const f = [1, 2, 4][l] * (o.nearDown ?? 1);
-        let g: THREE.BufferGeometry = p.geo;
-        if (f > 1) {
-          const ds = downsampleModel(p.model, f, 0.3);
-          if (ds.count > 0) this.own.push((g = buildVoxelGeometry(ds, { voxelSize: (p.vs ?? vs) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] })));
-        }
-        const im = new THREE.InstancedMesh(g, mat, cap);
-        im.count = 0;
-        im.frustumCulled = false;
-        im.castShadow = !!o.shadow && l === 0;
-        im.receiveShadow = false;
-        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        if (o.instFx) ensureInstFx(im);
-        this.group.add(im);
-        lods.push(im);
-      }
-      this.parts.push({ meshes: lods });
+    for (let l = 0; l < 3; l++) {
+      const own: THREE.BufferGeometry[] = [];
+      const f = [1, 2, 4][l] * (o.nearDown ?? 1);
+      const geos = geo.parts.map((p) => {
+        if (f <= 1) return p.geo;
+        const ds = downsampleModel(p.model, f, 0.3);
+        if (ds.count === 0) return p.geo;
+        const g = buildVoxelGeometry(ds, { voxelSize: (p.vs ?? vs) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] });
+        own.push(g);
+        return g;
+      });
+      const merged = mergeRigParts(geos);
+      for (const g of own) g.dispose();
+      const rt = new RigTexture(this.n, cap);
+      const lm = rigMaterial(mat, rt.u);
+      const im = new THREE.InstancedMesh(merged, lm, cap);
+      im.count = 0;
+      im.visible = false;
+      im.frustumCulled = false;
+      im.castShadow = !!o.shadow && l === 0;
+      im.receiveShadow = false;
+      const depth = im.castShadow ? rigDepthMaterial(rt.u) : null;
+      if (depth) im.customDepthMaterial = depth;
+      if (o.instFx) ensureInstFx(im);
+      this.group.add(im);
+      this.levels.push({ mesh: im, rt, mat: lm, depth });
     }
+    // the near figures cast their sun shadow from the 2x voxels of the middle level (same part
+    // frames, a quarter of the triangles; the shadow map's soft texels are wider than a voxel)
+    if (o.shadow) setShadowGeo(this.levels[0].mesh, this.levels[1].mesh.geometry);
   }
   begin() {
     this.counts[0] = this.counts[1] = this.counts[2] = 0;
@@ -163,22 +192,20 @@ export class InstRig {
     }
     if (lod === 3 || this.counts[lod] >= this.cap) return false;
     const k = this.counts[lod]++;
+    const rt = this.levels[lod].rt;
     for (let i = 0; i < this.n; i++) {
-      const im = this.parts[i].meshes[lod];
-      if (skip & (1 << i)) {
-        _m.makeScale(0, 0, 0);
-        im.setMatrixAt(k, _m);
-      } else im.setMatrixAt(k, this.world[i]);
+      if (skip & (1 << i)) rt.hide(k, i);
+      else rt.set(k, i, this.world[i]);
     }
     return true;
   }
   end() {
-    for (const p of this.parts)
-      for (let l = 0; l < 3; l++) {
-        const im = p.meshes[l];
-        im.count = this.counts[l];
-        if (im.count) im.instanceMatrix.needsUpdate = true;
-      }
+    for (let l = 0; l < 3; l++) {
+      const L = this.levels[l], c = this.counts[l];
+      L.mesh.count = c;
+      L.mesh.visible = c > 0;
+      if (c) L.rt.upload(c);
+    }
   }
   /** a socket's world matrix on the last figure added */
   socket(name: string, out: THREE.Matrix4) {
@@ -189,8 +216,14 @@ export class InstRig {
     return out.multiplyMatrices(this.world[s.part], _m);
   }
   dispose() {
-    for (const p of this.parts) for (const im of p.meshes) im.dispose();
-    for (const g of this.own) g.dispose();
+    setShadowGeo(this.levels[0].mesh, null);
+    for (const L of this.levels) {
+      L.mesh.geometry.dispose();
+      L.mesh.dispose();
+      L.rt.dispose();
+      L.mat.dispose();
+      L.depth?.dispose();
+    }
     this.group.removeFromParent();
   }
 }
@@ -232,6 +265,73 @@ export class InstBatch {
       if (this.nF) this.far.instanceMatrix.needsUpdate = true;
     }
   }
+
+  // ---- a static set (laid out once): only what the camera sees, and what can shadow the sun's shadow map, is drawn
+  private all: Float32Array | null = null;
+  /** per instance: bounding sphere centre and radius (world) */
+  private sph: Float32Array | null = null;
+  /** which instance each drawn slot holds now */
+  private slot: Int32Array | null = null;
+  private caster: Uint8Array | null = null;
+  /** keep the set laid out so far (begin / add / end, near level) as a static layout for cull() */
+  freeze() {
+    const n = this.nN;
+    const M = this.near.instanceMatrix.array as Float32Array;
+    this.all = M.slice(0, n * 16);
+    const g = this.near.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const bs = g.boundingSphere!;
+    this.sph = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      _m.fromArray(this.all, i * 16);
+      _p.copy(bs.center).applyMatrix4(_m);
+      this.sph.set([_p.x, _p.y, _p.z, bs.radius * _m.getMaxScaleOnAxis()], i * 4);
+    }
+    this.slot = new Int32Array(n).fill(-1);
+    this.caster = new Uint8Array(n);
+    for (let i = 0; i < n; i++) this.slot[i] = i; // end() left them in order
+  }
+  /**
+   * A frozen static set: draw the instances the frustum can see, plus (shadow casters first) every
+   * one within `shadowR` (m, ground plane) of the sun's shadow map centre (fx, fz); the shadow pass
+   * draws just those.
+   */
+  cull(fr: THREE.Frustum, fx: number, fz: number, shadowR: number) {
+    const all = this.all, S = this.sph, slot = this.slot, cast = this.caster;
+    if (!all || !S || !slot || !cast) return;
+    const n = cast.length;
+    const dst = this.near.instanceMatrix.array as Float32Array;
+    let k = 0, changed = false;
+    const put = (i: number) => {
+      if (slot[k] !== i) {
+        slot[k] = i;
+        dst.set(all.subarray(i * 16, i * 16 + 16), k * 16);
+        changed = true;
+      }
+      k++;
+    };
+    for (let i = 0; i < n; i++) {
+      cast[i] = Math.hypot(S[i * 4] - fx, S[i * 4 + 2] - fz) - S[i * 4 + 3] < shadowR ? 1 : 0;
+      if (cast[i]) put(i);
+    }
+    const nCast = k;
+    for (let i = 0; i < n; i++) {
+      if (cast[i]) continue;
+      _sph.center.set(S[i * 4], S[i * 4 + 1], S[i * 4 + 2]);
+      _sph.radius = S[i * 4 + 3] + 1;
+      if (fr.intersectsSphere(_sph)) put(i);
+    }
+    if (k !== this.near.count) changed = true;
+    this.near.count = k;
+    if (changed && k) {
+      const a = this.near.instanceMatrix;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, k * 16);
+      a.needsUpdate = true;
+    }
+    if (this.near.castShadow) setShadowCount(this.near, nCast);
+  }
+
   dispose() {
     this.near.geometry.dispose();
     this.far?.geometry.dispose();

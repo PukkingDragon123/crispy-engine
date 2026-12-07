@@ -452,6 +452,7 @@ export class NileWater implements WaterSurface {
     });
     this.setLook(look);
     this.group.name = 'nileWater';
+    this.group.matrixAutoUpdate = false;
     this.build();
   }
 
@@ -721,6 +722,9 @@ export class NileWater implements WaterSurface {
         lod.position.set(ox + TILE / 2, L, oz + TILE / 2);
         lod.addLevel(near.m, 0);
         lod.addLevel(far.m, 230);
+        // static tiles: placed once, not recomposed every frame (LOD only flips visibility)
+        lod.updateMatrix();
+        lod.matrixAutoUpdate = near.m.matrixAutoUpdate = far.m.matrixAutoUpdate = false;
         this.group.add(lod);
         tris += near.tris;
         trisFar += far.tris;

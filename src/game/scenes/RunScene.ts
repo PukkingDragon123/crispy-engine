@@ -272,7 +272,10 @@ export class RunScene implements GameScene {
   /** the admin testing mode hides the HUD for screenshots (it hides the 2D layers itself) */
   hudOff = false;
 
-  constructor(public engine: Engine, public opts: RunOptions) {}
+  constructor(public engine: Engine, public opts: RunOptions) {
+    // the scene's own frame never moves: what is static under it is not recomposed every frame
+    this.scene.matrixAutoUpdate = false;
+  }
 
   async enter() {
     const e = this.engine;

@@ -1,11 +1,15 @@
-// Instanced rig rendering for hordes: one InstancedMesh per (rig, part, LOD).
-// Live enemies push a root matrix + per-part rotations; ragdoll pieces push
-// world matrices directly. LOD1 = 2x downsampled voxel models for distance.
+// Instanced rig rendering for hordes: one InstancedMesh per (rig, LOD) drawing every part at
+// once (render/RigTex: the parts merged, posed per instance from a matrix texture).
+// Live enemies push a root matrix + per-part rotations; ragdoll pieces push world matrices
+// directly (one instanced mesh per loose part). LOD1/2 = 2x/4x downsampled voxel models for
+// distance; the near level casts its shadow from the 2x parts (render/ShadowLod).
 import * as THREE from 'three';
 import { buildRigGeo, RigGeo, RigSpec } from '../../engine/voxel/Rig';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { downsampleModel } from '../../engine/voxel/VoxelModel';
 import { ensureInstFx, makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { RigTexture, mergeRigParts, rigDepthMaterial } from '../../engine/render/RigTex';
+import { setShadowGeo, setShadowCount } from '../../engine/render/ShadowLod';
 import { modelEntry } from '../models/lookup';
 import { placeholderHumanoid } from '../models/placeholder';
 
@@ -22,18 +26,42 @@ export function resolveRig(key: string): RigSpec {
   return ph;
 }
 
+/** the loose single parts (ragdoll pieces) share one material */
 const material = makeVoxelMaterial();
+
+/**
+ * one level of detail of a whole rig: every part in one merged geometry, posed from a matrix
+ * texture. Instances that cast a sun shadow fill it from the front, the rest from the back (moved
+ * up behind the casters in end()), so the shadow pass draws just the first `nc`.
+ */
+interface WholeLod {
+  mesh: THREE.InstancedMesh;
+  rt: RigTexture;
+  fx: THREE.InstancedBufferAttribute;
+  mat: THREE.Material;
+  depth: THREE.Material;
+  /** casters (front) */
+  nc: number;
+  /** the rest (from the back) */
+  nb: number;
+}
 
 export class RigBatch {
   geo: RigGeo;
-  meshes: THREE.InstancedMesh[][] = [[], [], []]; // [lod][part]
-  fx: THREE.InstancedBufferAttribute[][] = [[], [], []];
-  counts: number[][] = [[], [], []];
+  /** the rig's voxel size (m): with the camera's pixels per metre it gives a voxel's size on screen */
+  vs: number;
+  /** posed rigs, one instanced draw per LOD (all parts at once) */
+  whole: WholeLod[] = [];
+  /** loose single parts (ragdoll pieces): one instanced mesh per part, made on first use */
+  loose: (THREE.InstancedMesh | null)[] = [];
+  private looseFx: (THREE.InstancedBufferAttribute | null)[] = [];
+  private looseN: number[] = [];
   cap: number;
   private world: THREE.Matrix4[] = [];
   private local = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
+  private v = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   partIndex: Record<string, number>;
   nParts: number;
@@ -42,38 +70,52 @@ export class RigBatch {
   eyes: { l: number; r: number; head: number; size: number } | null = null;
   private skip: Uint8Array;
 
-  constructor(public key: string, scene: THREE.Scene, cap = 96) {
+  constructor(public key: string, private scene: THREE.Scene, cap = 96) {
     const spec = resolveRig(key);
     this.geo = buildRigGeo(spec, 'inst:' + key);
+    this.vs = spec.voxelSize;
     this.cap = cap;
     this.partIndex = this.geo.index;
     this.nParts = this.geo.parts.length;
     this.meta = spec.meta ?? {};
     for (let lod = 0; lod < 3; lod++) {
-      this.geo.parts.forEach((p, i) => {
-        let g: THREE.BufferGeometry;
-        if (lod === 0) g = p.geo.clone();
-        else {
-          const f = lod === 1 ? 2 : 4;
-          const ds = downsampleModel(p.model, f, lod === 2 ? 0.2 : 0.3);
-          g = ds.count > 0 ? buildVoxelGeometry(ds, { voxelSize: (p.vs ?? spec.voxelSize) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] }) : p.geo.clone();
-        }
-        const m = new THREE.InstancedMesh(g, material, cap);
-        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        m.count = 0;
-        m.visible = false;
-        m.castShadow = lod === 0;
-        m.receiveShadow = true;
-        m.frustumCulled = false;
-        m.setColorAt(0, new THREE.Color(1, 1, 1));
-        (m.instanceColor as THREE.InstancedBufferAttribute).setUsage(THREE.DynamicDrawUsage);
-        this.fx[lod][i] = ensureInstFx(m);
-        this.meshes[lod][i] = m;
-        this.counts[lod][i] = 0;
-        scene.add(m);
+      const own: THREE.BufferGeometry[] = [];
+      const geos = this.geo.parts.map((p) => {
+        if (lod === 0) return p.geo;
+        const f = lod === 1 ? 2 : 4;
+        const ds = downsampleModel(p.model, f, lod === 2 ? 0.2 : 0.3);
+        if (ds.count === 0) return p.geo;
+        const g = buildVoxelGeometry(ds, { voxelSize: (p.vs ?? spec.voxelSize) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] });
+        own.push(g);
+        return g;
       });
+      const merged = mergeRigParts(geos);
+      for (const g of own) g.dispose();
+      const rt = new RigTexture(this.nParts, cap);
+      const mat = makeVoxelMaterial({ rig: rt.u });
+      const m = new THREE.InstancedMesh(merged, mat, cap);
+      m.count = 0;
+      m.visible = false;
+      // every level may hold casters (see push); the shadow pass draws just those
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.setColorAt(0, new THREE.Color(1, 1, 1));
+      (m.instanceColor as THREE.InstancedBufferAttribute).setUsage(THREE.DynamicDrawUsage);
+      const depth = rigDepthMaterial(rt.u);
+      m.customDepthMaterial = depth;
+      this.whole.push({ mesh: m, rt, fx: ensureInstFx(m), mat, depth, nc: 0, nb: 0 });
+      scene.add(m);
     }
-    for (let i = 0; i < this.nParts; i++) this.world.push(new THREE.Matrix4());
+    // near casters draw their sun shadow from the 2x voxels of the middle level (same part frames,
+    // far fewer triangles; the shadow map's soft texels are as wide as those voxels), render/ShadowLod
+    setShadowGeo(this.whole[0].mesh, this.whole[1].mesh.geometry);
+    for (let i = 0; i < this.nParts; i++) {
+      this.world.push(new THREE.Matrix4());
+      this.loose.push(null);
+      this.looseFx.push(null);
+      this.looseN.push(0);
+    }
     this.skip = new Uint8Array(this.nParts);
     const el = this.partIndex['eye_l'], er = this.partIndex['eye_r'];
     if (el !== undefined) {
@@ -87,29 +129,38 @@ export class RigBatch {
   }
 
   begin() {
-    for (let l = 0; l < 3; l++) for (let i = 0; i < this.nParts; i++) this.counts[l][i] = 0;
+    for (const w of this.whole) w.nc = w.nb = 0;
+    for (let i = 0; i < this.nParts; i++) this.looseN[i] = 0;
   }
 
   /**
    * push a posed rig. rot: Float32Array(nParts*3) euler xyz per part (added to rest).
    * pos: optional extra per-part position offsets (meters, parent space) Float32Array(nParts*3).
-   * hidden: bitmask array of hidden parts.
+   * hidden: bitmask array of hidden parts. cast: it throws a sun shadow (default: at full detail only).
    */
-  push(root: THREE.Matrix4, rot: Float32Array, hidden: Uint8Array | null, lod: 0 | 1 | 2, fx: [number, number, number, number], tint: THREE.Color, posOff?: Float32Array | null) {
+  push(root: THREE.Matrix4, rot: Float32Array, hidden: Uint8Array | null, lod: 0 | 1 | 2, fx: [number, number, number, number], tint: THREE.Color, posOff?: Float32Array | null, cast = lod === 0) {
     const parts = this.geo.parts;
+    const W0 = this.whole[lod];
+    const k = W0.nc + W0.nb >= this.cap ? -1 : cast ? W0.nc : this.cap - 1 - W0.nb;
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       this.e.set(p.rest.x + rot[i * 3], p.rest.y + rot[i * 3 + 1], p.rest.z + rot[i * 3 + 2]);
       this.q.setFromEuler(this.e);
       const off = p.offset;
-      const px = off.x + (posOff ? posOff[i * 3] : 0), py = off.y + (posOff ? posOff[i * 3 + 1] : 0), pz = off.z + (posOff ? posOff[i * 3 + 2] : 0);
-      this.local.compose(new THREE.Vector3(px, py, pz), this.q, this.one);
+      this.v.set(off.x + (posOff ? posOff[i * 3] : 0), off.y + (posOff ? posOff[i * 3 + 1] : 0), off.z + (posOff ? posOff[i * 3 + 2] : 0));
+      this.local.compose(this.v, this.q, this.one);
       const W = this.world[i];
       if (p.parent >= 0) W.multiplyMatrices(this.world[p.parent], this.local);
       else W.multiplyMatrices(root, this.local);
-      if ((hidden && hidden[i]) || this.skip[i]) continue;
-      this.write(i, W, lod, fx, tint);
+      if (k < 0) continue;
+      if ((hidden && hidden[i]) || this.skip[i]) W0.rt.hide(k, i);
+      else W0.rt.set(k, i, W);
     }
+    if (k < 0) return;
+    W0.mesh.setColorAt(k, tint);
+    W0.fx.setXYZW(k, fx[0], fx[1], fx[2], fx[3]);
+    if (cast) W0.nc++;
+    else W0.nb++;
   }
 
   /** world matrix of a part from the last push (for sockets, muzzles, ragdoll seeding) */
@@ -117,40 +168,83 @@ export class RigBatch {
     return this.world[i];
   }
 
-  write(i: number, M: THREE.Matrix4, lod: 0 | 1 | 2, fx: [number, number, number, number], tint: THREE.Color) {
-    const c = this.counts[lod][i];
+  /** one loose part (a ragdoll piece) at world matrix M (always full detail) */
+  write(i: number, M: THREE.Matrix4, _lod: 0 | 1 | 2, fx: [number, number, number, number], tint: THREE.Color) {
+    const c = this.looseN[i];
     if (c >= this.cap) return;
-    const mesh = this.meshes[lod][i];
+    let mesh = this.loose[i];
+    if (!mesh) {
+      mesh = new THREE.InstancedMesh(this.geo.parts[i].geo.clone(), material, this.cap);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+      (mesh.instanceColor as THREE.InstancedBufferAttribute).setUsage(THREE.DynamicDrawUsage);
+      this.looseFx[i] = ensureInstFx(mesh);
+      this.loose[i] = mesh;
+      this.scene.add(mesh);
+    }
     mesh.setMatrixAt(c, M);
     mesh.setColorAt(c, tint);
-    const fa = this.fx[lod][i];
-    fa.setXYZW(c, fx[0], fx[1], fx[2], fx[3]);
-    this.counts[lod][i] = c + 1;
+    this.looseFx[i]!.setXYZW(c, fx[0], fx[1], fx[2], fx[3]);
+    this.looseN[i] = c + 1;
   }
 
   end() {
-    for (let l = 0; l < 3; l++)
-      for (let i = 0; i < this.nParts; i++) {
-        const m = this.meshes[l][i];
-        const c = this.counts[l][i];
-        m.count = c;
-        // an empty batch still cost a program bind and a zero-instance draw (twice with the shadow
-        // pass); most (rig, part, LOD) batches are empty on any given frame
-        m.visible = c > 0;
-        if (c > 0) {
-          m.instanceMatrix.needsUpdate = true;
-          m.instanceMatrix.clearUpdateRanges();
-          m.instanceMatrix.addUpdateRange(0, c * 16);
-          if (m.instanceColor) {
-            m.instanceColor.needsUpdate = true;
-          }
-          this.fx[l][i].needsUpdate = true;
-        }
+    const cap = this.cap, P = this.nParts * 12;
+    for (const w of this.whole) {
+      const m = w.mesh, c = w.nc + w.nb;
+      m.count = c;
+      // an empty batch still cost a program bind and a zero-instance draw (twice with the shadow pass)
+      m.visible = c > 0;
+      setShadowCount(m, w.nc);
+      if (c === 0) continue;
+      if (w.nb > 0 && w.nc + w.nb < cap) {
+        // the non-casters, written from the back, close up behind the casters
+        const b0 = cap - w.nb;
+        w.rt.data.copyWithin(w.nc * P, b0 * P, cap * P);
+        (m.instanceColor!.array as Float32Array).copyWithin(w.nc * 3, b0 * 3, cap * 3);
+        (w.fx.array as Float32Array).copyWithin(w.nc * 4, b0 * 4, cap * 4);
       }
+      w.rt.upload(c);
+      const ic = m.instanceColor as THREE.InstancedBufferAttribute;
+      ic.clearUpdateRanges();
+      ic.addUpdateRange(0, c * 3);
+      ic.needsUpdate = true;
+      w.fx.clearUpdateRanges();
+      w.fx.addUpdateRange(0, c * 4);
+      w.fx.needsUpdate = true;
+    }
+    for (let i = 0; i < this.nParts; i++) {
+      const m = this.loose[i];
+      if (!m) continue;
+      const c = this.looseN[i];
+      m.count = c;
+      m.visible = c > 0;
+      if (c > 0) {
+        m.instanceMatrix.clearUpdateRanges();
+        m.instanceMatrix.addUpdateRange(0, c * 16);
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        this.looseFx[i]!.needsUpdate = true;
+      }
+    }
   }
 
   dispose() {
-    for (let l = 0; l < 3; l++) for (const m of this.meshes[l]) {
+    for (const w of this.whole) {
+      w.mesh.removeFromParent();
+      w.mesh.geometry.dispose();
+      w.rt.dispose();
+      w.mat.dispose();
+      w.depth.dispose();
+      setShadowGeo(w.mesh, null);
+      setShadowCount(w.mesh, -1);
+    }
+    for (const m of this.loose) {
+      if (!m) continue;
       m.removeFromParent();
       m.geometry.dispose();
     }

@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { voxelDetailAtlas, ensureVoxelGrid, VOXEL_DETAIL_GLSL, VOXEL_DETAIL } from './VoxelDetail';
+import { rigVertex, type RigUniforms } from './RigTex';
 
 export const globalUniforms = {
   uTime: { value: 0 },
@@ -59,6 +60,22 @@ vec3 atmoHaze(vec3 rd, vec3 awayCol) {
   c += uAtmo[1].xyz * pow(max(mu, 0.0), 10.0) * uAtmo[0].w * 0.35;
   return c;
 }`;
+
+// --- point and spot lights: shade only the ones that reach the fragment ------------------
+// A point / spot light out of range (or at zero intensity: pooled flash lights, a boss light
+// waiting for its fight) gives directLight.color == 0 and visible == false, so its RE_Direct adds
+// exactly nothing. Skipping that call is the same picture without the BRDF work per light per
+// fragment (caves light a dozen of them), and keeps the light count, so no shader recompiles.
+{
+  const src = THREE.ShaderChunk.lights_fragment_begin;
+  // the point and spot loops come first; the sun / directional ones (always in reach) are left
+  const sun = src.indexOf('#if ( NUM_SUN_LIGHTS > 0 )');
+  const dir = sun >= 0 ? sun : src.indexOf('#if ( NUM_DIR_LIGHTS > 0 )');
+  if (dir > 0) {
+    const head = src.slice(0, dir).replace(/\n(\s*)RE_Direct\( directLight,/g, '\n$1if ( directLight.visible ) RE_Direct( directLight,');
+    THREE.ShaderChunk.lights_fragment_begin = head + src.slice(dir);
+  }
+}
 
 // --- global fog upgrade: aerial perspective + height haze + drifting ground dust ---------
 // Materials keep the stock linear fog unless an Env-lit scene is rendering (uAtmo[3].w).
@@ -158,6 +175,10 @@ export interface VoxelMaterialOptions {
   pixel?: { tex: THREE.Texture; glsl: string; near?: number; far?: number };
   /** the per-voxel pixel-art detail layer (VoxelDetail); on by default */
   detail?: boolean;
+  /** whole-rig instancing (RigTex): merged part geometry posed from this matrix texture */
+  rig?: RigUniforms;
+  /** share this material's flash / tint / emissive uniforms (a stand-in drawn in its place) */
+  share?: VoxelMaterial;
 }
 
 export type VoxelMaterial = THREE.MeshStandardMaterial & {
@@ -201,9 +222,10 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
     side: o.side ?? THREE.FrontSide,
     fog: o.fog ?? true,
   }) as VoxelMaterial;
-  const fx = { value: new THREE.Vector4(0, 0, 0, 0) }; // x flash, y dissolve, z emissive boost, w tintAmount
-  const tint = { value: new THREE.Color(1, 1, 1) };
-  const emissiveStrength = { value: o.emissiveStrength ?? 1.0 };
+  const sh = o.share?.userData;
+  const fx = sh?.fx ?? { value: new THREE.Vector4(0, 0, 0, 0) }; // x flash, y dissolve, z emissive boost, w tintAmount
+  const tint = sh?.tint ?? { value: new THREE.Color(1, 1, 1) };
+  const emissiveStrength = sh?.emissiveStrength ?? { value: o.emissiveStrength ?? 1.0 };
   const sway = o.sway ?? 0;
   const px = o.pixel;
   const vd = o.detail ?? true;
@@ -390,10 +412,23 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
         }`
       );
     celify(shader);
+    if (o.rig) rigVertex(shader, o.rig);
   };
-  m.customProgramCacheKey = () => 'voxel-mat-v4look-' + sway.toFixed(3) + (px ? '-px' : '') + (vd ? '-vd3' : '');
+  if (o.rig) m.defines = { ...m.defines, USE_RIGTEX: '' };
+  m.customProgramCacheKey = () => 'voxel-mat-v4look-' + sway.toFixed(3) + (px ? '-px' : '') + (vd ? '-vd3' : '') + (o.rig ? '-rig' : '');
   m.envMapIntensity = 1.0;
+  made.set(m, { o, obc: m.onBeforeCompile, key: m.customProgramCacheKey });
   return m;
+}
+
+const made = new WeakMap<THREE.Material, { o: VoxelMaterialOptions; obc: unknown; key: unknown }>();
+/**
+ * The options a voxel material was made with, while its shader is still the stock one (null for
+ * any other material, or one whose shader hooks game code has replaced since).
+ */
+export function voxelOptionsOf(m: THREE.Material): VoxelMaterialOptions | null {
+  const v = made.get(m);
+  return v && m.onBeforeCompile === v.obc && m.customProgramCacheKey === v.key ? v.o : null;
 }
 
 /** Material for instanced meshes (adds instFx attribute expectation). Same shader. */

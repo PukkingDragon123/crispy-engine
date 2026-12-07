@@ -136,6 +136,12 @@ export class World {
     this.storm.wind = { x: this.sa.wind.x, z: this.sa.wind.z };
     this.group.add(this.storm.group);
     scene.add(this.group);
+    // the world's frame and its terrain never move: their (identity) matrices are not recomposed
+    // every frame, so the static chunk meshes under them are not re-multiplied either
+    this.group.updateMatrix();
+    this.group.matrixAutoUpdate = false;
+    this.terrain.group.updateMatrix();
+    this.terrain.group.matrixAutoUpdate = false;
     if (this.sa.nile) this.makeRiver();
     else if (this.sa.waterLevel > -100) this.makeWater();
     for (const z of this.sa.zones) for (const p of z.pois) if (p.kind === 'oasis' && typeof p.data?.level === 'number' && p.data.level > this.sa.waterLevel + 0.05) this.pools.push({ x: p.x, z: p.z, r: p.r, level: p.data.level });

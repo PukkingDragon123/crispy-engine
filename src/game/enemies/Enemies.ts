@@ -7,6 +7,7 @@ import type { Ctx, EnemyApi, EnemyLike, RayHit } from '../Ctx';
 import { ENEMIES, EnemyDef, AttackDef, waveScale } from './EnemyDefs';
 import { fxGate, READ } from '../run/Balance';
 import { EnemyRender, RigBatch } from './EnemyRender';
+import { lodView } from '../../engine/render/RigLod';
 import { Projectiles } from './Projectiles';
 import { StatusSet, STATUS_INFO, COMBO_INFO } from '../combat/Status';
 import { Hit, resolveHit, doomCheck } from '../combat/Damage';
@@ -202,6 +203,9 @@ const _loc = new THREE.Matrix4();
 const _eul = new THREE.Euler();
 const _lv = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
+const _view = new THREE.Frustum();
+const _viewPM = new THREE.Matrix4();
+const _viewS = new THREE.Sphere();
 const ZERO = new THREE.Vector3();
 
 export class Enemy implements EnemyLike {
@@ -1715,15 +1719,46 @@ export class Enemies implements EnemyApi {
     // render
     this.render.begin();
     const cam = ctx.camera.position;
+    const pxK = lodView.k;
+    // the view, widened: the camera moves after this update (a fast turn), so a foe just off the
+    // edge is still drawn. Off-view foes skip the draw unless they throw a shadow into it.
+    const pc = ctx.camera as THREE.PerspectiveCamera;
+    if (pc.isPerspectiveCamera) {
+      const top = pc.near * (Math.tan(THREE.MathUtils.degToRad(pc.fov * 0.5)) * 1.35 + 0.12);
+      const right = top * pc.aspect + pc.near * 0.12;
+      _viewPM.makePerspective(-right, right, top, -top, pc.near, pc.far);
+      _view.setFromProjectionMatrix(_viewPM.multiply(pc.matrixWorldInverse));
+    }
     const drawE = (e: Enemy) => {
       if (e.anim.hidden) return;
       const cd = cam.distanceTo(e.pos);
       // soaring vultures keep the full rig (and its sun shadow on the sand) further out
-      const lod: 0 | 1 | 2 = cd > 58 ? 2 : cd > (e.skel === 'bird' && e.alive ? 52 : 26) ? 1 : 0;
+      const near = e.skel === 'bird' && e.alive ? 52 : 26;
+      const long = e.skel === 'snake' || e.skel === 'worm';
+      let seen = true;
+      if (pc.isPerspectiveCamera && !long) {
+        _viewS.center.set(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z);
+        _viewS.radius = Math.max(e.radius, e.height) * 1.5 + 2;
+        seen = _view.intersectsSphere(_viewS);
+        if (!seen && cd > near) return;
+      }
+      let lod: 0 | 1 | 2 = cd > 58 ? 2 : cd > near ? 1 : 0;
+      // never finer than that, coarser while a voxel is well under a pixel on screen (a low
+      // render scale, a small window): the full rig at a third of a pixel per voxel, the 2x
+      // merged one down to a seventh
+      if (lod < 2) {
+        const px = (e.batch.vs * e.scale * pxK) / Math.max(cd, 0.01);
+        const want = px >= 0.3 * (26 / near) ? 0 : px >= 0.134 ? 1 : 2;
+        if (want > lod) lod = want;
+      }
+      // out of view it only casts, and a near caster's shadow is drawn from the middle level's
+      // geometry anyway (EnemyRender): the same shadow for a fraction of the vertex work
+      if (!seen && lod === 0) lod = 1;
       this.rootMatrix(e, _m);
       const fx: [number, number, number, number] = [e.flash * 0.85, 0, e.glow, 0];
-      e.batch.push(_m, e.rot, e.hidden, lod, fx, e.tint, e.posOff);
-      if (e.alive && (e.skel === 'snake' || e.skel === 'worm')) this.sampleBody(e);
+      // the sun shadow belongs to the ones near the camera whatever their detail (shadow map coverage)
+      e.batch.push(_m, e.rot, e.hidden, lod, fx, e.tint, e.posOff, cd <= near);
+      if (e.alive && long) this.sampleBody(e);
     };
     for (const e of this.list) if (e.alive) drawE(e);
     for (const e of this.dying) drawE(e);

@@ -20,6 +20,8 @@ const HF_CELL = 2;
 const LOD_CELL = [0.125, 0.25, 0.5, 1, 2, 4];
 const LOD_STEP = [0.0625, 0.125, 0.25, 0.5, 1, 2];
 const LOD_DIST = [32, 64, 110, 172, 262, 384];
+/** vertices of recently replaced chunk meshes kept for reuse (CPU side only, ~45 bytes each) */
+const SPARE_VERTS = 600_000;
 /** hard ground (rock, flagstones, turf, dirt, mud) is built of big 1 m blocks in the near rings */
 const BLOCK_M = 1;
 const BLOCK_MATS = new Set<number>([MAT.ROCK, MAT.DARK_ROCK, MAT.TILE, MAT.DIRT, MAT.GRASS, MAT.MUD]);
@@ -401,6 +403,10 @@ interface Chunk {
   mesh: THREE.Mesh | null;
   dirty: boolean;
   builtLod: number;
+  /** ground edits so far (a mesh built at an older count is stale) */
+  gen: number;
+  /** the edit count the current mesh was built at */
+  meshGen: number;
 }
 
 export class Terrain {
@@ -414,7 +420,14 @@ export class Terrain {
   private nC: number;
   built = 0;
   /** the chunk being meshed a few rows per frame (no hitches at high resolution) */
-  private job: { c: Chunk; lod: number; it: Generator<void, THREE.BufferGeometry, void> } | null = null;
+  private job: { c: Chunk; lod: number; gen: number; it: Generator<void, THREE.BufferGeometry, void> } | null = null;
+  /**
+   * Chunk meshes recently swapped out (a level change, out of range), by chunk and level, oldest
+   * first. A chunk going back to a level it just had (the player circling an arena across a LOD
+   * ring) takes that exact mesh back instead of meshing it again: no work and no pop.
+   */
+  private spare = new Map<number, { geo: THREE.BufferGeometry; gen: number; n: number }>();
+  private spareN = 0;
 
   /** coarse half-float heightfield on the GPU: far dune shadows, crest / trough colour, airborne sand */
   hf: HeightTex;
@@ -428,7 +441,7 @@ export class Terrain {
     this.depthMaterial = makeTerrainDepthMaterial(sand ?? NO_SAND);
     this.nC = Math.ceil(field.size / CHUNK);
     for (let j = 0; j < this.nC; j++)
-      for (let i = 0; i < this.nC; i++) this.chunks.set(i + j * 1000, { cx: i, cz: j, lod: -1, mesh: null, dirty: true, builtLod: -1 });
+      for (let i = 0; i < this.nC; i++) this.chunks.set(i + j * 1000, { cx: i, cz: j, lod: -1, mesh: null, dirty: true, builtLod: -1, gen: 0, meshGen: 0 });
     field.onDirty.push((x0, z0, x1, z1) => this.markDirty(x0, z0, x1, z1));
     this.group.name = 'terrain';
     const n = (this.hfN = Math.ceil(field.size / HF_CELL) + 1);
@@ -488,6 +501,7 @@ export class Terrain {
       for (let i = i0; i <= i1; i++) {
         const c = this.chunks.get(i + j * 1000)!;
         c.dirty = true;
+        c.gen++;
       }
   }
 
@@ -524,7 +538,7 @@ export class Terrain {
         if (this.job?.c === c) this.job = null;
         if (c.mesh) {
           this.group.remove(c.mesh);
-          c.mesh.geometry.dispose();
+          this.keep(c, c.builtLod, c.meshGen, c.mesh.geometry);
           c.mesh = null;
           c.builtLod = -1;
           this.live.delete(c);
@@ -558,14 +572,19 @@ export class Terrain {
         if (wi >= want.length) break;
         const c = want[wi++];
         c.dirty = false;
-        this.job = { c, lod: c.lod, it: buildChunkGeometry(this.field, c.cx * CHUNK, c.cz * CHUNK, c.lod) };
+        const kept = this.take(c, c.lod);
+        if (kept) {
+          this.apply(c, c.lod, kept, c.gen);
+          continue;
+        }
+        this.job = { c, lod: c.lod, gen: c.gen, it: buildChunkGeometry(this.field, c.cx * CHUNK, c.cz * CHUNK, c.lod) };
       }
       const job = this.job;
       let r = job.it.next();
       while (!r.done && (force || performance.now() - t0 < budgetMs)) r = job.it.next();
       if (!r.done) break; // out of time: resume next frame
       this.job = null;
-      this.apply(job.c, job.lod, r.value);
+      this.apply(job.c, job.lod, r.value, job.gen);
       if (!force && performance.now() - t0 > budgetMs) break;
     }
     return want.length;
@@ -582,18 +601,50 @@ export class Terrain {
     this.update(focus, 1e9, true);
   }
 
-  private apply(c: Chunk, lod: number, geo: THREE.BufferGeometry) {
+  /** set a swapped-out chunk mesh aside for reuse (its GPU buffers are freed; a reuse uploads it again) */
+  private keep(c: Chunk, lod: number, gen: number, geo: THREE.BufferGeometry) {
+    geo.dispose();
+    if (gen !== c.gen || lod < 0) return;
+    const key = (c.cx + c.cz * 1000) * 8 + lod;
+    const old = this.spare.get(key);
+    if (old) {
+      this.spare.delete(key);
+      this.spareN -= old.n;
+    }
+    const n = geo.getAttribute('position')?.count ?? 0;
+    if (n > SPARE_VERTS / 2) return;
+    this.spare.set(key, { geo, gen, n });
+    this.spareN += n;
+    for (const [k, e] of this.spare) {
+      if (this.spareN <= SPARE_VERTS) break;
+      this.spare.delete(k);
+      this.spareN -= e.n;
+    }
+  }
+  /** the kept mesh of chunk `c` at level `lod`, if it is still current */
+  private take(c: Chunk, lod: number) {
+    const key = (c.cx + c.cz * 1000) * 8 + lod;
+    const e = this.spare.get(key);
+    if (!e) return null;
+    this.spare.delete(key);
+    this.spareN -= e.n;
+    return e.gen === c.gen ? e.geo : null;
+  }
+
+  private apply(c: Chunk, lod: number, geo: THREE.BufferGeometry, gen: number) {
     if (c.lod < 0) {
-      geo.dispose();
+      this.keep(c, lod, gen, geo);
       return;
     }
     if (c.mesh) {
-      c.mesh.geometry.dispose();
+      this.keep(c, c.builtLod, c.meshGen, c.mesh.geometry);
       c.mesh.geometry = geo;
     } else {
       c.mesh = new THREE.Mesh(geo, this.material);
       c.mesh.receiveShadow = true;
       c.mesh.matrixAutoUpdate = false;
+      // placed once against its group (which may not push updates down every frame)
+      c.mesh.matrixWorldNeedsUpdate = true;
       c.mesh.customDepthMaterial = this.depthMaterial;
       this.group.add(c.mesh);
       this.live.add(c);
@@ -601,11 +652,13 @@ export class Terrain {
     c.mesh.castShadow = lod <= 2;
     c.mesh.userData.lod = lod;
     c.builtLod = lod;
+    c.meshGen = gen;
     this.built++;
   }
 
   dispose() {
     for (const c of this.chunks.values()) c.mesh?.geometry.dispose();
+    this.spare.clear();
     this.material.dispose();
     this.depthMaterial.dispose();
     this.hf.tex.dispose();

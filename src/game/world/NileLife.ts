@@ -57,6 +57,8 @@ const keys = (t: number, k: number[]) => {
 const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _m3 = new THREE.Matrix4(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion();
 const _cam = new THREE.Vector3();
+/** static pieces this far (m, ground plane) from the hunter can still throw a shadow into the sun's shadow map */
+const SHADOW_REACH = 110;
 const _ws = { h: 0, depth: 0, fx: 0, fz: 0, gx: 0, gz: 0, lava: 0, molten: false, amp: 0 };
 
 /** a tool's grip frame in the hand: tool +z along `z`, tool +y along `y` (hand space), offset */
@@ -314,6 +316,8 @@ export class NileLife {
   private time = 0;
   private enemyT = 0;
   private frustum = new THREE.Frustum();
+  /** the static batches (rocks, set pieces): culled to the view and the shadow map every frame */
+  private fixed: InstBatch[] = [];
   private burnSeen = 0;
 
   constructor(private ctx: Ctx, private player: () => PlayerLike) {
@@ -385,6 +389,8 @@ export class NileLife {
         b.add(_m, 0);
       }
       b.end();
+      b.freeze();
+      this.fixed.push(b);
     }
   }
 
@@ -434,6 +440,8 @@ export class NileLife {
       s.b.begin();
       for (const m of s.mats) s.b.add(m, 0);
       s.b.end();
+      s.b.freeze();
+      this.fixed.push(s.b);
       this.dyn.set('static:' + key, s.b);
     }
   }
@@ -834,14 +842,17 @@ export class NileLife {
   // ------------------------------------------------------------------ per frame
   update(dt: number) {
     if (!this.ctx.world.group.parent) return this.dispose();
-    if (dt <= 0) return;
-    this.time += dt;
     const cam = this.ctx.camera;
     cam.getWorldPosition(_cam);
     cam.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(_m3.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    this.ghostMat.uniforms.uTime.value = globalUniforms.uTime.value;
     const pl = this.player();
+    // the sun's shadow map rides with the hunter (Env.update): what lies well outside it casts nothing into it
+    // (every frame, paused too: the camera can still move)
+    for (const b of this.fixed) b.cull(this.frustum, pl.pos.x, pl.pos.z, SHADOW_REACH);
+    if (dt <= 0) return;
+    this.time += dt;
+    this.ghostMat.uniforms.uTime.value = globalUniforms.uTime.value;
     for (const st of this.sites) st.dist = Math.hypot(st.s.x - _cam.x, st.s.z - _cam.z);
     this.stepDanger(dt);
     this.stepEnemies(dt);
