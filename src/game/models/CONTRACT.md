@@ -85,7 +85,7 @@ Every old note about resolution, the pixel-art pass, ramps, outlines, textures, 
 - Scarabs: 1/30.
 - Camel: 1/24.
 - Giant scorpion, vulture: 1/24.
-- Big Bertha, Anubis, Serket avatar: 1/20.
+- Big Bertha, Anubis: 1/20. Serket avatar (`characters/serket.ts`, SDF critter kit): body and crown 1/32, tail 1/28, pedipalps 1/27, legs 1/23, eyes 1/64.
 - Sunroller (`enemies/sunroller.ts`, SDF kit): 1/34 at its true size (4.6 m long, about 3.9 m to the horn tines,
   bigger than its 2.72 m sun ball at 1/30). Legs are `leg_*` (coxa and femur) > `tib_*` (tibia and tarsus);
   `meta.hit` and `meta.reach` (how far the clypeus reaches in front) drive `Sunroller` in bosses/Minibosses.ts.
