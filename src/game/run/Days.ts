@@ -417,6 +417,13 @@ export class Days {
     this.r.director.hurry = this.glass.hurrying ? HURRY : 1;
   }
 
+  /** while a modal owns the screen the run stops updating the day: the soul glass still follows the HUD
+   *  (it hides with it, and with `hide` for the upgrade cards) and cannot be hurried meanwhile */
+  holdGlass(rdt: number, hide = false) {
+    const st = this.glassState();
+    this.glass.update(rdt, { ...st, canHurry: false, blocked: true, visible: st.visible && !hide });
+  }
+
   dispose() {
     if (this.saved) Object.assign(PRESETS[this.key], this.saved);
     this.lantern.removeFromParent();

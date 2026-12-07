@@ -197,6 +197,8 @@ export class Hud {
   private lastCombo = 0;
   private touch = isTouchDevice();
   private streakPop = 0;
+  /** the speed reading's fade (it shows only on the move) */
+  private speedA = 0;
   /** the 3D outlaw pieces' layout, rebuilt each frame */
   private outlawBase: OutlawAnchors = { k: 1, star: { x: 0, y: 0, rank: 1 }, tally: { x: 0, y: 0, amount: 0 }, plaque: null, watch: null };
   private lastWave = 0;
@@ -231,6 +233,8 @@ export class Hud {
   questEnds = new Map<string, boolean>();
   /** bottom of the mission paper stack (HUD px), set by the 3D layer; toasts line up below it */
   paperBottom = 0;
+  /** the right-hand column of notes and toasts (HUD px, last frame): world markers fade back where they would cross it */
+  noteCol = { left: 1e4, bottom: 0 };
   /** size factor for the 3D pieces on small screens */
   uiK = 1;
   /** the picture layer (Hud3D's sprites, the gear rack): painted over the frames and bars, under the type */
@@ -661,7 +665,16 @@ export class Hud {
         this.tl(c, hpS, tx + 10 + sx, cy - 8 + sy, pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : UI.text, 16);
         const hw = Math.ceil(measure(c, hpS, 16));
         this.tl(c, `/${Math.round(s.maxHp)}`, tx + 10 + hw + sx, cy - 8 + sy, UI.textDim, 16);
-        this.tl(c, `${Math.round(s.speed)} m/s`, Math.round(vx + vesselWidth('venom', VENOM_LEN) + 8), vcy - 8, s.speed > 20 ? UI.venom.l : UI.textDim, 16, 'left');
+        // the speed reading only speaks up on the move (a calm HUD: no "0 m/s" sitting there at rest)
+        this.speedA += ((s.speed > 4 ? 1 : 0) - this.speedA) * Math.min(1, dt * 4);
+        if (this.speedA > 0.03) {
+          const spA = this.speedA, spS = `${Math.round(s.speed)} m/s`, spX = Math.round(vx + vesselWidth('venom', VENOM_LEN) + 8);
+          this.lt(() => {
+            c.globalAlpha = spA;
+            text(c, spS, spX, vcy - 8, s.speed > 20 ? UI.venom.l : UI.textDim, 16, 'left');
+            c.globalAlpha = 1;
+          });
+        }
         itemX = x + 30;
         itemY = cy - 38;
         stx = tx + 10 + hw + Math.ceil(measure(c, `/${Math.round(s.maxHp)}`, 16)) + 8;
@@ -1076,6 +1089,7 @@ export class Hud {
     // they keep to the right margin under the mission note, live briefly and sink back while the fight is hot
     const heatA = 1 - this.heat * 0.3; // (still easy to read mid-fight)
     let ty = Math.round(Math.max(H * 0.2, this.use3D ? this.paperBottom + 6 : 0));
+    let colL = W, colB = 0;
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       const tt = this.toasts[i];
       tt.t += dt;
@@ -1116,12 +1130,16 @@ export class Hud {
       brassRule(c, xr, ty + 14, Math.round(tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.1) / 0.35)))), tt.t);
       const wink = tt.t < 0.45 ? 1 + Math.round(Math.sin(tt.t * 40) * 0.5) : 1;
       blitObj(c, uiMark('gem'), xr - tw - 8, ty + 6 + Math.round(Math.sin(this.t * 3 + i * 1.3) * 0.8), wink, 1);
-      // the hint under it keeps to the right margin: a sentence a line, at most three, never across the middle
-      const subs = tt.sub ? wrapLines(tt.sub, Math.min(270, Math.round(W * 0.42)), 3) : [];
+      // the hint under it keeps to the right margin: a sentence a line, at most four, never across the middle
+      // (a fourth line rather than a cut word)
+      const subs = tt.sub ? wrapLines(tt.sub, Math.min(270, Math.round(W * 0.42)), 4) : [];
       subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 14, { face: T3D.dim, align: 'right', depth: 1 }));
       c.globalAlpha = 1;
+      colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
       ty += 20 + subs.length * 14 + 1;
+      colB = ty;
     }
+    this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };
     this.outlawBase.k = k;
     this.anchors.outlaw = this.use3D ? this.outlawBase : null;
     void FONT;

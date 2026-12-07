@@ -37,6 +37,8 @@ import { JerboaAnim, HumanDance, DanceMove, DANCE_INFO, DANCE_MOVES, HumanMove }
 import { ITEMS, ItemId } from '../player/Items';
 import { itemObject3D, InventoryLike } from '../ui/MeerkatTrade';
 import { Ease } from '../../engine/Tween';
+import { pxType } from '../ui/PixelDom';
+import { T3D } from '../ui/Text3D';
 
 export interface DancePlayer {
   pos: THREE.Vector3;
@@ -319,7 +321,7 @@ export class JerboaDance {
     eng.onAfterUpdate.push(this.hook);
     // the call line (typography only)
     this.call = document.createElement('div');
-    this.call.style.cssText = "position:absolute;left:50%;top:13vh;transform:translateX(-50%);z-index:7;pointer-events:none;font-family:'Alagard';text-align:center;color:#fff3d6;text-shadow:0 3px 0 #2a1810,0 0 14px #000;letter-spacing:1px;white-space:nowrap";
+    this.call.style.cssText = `position:absolute;left:50%;top:13vh;transform:translateX(-50%);z-index:7;pointer-events:none;font-family:'Alagard';text-align:center;${pxType(T3D.cream, 2)};letter-spacing:1px;white-space:nowrap`;
     eng.overlay.appendChild(this.call);
     ctx.toast('DANCE-OFF!', '#ff9ad8', 'Copy the Giant Jerboa on the beat: W A S D SPACE', true);
     ctx.sfx('squeak', this.pos, 0.8, 0.6);

@@ -161,7 +161,7 @@ export class ProgressLadder {
   private counts = { bp: { found: 0, total: 0 }, rel: { found: 0, total: 0 } };
   private unsub: (() => void)[] = [];
   // compass
-  private cmp = { x: 0, y: 0, show: 0, ang: 0, on: false };
+  private cmp = { x: 0, y: 0, show: 0, ang: 0, on: false, under: 1 };
   // tips
   private seen = seenTips();
   private tipQ: string[] = [];
@@ -530,8 +530,15 @@ export class ProgressLadder {
     const tur = this.turtle(30, shop.hidden);
     const al = C.show * this.show;
     if (onScreen) {
-      // over Gobi: the little turtle house and the distance under it
+      // over Gobi: the little turtle house and the distance under it; where he rides behind the notes and
+      // toasts in the right-hand column or a first-time tip, the marker fades back so the words stay clean
+      const col = (this.d.hud as unknown as { noteCol?: { left: number; bottom: number } }).noteCol;
+      const tr = this.tipRect;
+      const overTip = !!tr && x > tr.x - 16 && x < tr.x + tr.w + 16 && y > tr.y - 24 && y < tr.y + tr.h + 12;
+      const under = overTip || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
+      C.under += (under - C.under) * Math.min(1, dt * 8);
       const bob = Math.round(Math.sin(this.t * 2.2) * 1.5);
+      const al = C.show * this.show * C.under;
       if (tur) blitObj(c, tur, x, y - 14 + bob, 3, al);
       c.globalAlpha = al;
       pixelText(c, shop.hidden ? 'dug in' : dist, x, y + 4 + bob, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });

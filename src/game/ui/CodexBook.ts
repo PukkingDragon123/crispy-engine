@@ -26,6 +26,8 @@ import { BOOK, BM, BV, coverBoard, spine, pageBlock, strap, desk, inkwell, ribbo
 import { PageSheet, FaceContent } from './codex/PageSheet';
 import { paintPage, PageSpec, Painted, PLATE_RECT, Link, TITLE_ROWS, INDEX_ROWS } from './codex/PageInk';
 import { Plate, PLATE_RES } from './codex/Plate';
+import { pxButton, pxStrap, pxTagStyle, pxType } from './PixelDom';
+import { T3D } from './Text3D';
 
 export interface CodexBookOpts {
   hero: RigSpec | null;
@@ -154,7 +156,7 @@ export class FieldBook {
   private header = document.createElement('div');
   private hint = document.createElement('div');
   private tip = document.createElement('div');
-  private closeBtn = document.createElement('button');
+  private closeBtn: HTMLButtonElement = pxButton('CLOSE', () => this.close(), { key: 'ESC', swing: false });
   private geos: THREE.BufferGeometry[] = [];
   private mats: THREE.Material[] = [];
   private texs: THREE.Texture[] = [];
@@ -314,14 +316,13 @@ export class FieldBook {
     });
     // ---- the screen furniture: rank and points, the hints, a close button, a tooltip
     this.ui.style.cssText = 'position:absolute;inset:0;z-index:8;pointer-events:none';
-    this.header.style.cssText = "position:absolute;left:26px;top:20px;font-family:'Alagard';font-size:22px;color:#ffd36b;text-shadow:0 3px 0 #2a1408,0 0 12px #000;opacity:0;transition:opacity .8s";
-    this.hint.style.cssText = "position:absolute;left:50%;bottom:20px;transform:translateX(-50%);font-family:'Alagard';font-size:15px;color:#fff3d6;opacity:0;transition:opacity .8s;text-shadow:0 2px 0 #2a1408,0 0 8px #000;white-space:nowrap";
-    this.hint.textContent = 'A / D: turn the page   ·   click a tab or a chapter   ·   hold the cursor on a plate   ·   Esc: close';
-    this.tip.style.cssText = "position:absolute;display:none;font-family:'Alagard';font-size:17px;color:#fff3d6;text-shadow:0 2px 0 #2a1408,0 0 10px #000;white-space:nowrap";
-    this.closeBtn.textContent = 'CLOSE';
-    this.closeBtn.style.cssText = "position:absolute;right:24px;top:18px;pointer-events:auto;font-family:'Alagard';font-size:18px;padding:5px 14px;background:#7a4a28;color:#fff3d6;border:3px solid #2a1408;box-shadow:0 4px 0 #2a1408;cursor:pointer;opacity:0;transition:opacity .8s";
+    // the kit's hand (ui/PixelDom): crisp rimmed type, the leather controls strap, a wood board to close it; no halos
+    this.header.style.cssText = `position:absolute;left:26px;top:20px;font-family:'Alagard';font-size:22px;${pxType(T3D.gold, 2)};opacity:0;transition:opacity .8s`;
+    this.hint.style.cssText = 'position:absolute;left:50%;bottom:20px;transform:translateX(-50%);opacity:0;transition:opacity .8s;line-height:0';
+    this.hint.appendChild(pxStrap('A / D: turn the page · click: a tab or a chapter · hold: the cursor on a plate · Esc: close'));
+    this.tip.style.cssText = pxTagStyle('position:absolute;display:none;font-size:16px');
+    Object.assign(this.closeBtn.style, { position: 'absolute', right: '24px', top: '18px', opacity: '0', transition: 'opacity .8s' });
     this.closeBtn.onmousedown = (e) => e.stopPropagation();
-    this.closeBtn.onclick = () => this.close();
     this.ui.append(this.header, this.hint, this.tip, this.closeBtn);
     this.engine.overlay.appendChild(this.ui);
     this.updateHeader();
@@ -332,7 +333,7 @@ export class FieldBook {
 
   private updateHeader() {
     const pts = Codex.points(), rk = Codex.rank(pts);
-    this.header.innerHTML = `${rk.title.toUpperCase()}<span style="color:#fff3d6;opacity:.85"> · ${pts} pts</span>`;
+    this.header.innerHTML = `${rk.title.toUpperCase()}<span style="color:${T3D.cream}"> · ${pts} pts</span>`;
   }
 
   // ======================================================================= open / close

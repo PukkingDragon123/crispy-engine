@@ -274,9 +274,9 @@ export class PauseGazette {
         issue,
         dateline: `SPECIAL EDITION  .  ${sv.runs} RIDES ON RECORD  .  BEST WAVE ${sv.bestWave}  .  ${sv.bank} GOLD IN THE BANK`,
         head: ['SCORPION-MAN SEEN', 'CLEANING HIS IRON', 'AT THE OLD RUINS'],
-        sub: 'Four arms, one cloth, no hurry',
+        sub: 'One claw, one cloth, no hurry',
         caption: 'Our plate of the hunter at his camp, taken at dusk.',
-        body: 'The four-armed bounty hunter the camps call Sundown was found at the ruined cantina, polishing his revolver and blowing the sand from its cylinder. Asked about the dunes, he spun the cylinder and said nothing. A little scorpion on his shoulder appeared to answer for him. Readers are advised to set their dials below before riding out.',
+        body: 'The claw-armed bounty hunter the camps call Sundown was found at the ruined cantina, polishing his revolver and blowing the sand from its cylinder. Asked about the dunes, he spun the cylinder and said nothing. A little scorpion on his shoulder appeared to answer for him. Readers are advised to set their dials below before riding out.',
       };
       return;
     }
@@ -286,7 +286,7 @@ export class PauseGazette {
     const seed = (cur.opts?.seed ?? 7) + w;
     const pick = <T,>(a: T[]) => a[Math.abs(Math.floor(seed * 7.31)) % a.length];
     let head: string[];
-    if (r.kills >= 150) head = ['UNDERTAKERS STRIKE', `AS ${r.kills} FALL TO`, 'FOUR-ARMED GUNMAN'];
+    if (r.kills >= 150) head = ['UNDERTAKERS STRIKE', `AS ${r.kills} FALL TO`, 'CLAW-ARMED GUNMAN'];
     else if (w >= 25) head = [`STILL RIDING AT`, `WAVE ${w}: THE SAND`, 'FILES A COMPLAINT'];
     else if (r.gold >= 400) head = ['BANKERS FAINT AS', `HUNTER HOARDS ${Math.round(r.gold)}`, 'GOLD IN HIS BOOTS'];
     else
@@ -302,7 +302,7 @@ export class PauseGazette {
       head,
       sub: `"${r.kills} down and the day is young," says the hunter`,
       caption: `Our correspondent's plate, wave ${w}, taken from behind a dune.`,
-      body: `The four-armed hunter was sighted at wave ${w}, ${mins} minutes out on the trail, with ${r.kills} kills to his name and a bounty rank of ${r.rank}. ${Math.round(r.totalGold)} gold has passed through his saddlebags so far. Witnesses describe a little scorpion on his shoulder whispering to him between the volleys. The editors advise readers to keep their heads down until he rides on.`,
+      body: `The claw-armed hunter was sighted at wave ${w}, ${mins} minutes out on the trail, with ${r.kills} kills to his name and a bounty rank of ${r.rank}. ${Math.round(r.totalGold)} gold has passed through his saddlebags so far. Witnesses describe a little scorpion on his shoulder whispering to him between the volleys. The editors advise readers to keep their heads down until he rides on.`,
     };
   }
 

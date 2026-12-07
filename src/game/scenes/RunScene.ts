@@ -1208,6 +1208,7 @@ export class RunScene implements GameScene {
     if (modal) {
       this.cloth.update(rdt * 0.2, e.realTime);
       this.camRig.update(rdt, this.player.pos, 0, false, 0);
+      this.days?.holdGlass(rdt);
       this.updateHud(rdt);
       return;
     }
@@ -1219,6 +1220,7 @@ export class RunScene implements GameScene {
     }
     if (this.picker.active) {
       this.cloth.update(rdt * 0.2, e.realTime);
+      this.days?.holdGlass(rdt, true);
       this.updateHud(rdt);
       return;
     }

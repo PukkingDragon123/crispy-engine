@@ -37,6 +37,8 @@ import { Cinema } from './Cinema';
 import { CineCam } from './CineCam';
 import { CineKit, GRAIN, SAND } from './CineKit';
 import { VoxelWord } from './VoxelLetters';
+import { pxType } from '../ui/PixelDom';
+import { T3D } from '../ui/Text3D';
 
 export interface StageActor {
   /** rig key (cowboy_<hat>_<outfit>, outlaw_rider_v1, ...) or 'pinch' */
@@ -237,7 +239,7 @@ export class ChoiceStage {
     this.mat = makeVoxelMaterial({ fog: true });
     ctx.scene.add(this.group);
     this.hint = document.createElement('div');
-    this.hint.style.cssText = "position:absolute;left:50%;top:13vh;transform:translateX(-50%);font-family:'Alagard';font-size:24px;color:#fff3d6;text-shadow:0 3px 0 #2a1810,0 0 12px #000;z-index:7;pointer-events:none;display:none;letter-spacing:1px;text-align:center;opacity:.92";
+    this.hint.style.cssText = `position:absolute;left:50%;top:13vh;transform:translateX(-50%);font-family:'Alagard';font-size:24px;${pxType(T3D.cream, 2)};z-index:7;pointer-events:none;display:none;letter-spacing:1px;text-align:center`;
     ctx.engine.overlay.appendChild(this.hint);
     this.build();
     // the HUD steps aside for the scene

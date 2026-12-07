@@ -43,6 +43,7 @@ Sandworms are frozen: ask the user before touching them.
 - Creatures: meerkats and Beatle meerkats, warren, jerboa and pup, toads, camel, sand hippos, heal cacti (later: colony scene not run in game)
 - Polish: Mark linen seams, Serket avatar eyes, scorpion girl eye depth
 - Environment passes 1-2: storm walls, night sky and moonlight, sand grain and ripples, cracked rock ledges, Nile water ripples, cave light pools (later: day sand still plain; player sometimes renders as a translucent white ghost in play; unidentified pale boxes seen once on the Nile; cave still dark)
+- UI pass 1: ledger on the pixel kit, hourglass hides in cinematics, toast wrapping, crisp text, marker vs tips (later: Thoth Hall unreviewed headless; HUD still crowded, needs the calm-HUD pass)
 
 ## Next (in order)
 
