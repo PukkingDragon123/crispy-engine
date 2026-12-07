@@ -30,8 +30,8 @@
   fill, AO, rim light, atmospheric depth); thin, light ink lines. Bright, clean UI. "Lighting 100× better, super realistic and anime-painted".
 - World not cartoony. Sundown (latest note): a skeletal scorpion-man revenant cowboy remade by Serket: a fully
   animal skeletal scorpion head (carapace, modelled median eyes, chelicerae clamped with a stylish polished iron bear-trap grille),
-  hat, no glasses (cool confident eyes), long curly hard-rock hair, cigarette with pixel smoke; four arms (bony humanoid gun and grip arms plus
-  a lower pair of big scorpion pincer arms); segmented bone scorpion tail with a green venom stinger; bone-chitin
+  hat, no glasses (cool confident eyes), long curly hard-rock hair, cigarette with pixel smoke; two arms only (user's latest note): one bony humanoid
+  gun arm and one big scorpion claw arm, the claw is his melee attack (no kicking); segmented bone scorpion tail with a green venom stinger; bone-chitin
   carapace over an exposed ribcage. Cool and heroic, not scary: clean polished bone, no gore. About 1.6 m, a little
   cartoony (about 5 to 5.5 heads), lean and wiry, never fat or squat. Lore bible: docs/LORE.md.
 - Codex is now Thoth's Hall: Thoth is a tiny, very cute ibis-headed god, 10,000 years old but talks like a child,

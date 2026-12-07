@@ -37,7 +37,6 @@ Sandworms are frozen: ask the user before touching them.
 - Critters: dune worm, thorny devil, ruin spider (later: devil spines stepped, worm eye bloom, spider palps crowd face)
 - Rain frogs, moth, wig, oasis croc, catfish, flytrap; wolf and snake under budget (later: headless check of frogs/moth/snake after the last fix, thin spines shed loose voxels)
 - Myth folk: Bes, Taweret, Hathor, Khnum, Isis, serpent, terrier Mojo (later: serpent beard reads as a droopy blue tube; tokens still use per-voxel noise)
-- Sundown polish: three-value head, darker amber chitin, black boots, folded pincer arms (later: chelicerae read a bit like a moustache)
 
 ## Next (in order)
 
@@ -72,8 +71,7 @@ Sandworms are frozen: ask the user before touching them.
 
 **F. People and the hero**
 - Myth folk: Bes (lion face, plume crown), Taweret (a hippo head modelled as a head) and the terrier (scruffy, with a patch, upright ears and a fringe).
-- Sundown polish: three-value head, darker amber chitin, black boots, folded pincer arms (later: chelicerae read a bit like a moustache)
-- Sundown: fix the head read and keep the design. Use three values (dark carapace, light bone face plate with bright modelled eyes, iron jaw). Use a darker amber chitin and black boots. Fold the pincer arms at rest.
+- Sundown: the user rejected the head/colour polish (reverted; do not redo it). Latest note: two arms only, one bony human gun arm and one scorpion claw arm; the claw replaces the kick as his melee attack. Everything else stays as it was.
 - Mark: a polish pass.
 
 **G. Families not yet covered** (one agent each, in order)
