@@ -807,7 +807,7 @@ function skirtPanel(s: Sc, side: number, o: SkirtO, paint: (n: V, ph: number, li
 }
 
 /** a long revolver on its own part: barrel along F (rest: down), sights along U, grip centre at g; returns the muzzle */
-function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { body: Ramp; trim: Ramp; grip: Ramp; L: number; k: number }) {
+export function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { body: Ramp; trim: Ramp; grip: Ramp; L: number; k: number }) {
   const k = o.k;
   const Fd = nrm(F0), Ud = nrm(sub(U0, mul(Fd, dot(U0, Fd)))), Rd = cross(Fd, Ud);
   const ga = nrm(add(mul(Ud, -0.94), mul(Fd, -0.34)));
@@ -860,7 +860,7 @@ function revolverInto(s: Sc, g: V, F0: V, U0: V, o: { body: Ramp; trim: Ramp; gr
   return P(0.3 + o.L, 0.035);
 }
 /** a five-point star badge in a ring, bevelled arms (one facet lit, one dark), ball tips */
-function starInto(s: Sc, c: V, nz: V, R: number, M: Ramp, gem?: number) {
+export function starInto(s: Sc, c: V, nz: V, R: number, M: Ramp, gem?: number) {
   const w = nrm(nz), u = nrm(cross([0, 1, 0], w)), v = cross(w, u);
   const L = (x: number, y: number, z: number): V => {
     const d = sub([x, y, z], c);

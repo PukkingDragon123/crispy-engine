@@ -33,6 +33,7 @@ Sandworms are frozen: ask the user before touching them.
 - Ra, fire falcon and vulture
 - Undead: mummy, bandage whipper, husks, curse priest (later: finer head grid, priest eye glow)
 - Jackals + Nile soldiers (later: baboon muzzle, hippo grid, busy usekh stripes)
+- Skeleton outlaws, 10 types (later: poncho reads as a shield from the front, airy tumbleweed)
 
 ## Next (in order)
 
@@ -51,7 +52,7 @@ Sandworms are frozen: ask the user before touching them.
 - jackal and jackal_archer: muddy purple-black, box snout, stiff.
 - nile/soldiers.ts: wolf, jackal spear, baboon, ram, hippo, falcon. The hippo and falcon heads need rebuilding.
 
-**D. Skeleton variants** (variants/humanoids.ts)
+**D. [done] Skeleton variants** (variants/humanoids.ts)
 - Bomber husk, cactus husk, dung skeleton, mariachi, sharpshooter, shotgunner, tumbleweed bandit and lasso rider, plus outlaw_rider (enemies/outlaw.ts) and gunslinger.
 - Brick skulls and mannequin poses.
 - The tumbleweed is a rope mess, and the flies are floating cubes.

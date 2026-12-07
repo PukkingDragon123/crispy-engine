@@ -233,10 +233,10 @@ function bodyF(J: UJ, o: { rib: number; belly: number; tendon?: number }): Body 
 }
 
 // ====================================================================== hands
-interface Hand { f: F; nail: F; loc: (x: number, y: number, z: number) => V; tipV: number }
+export interface Hand { f: F; nail: F; loc: (x: number, y: number, z: number) => V; tipV: number }
 /** an open bony hand hanging from the wrist along dDown: palm toward the body, jointed fingers that
  *  fan and curl, knuckle knobs, nails (or claws); k scales it (hands are a little chunky) */
-function handOpen(Wr: V, dDown: V, s: number, o: { curl: number; spread: number; k: number; claw: number }): Hand {
+export function handOpen(Wr: V, dDown: V, s: number, o: { curl: number; spread: number; k: number; claw: number }): Hand {
   const d = nrm(dDown);
   const p0: V = [-s, 0, 0.12];
   const w = nrm(sub(p0, mul(d, dot(p0, d))));
