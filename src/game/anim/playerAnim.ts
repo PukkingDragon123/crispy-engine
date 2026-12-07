@@ -94,6 +94,23 @@ export function armIK(S: THREE.Vector3, T: THREE.Vector3, pole: THREE.Vector3, l
   lowerOut.copy(upperOut).invert().multiply(_iq);
 }
 
+const _sw = new THREE.Vector3(), _sw2 = new THREE.Vector3(), _swq = new THREE.Quaternion(), _swp = new THREE.Quaternion();
+/** one CCD swing at the shoulder: turn `arm` so the effector `eff` (a socket further down the limb) lines up with
+ *  the world point `T`. armIK puts the hand on the forearm's rest axis; a claw's grip sits off it, this closes the gap */
+export function swingTo(arm: THREE.Object3D, eff: THREE.Object3D, T: THREE.Vector3, w = 1) {
+  if (!arm.parent || w <= 0.001) return;
+  arm.updateMatrixWorld(true);
+  const S = arm.getWorldPosition(_sw);
+  const a = eff.getWorldPosition(_sw2).sub(S).normalize();
+  const b = S.negate().add(T).normalize();
+  _swq.setFromUnitVectors(a, b);
+  arm.parent.getWorldQuaternion(_swp);
+  // the world-space swing taken into the arm's parent frame, applied ahead of its own rotation
+  _swq.premultiply(_swp.clone().invert()).multiply(_swp);
+  arm.quaternion.premultiply(_swp.identity().slerp(_swq, w));
+  arm.updateMatrixWorld(true);
+}
+
 export interface LegPose {
   /** thigh pitch (Euler X) */
   x: number;
@@ -225,6 +242,10 @@ export class PlayerAnim {
   l2Leg = 0.431;
   l1Arm = 0.264;
   l2Arm = 0.321;
+  /** the left arm's elbow-to-hand length: longer than the right on a claw-armed hero (the grip sits in the pincer) */
+  l2ArmL = 0.321;
+  /** 1 on a claw-armed hero (the left arm much longer): the claw is carried out to the side and forward, where it reads */
+  clawCarry = 0;
   scale = 1;
   stanceHalf = 0.24;
   footZ = -0.01;
@@ -410,8 +431,11 @@ export class PlayerAnim {
     if (ar) this.shR.copy(ar);
     else this.shR.set(-this.shL.x, this.shL.y, this.shL.z);
     if (fo) this.l1Arm = fo.length();
-    const hs = rig.geo.sockets['hand_l'];
-    if (hs) this.l2Arm = hs.offset.length();
+    const hs = rig.geo.sockets['hand_l'], hr = rig.geo.sockets['hand_r'];
+    if (hs) this.l2ArmL = this.l2Arm = hs.offset.length();
+    if (hr) this.l2Arm = hr.offset.length();
+    if (!hs) this.l2ArmL = this.l2Arm;
+    this.clawCarry = clamp01((this.l2ArmL / Math.max(0.01, this.l2Arm) - 1) * 2);
     if (hd) this.neck.copy(hd);
     this.shoulderH = this.pelvisRest.y + (to?.y ?? 0.08) + this.shL.y;
     this.scale = (this.l1Leg + this.l2Leg) / 0.667;
@@ -1035,9 +1059,10 @@ export class PlayerAnim {
     const S = this.shL;
     // balance: the front arm counters the carve, flies out in the air, trails in drifts
     const push = -Math.sin(clamp01(b.pushT / PUSH.dur) * TAU) * 0.16 * this.pushBody;
-    const ltx = (0.17 + toe * 0.1 + this.airW * 0.26 + this.driftW * 0.28 - this.accX.x * 0.1 + this.boostW * 0.03) * sc;
-    const lty = (-0.42 + heel * 0.12 + toe * 0.07 + this.airW * 0.32 - this.driftW * 0.06 - charge * 0.05) * sc;
-    const ltz = (0.14 + heel * 0.2 - toe * 0.14 + this.airW * 0.04 + this.driftW * 0.12 - charge * 0.26 - this.boostW * 0.24 + push) * sc;
+    const cc = this.clawCarry; // the big claw leads: carried out ahead over the board's nose, a little raised, clear of the hat
+    const ltx = (0.17 + 0.24 * cc + toe * 0.1 + this.airW * 0.26 + this.driftW * 0.28 - this.accX.x * 0.1 + this.boostW * 0.03) * sc;
+    const lty = (-0.42 + 0.1 * cc + heel * 0.12 + toe * 0.07 + this.airW * 0.32 - this.driftW * 0.06 - charge * 0.05) * sc;
+    const ltz = (0.14 + 0.12 * cc + heel * 0.2 - toe * 0.14 + this.airW * 0.04 + this.driftW * 0.12 - charge * 0.26 - this.boostW * 0.24 + push) * sc;
     if (takeoff) this.handL.kick(0.3, 2.6, 0.6);
     if (landed) this.handL.kick(0.6, -1.2, 0.3);
     this.handL.step(ltx, lty, ltz, dt);
@@ -1142,7 +1167,7 @@ export class PlayerAnim {
     }
     if (this.stunW > 0.01) T.lerp(this.v6.set(S.x + Math.sin(t * 1.9) * 0.06, S.y - 0.5 * sc, S.z + 0.08 * sc), this.stunW);
     if (this.deadW > 0.01) T.lerp(this.v6.set(S.x - 0.02, S.y - 0.56 * sc, S.z + 0.06 * sc), this.deadW);
-    armIK(S, T, pole, this.l1Arm, this.l2Arm, hint, armL.quaternion, foreL.quaternion);
+    armIK(S, T, pole, this.l1Arm, this.l2ArmL, hint, armL.quaternion, foreL.quaternion);
   }
 
   // ------------------------------------------------------------------ head
@@ -1396,7 +1421,7 @@ export class PlayerAnim {
         const dir = this.v1.copy(I.camForward).transformDirection(this.mT);
         dir.y = clamp(dir.y, -0.35, 0.22);
         dir.normalize();
-        const reach = (this.l1Arm + this.l2Arm) * 0.98;
+        const reach = (this.l1Arm + this.l2ArmL) * 0.98;
         const cock = this.v2.set(SL.x + 0.15 * sc, SL.y - 0.33 * sc, SL.z - 0.07 * sc).addScaledVector(dir, 0.05 * sc);
         const hit = this.v3.copy(SL).addScaledVector(dir, reach);
         hit.y += 0.03 * sc;
@@ -1501,7 +1526,7 @@ export class PlayerAnim {
 
   private blendArm(arm: THREE.Object3D | undefined, fore: THREE.Object3D | undefined, S: THREE.Vector3, T: THREE.Vector3, pole: THREE.Vector3, w: number) {
     if (!arm || !fore || w <= 0.001) return;
-    armIK(S, T, pole, this.l1Arm, this.l2Arm, this.v6.set(0, 0.4, 1), this.qa, this.qb);
+    armIK(S, T, pole, this.l1Arm, arm.name === 'arm_l' ? this.l2ArmL : this.l2Arm, this.v6.set(0, 0.4, 1), this.qa, this.qb);
     arm.quaternion.slerp(this.qa, w);
     fore.quaternion.slerp(this.qb, w);
   }

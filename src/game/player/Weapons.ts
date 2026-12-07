@@ -30,7 +30,7 @@ import type { Ctx, EnemyLike, RayHit } from '../Ctx';
 import type { Hit } from '../combat/Damage';
 import type { Input } from '../../engine/Input';
 import type { PlayerAnim } from '../anim/playerAnim';
-import { armIK, lookQuat } from '../anim/playerAnim';
+import { armIK, lookQuat, swingTo } from '../anim/playerAnim';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { clamp, damp, rnd } from '../../engine/math/rand';
@@ -1278,6 +1278,12 @@ export class Weapons {
       this.reloadParts(gunRig);
       // support hand: on the forend / foregrip, or busy with the reload
       leftT = this.supportTarget(gunRig, pa, sc);
+      // the big claw takes the foregrip a little further out, so the swollen hand clears the drum and the receiver
+      // and comes in from the side (elbow out), clear of the drum and the magazine
+      if (pa.clawCarry > 0 && !P.reload.active) {
+        leftT.addScaledVector(D, 0.035 * sc * pa.clawCarry);
+        poleL.lerp(_v.set(1, -0.4, -0.2), pa.clawCarry);
+      }
       leftW = 1 - pa.grabW * 0.85;
     } else if (this.swW > 0.001 && s) {
       // the revolver in hand (riding anim on the arm): just the reach to the holster
@@ -1339,7 +1345,13 @@ export class Weapons {
     // ---------------------------------------------------------------- the support hand
     const lwt = Math.max(this.lw, this.digW) * leftW;
     if (leftT && lwt > 0.001) {
-      this.solveArm(armL, foreL, S_L, leftT, poleL, this.upT, l1, l2, lwt);
+      this.solveArm(armL, foreL, S_L, leftT, poleL, this.upT, l1, pa.l2ArmL, lwt);
+      // the claw's grip sits off the forearm's axis: two CCD passes (elbow, shoulder) put it on the foregrip
+      const hs = P.rig.sockets['hand_l'];
+      if (pa.clawCarry > 0 && hs) {
+        _v.copy(leftT).applyMatrix4(torso.matrixWorld);
+        for (let i = 0; i < 2; i++) (swingTo(foreL, hs, _v, lwt), swingTo(armL, hs, _v, lwt));
+      }
       // the scorpion claw braces the barrel: the wrist straight, the movable finger clamped round the foregrip
       // (or the shovel's shaft), a little wider round a shell or a drum
       const wr = n['chela_l'], fg = n['chelaf_l'];

@@ -2492,14 +2492,16 @@ function chelicerae(hs: Sc) {
 // that rotation.z > 0 opens it. `hand_l` sits in the gap at the root of the fingers, where it grips.
 const CL = (() => {
   const Sh = WA_L.fwd(J.shoulder), El = WA_L.fwd(J.elbow), Wr = WA_L.fwd([8.6, 27.3, 0]);
-  const d = vnorm(vadd(vnorm(vsub(Wr, El)), [0, 0, 0.05]));
+  const d = vnorm(vadd(vnorm(vsub(Wr, El)), [0.3, 0, 0.12])); // angled out and a touch forward: clear of the thigh
   const dors = vnorm(vsub([0, 0, 1], vmul(d, d[2])));
   const side = vnorm(vcross(dors, d));
-  const Mc = vadd(Wr, vmul(d, 5.6)); // the manus centre
-  const F0 = vadd(Mc, vadd(vmul(d, 4.1), vmul(side, -2.05))); // the fixed finger's root
-  const H = vadd(Mc, vadd(vmul(d, 4.35), vadd(vmul(side, 2.2), vmul(dors, 0.14)))); // the movable finger's hinge
-  const G = vadd(Mc, vadd(vmul(d, 7.0), vmul(dors, 0.05))); // the grip: in the gap at the root of the fingers
-  return { Sh, El, Wr, d, dors, side, Mc, F0, H, G };
+  // a big, bulbous pincer: KL scales its length, KG its girth (the finger roots spread with it)
+  const KL = 1.6, KG = 1.72;
+  const Mc = vadd(Wr, vmul(d, 5.6 * KL)); // the manus centre
+  const F0 = vadd(Mc, vadd(vmul(d, 4.1 * KL), vmul(side, -2.05 * KG))); // the fixed finger's root
+  const H = vadd(Mc, vadd(vmul(d, 4.35 * KL), vadd(vmul(side, 2.2 * KG), vmul(dors, 0.14 * KG)))); // the movable finger's hinge
+  const G = vadd(Mc, vadd(vmul(d, 7.0 * KL), vmul(dors, 0.05))); // the grip: in the gap at the root of the fingers
+  return { Sh, El, Wr, d, dors, side, Mc, F0, H, G, KL, KG };
 })();
 /** a point in the chela's frame: a along the claw, s to the outside, v dorsal */
 const clp = (o: V3, a: number, s: number, v: number): V3 => vadd(o, vadd(vmul(CL.d, a), vadd(vmul(CL.side, s), vmul(CL.dors, v))));
@@ -2595,14 +2597,14 @@ function palpSeg(m: Sc, axis: V3[], r0: number, r1: number, dors: V3, o: { bands
  *  `sleeve`: a coat sleeve hides it (no spines to poke through) */
 function clawFemur(m: Sc, sleeve: boolean) {
   const { Sh, El } = CL;
-  m.ell(Sh, [2.35, 2.35, 2.35], BN.shade); // the ball of the shoulder
+  m.ell(Sh, [2.6, 2.6, 2.6], BN.shade); // the ball of the shoulder
   // the trochanter: a short chitin collar round the root, bone-rimmed
   const a = vadd(Sh, [0.1, -1.2, 0]), b = vadd(Sh, [0.15, -3.4, 0.05]);
   m.region([Sh[0] - 3.2, b[1] - 0.5, Sh[2] - 3.2], [Sh[0] + 3.2, a[1] + 0.5, Sh[2] + 3.2], (x, y, z) => {
     const r = Math.hypot(x - Sh[0], z - Sh[2]);
-    return y < a[1] && y > b[1] && r < 2.75 - 0.18 * (a[1] - y) && r > 1.5;
+    return y < a[1] && y > b[1] && r < 3.0 - 0.18 * (a[1] - y) && r > 1.6;
   }, (x, y) => (y < b[1] + 0.55 ? BN.hi : CHI.base));
-  palpSeg(m, [vadd(Sh, [0, -2.6, 0]), vadd(lerpV(Sh, El, 0.55), [0.35, 0, 0.25]), vadd(El, [0, 1.1, 0])], 2.5, 2.1, [0.15, 0, 1], {
+  palpSeg(m, [vadd(Sh, [0, -2.6, 0]), vadd(lerpV(Sh, El, 0.55), [0.35, 0, 0.25]), vadd(El, [0, 1.1, 0])], 2.75, 2.4, [0.15, 0, 1], {
     spines: sleeve ? [] : [[0.45, 1.25, 0.9], [0.7, 1.3, 1.0], [0.62, -1.4, 0.7]],
     granules: !sleeve,
   });
@@ -2613,7 +2615,7 @@ const lerpV = (a: V3, b: V3, t: number): V3 => [lerp(a[0], b[0], t), lerp(a[1], 
 function clawPatella(m: Sc) {
   const { El, Wr } = CL;
   const mid = vadd(lerpV(El, Wr, 0.5), [0.75, 0, 0.55]);
-  const { pts } = palpSeg(m, [El, mid, vadd(Wr, vmul(CL.d, -0.9))], 2.35, 1.9, [0.1, 0, 1], {
+  const { pts } = palpSeg(m, [El, mid, vadd(Wr, vmul(CL.d, -0.9))], 2.65, 2.3, [0.1, 0, 1], {
     spines: [[0.35, 1.2, 1.05], [0.62, 1.25, 1.15], [0.5, -0.5, 0.6]],
   });
   // the patellar spur: a hooked bone thorn on the inner face, raked toward the hand
@@ -2622,65 +2624,71 @@ function clawPatella(m: Sc) {
   m.path(sp, (t) => lerp(0.62, 0.14, t), (x, y) => (y < p[1] - 1.2 ? BN.hi : BN.base));
 }
 
-/** the chela on `chela_l`: the wrist knuckle, the swollen manus (chitin plates over bone, carinae and granule
- *  rows) and the fixed finger with its denticle row; returns the model */
+/** the chela on `chela_l`: the wrist knuckle, the swollen bulb of the manus (a banded chitin saddle over bone, a
+ *  raised median keel, bone carinae and granule rows) and the fixed finger with its denticle row; returns the model */
 function clawChela() {
   const m = sc('chela_l');
-  const { Wr, d, side, dors, Mc, F0 } = CL;
-  m.ell(Wr, [2.2, 2.2, 2.2], BN.shade); // the wrist knuckle
+  const { Wr, d, side, dors, Mc, F0, KL, KG } = CL;
+  m.ell(Wr, [2.75, 2.75, 2.75], BN.shade); // the wrist knuckle
   // the condyle collar between the knuckle and the hand
-  const c0 = vadd(Wr, vmul(d, 0.7));
-  m.region(vsub(c0, [3, 3, 3]), vadd(c0, [3, 3, 3]), (x, y, z) => {
+  const c0 = vadd(Wr, vmul(d, 0.8));
+  m.region(vsub(c0, [4, 4, 4]), vadd(c0, [4, 4, 4]), (x, y, z) => {
     const q = vsub([x, y, z], c0), u = vdot(q, d), rr = vlen(vsub(q, vmul(d, u)));
-    return Math.abs(u) < 0.65 && rr < 2.65 + 0.3 * u && rr > 1.3;
-  }, (x, y, z) => (vdot(vsub([x, y, z], c0), d) > 0.3 ? BN.hi : CHI.shade));
-  // the manus: an ovoid swollen toward the outside and tapering into the wrist
+    return Math.abs(u) < 0.75 && rr < 3.2 + 0.35 * u && rr > 1.6;
+  }, (x, y, z) => (vdot(vsub([x, y, z], c0), d) > 0.35 ? BN.hi : CHI.shade));
+  // the manus: a swollen, rounded bulb, fattest on the outside, necking into the wrist
   const loc = (x: number, y: number, z: number): V3 => {
     const q = vsub([x, y, z], Mc);
     return [vdot(q, d), vdot(q, side), vdot(q, dors)];
   };
-  const LA = 5.4;
-  const ws = (u: number, s: number) => (s > 0 ? 5.1 : 4.3) * (u < 0 ? 1 - 0.45 * (u / LA) * (u / LA) : 1 - 0.07 * (u / LA));
-  const vs = (u: number) => 3.8 * (u < 0 ? 1 - 0.42 * (u / LA) * (u / LA) : 1 - 0.05 * (u / LA));
-  const inMan = (u: number, s: number, v: number) => (u / LA) ** 2 + (s / ws(u, s)) ** 2 + Math.pow(Math.abs(v / vs(u)), 2.3) <= 1;
+  const LA = 5.4 * KL, BP = 2.8; // the half-length; the pitch of the chitin bands
+  const ws = (u: number, s: number) => (s > 0 ? 5.2 : 4.4) * KG * (u < 0 ? 1 - 0.5 * (u / LA) ** 2 : 1 - 0.1 * (u / LA) ** 2);
+  const vs = (u: number) => 4.15 * KG * (u < 0 ? 1 - 0.46 * (u / LA) ** 2 : 1 - 0.08 * (u / LA) ** 2);
+  const norm = (u: number, s: number, v: number) => Math.sqrt((u / LA) ** 2 + (s / ws(u, s)) ** 2 + Math.pow(Math.abs(v / vs(u)), 2.1));
+  const inMan = (u: number, s: number, v: number) => norm(u, s, v) <= 1;
   // dorsal plates stand a touch proud of the core (like the tail's), each flaring over the next
-  const plate = (u: number, s: number, v: number) => v > 0.3 * vs(u) && inMan(u, s / (1.05 + 0.04 * (((u + LA) / 2.1) % 1)), v / 1.07);
-  const norm = (u: number, s: number, v: number) => Math.sqrt((u / LA) ** 2 + (s / ws(u, s)) ** 2 + Math.pow(Math.abs(v / vs(u)), 2.3));
-  m.region(vsub(Mc, [7, 7, 7]), vadd(Mc, [7, 7, 7]), (x, y, z) => {
-    const [u, s, v] = loc(x, y, z);
-    return inMan(u, s, v) || plate(u, s, v);
-  }, (x, y, z) => {
+  const plate = (u: number, s: number, v: number) => v > 0.28 * vs(u) && norm(u, s / (1.04 + 0.04 * (((u + LA) / BP) % 1)), v / 1.06) <= 1;
+  const solid = (u: number, s: number, v: number) => inMan(u, s, v) || plate(u, s, v);
+  m.region(vsub(Mc, [14, 14, 14]), vadd(Mc, [14, 14, 14]), (x, y, z) => solid(...loc(x, y, z)), (x, y, z) => {
     // the tail's palette again: a banded chitin saddle over the back of the hand, bone beneath, a bone rim at the fingers
     const [u, s, v] = loc(x, y, z);
-    if (u > LA * 0.84) return BN.hi;
-    if (v < 0.3 * vs(u) || (inMan(u, s, v) && norm(u, s, v) < 0.985 && v < 0.5 * vs(u))) return u < -LA * 0.6 ? BN.shade : BN.base;
-    if (v > 0.6 * vs(u) && Math.abs(s) < 0.45) return CHI.hi; // the median keel
-    return Math.floor((u + LA) / 2.1) & 1 ? CHI.base : CHI.shade;
+    if (u > LA * 0.86) return BN.hi;
+    if (v < 0.28 * vs(u) || (norm(u, s, v) < 0.985 && v < 0.5 * vs(u))) return u < -LA * 0.6 ? BN.shade : BN.base;
+    if (v > 0.62 * vs(u) && Math.abs(s) < 0.5 * KG) return CHI.hi; // the median keel
+    return Math.floor((u + LA) / BP) & 1 ? CHI.base : CHI.shade;
   });
-  // carinae down the dorsal face (inner edge, outer edge) and along the outer flank, in bone
-  for (const [c, cv] of [[-0.74, 0.55], [0.8, 0.5], [0.98, -0.1]] as [number, number][]) {
+  // a point on the skin at angle `th` round the section (0 dorsal, + to the outside), and the outward normal there
+  const skin = (u: number, th: number): [V3, V3] => {
+    const s0 = Math.sin(th) * ws(u, Math.sin(th)), v0 = Math.cos(th) * vs(u);
+    let k = 0.4;
+    while (k < 1.4 && solid(u, s0 * k, v0 * k)) k += 0.02;
+    const p = clp(Mc, u, s0 * (k - 0.02), v0 * (k - 0.02));
+    return [p, vnorm(vadd(vmul(side, Math.sin(th) / ws(u, Math.sin(th))), vmul(dors, Math.cos(th) / vs(u))))];
+  };
+  // the raised median keel down the back of the hand
+  const keel: V3[] = [];
+  for (let u = -LA * 0.68; u <= LA * 0.82; u += 0.8) keel.push(skin(u, 0.08)[0]);
+  m.path(keel, (t) => 0.3 + 0.34 * Math.sin(Math.PI * t), CHI.hi);
+  // bone carinae: the dorsal edges, both flanks, the ventral pair
+  for (const th of [-0.8, 0.85, 1.6, -1.6, 2.45, -2.4]) {
     const line: V3[] = [];
-    for (let u = -LA * 0.62; u <= LA * 0.8; u += 0.7) line.push(clp(Mc, u, c * ws(u, c) * 0.92, cv * vs(u) * 0.95));
-    m.path(line, () => 0.32, BN.hi);
+    for (let u = -LA * 0.6; u <= LA * 0.8; u += 0.7) line.push(skin(u, th)[0]);
+    m.path(line, () => 0.42, BN.hi);
   }
-  // granule rows along the dorsal carinae
-  for (const c of [-0.45, 0.4])
-    for (let u = -3.4; u <= 3.9; u += 1.8) {
-      const s = c * ws(u, c);
-      let v = vs(u);
-      while (v > 0 && !inMan(u, s, v)) v -= 0.1;
-      const p = clp(Mc, u, s, v);
-      m.cap(p, vadd(p, vmul(dors, 0.45)), 0.3, 0.1, BN.hi);
+  // granule rows over the saddle and the outer flank, staggered
+  for (const [th, r] of [[-1.05, 0.34], [-0.45, 0.38], [0.4, 0.38], [1.05, 0.36], [1.32, 0.3]] as [number, number][])
+    for (let u = -LA * 0.55 + (th > 0 ? 0.7 : 0); u <= LA * 0.76; u += 1.45) {
+      const [p, nrm] = skin(u, th);
+      m.cap(vsub(p, vmul(nrm, 0.1)), vadd(p, vmul(nrm, r * 1.5)), r, 0.12, BN.hi);
     }
-  // the fixed finger: out of the inner distal corner, curving in so its hooked tip meets the movable one
-  const fpts = spline([clp(F0, 0, 0, 0), clp(F0, 3.6, 0.12, 0.1), clp(F0, 6.7, 0.62, 0.06), clp(F0, 8.7, 1.6, -0.06), clp(F0, 9.6, 1.98, -0.12)], 6);
-  const fr = (t: number) => lerp(2.15, 0.26, Math.pow(t, 0.78));
-  fingerBody(m, fpts, fr, 1);
+  // the fixed finger: out of the inner distal corner, bowed out and curving in so its hooked tip meets the movable one
+  const fpts = spline([clp(F0, 0, 0, 0), clp(F0, 3.4 * KL, -0.3 * KG, 0.12 * KG), clp(F0, 6.4 * KL, 0.05 * KG, 0.06 * KG), clp(F0, 8.5 * KL, 1.1 * KG, -0.1 * KG), clp(F0, 9.6 * KL, 1.98 * KG, -0.18 * KG)], 7);
+  fingerBody(m, fpts, (t) => lerp(2.15 * KG, 0.3, Math.pow(t, 0.72)), 1);
   return m;
 }
 
-/** a chela finger along `pts`: a bone finger with a chitin stripe down its dorsal outer edge and a polished hooked
- *  tip, the denticles in a row along the cutting edge (toward `toward` across the gap: +1 the outside) */
+/** a chela finger along `pts`: a thick curved bone finger with a banded chitin keel down its back and a polished
+ *  hooked tip, the denticles in a row along the cutting edge (toward `toward` across the gap: +1 the outside) */
 function fingerBody(m: Sc, pts: V3[], r: (t: number) => number, toward: number) {
   const n = pts.length;
   for (let i = 1; i < n; i++) {
@@ -2690,28 +2698,28 @@ function fingerBody(m: Sc, pts: V3[], r: (t: number) => number, toward: number) 
       const t = t0 + (t1 - t0) * clamp(vdot(q, vsub(pts[i], pts[i - 1])) / (vlen(vsub(pts[i], pts[i - 1])) ** 2 || 1), 0, 1);
       if (t > 0.76) return BN.hi; // the polished hooked tip
       const v = vdot(q, CL.dors), s = vdot(q, CL.side) * -toward;
-      if (v > r(t) * 0.55 && s > r(t) * 0.05 && t < 0.6) return Math.floor(t * 6) & 1 ? CHI.base : CHI.shade; // a chitin keel on the back
+      if (v > r(t) * 0.55 && s > r(t) * 0.05 && t < 0.62) return Math.floor(t * 7) & 1 ? CHI.base : CHI.shade; // a chitin keel on the back
       return BN.base;
     });
   }
-  // denticles: a row of small teeth on the cutting edge, a bigger one every third
-  for (let k = 1; k < 9; k++) {
-    const t = 0.1 + k * 0.078;
+  // denticles: a row of teeth on the cutting edge, a bigger one every third
+  for (let k = 1; k < 12; k++) {
+    const t = 0.06 + k * 0.064;
     const f = t * (n - 1), i = Math.min(n - 2, Math.floor(f)), u = f - i;
     const p = lerpV(pts[i], pts[i + 1], u);
     const big = k % 3 === 1;
     const e = vadd(p, vmul(CL.side, toward * r(t) * 0.86));
-    m.cap(e, vadd(e, vadd(vmul(CL.side, toward * (big ? 0.8 : 0.52)), vmul(CL.d, big ? 0.14 : 0.07))), big ? 0.4 : 0.3, 0.1, ENAMEL);
+    m.cap(e, vadd(e, vadd(vmul(CL.side, toward * (big ? 1.05 : 0.68)), vmul(CL.d, big ? 0.2 : 0.1))), big ? 0.55 : 0.4, 0.12, ENAMEL);
   }
 }
 
 /** the movable finger on `chelaf_l`, hinged at the outer distal corner of the manus */
 function clawFinger() {
   const m = sc('chelaf_l');
-  const { H } = CL;
-  const pts = spline([clp(H, 0, 0, 0), clp(H, 3.5, -0.16, 0.07), clp(H, 6.5, -0.68, 0.05), clp(H, 8.4, -1.72, -0.03), clp(H, 9.25, -2.08, -0.1)], 6);
-  m.ell(H, [1.7, 1.7, 1.7], BN.shade); // the hinge knuckle
-  fingerBody(m, pts, (t) => lerp(2.0, 0.25, Math.pow(t, 0.78)), -1);
+  const { H, KL, KG } = CL;
+  const pts = spline([clp(H, 0, 0, 0), clp(H, 3.3 * KL, 0.3 * KG, 0.1 * KG), clp(H, 6.2 * KL, -0.05 * KG, 0.06 * KG), clp(H, 8.2 * KL, -1.15 * KG, -0.06 * KG), clp(H, 9.25 * KL, -2.08 * KG, -0.16 * KG)], 7);
+  m.ell(H, [1.7 * KG, 1.7 * KG, 1.7 * KG], BN.shade); // the hinge knuckle
+  fingerBody(m, pts, (t) => lerp(2.0 * KG, 0.28, Math.pow(t, 0.72)), -1);
   return m;
 }
 

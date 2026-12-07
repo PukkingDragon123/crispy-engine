@@ -902,7 +902,7 @@ export class MarkKit implements HeroKit {
     const T = _a.copy(target).applyMatrix4(_m);
     const P = _b.copy(pole).transformDirection(_m);
     const H = _c.copy(bat).transformDirection(_m);
-    armIK(side > 0 ? pa.shL : pa.shR, T, P, pa.l1Arm, pa.l2Arm, H, _qa, _qb);
+    armIK(side > 0 ? pa.shL : pa.shR, T, P, pa.l1Arm, side > 0 ? pa.l2ArmL : pa.l2Arm, H, _qa, _qb);
     arm.quaternion.slerp(_qa, w);
     fore.quaternion.slerp(_qb, w);
   }

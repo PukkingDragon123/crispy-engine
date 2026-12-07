@@ -15,6 +15,7 @@ import type { RigInstance } from '../../../engine/voxel/Rig';
 import { Cloth, type ClothRenderer } from '../../../engine/physics/Cloth';
 import type { Particles } from '../../fx/Particles';
 import type { AudioEngine } from '../../../engine/audio/AudioEngine';
+import { armIK, swingTo } from '../../anim/playerAnim';
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const sm = (x: number) => {
@@ -163,6 +164,25 @@ export class GunCleaning {
       wrist.rotation.set(this.ease('cwx', stroke * 0.16 - spin * 0.25 + insp * 0.1, dt), 0, this.ease('cwz', twist * 0.08, dt));
       const open = (this.s.clawOpen = damp(this.s.clawOpen ?? 0.1, 0.08 + insp * 0.14 + Math.max(0, Math.sin(time * 0.37)) * 0.05, 3, dt));
       finger.rotation.set(0, 0, open);
+      // the pincer is long: an IK pass lays its grip (and the rag) on the barrel, sliding along it with the
+      // strokes, at the cylinder for the flick, back by the frame for the blow; the look lets it drop to the hip
+      const muz = this.gun?.sockets['muzzle'], torso = n['torso'], arm = n['arm_l'], fore = n['fore_l'], hs = h.sockets['hand_l'];
+      const w = Math.min(1, Math.max(wipe, spin, blow)) * (1 - insp);
+      if (muz && cylNode && torso && arm && fore && hs && w > 0.001) {
+        const a = cylNode.getWorldPosition(new THREE.Vector3()), b = muz.getWorldPosition(new THREE.Vector3());
+        const T = a.clone().lerp(b, Math.min(1, Math.max(0, 0.55 + stroke * 0.3 - spin * 0.45)));
+        torso.updateMatrixWorld(true);
+        const out = new THREE.Vector3(1, -0.4, 0.3).transformDirection(torso.matrixWorld);
+        // the blow lifts the gun to the jaw: the claw waits below it, out of the way of the face
+        T.lerp(a.clone().addScaledVector(out, 0.1).addScaledVector(new THREE.Vector3(0, -1, 0.2).transformDirection(torso.matrixWorld), 0.2), blow);
+        T.addScaledVector(out, 0.025); // rubbing on the near flank of the barrel, not through it
+        const TL = torso.worldToLocal(T.clone());
+        const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+        armIK(arm.position, TL, new THREE.Vector3(0.7, -0.6, -0.4), fore.position.length(), hs.position.length(), new THREE.Vector3(0, 0.4, 1), qa, qb);
+        arm.quaternion.slerp(qa, w);
+        fore.quaternion.slerp(qb, w);
+        swingTo(arm, hs, T, w);
+      }
     }
     // ---- the rag pinched in the claw
     const rag = this.rag;
