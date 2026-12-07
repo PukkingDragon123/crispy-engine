@@ -32,26 +32,6 @@ import { SpringF, Spring3 } from './spring';
 import { PUSH } from '../player/Board';
 import { clamp, clamp01, lerp, smooth, damp, easeOutCubic, easeInCubic, easeInOutSine, easeOutBack, wobble, fbm, wrapAngle, TAU, PI } from './math';
 
-const _cq = new THREE.Quaternion(), _cp = new THREE.Quaternion(), _ce = new THREE.Quaternion(), _cE = new THREE.Euler();
-/**
- * Pose a lower pincer arm [shoulder, elbow, wrist, movable finger] that rests folded (meta.clawFold: the rig-space
- * rotations unfolding shoulder, elbow and wrist into the ready pose). `w` blends the unfold in (0 folded, 1 ready);
- * the Euler offsets e[k] are applied on top exactly as authored for the ready pose, and the movable finger always
- * opens about its own hinge.
- */
-export function poseClaw(n: THREE.Object3D[], fold: THREE.Quaternion[], w: number, e: [number, number, number][]) {
-  _cp.identity();
-  for (let k = 0; k < 4; k++) {
-    // the segment's unfold, blended (the finger rides the wrist's full frame so it hinges true at any blend)
-    if (k < 3) _cq.identity().slerp(fold[k], w);
-    else _cp.copy(fold[2]), _cq.copy(fold[2]);
-    _ce.setFromEuler(_cE.set(e[k][0], e[k][1], e[k][2]));
-    // local = parentUnfold^-1 * offset * unfold
-    n[k].quaternion.copy(_cp).invert().multiply(_ce).multiply(_cq);
-    _cp.copy(_cq);
-  }
-}
-
 const UP = new THREE.Vector3(0, 1, 0);
 
 // ----------------------------------------------------------------- solvers
@@ -315,7 +295,7 @@ export class PlayerAnim {
   private flickT = 4;
   private tailShot = false;
   /** lower pincer arms (meta.claws: per side [shoulder, elbow, wrist, movable finger]) and their springs */
-  private claws: { s: number; n: THREE.Object3D[]; spread: SpringF; pitch: SpringF; wrist: SpringF; open: SpringF; fold: THREE.Quaternion[] | null; dep: number }[] = [];
+  private claws: { s: number; n: THREE.Object3D[]; spread: SpringF; pitch: SpringF; wrist: SpringF; open: SpringF }[] = [];
   private clawStrikeT = 9;
   private clawSnapT = 9;
   private clickT = 2;
@@ -440,15 +420,12 @@ export class PlayerAnim {
     this.tailNodes = tp.map((n) => rig.nodes[n]).filter((o): o is THREE.Group => !!o);
     this.tailP = this.tailNodes.map((_, i) => new SpringF(0, 3.2 - i * 0.25, 0.32));
     this.tailY = this.tailNodes.map((_, i) => new SpringF(0, 2.6 - i * 0.2, 0.36));
-    const cm = meta as { claws?: Record<'l' | 'r', string[]>; clawFold?: Record<'l' | 'r', number[][]> } | undefined;
-    const cl = cm?.claws;
+    const cl = (meta as { claws?: Record<'l' | 'r', string[]> } | undefined)?.claws;
     this.claws = [];
     if (cl)
       for (const [k, s] of [['l', 1], ['r', -1]] as ['l' | 'r', number][]) {
         const n = (cl[k] ?? []).map((nm) => rig.nodes[nm]);
-        const fq = cm?.clawFold?.[k];
-        const fold = fq && fq.length === 3 ? fq.map((q) => new THREE.Quaternion().fromArray(q)) : null;
-        if (n.length === 4 && n.every(Boolean)) this.claws.push({ s, n, spread: new SpringF(0, 3.0, 0.4), pitch: new SpringF(0, 3.4, 0.38), wrist: new SpringF(0, 4.0, 0.35), open: new SpringF(0, 7, 0.4), fold, dep: fold ? 0 : 1 });
+        if (n.length === 4 && n.every(Boolean)) this.claws.push({ s, n, spread: new SpringF(0, 3.0, 0.4), pitch: new SpringF(0, 3.4, 0.38), wrist: new SpringF(0, 4.0, 0.35), open: new SpringF(0, 7, 0.4) });
       }
     this.hatGrip = Array.isArray(meta?.hatGrip) && meta.hatGrip.length === 3 ? new THREE.Vector3().fromArray(meta.hatGrip) : null;
     // a cartoon rider stands wider on the deck
@@ -849,9 +826,8 @@ export class PlayerAnim {
     this.clawAnim(I, takeoff, landed);
   }
 
-  /** the lower pincer arms: folded against the ribs at rest (breathing, a claw click now and then), unfolding to
-   *  flare for balance in the air, when drifting and on landing, snapping open on the jump and on kills, and
-   *  deploying for the big pincer strike (melee, counters) */
+  /** the lower pincer arms: idle flexing and claw clicks, flaring out for balance when carving, in the air and on
+   *  landing, snapping open on the jump and on kills, and a big pincer strike (melee, counters) */
   private clawAnim(I: PlayerAnimIn, takeoff: boolean, landed: boolean) {
     if (!this.claws.length) return;
     const dt = I.dt, t = I.time;
@@ -873,30 +849,19 @@ export class PlayerAnim {
       }
     }
     if (landed) for (const c of this.claws) (c.spread.kick(2.4), c.pitch.kick(1.2));
-    // the strike unfolds them fully (wind-up to recovery); air, drift, stun, death and the kill snap half-unfold them
-    const strikeDep = st < 0.1 ? smooth(st / 0.1) : st < 0.45 ? 1 : st < 0.8 ? 1 - smooth((st - 0.45) / 0.35) : 0;
-    const wantDep = Math.max(this.airW * 0.6, this.driftW * 0.35, this.stunW * 0.4, this.deadW * 0.5, sn < 0.3 ? 0.3 : 0);
     for (const c of this.claws) {
       const s = c.s;
-      if (c.fold) c.dep = Math.max(strikeDep, damp(c.dep, wantDep, wantDep > c.dep ? 9 : 4, dt));
-      const w = c.dep;
       const carve = Math.max(0, s > 0 ? this.lean.x : -this.lean.x);
       const flare = 0.08 + Math.abs(this.lean.x) * 0.35 + carve * 0.2 + this.airW * 0.5 + this.driftW * 0.25 + this.stunW * 0.2;
       const breathe = Math.sin(t * 0.9 + s * 1.3) * 0.06 * (0.4 + this.idleW);
-      c.spread.step(flare * w + breathe * 0.5, dt);
-      c.pitch.step((-0.32 - this.airW * 0.2 + this.deadW * 0.8) * w + sp + breathe * (0.4 + 0.6 * w), dt); // held up and ready when unfolded
-      c.wrist.step(Math.sin(t * 1.3 + s * 1.7) * 0.18 * (0.3 + this.idleW) * (0.3 + 0.7 * w) - sp * 0.3, dt);
-      c.open.step(Math.max(so, snapOpen, (0.05 + this.airW * 0.25) * w), dt);
-      const e0: [number, number, number] = [c.pitch.x, -s * c.spread.x * 0.3, s * c.spread.x];
-      const e1: [number, number, number] = [c.pitch.x * 0.45 - 0.28 * w, 0, 0];
-      const op = clamp(c.open.x, c.fold ? 0 : -0.1, 1.0);
-      if (c.fold) poseClaw(c.n, c.fold, w, [e0, e1, [c.wrist.x, 0, 0], [op, 0, 0]]);
-      else {
-        c.n[0].rotation.set(...e0);
-        c.n[1].rotation.set(...e1);
-        c.n[2].rotation.set(c.wrist.x, 0, 0);
-        c.n[3].rotation.set(op, 0, 0);
-      }
+      c.spread.step(flare + breathe * 0.5, dt);
+      c.pitch.step(-0.32 + sp + breathe - this.airW * 0.2 + this.deadW * 0.8, dt); // held up and ready
+      c.wrist.step(Math.sin(t * 1.3 + s * 1.7) * 0.18 * (0.3 + this.idleW) - sp * 0.3, dt);
+      c.open.step(Math.max(so, snapOpen, 0.05 + this.airW * 0.25), dt);
+      c.n[0].rotation.set(c.pitch.x, -s * c.spread.x * 0.3, s * c.spread.x);
+      c.n[1].rotation.set(c.pitch.x * 0.45 - 0.28, 0, 0);
+      c.n[2].rotation.set(c.wrist.x, 0, 0);
+      c.n[3].rotation.set(clamp(c.open.x, -0.1, 1.0), 0, 0);
     }
   }
 

@@ -14,7 +14,6 @@ import type { RigInstance } from '../../../engine/voxel/Rig';
 import { Cloth, type ClothRenderer } from '../../../engine/physics/Cloth';
 import type { Particles } from '../../fx/Particles';
 import type { AudioEngine } from '../../../engine/audio/AudioEngine';
-import { poseClaw } from '../../anim/playerAnim';
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const sm = (x: number) => {
@@ -35,8 +34,6 @@ export class GunCleaning {
   private rag: Cloth | null = null;
   private tail: THREE.Object3D[] = [];
   private claws: THREE.Object3D[][] = [];
-  /** per claw: the unfold rotations (meta.clawFold) when it rests folded against the ribs */
-  private clawFold: (THREE.Quaternion[] | null)[] = [];
   private flick = { t: 2, k: 0 };
   /** smoothed joint targets (so the phases blend) */
   private s: Record<string, number> = {};
@@ -52,12 +49,11 @@ export class GunCleaning {
     private audio: AudioEngine,
     cloth: ClothRenderer | null
   ) {
-    const meta = hero.geo.spec.meta as { tail?: { parts: string[] }; claws?: Record<'l' | 'r', string[]>; clawFold?: Record<'l' | 'r', number[][]> } | undefined;
+    const meta = hero.geo.spec.meta as { tail?: { parts: string[] }; claws?: Record<'l' | 'r', string[]> } | undefined;
     this.tail = (meta?.tail?.parts ?? []).map((k) => hero.nodes[k]).filter(Boolean);
     for (const s of ['l', 'r'] as const) {
       const n = (meta?.claws?.[s] ?? []).map((k) => hero.nodes[k]);
-      const fq = meta?.clawFold?.[s];
-      if (n.length === 4 && n.every(Boolean)) (this.claws.push(n), this.clawFold.push(fq && fq.length === 3 ? fq.map((q) => new THREE.Quaternion().fromArray(q)) : null));
+      if (n.length === 4 && n.every(Boolean)) this.claws.push(n);
     }
     for (const k of ['torso', 'head', 'pelvis']) if (hero.nodes[k]) hero.nodes[k].rotation.order = 'YXZ';
     // the rag: a square of old linen hanging from the cloth fist
@@ -160,20 +156,14 @@ export class GunCleaning {
       const curl = Math.sin(time * 0.7 - i * 0.5) * 0.05 + (spin > 0.5 ? 0.06 : 0) + this.flick.k * Math.sin(this.flick.k * 9 - i) * 0.25 * f;
       node.rotation.set(curl * (i ? 0.55 : 0.35), Math.sin(time * 0.9 + 0.6 - i * 0.4) * 0.07 * 0.4, 0);
     });
-    // ---- the lower pincer arms: held half up (folded against the ribs on a rig that rests them so), breathing,
-    // clicking now and then
+    // ---- the lower pincer arms: held half up, breathing, clicking now and then
     this.claws.forEach((c, i) => {
       const s = i === 0 ? 1 : -1;
       const b = Math.sin(time * 0.9 + s * 1.3) * 0.05;
-      const fold = this.clawFold[i];
-      const open = (this.s[c[3].uuid] = damp(this.s[c[3].uuid] ?? 0.1, (fold ? 0 : 0.1) + Math.max(0, Math.sin(time * 0.37 + i * 2)) * 0.15, 3, dt));
-      if (fold) {
-        poseClaw(c, fold, 0, [[b * 0.6, 0, s * b * 0.3], [b * 0.3, 0, 0], [Math.sin(time * 1.3 + s * 1.7) * 0.05, 0, 0], [open, 0, 0]]);
-        return;
-      }
       c[0].rotation.set(-0.28 + b, -s * 0.03, s * (0.1 + b * 0.5));
       c[1].rotation.set(-0.42 + b * 0.5, 0, 0);
       c[2].rotation.set(Math.sin(time * 1.3 + s * 1.7) * 0.12, 0, 0);
+      const open = (this.s[c[3].uuid] = damp(this.s[c[3].uuid] ?? 0.1, 0.1 + Math.max(0, Math.sin(time * 0.37 + i * 2)) * 0.15, 3, dt));
       c[3].rotation.set(open, 0, 0);
     });
     // ---- the rag in the cloth fist

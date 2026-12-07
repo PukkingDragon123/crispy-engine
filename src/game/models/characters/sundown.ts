@@ -65,29 +65,13 @@ const THREAD = 0xd9a03e;
 const FRAY = 0xe6dfcf;
 const COPPER = 0xc87a3a;
 const STRAP = ramp(0x84502c, 0x663c20, 0xa36a40, 0x3e2414);
-/** black biker boots: oiled black leather, a cool sheen on the creases, tone-on-tone stitching */
-const BOOT = ramp(0x19171b, 0x0f0e11, 0x3a3740, 0x070608);
-const BOOT_GRAIN = 0x232027;
-const SOLE = 0x0c0b0c;
-const HEEL = ramp(0x1f1c1f, 0x141215, 0x34303a, 0x0a090b);
-const STITCH = 0x4a4752;
+const BOOT = ramp(0x2c2729, 0x1d191b, 0x4a4246, 0x0f0d0e);
+const SOLE = 0x1b1513;
+const HEEL = ramp(0x4b3527, 0x37261b, 0x604534, 0x22150d);
+const STITCH = 0x9c9aa4;
 const VENOM = 0x8cf03c;
-/** dark, rich amber chitin (Serket's curse grown over his bones): plates, gauntlets, the tail's armour */
-const CHI = ramp(0x6a3410, 0x4a230a, 0x9e5719, 0x251004);
-/** the scorpion head's carapace: darker bone-chitin, deep umber, polished */
-const CARA = ramp(0x3b2414, 0x28170b, 0x6a4427, 0x130a04);
-/**
- * Designed chitin, three tones and crisp lines (no speckle): a dark suture at the leading edge of each segment
- * (e < 0.1), a polished amber lip at its trailing edge (e > 0.86), and fine striae between, one groove every three
- * voxels across the plate (a: the across-plate coordinate, design units). R: the ramp (amber chitin or the head's).
- */
-function chiTex(a: number, e: number, R: Ramp = CHI): number {
-  if (e < 0.1) return R.dark;
-  if (e > 0.86) return R.hi;
-  return (((Math.floor(a * S) % 3) + 3) % 3) === 0 ? R.shade : R.base;
-}
-/** clean bone with fine growth lines: one line every four voxels along a (design units) */
-const boneTex = (a: number, R: Ramp = BN): number => ((((Math.floor(a * S) % 4) + 4) % 4) === 0 ? R.shade : R.base);
+/** dark amber chitin (Serket's curse grown over his bones): plates, gauntlets, the tail's armour */
+const CHI = ramp(0x9c5c26, 0x713f19, 0xd28d3e, 0x4a2a12);
 const M = VF.METAL;
 markBone(BN.base, BN.shade, BN.hi, ENAMEL);
 
@@ -1441,13 +1425,6 @@ function holster(m: Sc, L: Ramp) {
 function cowboyBoot(m: Sc, s: number, Bt: Ramp, o: { harness?: boolean; spur?: boolean; top?: number; stitch?: number } = {}) {
   const top = o.top ?? 10.4;
   const cx = s * 3.3;
-  const grain = Bt === BOOT ? BOOT_GRAIN : Bt.shade;
-  /** the foot's leather: flex creases across the instep, a polished toe cap, the grain along the foot */
-  const footCol = (x: number, y: number, z: number) => {
-    if (y > 2.0 && z > 0.1 && z < 2.7 && (((Math.floor((z + 0.3 * Math.sin((x - cx) * 2.2)) * S) % 3) + 3) % 3) === 0) return Bt.shade;
-    if (z > 4.6 && y > 1.55) return Bt.hi;
-    return (((Math.floor((x - cx) * S) % 3) + 3) % 3) === 0 && z < 0.1 ? grain : Bt.base;
-  };
   // shaft with a scalloped top (dips front and back) and pull straps
   m.region([cx - 2.3, 3.0, -2.3], [cx + 2.3, top + 0.2, 2.3], (x, y, z) => {
     const t = (top - y) / (top - 3.0);
@@ -1463,16 +1440,14 @@ function cowboyBoot(m: Sc, s: number, Bt: Ramp, o: { harness?: boolean; spur?: b
       const yl = 5.3 + k * 1.5 + 0.55 * Math.sin(th * 2 + k);
       if (Math.abs(y - yl) < 0.3 && Math.cos(th) > -0.3) return o.stitch ?? STITCH;
     }
-    // two soft folds stacked over the ankle, then a fine vertical leather grain round the shaft
-    if (y > 3.1 && y < 4.9 && Math.abs(y - (3.65 + 0.3 * Math.sin(th * 3)) - (y > 4.0 ? 0.75 : 0)) < 0.2) return Bt.shade;
-    return (((Math.floor(th * 2.0 * S) % 3) + 3) % 3) === 0 ? grain : Bt.base;
+    return Bt.base;
   });
   for (const q of [1, -1]) m.rbox([cx + q * 2.05, top + 0.2, 0], [0.32, 0.75, 0.55], 0.2, Bt.shade);
   // foot: vamp + pointed toe
   const plan = (x: number, z: number, g = 0) => ((x - cx) / (1.95 + g)) ** 2 + ((z - 1.0) / (4.55 + g)) ** 2 <= 1 || ((x - cx) / (1.3 + g)) ** 2 + ((z - 4.7) / (2.2 + g)) ** 2 <= 1;
-  m.ell([cx, 1.95, 1.0], [1.85, 1.75, 4.4], footCol, { p: 2.3 });
-  m.ell([cx - s * 0.05, 1.3, 4.7], [1.25, 0.95, 2.0], footCol);
-  m.ell([cx - s * 0.1, 1.15, 6.3], [0.62, 0.55, 0.62], footCol);
+  m.ell([cx, 1.95, 1.0], [1.85, 1.75, 4.4], Bt.base, { p: 2.3 });
+  m.ell([cx - s * 0.05, 1.3, 4.7], [1.25, 0.95, 2.0], Bt.base);
+  m.ell([cx - s * 0.1, 1.15, 6.3], [0.62, 0.55, 0.62], Bt.base);
   m.region([cx - 3, 0, -4], [cx + 3, 0.62, 7.5], (x, y, z) => y > 0 && y < 0.62 && plan(x, z, 0.22) && z > -3.4, SOLE); // sole + welt
   m.region([cx - 3, 0.62, 2.9], [cx + 3, 3.5, 3.5], (x, y, z) => Math.abs(z - (3.2 - (y - 1.5) * 0.25)) < 0.28, o.stitch ?? STITCH, { mode: 'paint' }); // toe-cap seam
   // underslung stacked heel
@@ -1480,7 +1455,7 @@ function cowboyBoot(m: Sc, s: number, Bt: Ramp, o: { harness?: boolean; spur?: b
   if (o.harness) {
     // engineer harness: strap round the ankle and over the instep, chrome O-ring on the outside
     const H: V3[] = [[s * 1.35, 2.25, 1.5], [cx, 3.15, 2.45], [s * 5.25, 2.25, 1.35], [s * 5.3, 2.45, -1.0], [cx, 2.75, -2.95], [s * 1.3, 2.45, -1.0], [s * 1.35, 2.25, 1.5]];
-    m.path(spline(H, 6), () => 0.44, Bt === BOOT ? LEA.base : STRAP.dark);
+    m.path(spline(H, 6), () => 0.44, STRAP.dark);
     const rc: V3 = [s * 5.45, 2.35, 0.25];
     m.region(vsub(rc, [0.6, 1.0, 1.0]), vadd(rc, [0.6, 1.0, 1.0]), (x, y, z) => {
       const r = Math.hypot(y - rc[1], z - rc[2]);
@@ -1987,10 +1962,7 @@ function stetson(F: Ramp, band: number, o: { battered?: boolean; gambler?: boole
     return y >= yb && y <= yb + 0.82;
   }, (x, y, z) => {
     const e = (x / 13.6) ** 2 + ((z + 0.6) / 12.2) ** 2;
-    if (e > 0.88) return F.shade;
-    // two rows of dashed saddle stitching round the brim's top, inside the bound edge
-    if (y > brimY(x, z) + 0.45 && (Math.abs(e - 0.78) < 0.022 || Math.abs(e - 0.66) < 0.022)) return (Math.floor(Math.atan2(x, z + 0.6) * 12 * S) & 1) ? F.hi : F.base;
-    return F.base;
+    return e > 0.88 ? F.shade : F.base;
   });
   // crown: pinched cattleman crease (or flat gambler top), a lived-in lean and a dent
   const yTop = o.gambler ? 65.7 : 66.6;
@@ -2012,11 +1984,7 @@ function stetson(F: Ramp, band: number, o: { battered?: boolean; gambler?: boole
     if (y > top) return false;
     const di = Math.pow(Math.abs(lx) / (rx - 1.05), 2.6) + Math.pow(Math.abs(z - zc) / (rz - 1.05), 2.6);
     return !(di < 1 && y < top - 1.05);
-  }, (x, y, z) => {
-    // brushed felt: a nap line every four voxels round the crown, sweat-darkened just above the band
-    if (y > B0 + 1.95 && y < B0 + 2.55) return F.shade;
-    return (((Math.floor(Math.atan2(x, z + 0.9) * 6.6 * S) % 4) + 4) % 4) === 0 ? F.shade : F.base;
-  });
+  }, F.base);
   // band round the crown base
   h.region([-8, B0 + 0.35, -9], [8, B0 + 1.95, 7], (x, y, z) => {
     const rx = 6.75 - 0.15, rz = 7.45 - 0.15;
@@ -2350,8 +2318,8 @@ function burnHole(models: VoxelModel[]) {
 // bolted into the skull and the cheekbones (the living skin of the left cheek stitched down to it), the lower
 // arc is the rig's `jaw` part and swings on the hinge axis. Leaf springs under the hinges, rivets, a ring and
 // a short chain under the chin. Pixel-art iron: pitting, rust patches and rust runs, bright worn tooth tips.
-const IRON = ramp(0x34363d, 0x25272d, 0x646a76, 0x141519);
-const IRON_EDGE = 0xc9d0dc;
+const IRON = ramp(0x8f8a83, 0x67625c, 0xcdc6ba, 0x3c3833);
+const IRON_EDGE = 0xf4efe4;
 const RUST = { base: 0x8a4a2a, dark: 0x45230f, hi: 0xa8653a, run: 0x96512e };
 /** the hinge axis of the trap (design units, head family): the lower jaw swings round it */
 const J_TRAP: V3 = [0, 47.0, 1.0];
@@ -2371,15 +2339,19 @@ function trapTooth(x: number, z: number, h: number, ph: number) {
   // a small barb on one flank of each tooth: the serration
   return d < w;
 }
-/** polished dark iron, pixel-art: a fine brushed grain (one line every three voxel rows), worn bright edges (k: 0..1 wear) */
+/** forged iron, pixel-art: pitting, worn bright edges (k: 0..1 wear) */
 function ironCol(x: number, y: number, z: number, k: number) {
+  const h = vhash(Math.floor(x * S), Math.floor(y * S), Math.floor(z * S));
   if (k > 0.7) return IRON_EDGE;
   if (k > 0.35) return IRON.hi;
-  return (((Math.floor(y * S) % 3) + 3) % 3) === 0 ? IRON.shade : IRON.base;
+  if (h < 0.07) return IRON.dark;
+  return h > 0.86 ? IRON.shade : IRON.base;
 }
-/** the band roots (where the teeth leave the band): a crisp dark forging line, no rust on the polished iron */
+/** rust over the iron (matte): blotches, and runs streaking down the band from the rivets */
 function rustCol(x: number, y: number, z: number): number | null {
-  return Math.abs(y - TR.upBot) < 0.22 || Math.abs(y - TR.loTop) < 0.22 ? IRON.dark : null;
+  // polished iron: only a faint warm patina in the deepest corners
+  const root = Math.abs(y - TR.upBot) < 0.25 || Math.abs(y - TR.loTop) < 0.25;
+  return root && vhash(Math.floor(x * S), Math.floor(y * S), Math.floor(z * S)) < 0.25 ? RUST.hi : null;
 }
 /** a domed iron rivet at p (n outward) */
 function rivet(m: Sc, p: V3, n: V3, r = 0.42) {
@@ -2411,7 +2383,7 @@ function bearTrap(head: VoxelModel): VoxelModel {
     if (z < zc - 0.3 || e > 1 || e < TRAP_IN) return false;
     return y >= TR.upBot ? y <= TR.upTop : trapTooth(x, z, TR.upBot - y, 0.5);
   };
-  hs.region(lo, hi, upper, (x, y, z) => ironCol(x, y, z, y < TR.upBot ? 0.2 + (0.75 * (TR.upBot - y)) / TR.H : y > TR.upTop - 0.3 || (y < TR.upBot + 0.25 && trapE(x, z) > 0.97) ? 0.8 : 0), { flags: M });
+  hs.region(lo, hi, upper, (x, y, z) => ironCol(x, y, z, y < TR.upBot ? 0.45 + (0.55 * (TR.upBot - y)) / TR.H : y > TR.upTop - 0.3 || (y < TR.upBot + 0.25 && trapE(x, z) > 0.97) ? 0.8 : 0), { flags: M });
   hs.region(lo, hi, (x, y, z) => upper(x, y, z) && y > TR.upBot - 0.4, rustCol, { mode: 'paint', flags: VF.SOLID });
   // rivets along the band, bolting it into the skull
   for (const phi of [-1.1, -0.55, 0, 0.55, 1.1]) {
@@ -2450,7 +2422,7 @@ function bearTrap(head: VoxelModel): VoxelModel {
   jw.region(jlo, jhi, lower, (x, y, z) => {
     const e = trapE(x, z);
     if (e < TRAP_IN && y > TR.loBot) return SOCK.void;
-    return ironCol(x, y, z, y > TR.loTop ? 0.2 + (0.75 * (y - TR.loTop)) / TR.H : y < 44.15 || (y > TR.loTop - 0.25 && e > 0.97) ? 0.8 : 0);
+    return ironCol(x, y, z, y > TR.loTop ? 0.45 + (0.55 * (y - TR.loTop)) / TR.H : y < 44.15 || (y > TR.loTop - 0.25 && e > 0.97) ? 0.8 : 0);
   }, { flags: M });
   jw.region(jlo, jhi, (x, y, z) => lower(x, y, z) && trapE(x, z) >= TRAP_IN && y < TR.loTop + 0.4, rustCol, { mode: 'paint', flags: VF.SOLID });
   for (const phi of [-0.8, 0, 0.8]) {
@@ -2473,26 +2445,13 @@ function bearTrap(head: VoxelModel): VoxelModel {
 /** the median eyes' pivots and the keels over them (head family, design units) */
 const J_EYE: V3 = [3.2, 54.0, 5.75];
 const J_BROW: V3 = [3.2, 55.7, 6.0];
-/** the face plate's shield over the front of the head (front view): < 0.8 bone, 0.8..1 the suture round it */
-const plateF = (x: number, y: number) => Math.pow(Math.abs(x) / 5.9, 2.6) + Math.pow(Math.max(0, y - 48.6) / 9.9, 3);
-const inPlate = (x: number, y: number, z: number) => z > 2.2 && plateF(x, y) < 0.8;
-/** the clean bone face plate: fine growth lines arched over the eyes, a hairline median suture up the brow */
-function faceCol(x: number, y: number) {
-  if (Math.abs(x) < 0.34 && y > 55.4) return BN.shade;
-  return (((Math.floor((y + 0.07 * x * x) * S) % 4) + 4) % 4) === 0 ? BN.base : BN.hi;
-}
-/** the dark bone-chitin carapace round a light bone face plate: segment sutures front to back with polished lips,
- *  striae running back along the dome */
+/** bleached bone at the front and sides, amber chitin plates over the crown and the back, darker seams */
 function carapaceCol(x: number, y: number, z: number) {
-  if (z > 2.2) {
-    const f = plateF(x, y);
-    if (f < 0.8) return faceCol(x, y);
-    if (f < 1) return CARA.dark;
-  }
-  return chiTex(y, (((2.2 - z) / 4.2) % 1 + 1) % 1, CARA);
+  const seam = Math.abs(((z + 20) % 2.7) - 1.35) < 0.18 && z < 1.5;
+  if (seam) return BN.shade;
+  if (z < 1.5 && Math.abs(x) < 4.2 && y > 57) return (Math.floor((z + 20) / 2.7) & 1) ? CHI.base : CHI.shade;
+  return BN.base;
 }
-/** a granular keel on the carapace: polished beads, one every two voxels (light bone where it crosses the face plate) */
-const keelCol = (x: number, y: number, z: number) => (inPlate(x, y, z) ? BN.hi : (Math.floor((y + z) * S * 0.5) & 1) ? CARA.hi : CARA.base);
 function scorpionHead(hair: boolean): { head: VoxelModel; brow_l: VoxelModel; brow_r: VoxelModel } {
   const hs = sc('head');
   // the prosoma dome, flattened on top
@@ -2502,16 +2461,15 @@ function scorpionHead(hair: boolean): { head: VoxelModel; brow_l: VoxelModel; br
   hs.ell([0, 52.9, 3.4], [5.0, 2.9, 4.55], carapaceCol, { p: 2.6 });
   hs.ell([0, 52.3, 7.75], [0.75, 1.1, 1.1], 0, { mode: 'carve' });
   // the ocular ridge across the front, and the sockets the median eyes sit in
-  hs.ell([0, 54.5, 4.4], [5.1, 1.75, 2.0], carapaceCol, { p: 2.4 });
+  hs.ell([0, 54.5, 4.4], [5.1, 1.75, 2.0], BN.hi, { p: 2.4 });
   for (const s of [1, -1]) hs.ell([s * J_EYE[0], J_EYE[1], J_EYE[2]], [1.75, 1.65, 1.4], 0, { mode: 'carve' });
-  // each eye sits in a dark polished rim, so it pops off the light plate
-  hs.walls([-5.5, 51.6, 3.6], [5.5, 56.4, 7.6], (x, y, z) => ((Math.abs(x) - J_EYE[0]) / 1.75) ** 2 + ((y - J_EYE[1]) / 1.65) ** 2 + ((z - J_EYE[2]) / 1.4) ** 2 <= 1, CARA.dark);
+  hs.walls([-5.5, 51.6, 3.6], [5.5, 56.4, 7.6], (x, y, z) => ((Math.abs(x) - J_EYE[0]) / 1.75) ** 2 + ((y - J_EYE[1]) / 1.65) ** 2 + ((z - J_EYE[2]) / 1.4) ** 2 <= 1, BN.shade);
   // keels: lateral keels sweeping back over the sides, a median keel up the crown; granular
   for (const s of [1, -1]) {
-    hs.path([[s * 4.7, 54.4, 5.0], [s * 5.7, 56.2, 1.9], [s * 6.0, 57.7, -1.7], [s * 5.5, 58.5, -5.0]], () => 0.5, keelCol);
-    hs.path([[s * 4.9, 51.6, 5.2], [s * 6.0, 52.6, 1.6], [s * 6.3, 53.6, -2.4]], () => 0.42, keelCol);
+    hs.path([[s * 4.7, 54.4, 5.0], [s * 5.7, 56.2, 1.9], [s * 6.0, 57.7, -1.7], [s * 5.5, 58.5, -5.0]], () => 0.5, BN.hi);
+    hs.path([[s * 4.9, 51.6, 5.2], [s * 6.0, 52.6, 1.6], [s * 6.3, 53.6, -2.4]], () => 0.42, BN.hi);
   }
-  hs.path([[0, 56.2, 5.3], [0, 59.3, 3.1], [0, 61.6, -1.0]], () => 0.45, keelCol);
+  hs.path([[0, 56.2, 5.3], [0, 59.3, 3.1], [0, 61.6, -1.0]], () => 0.45, BN.hi);
 
   // lateral eyes: a cluster of three glossy beads at each front corner
   for (const s of [1, -1])
@@ -2520,14 +2478,14 @@ function scorpionHead(hair: boolean): { head: VoxelModel; brow_l: VoxelModel; br
       hs.ell(c, [r, r, r], (x, y) => (y > c[1] + r * 0.3 && x * s < c[0] * s ? 0xc8d8d0 : 0x0e1013), { flags: M });
     }
   // the underside and the neck plug where it meets the spine
-  hs.ell([0, 49.4, -1.6], [3.8, 3.0, 3.5], CARA.shade);
-  hs.cap([0, 47.9, -2.4], [0, 46.2, -2.3], 1.15, 1.0, CARA.shade);
+  hs.ell([0, 49.4, -1.6], [3.8, 3.0, 3.5], BN.shade);
+  hs.cap([0, 47.9, -2.4], [0, 46.2, -2.3], 1.15, 1.0, BN.shade);
   if (hair) hairCap(hs);
-  shadeRamps(hs.m, [BN, CHI, CARA, HAIR], true);
+  shadeRamps(hs.m, [BN, CHI, HAIR], true);
   // small chitin keels over each median eye (expressions tilt them)
   const br = sc('brow');
   // heavy, low brow plates: a cool gunslinger squint (the inner ends a touch lower)
-  for (const s of [1, -1]) br.sweep([[s * 5.05, 56.05, 4.9], [s * 3.4, 56.15, 6.45], [s * 1.6, 55.65, 6.55]], (t) => [0.62, 0.5 - 0.06 * t, 0.62], (x, y) => (y > 56.25 ? CARA.hi : CARA.base), 0.15);
+  for (const s of [1, -1]) br.sweep([[s * 5.05, 56.05, 4.9], [s * 3.4, 56.15, 6.45], [s * 1.6, 55.65, 6.55]], (t) => [0.62, 0.5 - 0.06 * t, 0.62], (x, y) => (y > 56.2 ? CHI.hi : CHI.base), 0.15);
   const brow_l = splitOff(br, 'brow_l', (x) => x > 0);
   const brow_r = splitOff(br, 'brow_r', (x) => x < 0);
   return { head: hs.m, brow_l, brow_r };
@@ -2541,7 +2499,7 @@ function scorpEye(s: number, v: EyeVar) {
   const R = 1.5;
   const lidTop = v === 'wide' ? 1.1 : v === 'intense' ? 0.12 : v === 'shut' || v === 'dead' ? -2 : 0.42;
   const lidBot = v === 'intense' ? -0.95 : -1.25;
-  const iris = v === 'dead' ? 0x8a8f8c : s < 0 ? 0x6fe040 : 0xffa634, irisSh = s < 0 ? 0x3a9a24 : 0xc8701a;
+  const iris = v === 'dead' ? 0x8a8f8c : s < 0 ? 0x5fd03a : 0xd8902c, irisSh = s < 0 ? 0x2f7a1e : 0x9a5a1a;
   const i0 = Math.floor((c[0] - R) * S) - 1, i1 = Math.ceil((c[0] + R) * S) + 1;
   const j0 = Math.floor((c[1] - R) * S) - 1, j1 = Math.ceil((c[1] + R) * S) + 1;
   const l0 = Math.floor((c[2] - R) * S) - 1, l1 = Math.ceil((c[2] + R) * S) + 1;
@@ -2553,7 +2511,7 @@ function scorpEye(s: number, v: EyeVar) {
         if (x * x + y * y + z * z > R * R) continue;
         front = l;
         const lid = y > lidTop || y < lidBot;
-        m.set(i, j, l, lid ? (y > 0 ? BN.hi : BN.shade) : 0xf7f3ea, lid ? VF.SOLID : M);
+        m.set(i, j, l, lid ? (y > 0 ? BN.hi : BN.shade) : 0xece6da, lid ? VF.SOLID : M);
       }
       if (front < -1e8) continue;
       const x = cen(i) - c[0], y = cen(j) - c[1];
@@ -2562,7 +2520,7 @@ function scorpEye(s: number, v: EyeVar) {
       const glint = Math.abs(x - s * -0.45) < 0.34 && Math.abs(y - 0.25) < 0.34 && v !== 'dead' && v !== 'dim';
       if (glint) m.set(i, j, front, 0xffffff, VF.EMISSIVE);
       else if (d < 0.42 && v !== 'dead') m.set(i, j, front, 0x0b0c0e, M);
-      else if (d < 1.02) m.set(i, j, front, y > 0.2 ? irisSh : iris, v !== 'dead' ? VF.EMISSIVE : M);
+      else if (d < 1.02) m.set(i, j, front, y > 0.2 ? irisSh : iris, s < 0 && v !== 'dead' ? VF.EMISSIVE : M);
     }
   return m;
 }
@@ -2571,16 +2529,11 @@ function scorpEye(s: number, v: EyeVar) {
 function chelicerae(hs: Sc) {
   for (const s of [1, -1]) {
     const a: V3 = [s * 2.45, 50.7, 4.4], b: V3 = [s * 2.95, 49.9, 10.4];
-    const ax = vnorm(vsub(b, a)), cu = vnorm(vsub([0, 1, 0], vmul(ax, ax[1]))), cs = vcross(ax, cu), La = vlen(vsub(b, a));
-    // amber chitin in two segments, striae running along it
-    hs.cap(a, b, 1.95, 1.55, (x, y, z) => {
-      const q = vsub([x, y, z], a);
-      return chiTex(Math.atan2(vdot(q, cs), vdot(q, cu)) * 1.75, ((vdot(q, ax) / La) * 2) % 1);
-    });
-    hs.path([vadd(a, [0, 1.75, 0.6]), vadd(b, [0, 1.35, 0])], () => 0.4, CHI.hi); // a polished keel along the top
-    // the fixed finger curling down and in, teeth on its inner edge: dark chitin, the hooked tip bone
+    hs.cap(a, b, 1.95, 1.55, (x, y) => (y > 50.2 ? CHI.base : CHI.shade));
+    hs.path([vadd(a, [0, 1.75, 0.6]), vadd(b, [0, 1.35, 0])], () => 0.4, BN.hi); // a keel along the top
+    // the fixed finger curling down and in, teeth on its inner edge
     const f: V3[] = [b, [s * 2.85, 48.8, 12.6], [s * 1.6, 46.4, 13.4]];
-    hs.path(spline(f, 6), (t) => lerp(1.35, 0.22, t), (x, y) => (y < 47.4 ? BN.hi : y < 48.4 ? BN.base : CHI.shade));
+    hs.path(spline(f, 6), (t) => lerp(1.35, 0.22, t), (x, y) => (y < 47.6 ? BN.hi : BN.base));
     for (const t of [0.35, 0.6]) {
       const p: V3 = [lerp(f[1][0], f[2][0], t), lerp(f[1][1], f[2][1], t), lerp(f[1][2], f[2][2], t) - 0.45];
       hs.cap(p, vadd(p, [-s * 0.35, 0, -0.55]), 0.24, 0.07, BN.hi);
@@ -2593,49 +2546,25 @@ function chelicerae(hs: Sc) {
     }, (x, y, z) => ironCol(x, y, z, y > rc[1] + 1 ? 0.8 : 0), { flags: M });
     rivet(hs, vadd(rc, [s * 2.05, 0, 0]), [s, 0, 0], 0.42);
   }
-  // the grille's yoke: a polished iron bar bridging the two clamp rings across the gap between the chelicerae,
-  // riveted at the middle, and a short bar dropping from it into the trap's upper band
-  hs.cap([-1.2, 50.25, 8.15], [1.2, 50.25, 8.15], 0.62, 0.62, (x, y, z) => ironCol(x, y, z, y > 50.6 ? 0.8 : 0), { flags: M });
-  rivet(hs, [0, 50.25, 8.75], [0, 0, 1], 0.4);
-  hs.cap([0, 49.9, 8.5], [0, 48.9, 8.85], 0.42, 0.42, (x, y, z) => ironCol(x, y, z, 0), { flags: M });
 }
 
 // ================================================================== THE LOWER ARMS (scorpion pedipalps with big chelae)
-/**
- * The lower arms, folded at rest (output units, rig space): from the shoulder on the ribcage side the femur drops
- * down and forward to the elbow at the belly, the patella folds forward and up, and the closed chela stands up in
- * front of the ribs, its fixed finger outward. `dep` is the ready pose the attacks swing from: PlayerAnim unfolds
- * into it through meta.clawFold. The segment lengths match, so the joints land where the ready pose has them.
- */
-/** the fold: the patella's direction up from the elbow, the chela's axis, and the side its chitin back faces (x outward) */
-const PF = { px: 0.3, py: 6.4, pz: 4.2, dx: 0.0, dz: 0.05, ux: 0.5 };
+/** the lower arms' rest pose (output units, rig space): shoulder on the ribcage side, elbow, wrist, the claw's
+ *  forward direction */
 function palpPose(s: number) {
   const S0 = W_BODY.fwd([s * 6.0, 37.5, 0.8]);
-  const dE: V3 = vadd(S0, [s * 5.6, -6.0, 6.5]);
-  const dW: V3 = vadd(dE, [s * 0.6, -1.4, 7.5]);
-  const E: V3 = vadd(S0, vmul(vnorm([s * 0.4, -8.9, 5.4]), vlen(vsub(dE, S0))));
-  const Wr: V3 = vadd(E, vmul(vnorm([s * PF.px, PF.py, PF.pz]), vlen(vsub(dW, dE))));
-  return { S0, E, Wr, dir: vnorm([s * PF.dx, 0.95, PF.dz]), up: vnorm([s * PF.ux, 0, 1]), dep: { E: dE, Wr: dW, dir: vnorm([-s * 0.06, -0.06, 1]), up: [0, 1, 0] as V3 } };
+  const E: V3 = vadd(S0, [s * 5.6, -6.0, 6.5]);
+  const Wr: V3 = vadd(E, [s * 0.6, -1.4, 7.5]);
+  return { S0, E, Wr, dir: vnorm([-s * 0.06, -0.06, 1]) };
 }
-/** the rotation (rig space, quaternion xyzw) taking a segment's frame (axis d, keel side u) from the folded pose to the ready pose */
-function foldQuat(dF: V3, uF: V3, dD: V3, uD: V3): number[] {
-  const fr = (d: V3, u: V3) => {
-    const a = vnorm(d), b = vnorm(vsub(u, vmul(a, vdot(u, a)))), c = vcross(a, b);
-    return new THREE.Matrix4().makeBasis(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c));
-  };
-  return new THREE.Quaternion().setFromRotationMatrix(fr(dD, uD).multiply(fr(dF, uF).transpose())).toArray();
-}
-/** the chela: a bulbous bone-and-chitin hand with granular keels and the fixed (upper) finger, serrated; `upHint`
- *  points the fixed finger's side */
-function chelaHand(s: number, w: V3, dir: V3, upHint: V3 = [0, 1, 0]) {
+/** the chela: a bulbous bone-and-chitin hand with granular keels and the fixed (upper) finger, serrated */
+function chelaHand(s: number, w: V3, dir: V3) {
   const m = sc(s > 0 ? 'chela_l' : 'chela_r');
-  const d = vnorm(dir), up = vnorm(vsub(upHint, vmul(d, vdot(upHint, d)))), side = vnorm(vcross(d, up));
+  const d = vnorm(dir), up = vnorm(vsub([0, 1, 0], vmul(d, d[1]))), side = vnorm(vcross(d, up));
   const mc = vadd(w, vmul(d, 4.2));
-  // a striated chitin back with a suture at the wrist and a polished lip at the fingers, a bright bone keel band,
-  // and a bone palm with growth lines across it
   m.oell(mc, [d, up, side], [4.8, 3.1, 2.8], (x, y, z) => {
-    const q = vsub([x, y, z], mc), qu = vdot(q, up);
-    return qu > -0.9 ? chiTex(vdot(q, side), (vdot(q, d) + 4.8) / 9.6) : qu > -1.5 ? BN.hi : boneTex(vdot(q, d));
+    const q = vsub([x, y, z], mc);
+    return vdot(q, up) > 0.9 ? CHI.base : vdot(q, up) > 0.2 ? BN.hi : BN.base;
   });
   for (const k of [-1.4, 1.4]) m.path([vadd(mc, vadd(vmul(d, -3.7), vadd(vmul(up, 2.7), vmul(side, k)))), vadd(mc, vadd(vmul(d, 3.6), vadd(vmul(up, 2.4), vmul(side, k * 0.8))))], () => 0.42, BN.hi);
   m.ell(w, [1.75, 1.75, 1.75], BN.shade); // the wrist knuckle
@@ -2680,7 +2609,7 @@ function tergites(m: Sc, e: Env, off: number) {
       const zs = backZ(e, x, y, off) - (yc - y) * 0.14;
       const ex = Math.abs(x) / w, ey = (y - yc) / (y < yc ? 1.05 : 0.95);
       return ex * ex + ey * ey < 1 && z < zs && z > zs - 0.6;
-    }, (x, y) => (y < yc - 0.7 ? BN.hi : Math.abs(x) < 0.3 ? CHI.hi : chiTex(x, (yc + 1.0 - y) / 1.7)));
+    }, (x, y) => (y < yc - 0.7 ? BN.hi : Math.abs(x) < 0.3 ? CHI.hi : CHI.base));
   }
 }
 /** greaves: chitin plates down the front of a shin, a bone knuckle at the knee */
@@ -2692,7 +2621,7 @@ function greaves(m: Sc, s: number) {
       const r = Math.hypot(x - cx, z - 0.1), th = Math.atan2(x - cx, z - 0.1);
       const R = 2.05 + 0.3 * ((y - y0) / (y1 - y0));
       return Math.abs(th) < 1.15 && r < R + 0.5 && r > R - 0.05 && y < y1;
-    }, (x, y, z) => (y > y1 - 0.3 ? BN.hi : chiTex(Math.atan2(x - cx, z - 0.1) * 2.2, (y - y0) / (y1 - 0.3 - y0))));
+    }, (x, y) => (y > y1 - 0.3 ? BN.hi : CHI.base));
   }
   m.ell([s * 3.55, 15.7, 2.15], [1.15, 0.95, 0.75], BN.hi); // the knee knuckle
   m.cap([s * 3.55, 15.9, 2.7], [s * 3.6, 16.9, 3.3], 0.42, 0.1, BN.hi); // a short spur off it
@@ -2711,7 +2640,7 @@ function carapace(m: Sc) {
       const zs = 4.75 - 0.13 * x * x + (yc - y) * 0.14; // each plate leans out at its lower edge, over the next
       const ex = Math.abs(x) / w, ey = (y - yc) / (y < yc ? 1.05 : 0.9);
       return ex * ex + ey * ey < 1 && z > zs - 0.6 && z < zs;
-    }, (x, y) => (y < yc - 0.65 ? BN.hi : Math.abs(x) < 0.3 ? CHI.hi : chiTex(x, (yc + 0.95 - y) / 1.6)));
+    }, (x, y) => (y < yc - 0.65 ? BN.hi : Math.abs(x) < 0.3 ? CHI.hi : CHI.base));
   }
   for (const s of [1, -1]) m.path([[s * 1.6, 43.55, 3.95], [s * 3.6, 44.05, 3.5], [s * 5.8, 44.1, 1.9], [s * 7.0, 43.8, 0.55]], (t) => 0.52 - 0.1 * t, (x, y) => (y > 44.05 ? CHI.hi : CHI.base));
 }
@@ -2723,8 +2652,7 @@ function scorpPauldron(m: Sc, s: number, big: boolean) {
     const c: V3 = [s * (8.35 + k * 0.18), 43.05 - k * 1.05, -0.15];
     const r: V3 = [big ? 3.15 - k * 0.1 : 2.7 - k * 0.1, 2.25, big ? 3.35 - k * 0.1 : 2.9];
     const yLo = c[1] - 1.3;
-    const yTop = k === 0 ? c[1] + r[1] : c[1] + 1.15;
-    m.shell(c, r, 0.72, (x, y, z) => (y < yLo + 0.32 ? BN.hi : chiTex(Math.atan2(z, (x - c[0]) * s) * r[0], Math.max(k === 0 ? 0.12 : 0, (yTop - y) / (yTop - yLo - 0.32)))), (x, y) => y > yLo && (k === 0 || y < c[1] + 1.15));
+    m.shell(c, r, 0.72, (x, y, z) => (y < yLo + 0.32 ? BN.hi : (Math.floor((Math.atan2(z, (x - c[0]) * s) + 3) * 2.4) & 1) ? CHI.base : CHI.shade), (x, y) => y > yLo && (k === 0 || y < c[1] + 1.15));
   }
   m.path([[s * 7.0, 45.2, -2.5], [s * 8.4, 45.35, -0.1], [s * 9.3, 44.85, 2.3]], () => 0.42, BN.hi); // the keel
   if (big)
@@ -2741,7 +2669,7 @@ function gauntlet(m: Sc, s: number) {
       const R = lerp(1.6, 1.45, k / 2) + 0.28 * ((y - y0) / (y1 - y0)); // each band flares toward the elbow, over the next
       const d = Math.hypot(x - cx, (z - cz) / 0.95);
       return d < R && d > R - 0.55 && y < y1;
-    }, (x, y, z) => (y > y1 - 0.32 ? BN.hi : chiTex(Math.atan2(x - cx, z - cz) * 1.7, (y - y0) / (y1 - 0.32 - y0))));
+    }, (x, y) => (y > y1 - 0.32 ? BN.hi : CHI.base));
   }
   // the pincer spur: a curved bone blade on the outer side of the wrist, swept back, teeth on its inner edge
   const pts: V3[] = [[s * 10.0, 26.8, 0.25], [s * 11.0, 28.5, 0.4], [s * 11.25, 30.5, 0.1]];
@@ -2790,7 +2718,7 @@ function tailSeg(name: string, a: V3, b: V3, r: number, upDir?: V3) {
   const local = (x: number, y: number, z: number) => {
     const q = vsub([x, y, z], a), t = vdot(q, d) / L;
     const rad = vsub(q, vmul(d, t * L)), rr = vlen(rad);
-    return { t, rr, u: rr > 1e-6 ? vdot(rad, up) / rr : 0, v: rr > 1e-6 ? vdot(rad, side) / rr : 0 };
+    return { t, rr, u: rr > 1e-6 ? vdot(rad, up) / rr : 0 };
   };
   const prof = (t: number) => r * (0.74 + 0.18 * Math.sin(Math.PI * clamp(t, 0, 1)));
   m.region(lo, hi, (x, y, z) => {
@@ -2799,12 +2727,9 @@ function tailSeg(name: string, a: V3, b: V3, r: number, upDir?: V3) {
     const plate = t > 0.2 && u > -0.25 ? r * (1.0 + 0.08 * u) : 0;
     return rr < Math.max(prof(t), plate);
   }, (x, y, z) => {
-    const { t, rr, u, v } = local(x, y, z);
-    // a bone collar at the far end, the amber armour plate over the keel side (solid through its depth, so no bone
-    // leaks through the voxel steps), the bone core showing underneath with growth lines
-    if (t > 0.9 && rr > prof(t) * 0.97) return BN.hi;
-    if (t > 0.2 && u > -0.25) return u > 0.9 ? CHI.hi : chiTex(Math.atan2(v, u) * r, (((t - 0.2) * 3) % 1 + 1) % 1);
-    return t < 0.12 ? BN.shade : boneTex(t * L);
+    const { t, rr, u } = local(x, y, z);
+    if (rr > prof(t) * 0.97) return t > 0.9 ? BN.hi : u > 0.9 ? CHI.hi : (Math.floor(t * 6) & 1) ? CHI.base : CHI.shade;
+    return t < 0.12 ? BN.shade : BN.base;
   });
   m.ell(a, [r * 0.82, r * 0.82, r * 0.82], BN.shade); // the knuckle it turns on
   m.path([vadd(a, vadd(vmul(d, L * 0.3), vmul(up, r * 1.02))), vadd(a, vadd(vmul(d, L * 0.95), vmul(up, r * 1.05)))], () => 0.36, BN.hi); // keel
@@ -2821,7 +2746,7 @@ function telson(a: V3, tip: V3) {
   const down = vnorm(vsub([0, -1, 0], vmul(d, vdot([0, -1, 0], d))));
   const side = vnorm(vcross(d, down));
   const bc = vadd(a, vmul(d, L * 0.36));
-  m.oell(bc, [d, down, side], [L * 0.36, 2.1, 2.0], (x, y, z) => (vdot(vsub([x, y, z], bc), down) > 0.9 ? BN.shade : boneTex(vdot(vsub([x, y, z], a), d))));
+  m.oell(bc, [d, down, side], [L * 0.36, 2.1, 2.0], (x, y, z) => (vdot(vsub([x, y, z], bc), down) > 0.9 ? BN.shade : BN.base));
   // the iron ring round the bulb's root, riveted
   const rc = vadd(a, vmul(d, L * 0.14));
   m.region(vsub(rc, [3, 3, 3]), vadd(rc, [3, 3, 3]), (x, y, z) => {
@@ -3155,15 +3080,11 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
   P('shin_r', shinR.m, mg(J.knee), 'thigh_r');
   // the lower arms: pedipalps from the ribcage sides with big chelae (sculpted in rig space)
   const claws: Record<'l' | 'r', string[]> = { l: [], r: [] };
-  const clawFold: Record<'l' | 'r', number[][]> = { l: [], r: [] };
   for (const s of [1, -1]) {
     const k = s > 0 ? 'l' : 'r', pp = palpPose(s);
     const up: V3 = [s * 0.5, 1, 0];
-    // folded, the segments' armour faces forward and out; unfolded, it is where the ready pose had it (up)
-    const upF: V3 = [s * 0.7, 0, 1];
-    const femur = tailSeg('arm2_' + k, pp.S0, pp.E, 2.0, upF), patella = tailSeg('fore2_' + k, pp.E, pp.Wr, 1.85, upF);
-    const hand = chelaHand(s, pp.Wr, pp.dir, pp.up), finger = chelaFinger(s, hand.hinge, hand.d, hand.up);
-    clawFold[k] = [foldQuat(vsub(pp.E, pp.S0), upF, vsub(pp.dep.E, pp.S0), up), foldQuat(vsub(pp.Wr, pp.E), upF, vsub(pp.dep.Wr, pp.dep.E), up), foldQuat(pp.dir, pp.up, pp.dep.dir, pp.dep.up)];
+    const femur = tailSeg('arm2_' + k, pp.S0, pp.E, 2.0, up), patella = tailSeg('fore2_' + k, pp.E, pp.Wr, 1.85, up);
+    const hand = chelaHand(s, pp.Wr, pp.dir), finger = chelaFinger(s, hand.hinge, hand.d, hand.up);
     for (const mm of [femur.m, patella.m, hand.m.m, finger.m]) shadeRamps(mm, [BN, CHI], true);
     parts.push({ name: 'arm2_' + k, model: femur.m, pivot: vx(pp.S0), attach: vx(pp.S0), parent: 'torso' });
     parts.push({ name: 'fore2_' + k, model: patella.m, pivot: vx(pp.E), attach: vx(pp.E), parent: 'arm2_' + k });
@@ -3254,9 +3175,6 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
       tail: { parts: [...tailNames, 'stinger'] },
       // the lower pincer arms per side (shoulder, elbow, wrist, the movable finger): PlayerAnim flexes, flares and strikes
       claws,
-      // they rest folded against the ribcage; per side, the rig-space rotations (shoulder, elbow, wrist) that unfold
-      // each segment into the ready pose the strikes are authored from (anim/playerAnim poseClaw)
-      clawFold,
       // third-person camera fitted to his height (CameraRig.fitHero)
       cam: { height: 1.08, shoulder: 0.95, dist: 2.55 },
       // where the free hand takes the hat brim (head-local metres): the front of the brim, a touch to his left
