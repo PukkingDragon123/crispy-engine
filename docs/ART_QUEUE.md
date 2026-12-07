@@ -97,3 +97,6 @@ Sandworms are frozen: ask the user before touching them.
 **Then:** a low-res playtest mode with full play-through fix passes, feel tuning, a calm HUD, cutting or finishing half-done features, and performance.
 
 Known bug for the fix pass: rank-up FX logs a NaN geometry error in SerketSpirit.ts LightSigil (seen at Nile wave 99 when Ra's arrival clears the horde).
+
+**Playtest pass 1 [done]:** fixed the white ghost player, the pale slabs (near-camera text), NaN guards, the double boss spawn, cancelled boss moves, the card picker during death, and the camera sinking under dunes. Added `?draw=N`. Open: the in-run cave trip and return is untested; the shop was not hand-played; the Nile is heavy (1315 draws, 10M triangles); hot spots are terrain chunk meshing, updateMatrixWorld and particles.
+**Perf pass [next]:** Nile and cave draw calls and triangles (LOD, instancing, crowd merging), terrain meshing time; then the in-run cave round trip and a hand-played shop.
