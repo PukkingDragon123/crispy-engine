@@ -1,0 +1,72 @@
+# Art reset queue
+
+The user's verdict on the earlier art: "no soul, over-complicated, ugly, bosses must feel like bosses". Later notes:
+"the whole game", "a lot more textured and detailed", and "weird, not detailed enough".
+
+How each item is done:
+- One agent at a time.
+- Use the SDF sculpt kit (src/game/models/enemies/sdf.ts, nile/sdfBoss.ts, enemies/khonsuHD.ts).
+- Follow the CONTRACT.md art rules (rule 4: rich designed texture).
+- Iterate visually, with at most 6 screenshots.
+- Run the fight harness, and get tsc to 0 errors.
+
+Sandworms are frozen: ask the user before touching them.
+
+## Done
+- Sethos 1-3
+- Pharaoh
+- Dust Marshal
+- Beetles colossus and band
+- Sunroller and its ball, with a texture pass on all of these
+- Sphinx
+- Sebekhotep
+- Admiral Apis
+- Thornback
+- Olm
+- Anubis
+- Khonsu avatar and hand
+- Oasis King
+- Master of Puppets
+- Ironclad
+- Rolling Stone
+- Big Bertha
+
+## Next (in order)
+
+**A. Ra, fire falcon and vulture** (src/game/models/enemies/ra.ts, `fireFalconRig`, enemies/vulture.ts)
+- Ra: the head is a small owl face lost under the sun disc; the plumage and armour are uniform noise; the lower body is weak.
+- Fire falcon: the wings are flat planks and the body is a lump.
+- Vulture: the wings are planks and the body is a white ball.
+
+**B. Undead**
+- mummy (enemies/mummy.ts): box head with square eyes and box-tube limbs, the laziest silhouette.
+- bandage_whipper (variants/humanoids.ts): another box head.
+- husk and husk_alpha (enemies/husk.ts and real/husk.ts): brick skull, and a muddy monochrome that vanishes on sand.
+- curse_priest (enemies/cursePriest.ts): generic toon skeleton with a box head.
+
+**C. Jackals and the Nile soldiers**
+- jackal and jackal_archer: muddy purple-black, box snout, stiff.
+- nile/soldiers.ts: wolf, jackal spear, baboon, ram, hippo, falcon. The hippo and falcon heads need rebuilding.
+
+**D. Skeleton variants** (variants/humanoids.ts)
+- Bomber husk, cactus husk, dung skeleton, mariachi, sharpshooter, shotgunner, tumbleweed bandit and lasso rider, plus outlaw_rider (enemies/outlaw.ts) and gunslinger.
+- Brick skulls and mannequin poses.
+- The tumbleweed is a rope mess, and the flies are floating cubes.
+
+**E. Critters**
+- Dune worm (real/worm.ts): a ribbed burrito; give it a petal maw.
+- Thorny lizard: a pale pancake.
+- Ruin spider: a fuzz cloud; give it jointed legs.
+
+**F. People and the hero**
+- Myth folk: Bes (lion face, plume crown), Taweret (a hippo head modelled as a head) and the terrier (scruffy, with a patch, upright ears and a fringe).
+- Sundown: fix the head read and keep the design. Use three values (dark carapace, light bone face plate with bright modelled eyes, iron jaw). Use a darker amber chitin and black boots. Fold the pincer arms at rest.
+- Mark: a polish pass.
+
+**G.** NPCs, Thoth and turtle polish.
+
+**H.** Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
+
+**I.** Cinematic sets: tomb, domain, backstory camp, menu ruin and Anubis hall.
+
+**Then:** a low-res playtest mode with full play-through fix passes, feel tuning, a calm HUD, cutting or finishing half-done features, and performance.
