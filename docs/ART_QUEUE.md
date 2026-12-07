@@ -37,6 +37,7 @@ Sandworms are frozen: ask the user before touching them.
 - Critters: dune worm, thorny devil, ruin spider (later: devil spines stepped, worm eye bloom, spider palps crowd face)
 - Rain frogs, moth, wig, oasis croc, catfish, flytrap; wolf and snake under budget (later: headless check of frogs/moth/snake after the last fix, thin spines shed loose voxels)
 - Myth folk: Bes, Taweret, Hathor, Khnum, Isis, serpent, terrier Mojo (later: serpent beard reads as a droopy blue tube; tokens still use per-voxel noise)
+- Cave: bat, goblins, crystal crab, bomb and golden scarabs, cave props (later: golden alpha coin sack reads like a vase, plain bat arm membrane)
 
 ## Next (in order)
 
@@ -75,7 +76,7 @@ Sandworms are frozen: ask the user before touching them.
 - Mark: a polish pass.
 
 **G. Families not yet covered** (one agent each, in order)
-- G1. Cave: bat, goblin, goblin slinger, crystal crab (+v1, alphas); bomb scarab and golden scarab (registryVariants); cave crystals, stalactites, stalagmites, mushrooms.
+- G1. [done] Cave: bat, goblin, goblin slinger, crystal crab (+v1, alphas); bomb scarab and golden scarab (registryVariants); cave crystals, stalactites, stalagmites, mushrooms.
 - G2. Nile fauna (registryNileFauna): tigerfish, piranha, perch, catfish, puffer, crocs (roller, war croc), hatchling, croc nest.
 - G3. Cleopatra set (registryCleopatra): lion, lioness, guard (shadow figure rules for humans), Cleopatra, barge.
 - G4. Creatures and NPCs (registryCreatures): meerkats and stall/warren, jerboas, toads, camel, sand hippo, heal cactus. Tortoise shopkeeper and turtle house are frozen; Thoth is per the user's latest note, do not touch.

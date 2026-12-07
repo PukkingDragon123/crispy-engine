@@ -35,7 +35,7 @@ import { crabCrystalParts } from '../models/cave/crab';
 // ============================================================================ defs
 export const CAVE_BAT: EnemyDef = {
   id: 'caveBat', name: 'Giant Cave Bat', title: 'Hangs Around, Drops In', rig: 'cave_bat', rigAlpha: 'cave_bat_alpha',
-  hp: 34, armor: 2, physRes: 0, magicRes: 0, statusRes: {}, speed: 10.5, radius: 0.75, height: 0.95,
+  hp: 34, armor: 2, physRes: 0, magicRes: 0, statusRes: {}, speed: 10.5, radius: 0.75, height: 0.82,
   ai: 'flyer', attacks: [{ kind: 'dive', range: 24, cooldown: 5.2, windup: 0.95, dmg: 11, title: 'Blackbird' }],
   contact: 5, bounty: 5, gold: [0, 2], hitKind: 'flesh', flying: true, firstWave: 1, weight: 0, group: [3, 6],
   weakness: 'The scream before a stoop gives it away: shoot it out of the dive. A hovering bat about to SCREECH stuns you if you are close: ride out of the ring.',
@@ -45,7 +45,7 @@ export const CAVE_BAT: EnemyDef = {
 };
 export const CRYSTAL_GOBLIN: EnemyDef = {
   id: 'crystalGoblin', name: 'Crystal Goblin', title: 'Small, Sharp and Shining', rig: 'cave_goblin', rigAlpha: 'cave_goblin_alpha',
-  hp: 28, armor: 4, physRes: 0, magicRes: 0, statusRes: {}, speed: 7.6, radius: 0.42, height: 1.2,
+  hp: 28, armor: 4, physRes: 0, magicRes: 0, statusRes: {}, speed: 7.6, radius: 0.42, height: 1.17,
   ai: 'pack', attacks: [
     { kind: 'melee', range: 2.5, cooldown: 1.3, windup: 0.42, dmg: 9, title: "Dust N' Bones" },
     { kind: 'leap', range: 9, minRange: 3, cooldown: 4.6, windup: 0.55, dmg: 12, title: 'Get in the Ring' },
@@ -58,7 +58,7 @@ export const CRYSTAL_GOBLIN: EnemyDef = {
 };
 export const GOBLIN_SLINGER: EnemyDef = {
   id: 'goblinSlinger', name: 'Goblin Slinger', title: 'Throws Rocks, Literally', rig: 'cave_goblin_slinger', rigAlpha: 'cave_goblin_slinger_alpha',
-  hp: 22, armor: 2, physRes: 0, magicRes: 0, statusRes: {}, speed: 5.6, radius: 0.42, height: 1.2,
+  hp: 22, armor: 2, physRes: 0, magicRes: 0, statusRes: {}, speed: 5.6, radius: 0.42, height: 1.17,
   ai: 'lobber', attacks: [
     { kind: 'lob', range: 22, minRange: 5, cooldown: 2.6, windup: 0.6, dmg: 7, count: 1, speed: 14, proj: 'sand', title: 'Rocks Off' },
     { kind: 'fan', range: 18, cooldown: 6, windup: 0.8, dmg: 5, count: 5, spread: 0.6, speed: 15, proj: 'sand', alphaOnly: true, title: 'Shine a Light' },
@@ -70,7 +70,7 @@ export const GOBLIN_SLINGER: EnemyDef = {
 };
 export const CRYSTAL_CRAB: EnemyDef = {
   id: 'crystalCrab', name: 'Crystal Crab', title: 'Wears Its Treasure', rig: 'crystal_crab', rigAlpha: 'crystal_crab_alpha',
-  hp: 95, armor: 26, physRes: 0.15, magicRes: 0.1, statusRes: { poison: 0.3 }, speed: 4.6, radius: 0.9, height: 1.1,
+  hp: 95, armor: 26, physRes: 0.15, magicRes: 0.1, statusRes: { poison: 0.3 }, speed: 4.6, radius: 0.9, height: 1.18,
   ai: 'skitter', attacks: [
     { kind: 'melee', range: 2.6, cooldown: 1.6, windup: 0.55, dmg: 15, title: 'Hand of Fate' },
     { kind: 'fan', range: 16, minRange: 4, cooldown: 4.5, windup: 0.8, dmg: 6, count: 5, spread: 0.7, speed: 13, proj: 'sand', title: "She's a Rainbow" },
