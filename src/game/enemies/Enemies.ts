@@ -511,12 +511,14 @@ export class Enemies implements EnemyApi {
 
   spawn(defId: string, x: number, z: number, opts: { alpha?: boolean; emerge?: Enemy['emerge']; focus?: FocusTarget | null } = {}) {
     const def = ENEMIES[defId];
-    if (!def) return null;
+    // a NaN or infinite spawn point (a bad formation offset, a zero-length direction) would poison the
+    // horde's positions, its spatial queries and the camera: such a spawn is refused
+    if (!def || !Number.isFinite(x) || !Number.isFinite(z)) return null;
     if (def.ai === 'vessel') return this.vesselSpawner?.(defId, x, z, opts) ?? null;
     if (def.ai === 'aquatic' && !this.faunaHook) return null;
     const e = new Enemy(def, !!opts.alpha, this.wave, this.render);
     e.focus = opts.focus ?? null;
-    const g = this.ctx.world.groundAt(x, z);
+    const g0 = this.ctx.world.groundAt(x, z), g = Number.isFinite(g0) ? g0 : this.player.pos.y;
     e.pos.set(x, g, z);
     e.yaw = Math.atan2(this.player.pos.x - x, this.player.pos.z - z);
     e.emerge = opts.emerge ?? (def.flying ? 'fly' : def.id.includes('husk') || def.id === 'mummy' || def.id === 'dungSkeleton' || def.id === 'bellSnake' ? 'sand' : 'run');

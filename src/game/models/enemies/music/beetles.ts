@@ -39,7 +39,7 @@
 // Sockets: chest, disc_c, mouth, muzzle_l/_r (the drumheads), fist_l/_r, head_top. meta.hit lists
 // the hit spheres the boss reads.
 import type { RigSpec } from '../../../../engine/voxel/Rig';
-import { RBm, VF } from '../real/sculpt';
+import { RBm, Sc, VF } from '../real/sculpt';
 import { Box, F, GLOW, glyphBand, soft, L3, METAL, Ramp, Un, V, add, boxAround, capF, carve, clamp, cross, dot, ellF, faceUV, frac, fx, hammer, lerp, lit, loft, mul, nrm, punct, rast, repaint, shd, smax, smin, sstep, stitch, striae, sub, toLocal, toWorld, tone, tri, weave } from '../sdf';
 import { bossExpressions } from '../tk';
 
@@ -161,6 +161,20 @@ const CHITIN = RAMPS(...MEMBERS);
 const mfl = (c: number) => (CHITIN.has(c) ? METAL : cfl(c));
 const HAIR: Ramp = { hi: 0x9e6c44, lt: 0x7a5230, base: 0x573721, sh: 0x392313, dk: 0x1c1008 };
 const BHEAD_PITCH = 0.1;
+/**
+ * Per-part grids (metres per voxel). The face, the jacket, the hands and the instruments keep the band's
+ * 1/46 (so do the thin wing membranes, whose tips a coarser grid would eat); the masses the jacket, the elytra
+ * and the instrument mostly hide (the abdomen, the coat tails) and the limbs' plain lames sit on a slightly
+ * coarser grid, their patterns counted in their own voxels so they stay crisp. Keeps the band under the boss budget.
+ */
+const BAND_VS: Record<string, number> = { body: 1 / 36, elytra_l: 1 / 36, arm_l: 1 / 38, leg_l: 1 / 38, shin_l: 1 / 38 };
+/** a part's grid by its full name (b0_leg_r -> leg_l) */
+const bandVs = (name: string) => BAND_VS[name.slice(3).replace(/_r$/, '_l')] ?? BVS;
+/** a member part on its own grid (pivot in metres) */
+function pmv(rb: RBm, P: string, key: string, parent: string | undefined, pivot: V) {
+  const vs = BAND_VS[key] ?? BVS;
+  return new Sc(rb.part(P + key, parent, [pivot[0] / vs, pivot[1] / vs, pivot[2] / vs]), vs);
+}
 
 function member(rb: RBm, i: number) {
   const P = `b${i}_`;
@@ -168,15 +182,15 @@ function member(rb: RBm, i: number) {
   const J = BJ;
   const chit = (n: V, b = 0) => tone(C, n, b);
   /** a lame's paint: the seam in shadow, the proud lip lit, striae down the plate */
-  const plate = (c: number, k: number, x: number, y: number, z: number, n: V) => {
+  const plate = (c: number, k: number, x: number, y: number, z: number, n: V, g = BVS) => {
     if (k === 1) return C.dk;
     if (k === 2) return lit(C, c);
     const [a, b] = faceUV(x, y, z, n);
-    const st = striae(a, b, BVS, 5, 3);
+    const st = striae(a, b, g, 5, 3);
     return st === 1 || st === 3 ? soft(c, st) : c;
   };
   // ---------------------------------------------------------------- body: the abdomen, belly seams
-  const body = rb.pm(P + 'body', undefined, J.P);
+  const body = pmv(rb, P, 'body', undefined, J.P), gB = body.vs;
   const abd = ellF([0, 1.27, -0.06], [0.33, 0.29, 0.3]);
   const hipF = [1, -1].map((s) => ellF(fx(J.H, s), [0.135, 0.13, 0.135]));
   // the abdomen: four ventrites, each a ledge proud at its lower edge, striae across them
@@ -187,10 +201,10 @@ function member(rb: RBm, i: number) {
       const f = frac((y - 1.09) / 0.08);
       if (f > 0.88) return C.dk;
       if (f < 0.14) return lit(C, c);
-      return frac(x / (3 * BVS)) < 0.34 ? soft(c, 1) : c;
+      return frac(x / (3 * gB)) < 0.34 ? soft(c, 1) : c;
     }
     const [a, b] = faceUV(x, y, z, n);
-    return punct(a, b, BVS, 4) ? soft(c, 1) : c;
+    return punct(a, b, gB, 4) ? soft(c, 1) : c;
   }, mfl);
   // ---------------------------------------------------------------- torso: the pronotum jacket
   const tor = rb.pm(P + 'torso', P + 'body', J.W);
@@ -324,18 +338,18 @@ function member(rb: RBm, i: number) {
     return Math.hypot(q[0] - at[0], q[1] - at[1], q[2] - at[2]) < 0.035 ? C.dk : q[1] > at[1] - 0.04 ? tone(GLD, n, 0.15) : C.dk;
   }, mfl);
   // ---------------------------------------------------------------- elytra: the coat tails
-  const ely = rb.pm(P + 'elytra_l', P + 'torso', [0.03, 1.9, -0.2]);
+  const ely = pmv(rb, P, 'elytra_l', P + 'torso', [0.03, 1.9, -0.2]), gE = ely.vs;
   const eE = ellF([0.205, 1.3, -0.27], [0.25, 0.68, 0.18], [0.06, 0, -0.07]);
   const eF: F = (x, y, z) => smax(eE(x, y, z), 0.012 - x, 0.01);
   rast(ely, [[-0.05, 0.5, -0.5], [0.55, 2.02, 0.0]], eF, (x, y, z, n) => {
     const t = Math.hypot((x - 0.205) / 0.25, (y - 1.3) / 0.68);
     if (x < 0.03) return C.dk; // the suture
-    if (t > 0.9 && n[2] < 0.3) return stitch(y, BVS) ? GLD.base : GLD.sh; // the gold-piped margin
+    if (t > 0.9 && n[2] < 0.3) return stitch(y, gE) ? GLD.base : GLD.sh; // the gold-piped margin
     const c = chit(n, 0.05);
-    return n[2] < -0.2 ? soft(c, striae(x - 0.02, y, BVS, 4, 3)) : c; // punctate striae down the tails
+    return n[2] < -0.2 ? soft(c, striae(x - 0.02, y, gE, 4, 3)) : c; // punctate striae down the tails
   }, mfl);
   // ---------------------------------------------------------------- wings: amber membranes, folded away
-  const wing = rb.pm(P + 'wing_l', P + 'torso', [0.05, 1.84, -0.32]);
+  const wing = pmv(rb, P, 'wing_l', P + 'torso', [0.05, 1.84, -0.32]);
   const wF: F = (x, y, z) => {
     const t = clamp((1.84 - y) / 1.1, 0, 1);
     const w = 0.04 + Math.sin(t * Math.PI) * 0.42 + t * 0.05;
@@ -347,9 +361,9 @@ function member(rb: RBm, i: number) {
     return vein ? 0x6a3a12 : 0xe8b45a;
   }, (c) => (c === 0x6a3a12 ? VF.SOLID : VF.SOLID | VF.SOFTAO | VF.EMISSIVE));
   // ---------------------------------------------------------------- arms: femur, toothed tibia, a clawed hand
-  const arm = rb.pm(P + 'arm_l', P + 'torso', J.S);
+  const arm = pmv(rb, P, 'arm_l', P + 'torso', J.S);
   const armF = Un(0.04, [ellF(J.S, [0.13, 0.13, 0.13]), capF(J.S, J.E, 0.12, 0.088), ellF(L3(J.S, J.E, 0.42), [0.115, 0.16, 0.11])]);
-  rast(arm, bbox([J.S, J.E], 0.22), (x, y, z) => armF(x, y, z) + lames([x, y, z], J.S, J.E, 3, 0.012)[0], (x, y, z, n) => plate(chit(n), lames([x, y, z], J.S, J.E, 3, 0.012)[1], x, y, z, n), mfl);
+  rast(arm, bbox([J.S, J.E], 0.22), (x, y, z) => armF(x, y, z) + lames([x, y, z], J.S, J.E, 3, 0.012)[0], (x, y, z, n) => plate(chit(n), lames([x, y, z], J.S, J.E, 3, 0.012)[1], x, y, z, n, arm.vs), mfl);
   const fore = rb.pm(P + 'fore_l', P + 'arm_l', J.E);
   const Hc = add(J.Wr, [0, -0.07, 0.04]);
   const tib = loft([J.E, L3(J.E, J.Wr, 0.5), J.Wr], (t) => lerp(0.1, 0.078, t), (t) => lerp(0.076, 0.058, t), { n: 2.4 });
@@ -380,10 +394,10 @@ function member(rb: RBm, i: number) {
     return plate(chit(n), lames([x, y, z], J.E, J.Wr, 2, 0.01)[1], x, y, z, n);
   }, mfl);
   // ---------------------------------------------------------------- legs: thigh, shin and a Beatle boot
-  const leg = rb.pm(P + 'leg_l', P + 'body', J.H);
+  const leg = pmv(rb, P, 'leg_l', P + 'body', J.H);
   const legF = Un(0.04, [ellF(J.H, [0.145, 0.145, 0.145]), capF(J.H, J.K, 0.15, 0.11), ellF(L3(J.H, J.K, 0.4), [0.15, 0.22, 0.15])]);
-  rast(leg, bbox([J.H, J.K], 0.22), (x, y, z) => legF(x, y, z) + lames([x, y, z], J.H, J.K, 3, 0.013)[0], (x, y, z, n) => plate(chit(n, -0.04), lames([x, y, z], J.H, J.K, 3, 0.013)[1], x, y, z, n), mfl);
-  const shin = rb.pm(P + 'shin_l', P + 'leg_l', J.K);
+  rast(leg, bbox([J.H, J.K], 0.22), (x, y, z) => legF(x, y, z) + lames([x, y, z], J.H, J.K, 3, 0.013)[0], (x, y, z, n) => plate(chit(n, -0.04), lames([x, y, z], J.H, J.K, 3, 0.013)[1], x, y, z, n, leg.vs), mfl);
+  const shin = pmv(rb, P, 'shin_l', P + 'leg_l', J.K), gS = shin.vs;
   const boot = loft([[J.A[0], 0.12, J.A[2] - 0.11], [J.A[0] + 0.005, 0.09, J.A[2] + 0.06], [J.A[0] + 0.015, 0.06, J.A[2] + 0.22], [J.A[0] + 0.02, 0.04, J.A[2] + 0.33]], (t) => lerp(0.085, 0.028, Math.pow(t, 1.2)), (t) => lerp(0.1, 0.035, t), { n: 2.4 });
   const heel = (x: number, y: number, z: number) => rb3([x, y, z], [J.A[0], 0.035, J.A[2] - 0.085], [0.055, 0.035, 0.05], 0.01);
   const bootF: F = (x, y, z) => Math.max(Math.min(boot.f(x, y, z), heel(x, y, z)), -y);
@@ -393,11 +407,11 @@ function member(rb: RBm, i: number) {
       // the Beatle boot: polished leather, a stitched welt round the sole, a seam up the side
       if (y < 0.012) return EBN.dk;
       const c = tone(EBN, n, 0.1);
-      if (y < 0.034) return stitch(z, BVS) ? lit(EBN, c) : shd(EBN, c);
+      if (y < 0.034) return stitch(z, gS) ? lit(EBN, c) : shd(EBN, c);
       if (Math.abs(x - J.A[0] - 0.07) < 0.011 && z < J.A[2] + 0.04) return shd(EBN, c);
       return c;
     }
-    return plate(chit(n, -0.02), y > 0.24 ? lames([x, y, z], J.K, J.A, 3, 0.011)[1] : 0, x, y, z, n);
+    return plate(chit(n, -0.02), y > 0.24 ? lames([x, y, z], J.K, J.A, 3, 0.011)[1] : 0, x, y, z, n, gS);
   }, mfl);
   // ---------------------------------------------------------------- the instrument
   if (i === 3) drumKit(rb, P);
@@ -698,7 +712,7 @@ export function beetlesBandRig(): RigSpec {
   topo(rb);
   // the members are authored on top of each other at the origin: the top is one member's crown
   let top = 0;
-  for (const p of rb.parts) if (!p.name.endsWith('_kit')) p.model.forEach((_x, y) => void (top = Math.max(top, (y + 1) * BVS)));
+  for (const p of rb.parts) if (!p.name.endsWith('_kit')) p.model.forEach((_x, y) => void (top = Math.max(top, (y + 1) * bandVs(p.name))));
   // sitting at the kit: the thigh swings forward, the shin hangs, the boot sole meets the sand
   const thigh = sub(BJ.K, BJ.H), shinV = sub(BJ.A, BJ.K);
   const a1 = -1.45, a2 = a1 + 1.5;
@@ -718,6 +732,15 @@ export function beetlesBandRig(): RigSpec {
     defaultExpression: 'neutral',
     expressions: bossExpressions(0.2),
   });
+  // the parts on their own grids: their size, and every pivot hung in its parent's units
+  for (const p of bandMemo.parts) {
+    const v = bandVs(p.name);
+    if (v !== BVS) p.vs = v;
+    if (p.parent) {
+      const k = v / bandVs(p.parent);
+      p.attach = [p.pivot[0] * k, p.pivot[1] * k, p.pivot[2] * k];
+    }
+  }
   return bandMemo;
 }
 

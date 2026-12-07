@@ -4,7 +4,11 @@
 //  • PRICE TAGS: a parchment tag on a string under every ware on the stall (it
 //    follows the ware's lip on screen and swings when the ware lands or is
 //    lifted): the price, a red DEAL tag when it is the day's deal, red figures
-//    when you are short, SOLD once bought (the tag flips over).
+//    when you are short, SOLD once bought (the tag flips over). The tags are
+//    laid out every frame so that no two ever overlap, at any screen size: a
+//    step's tags spread sideways round their pins (staggering into a second
+//    line when a step will not fit across the screen), and a lower step's tag
+//    that would run into one above it hangs on a longer string below it.
 //  • THE WARE CARD: beside the lifted ware, a parchment card: the name, what it
 //    does, what it means for you (green: a gain, red: a snag) and the price.
 //  • THE PORCH CHOICES: a short parchment list of what you can say (2 or 3),
@@ -29,6 +33,22 @@ export interface TagText {
   dear?: boolean;
 }
 
+/** where the layout put a tag this frame (HUD px): its pin, its card, its label */
+/** a ware's reveal: on (it found a free spot and is showing), end (when its fade starts), wait (time spent queued) */
+interface Reveal { id: string; name: string; at: THREE.Vector3; t: number; on: boolean; end: number; wait: number; off: [number, number] }
+interface RBox { x: number; y: number; W: number; H: number }
+interface TagLay {
+  px: number;
+  py: number;
+  x: number;
+  y: number;
+  W: number;
+  H: number;
+  label: string;
+}
+const revealHit = (a: RBox, b: RBox) => a.x < b.x + b.W + 2 && b.x < a.x + a.W + 2 && a.y < b.y + b.H && b.y < a.y + a.H;
+const tagLabel = (T: TagText) => (T.sold ? 'SOLD' : T.deal ? `DEAL ${T.price}` : `${T.price}`);
+
 /** one price tag: pinned to a world point (the stall's lip under its ware) */
 export class PixelTag {
   /** where its string is pinned (world space, Shop keeps it current) */
@@ -42,6 +62,9 @@ export class PixelTag {
   private flip = 0;
   private pending: TagText | null = null;
   dead = false;
+  /** this frame's spot (null: not drawn) and whether the layout hung it lower last frame */
+  lay: TagLay | null = null;
+  dropped = false;
   set(t: TagText) {
     if (t.sold && !this.text.sold && this.shown > 0.5 && !this.pending) {
       this.pending = t;
@@ -143,7 +166,7 @@ export class ShopUI {
   private goldShown = 0;
   private goldBump = 0;
   /** wares just out of the basket: icon pops over them with their name, sparkles turning round */
-  private reveals: { id: string; name: string; at: THREE.Vector3; t: number }[] = [];
+  private reveals: Reveal[] = [];
 
   constructor(parent: HTMLElement, private input: Input, private camera: THREE.Camera) {
     this.c = this.cv.getContext('2d')!;
@@ -179,6 +202,9 @@ export class ShopUI {
     const c = this.c;
     c.clearRect(0, 0, this.w, this.h);
     this.tags = this.tags.filter((t) => !t.dead);
+    this.layTags();
+    // every string behind every card: a lower step's long string passes behind the tags above it
+    for (const t of this.tags) this.drawString(t);
     for (const t of this.tags) this.drawTag(t);
     this.drawReveals(dt);
     this.drawCard(dt);
@@ -188,24 +214,125 @@ export class ShopUI {
   }
 
   // ---------------------------------------------------------------- tags
-  private drawTag(t: PixelTag) {
-    if (t.shown < 0.03) return;
-    const p = this.screen(t.anchor);
-    if (!p) return;
-    const c = this.c, T = t.text;
-    const label = T.sold ? 'SOLD' : T.deal ? `DEAL ${T.price}` : `${T.price}`;
-    const tw = Math.ceil(pixelTextWidth(label, 16));
-    const W = tw + 14, H = 17;
-    const drop = Math.round(6 + 3 * t.shown);
-    const sx = Math.round(t.swing * 3);
-    const x = Math.round(p.x + sx - W / 2), y = Math.round(p.y + drop);
+  /**
+   * Lay the shown tags out so that no two overlap. Pins at about the same height are one row (a step of
+   * the stall). A row's tags spread sideways as little as they must round their pins: overlapping tags
+   * merge into a cluster centred on its pins, kept on screen; a row wider than the screen staggers into
+   * lines a tag apart. Rows are placed top-down, and a tag that would run into one already placed hangs
+   * below it on a longer string (sticky by a pixel or two, so a swaying camera does not make it flicker).
+   */
+  private layTags() {
+    const H = 17, GAP = 2, EDGE = 2;
+    const shown: PixelTag[] = [];
+    for (const t of this.tags) {
+      t.lay = null;
+      if (t.shown < 0.03) continue;
+      const p = this.screen(t.anchor);
+      if (!p) continue;
+      const label = tagLabel(t.text);
+      const W = Math.ceil(pixelTextWidth(label, 16)) + 14;
+      t.lay = { px: p.x, py: p.y, W, H, x: Math.round(p.x + t.swing * 3 - W / 2), y: Math.round(p.y + 6 + 3 * t.shown), label };
+      shown.push(t);
+    }
+    shown.sort((a, b) => a.lay!.py - b.lay!.py);
+    const rows: TagLay[][] = [];
+    for (const t of shown) {
+      const r = rows[rows.length - 1];
+      if (r && t.lay!.py - r[0].py < H * 0.6) r.push(t.lay!);
+      else rows.push([t.lay!]);
+    }
+    const right = this.w - EDGE;
+    /** one line of tags left to right: as close to their pins as they can be without touching */
+    const spread = (L: TagLay[]) => {
+      const cl: { i: number; n: number; w: number; sum: number; x: number }[] = [];
+      for (let i = 0; i < L.length; i++) {
+        cl.push({ i, n: 1, w: L[i].W, sum: L[i].x, x: L[i].x });
+        for (;;) {
+          const B = cl[cl.length - 1];
+          B.x = Math.max(EDGE, Math.min(right - B.w, B.sum / B.n));
+          const A = cl[cl.length - 2];
+          if (!A || A.x + A.w + GAP <= B.x) break;
+          A.sum += B.sum - B.n * (A.w + GAP);
+          A.n += B.n;
+          A.w += GAP + B.w;
+          cl.pop();
+        }
+      }
+      for (const c of cl) {
+        let x = Math.round(c.x);
+        for (let k = c.i; k < c.i + c.n; k++) {
+          L[k].x = x;
+          x += L[k].W + GAP;
+        }
+      }
+    };
+    // the hint strip at the foot is in the way too (on a small screen it rises into the shop)
+    const hb = this.hintBox();
+    const placed: TagLay[] = hb ? [{ px: 0, py: 0, x: hb.x0, y: hb.y0, W: hb.PW + 3, H: hb.PH + 3, label: '' }] : [];
+    const floor = this.h - EDGE;
+    /** do two cards touch (mx: the room they must keep side by side) */
+    const hit = (a: TagLay, b: TagLay, mx: number) => a.x < b.x + b.W + mx && b.x < a.x + a.W + mx && a.y < b.y + b.H + 1 && b.y < a.y + a.H + 1;
+    for (const r of rows) {
+      const above = placed.length;
+      r.sort((a, b) => a.px - b.px);
+      const total = r.reduce((w, l) => w + l.W + GAP, -GAP);
+      const lines = Math.max(1, Math.ceil(total / Math.max(1, right - EDGE)));
+      for (let k = 0; k < lines; k++) {
+        const L = r.filter((_, i) => i % lines === k);
+        for (const l of L) l.y += k * (H + GAP);
+        spread(L);
+      }
+      for (const l of r) {
+        const t = shown.find((q) => q.lay === l)!;
+        const x0 = l.x, y0 = l.y;
+        // a tag hung lower keeps clear of the row above by a little more before it comes back up
+        const mx = t.dropped ? GAP + 3 : 1;
+        const clash = () => placed.find((q, i) => hit(l, q, i < above ? mx : 1));
+        /** at column x: hang lower past whatever is in the way; at the foot of the screen, climb back
+         *  over it instead (never more than a couple of tags above the pin) */
+        const fit = (x: number) => {
+          l.x = x;
+          l.y = y0;
+          for (let o = clash(); o && l.y + H <= floor; o = clash()) l.y = o.y + o.H + GAP;
+          if (l.y + H <= floor && !clash()) return true;
+          l.y = Math.min(y0, floor - H);
+          for (let o = clash(); o; o = clash()) {
+            l.y = o.y - H - GAP;
+            if (l.y < Math.max(EDGE, l.py - 2 * H)) return false;
+          }
+          return true;
+        };
+        // no room under the pin: try a little to either side, further each time
+        let ok = fit(x0);
+        for (let k = 1; !ok && k <= 40; k++) ok = fit(Math.max(EDGE, Math.min(right - l.W, x0 + Math.ceil(k / 2) * (k & 1 ? 8 : -8))));
+        if (!ok) fit(x0); // a screen too small for every tag: the last resort is its own spot
+        t.dropped = l.y > y0;
+        placed.push(l);
+      }
+    }
+  }
+
+  /** the string from the brass pin down to the tag's hole */
+  private drawString(t: PixelTag) {
+    const L = t.lay;
+    if (!L) return;
+    const c = this.c;
     c.globalAlpha = Math.min(1, t.shown * 1.4);
-    // the string from the pin to the tag's hole
     c.fillStyle = '#2a1a0c';
-    const steps = drop;
-    for (let i = 0; i <= steps; i++) c.fillRect(Math.round(p.x + (sx * i) / steps), Math.round(p.y + i), 1, 1);
+    const ex = L.x + L.W / 2, dx = ex - L.px, dy = L.y + 1 - L.py;
+    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy))));
+    for (let i = 0; i <= steps; i++) c.fillRect(Math.round(L.px + (dx * i) / steps), Math.round(L.py + (dy * i) / steps), 1, 1);
     c.fillStyle = '#b88426';
-    c.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2);
+    c.fillRect(Math.round(L.px) - 1, Math.round(L.py) - 1, 2, 2);
+    c.globalAlpha = 1;
+  }
+
+  private drawTag(t: PixelTag) {
+    const L = t.lay;
+    if (!L) return;
+    const c = this.c, T = t.text;
+    const { x, y, W, H, label } = L;
+    c.globalAlpha = Math.min(1, t.shown * 1.4);
     const sq = t.squash;
     const card = nine(ART.nine_parch, W, H, 8);
     const dw = Math.max(2, Math.round(W * sq));
@@ -281,21 +408,47 @@ export class ShopUI {
   // ---------------------------------------------------------------- the reveal and the purse
   /** a ware is out of the basket (Shop calls it as each one lands, one by one) */
   reveal(id: string, name: string, at: THREE.Vector3) {
-    this.reveals.push({ id, name, at: at.clone(), t: 0 });
+    this.reveals.push({ id, name, at: at.clone(), t: 0, on: false, end: 1.8, wait: 0, off: [0, 0] });
   }
   private drawReveals(dt: number) {
     const c = this.c;
-    this.reveals = this.reveals.filter((r) => (r.t += dt) < 2.4);
+    this.reveals = this.reveals.filter((r) => r.t < r.end + 0.6 && r.wait < 4);
+    // wares that land close together (a small screen) would print their names over each other. A reveal keeps its
+    // offset while that stays clear of the ones before it, else takes the first free spot (up, or to a side). A new one
+    // that finds none waits its turn, and the older ones in its way are hurried into their fade (after 0.7 s on show),
+    // so two never print over each other at any size.
+    const placed: { r: Reveal; b: RBox }[] = [];
+    const boxes: RBox[] = [];
     for (const r of this.reveals) {
       const p = this.screen(r.at);
-      if (!p) continue;
+      if (r.on) r.t += dt;
+      if (!p) {
+        if (!r.on) r.wait += dt;
+        continue;
+      }
+      const BW = Math.max(36, Math.ceil(pixelTextWidth(r.name, 16)) + 4), BH = 50;
+      const rise = (t: number) => Math.round(p.y - 30 - t * 6 - Math.max(0, (t - r.end) / 0.6) * 18);
+      const spot = this.revealSpot(Math.round(p.x), rise(r.t), BW, BH, boxes, r.off);
+      if (!spot) {
+        if (!r.on) {
+          r.wait += dt;
+          const mine = this.revealBox(Math.round(p.x) + r.off[0], rise(0), BW, BH);
+          for (const o of placed) if (o.r.t > 0.7 && revealHit(o.b, mine)) o.r.end = Math.min(o.r.end, o.r.t);
+          continue;
+        }
+        r.end = Math.min(r.end, r.t); // the shot drifted it into a crowd: it bows out
+      } else r.off = spot;
+      r.on = true;
       const ic = wareIcon(r.id);
       const t = r.t;
       // a pop with one soft overshoot, a slow rise, then up and away
       const pop = t < 0.18 ? (t / 0.18) * 1.25 : t < 0.36 ? 1.25 - ((t - 0.18) / 0.18) * 0.25 : 1;
-      const out = Math.max(0, (t - 1.8) / 0.6);
-      const sc = Math.max(1, Math.round(2 * pop)) * (out > 0.5 ? 1 : 1);
-      const x = Math.round(p.x), y = Math.round(p.y - 30 - t * 6 - out * 18);
+      const out = Math.max(0, (t - r.end) / 0.6);
+      const sc = Math.max(1, Math.round(2 * pop));
+      const b = this.revealBox(Math.round(p.x) + r.off[0], rise(t) + r.off[1], BW, BH);
+      const x = Math.round(b.x + BW / 2), y = b.y + 20;
+      boxes.push(b);
+      placed.push({ r, b });
       c.globalAlpha = Math.min(1, t * 6) * (1 - out);
       // the sparkles: eight brass pixels turning in, then out
       const rad = 22 - Math.min(1, t / 0.5) * 8 + out * 10;
@@ -325,6 +478,22 @@ export class ShopUI {
       }
       c.globalAlpha = 1;
     }
+  }
+  /** a reveal's box (icon, sparkles and name) centred on x, its icon at y, kept on screen sideways */
+  private revealBox(x: number, y: number, W: number, H: number): RBox {
+    return { x: Math.round(Math.max(2, Math.min(this.w - W - 2, x - W / 2))), y: y - 20, W, H };
+  }
+  /** the kept offset if it is still clear, else the first offset (up, then to either side) whose box clears every
+   *  reveal already placed this frame; null when there is none */
+  private revealSpot(x: number, y: number, W: number, H: number, boxes: RBox[], keep: [number, number]): [number, number] | null {
+    const clear = (dx: number, dy: number) => {
+      const m = this.revealBox(x + dx, y + dy, W, H);
+      return m.y >= 2 && boxes.every((b) => !revealHit(b, m));
+    };
+    if (clear(keep[0], keep[1])) return keep;
+    for (const dy of [0, -18, -36])
+      for (const dx of [0, -Math.round(W * 0.6), Math.round(W * 0.6), -Math.round(W * 1.05), Math.round(W * 1.05)]) if (clear(dx, dy)) return [dx, dy];
+    return null;
   }
   private drawPurse(dt: number) {
     const on = this.gold !== null;
@@ -387,10 +556,10 @@ export class ShopUI {
   }
 
   // ---------------------------------------------------------------- the hint strip
-  private drawHint() {
+  /** the hint strip's parchment panel and what goes on it (null: no hint) */
+  private hintBox() {
     const H0 = this.hint;
-    if (!H0) return;
-    const c = this.c;
+    if (!H0) return null;
     const parts: { cap?: HTMLCanvasElement; text: string; col: string }[] = [];
     if (H0.gold !== undefined && this.gold === null) parts.push({ text: `${H0.gold} gold`, col: '#7a5214' });
     if (H0.extra) parts.push({ text: H0.extra, col: GREEN });
@@ -398,11 +567,22 @@ export class ShopUI {
     const gap = 10;
     const widths = parts.map((p) => (p.cap ? p.cap.width + 3 : 0) + pixelTextWidth(p.text, 16));
     const W = Math.round(widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1) + 22);
-    const footW = H0.foot ? pixelTextWidth(H0.foot, 16) + 22 : 0;
-    const PW = Math.max(W, footW), PH = H0.foot ? 34 : 21;
+    // a narrow screen keeps the foot's first clause (or drops it) rather than running it off both edges
+    let foot = H0.foot;
+    if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = foot.split('  ·  ')[0];
+    if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = undefined;
+    const footW = foot ? pixelTextWidth(foot, 16) + 22 : 0;
+    const PW = Math.max(W, footW), PH = foot ? 34 : 21;
     // in the letterbox's lower bar, clear of the shop
     const bar = this.h * 0.11;
     const x0 = Math.round(this.w / 2 - PW / 2), y0 = Math.round(this.h - Math.max(bar, PH + 4) / 2 - PH / 2);
+    return { H0, foot, parts, gap, W, PW, PH, x0, y0 };
+  }
+  private drawHint() {
+    const B = this.hintBox();
+    if (!B) return;
+    const { foot, parts, gap, W, PW, PH, x0, y0 } = B;
+    const c = this.c;
     c.fillStyle = 'rgba(26,14,6,0.45)';
     c.fillRect(x0 + 3, y0 + 3, PW, PH);
     c.drawImage(nine(ART.nine_parch, PW, PH, 8), x0, y0);
@@ -415,7 +595,7 @@ export class ShopUI {
       pixelText(c, p.text, x, y0 + 3, { size: 16, color: p.col, lip: '#f6e8c4' });
       x += pixelTextWidth(p.text, 16) + (i < parts.length - 1 ? gap : 0);
     });
-    if (H0.foot) pixelText(c, H0.foot, this.w / 2, y0 + 18, { size: 16, color: SOFT, align: 'center' });
+    if (foot) pixelText(c, foot, this.w / 2, y0 + 18, { size: 16, color: SOFT, align: 'center' });
   }
 
   dispose() {
