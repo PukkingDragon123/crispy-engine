@@ -737,7 +737,7 @@ export class CaveWorld {
     for (const c of lit) {
       const big = c.key!.endsWith('_l');
       // glow pools: the clusters throw their colour well out over the nearby rock and sand
-      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 140 : 40, big ? 50 : 24, 1.6);
+      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 140 : 40, big ? 42 : 24, 1.6);
       light.position.set(c.x, (c.y ?? 0) + (big ? 2.4 : 1.2) * (c.scale ?? 1), c.z);
       this.group.add(light);
       this.crystalLights.push({ light, base: light.intensity, phase: Math.random() * 6.28 });

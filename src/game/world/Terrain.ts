@@ -235,24 +235,35 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               vec2 qr = (floor(vWP.xz * 16.0) + 0.5) / 16.0;
               vec2 pw = vec2(dot(qr, wd), dot(qr, vec2(-wd.y, wd.x)));
               float hR = uHFInfo.w > 0.5 ? hfAt(qr) : 0.0;
-              float ph = pw.x * 2.4 + hR * 3.2 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
+              float ph = pw.x * 2.667 + hR * 3.2 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
               float rf = fract(ph);
-              float dh = rf < 0.7 ? 1.0 / 0.7 : -1.0 / 0.3;
-              // everywhere but the slipfaces; drawn crisp while a ripple spans several pixels, then faded out
-              float rAmt = 1.0 - lee;
+              float dh = rf < 0.67 ? 1.0 / 0.67 : -1.0 / 0.33;
+              // everywhere but the slipfaces (flats included), a little weaker in drifting patches; drawn crisp while
+              // a ripple (37.5 cm, six texels) spans several pixels, then faded out before it could shimmer
+              float rAmt = (1.0 - lee) * (0.7 + 0.3 * vn(qr * 0.45 + 2.3));
               float fade = (1.0 - smoothstep(0.08, 0.22, fpG)) * rAmt;
-              float fadeT = (1.0 - smoothstep(0.05, 0.13, fpG)) * rAmt;
-              vec2 g = wd * dh * 0.13 * fade;
+              float fadeT = (1.0 - smoothstep(0.06, 0.15, fpG)) * rAmt;
+              vec2 g = wd * dh * 0.1 * fade;
               sandBump = vec3(-g.x, 0.0, -g.y);
-              // pixel ripple marks: a dark trough line, a half-tone lee step, a lit crest line
-              jit += (rf > 0.8 ? -0.13 : rf > 0.66 ? -0.065 : (rf < 0.12 ? 0.08 : 0.0)) * fadeT;
-              // wind-sorted patches (metres across, pixel-edged): coarse darker sand and pale fine sand, so even a flat
-              // pan has structure at play distance without any fine noise (also breaks up the texture's 8 m repeat)
+              // pixel ripple marks lit by the sun: the steep lee side (two texels) is lit when it faces the sun and
+              // shadowed when it faces away, the long stoss takes the opposite half-tone; a lit crest line and a dark
+              // trough line always define each ripple. Stronger under a low sun, softer at noon
+              {
+                float ks = dot(wd, normalize(uSunDirW.xz + vec2(1e-4)));
+                ks = ks >= 0.0 ? max(ks, 0.5) : min(ks, -0.5);
+                float lowSun = 1.0 - 0.45 * smoothstep(0.5, 0.95, uSunDirW.y);
+                float rt = rf >= 0.67 ? ks * (rf >= 0.84 ? 0.09 : 0.19) - (rf >= 0.84 ? 0.045 : 0.0) : -ks * 0.075 + (rf >= 0.5 ? 0.065 : 0.0);
+                jit += rt * lowSun * fadeT;
+              }
+              // wind-sorted sand: long, very gentle swathes of darker, redder coarse sand lying across the wind (tens
+              // of metres), and metre-scale patches of pale fine sand; pixel-edged, so a flat pan is never one colour
               {
                 vec2 qs = floor(vWP.xz * 16.0) / 16.0;
-                float pn = vn(qs * 0.31 + vec2(5.3, 1.7)) * 0.65 + vn(qs * 0.83 - vec2(2.1, 7.7)) * 0.35;
-                pn += trough * 0.12 - crest * 0.12;
-                jit += pn > 0.64 ? -0.055 : (pn < 0.34 ? 0.04 : 0.0);
+                vec2 qw = vec2(dot(qs, wd), dot(qs, vec2(-wd.y, wd.x)));
+                float bnd = vn(vec2(qw.x * 0.11, qw.y * 0.03) + vec2(3.1, 8.4)) * 0.7 + vn(qs * 0.06 + 1.9) * 0.3 + trough * 0.15;
+                diffuseColor.rgb *= bnd > 0.6 ? (bnd > 0.7 ? vec3(0.935, 0.91, 0.895) : vec3(0.965, 0.955, 0.945)) : vec3(1.0);
+                float pn = vn(qs * 0.31 + vec2(5.3, 1.7)) * 0.65 + vn(qs * 0.83 - vec2(2.1, 7.7)) * 0.35 - crest * 0.12;
+                jit += pn > 0.66 ? -0.03 : (pn < 0.32 ? 0.035 : 0.0);
               }
               // mega-ripples: long sand waves that keep the far dunes detailed
               float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
@@ -347,7 +358,8 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             bool gTop = abs(gn.y) > 0.6;
             vec2 puv = pxUV(vWP, gn), pgx = pxUV(pxDX, gn), pgy = pxUV(pxDY, gn);
             float layer = ${PX.MUD}.0, amt = 1.0;
-            if (m == 0.0 || m == 2.0) { layer = gTop ? ${PX.SAND}.0 : ${PX.SAND_SIDE}.0; amt = 0.9; }
+            // sand tops keep the tile's mottling soft so the sunlit ripples lead
+            if (m == 0.0 || m == 2.0) { layer = gTop ? ${PX.SAND}.0 : ${PX.SAND_SIDE}.0; amt = gTop ? 0.62 : 0.9; }
             else if (m == 1.0) { layer = gTop ? ${PX.PACKED}.0 : ${PX.SAND_SIDE}.0; amt = 0.85; }
             else if (m == 3.0 || m == 4.0) layer = gTop ? ${PX.ROCK_TOP}.0 : ${PX.ROCK_SIDE}.0;
             else if (m == 5.0) layer = gTop ? ${PX.TILE_TOP}.0 : ${PX.TILE_SIDE}.0;
