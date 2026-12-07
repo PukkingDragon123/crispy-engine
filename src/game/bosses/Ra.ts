@@ -368,18 +368,25 @@ export class RaSunKing extends Boss {
     };
     const mir = (p: number[]) => [mx - p[0], p[1], p[2]];
     this.eyeSpheres = [
-      { node: 'eye_l', r: 0.95, part: 'eye', weak: 2.4 },
-      { node: 'eye_r', r: 0.95, part: 'eye', weak: 2.4 },
+      { node: 'eye_l', r: 1.0, part: 'eye', weak: 2.4 },
+      { node: 'eye_r', r: 1.0, part: 'eye', weak: 2.4 },
     ];
     this.coreSphere = { node: 'core', r: 3.5, part: 'core', weak: 2.0, offset: [0, 0, 0.7] };
     const hpv = meta.headPivot as number[];
     this.hitSpheres = [
       ...this.eyeSpheres,
       this.coreSphere,
-      { node: 'head', r: 2.5, part: 'head', weak: 1.3, offset: [0, 2.4, 0.6] },
+      // the head is grown 1.7x from its design units: cranium, then the hooked beak
+      { node: 'head', r: 3.3, part: 'head', weak: 1.3, offset: [0, 4.4, 0.6] },
+      { node: 'head', r: 1.5, part: 'head', weak: 1.3, offset: [0, 3.3, 4.6] },
       { node: 'torso', r: 4.6, part: 'torso', weak: 0.8, offset: off('torso', [0, 16.8, 0.4]) },
       { node: 'pelvis', r: 3.4, part: 'body', weak: 0.6, offset: off('pelvis', [0, 9.6, 0]) },
       { node: 'tail2', r: 2.0, part: 'body', weak: 0.6 },
+      // feathered thighs and armoured shins
+      { node: 'thigh_l', r: 1.7, part: 'body', weak: 0.6, offset: off('thigh_l', [1.98, 7.6, 0.75]) },
+      { node: 'thigh_r', r: 1.7, part: 'body', weak: 0.6, offset: off('thigh_r', mir([1.98, 7.6, 0.75])) },
+      { node: 'shin_l', r: 1.1, part: 'body', weak: 0.6, offset: off('shin_l', [2.25, 4.85, 0.78]) },
+      { node: 'shin_r', r: 1.1, part: 'body', weak: 0.6, offset: off('shin_r', mir([2.25, 4.85, 0.78])) },
       { node: 'arm_l', r: 1.5, part: 'arm', weak: 0.7, offset: off('arm_l', [6.1, 17.3, 0.2]) },
       { node: 'arm_r', r: 1.5, part: 'arm', weak: 0.7, offset: off('arm_r', mir([6.1, 17.3, 0.2])) },
       { node: 'fore_l', r: 1.3, part: 'arm', weak: 0.7, offset: off('fore_l', [7.9, 13.4, 1.6]) },
@@ -1670,6 +1677,14 @@ export class RaSunKing extends Boss {
     const br = Math.sin(t * 0.8) * 0.02;
     if (n['pelvis']) n['pelvis'].rotation.set(lean * 0.3 + this.bendNow * 0.2, 0, Math.sin(t * 0.45) * 0.015);
     n['torso'].rotation.set(this.bendNow * 0.5 + br - hitK * 0.06, Math.sin(t * 0.33) * 0.03, Math.sin(t * 0.41) * 0.02);
+    // ---- legs: hung under him like a stooping falcon's; they trail as he glides and the talons clench when struck
+    for (const s of [1, -1]) {
+      const sf = s > 0 ? '_l' : '_r', ph = t * 0.9 + (s > 0 ? 0 : 1.7);
+      const th = n['thigh' + sf], sh = n['shin' + sf], ft = n['foot' + sf];
+      if (th) th.rotation.set(-lean * 0.9 - this.bendNow * 0.25 + 0.06 * Math.sin(ph), 0, s * 0.03 * Math.sin(t * 0.6 + s));
+      if (sh) sh.rotation.set(lean * 0.4 + 0.08 * Math.sin(ph - 0.6) + hitK * 0.15, 0, 0);
+      if (ft) ft.rotation.set(0.12 * Math.sin(ph - 1.2) - lean * 0.5 + hitK * 0.35, 0, 0);
+    }
     // ---- head: finds you, slow and imperious; looks up to the sky to call
     const head = n['head'];
     if (head) {

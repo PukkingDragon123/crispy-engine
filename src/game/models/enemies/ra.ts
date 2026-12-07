@@ -1,37 +1,46 @@
 // RA, THE SUN KING (Nile stage, wave 100) + his fire falcons, sunfire meteors,
 // the obsidian spires they cool into and the eclipse moon.
 //
-// Ra comes down as the sun itself: a ~34 m falcon-headed colossus of living
-// fire, sculpted at 1/5 m voxels. Below the waist he is not a man but a star:
-// a twisting trunk of solar plasma (three coronal ropes wound round it) that
-// tapers to a white-hot tail point, with a fan of flame tail feathers behind
-// it. Above it: a pleated gold shendyt, a belt with a sun buckle, gold scale
-// plates over a muscled plasma torso, a broad usekh collar of molten-seamed
-// gold bands with lapis inlays, falcon-feather pauldrons and gold bracers.
-// The falcon head (re-sculpted at 1/10 m for close shots) has fiery scalloped
-// plumage, a gold beak with a burnt tip and a white-hot cere, gold brow plates
-// that glare, the obsidian Eye-of-Ra malar stripes and a crest of flame
-// feathers. The eyes are modelled orbs (1/24 m): a black pupil with a
-// white-hot eclipse corona, a molten gold iris with radial fibres, a red limbal
-// ring and a glint. Behind him burns the sun disc: a gold rim with 24 rays and
-// coronal prominence loops around a plasma lens with granulation, limb
-// darkening and sunspots (`core`, the weak point), a gold uraeus cobra rearing
-// at its foot. Two 26 m wings: gold-armoured bones, gold covert plates and
-// fire flight feathers that burn white at the root and tear into red flame at
-// the tips (the boss shader animates the plasma and flickers the tips).
+// Ra comes down as the sun itself: a ~30 m falcon-headed god (35 m to the top of his disc),
+// sculpted at 1/5 m voxels with the bird kit (birdkit.ts), to the art rules in models/CONTRACT.md:
+//  - the head is the focus: a big peregrine head (re-sculpted at 1/6.5 m for close shots) that sits
+//    under the disc, never behind it. A dark hood and a broad malar stripe over pale gold cheeks
+//    and throat, a short hooked gold beak with a burnt horn tip, the falcon's tomial tooth, a yellow
+//    cere with a nostril tubercle, a lower mandible on `jaw`, heavy feathered brow shelves on
+//    `brow_l/_r`, big modelled eyes (1/13 m: a black pupil in a white-hot corona, a molten gold iris
+//    with radial fibres, a light catch) in raised gold eye rings, a gold kohl line behind each eye,
+//    a crest of flame feathers laid back over the crown and dark hackles down the nape;
+//  - layered plumage: scapulars over the wing roots, median and greater coverts, then tertials,
+//    secondaries and the primary fan. Every feather has a lit rachis, herringbone barbs and a dark
+//    margin, and grades gold at the root through fire to ember at the edge and tip (the boss shader
+//    boils the fire and tears the reddest tips away);
+//  - engraved gold armour: a usekh collar (gold, beaded lapis, carnelian drops) over a barred
+//    falcon breast, a cuirass of chased hammered plates, feather pauldrons, armbands, bracers and a
+//    pleated shendyt with a glyph hem; the arms and hands are living fire with flame flutes;
+//  - a strong lower body: feathered trousers, engraved greaves, yellow scaled feet with hooked
+//    obsidian talons, a fanned tail and a long train of tail plumes;
+//  - the sun disc high behind the head: a gold rim with 24 rays and coronal loops round a plasma
+//    lens (`core`, the weak point), the uraeus cobra rearing at its foot.
 //
 // Rig (all parts authored in place: rest frames aligned with rig space; faces
-// +Z, left = +X, origin = the tail point, 0 m):
+// +Z, left = +X, origin = the ground under the talons, 0 m):
 //   pelvis (root, kilt) → tail1 → tail2 → tail3 → tail4 · pelvis → tailfan
+//   pelvis → thigh_l → shin_l → foot_l
 //   pelvis → torso → head → jaw, eye_l/_r, brow_l/_r
 //   torso → disc → core, uraeus
 //   torso → arm_l → fore_l → hand_l → fing1..4_l → tip1..4_l, thumb_l → thumbtip_l
-//   torso → wing_l → wing2_l → wing3_l
+//   torso → wing_l → wing2_l → wing3_l   (arm, forearm, hand: the wing folds at both joints)
 // meta.ik holds rest joints (rig-local metres) and finger / thumb / wrist axes
-// for the boss's arm IK; meta.wing the wing joints; meta.hd the 1/10 m head
-// and 1/24 m eye builders' pivots.
+// for the boss's arm IK; meta.wing the wing joints; meta.hd the 1/6.5 m head
+// and 1/13 m eye builders' pivots.
 import { TRig, VoxelModel, VF } from './tk';
 import type { RigSpec, V3 } from './tk';
+import { glyphBand, loft } from './sdf';
+import {
+  Grid, sculpt as sculptK, pk, Pv, clamp01, sstep, h3, norm, cross, dot, add, sub, lerp3, ell, ellV, cone, coneV, segT, smin, smax,
+  bounds, growBox, feather, featherD, feathersF, ownFeather, featherCode, buildWing, wingSeg, scallop, scute, frac, FO, K, toneN, dnR, upR,
+} from './birdkit';
+import type { Field, Paint, Feather, Ramp5 } from './birdkit';
 
 /** voxels per metre of the body rig */
 export const RA_S = 5;
@@ -39,8 +48,8 @@ const S = RA_S;
 const VS = 1 / S;
 const XS = 0.5 / S;
 /** the close-up head and the eyes */
-export const RA_HEAD_S = 8;
-export const RA_EYE_S = 24;
+export const RA_HEAD_S = 6.5;
+export const RA_EYE_S = 13;
 
 // ----------------------------------------------------------------------------- palette
 const GOLD = { white: 0xfff3c4, hi: 0xffd66a, base: 0xe9aa2e, shade: 0xb97a1a, dark: 0x7c4c0e, deep: 0x4a2a08 };
@@ -50,27 +59,28 @@ const MOLTEN = { white: 0xfffbe8, yellow: 0xffe27c, amber: 0xffc040, orange: 0xf
 const PLASMA = [0xfff7d8, 0xffe9a6, 0xffd36c, 0xffb444, 0xff962e, 0xfb7622, 0xe0501a, 0xb2321a];
 const OBSIDIAN = { hi: 0x51485e, base: 0x2c2636, shade: 0x1a1621, deep: 0x0c0a10 };
 const LAPIS = { hi: 0x5b86e0, base: 0x2c52b2, shade: 0x1b3479 };
-const CARNELIAN = { base: 0xb8452a, shade: 0x8a2c1a };
-const TURQ = 0x34b8a6;
-const PLUME = { hi: 0xffc66a, base: 0xf29a40, shade: 0xc86a2c, dark: 0x8e4418, edge: 0xf0702e };
-const BEAK = { hi: 0xfff0b0, base: 0xe7b23e, shade: 0xb5801e, burnt: 0x3a2a24, tip: 0x1c1418 };
 const SOCKET = 0x1a0d08;
-const EYE = { pupil: 0x060304, corona: 0xfffbe6, iris0: 0xffd65a, iris1: 0xffae2e, iris2: 0xf58a1e, fibre: 0xfff0a0, limbal: 0xc8401a, back: 0x2a0e08, glint: 0xffffff };
 const STONE = { hi: 0x5a5060, base: 0x2e2834, shade: 0x1d1922, deep: 0x100d14 };
 const MOON = { hi: 0x7a7480, base: 0x4c4854, shade: 0x34313c, deep: 0x1c1a22 };
+/** engraved gold; the feather ramps (gold root, fire, ember); the falcon's hood, face, beak, horn, cere */
+const GLD: Ramp5 = { hi: 0xfff0b8, lt: 0xffd166, base: 0xe9a630, sh: 0xb0721a, dk: 0x6c400c };
+const FGO: Ramp5 = { hi: 0xffe7a0, lt: 0xffca5e, base: 0xf0a43a, sh: 0xc0781e, dk: 0x7a4410 };
+const FIR: Ramp5 = { hi: 0xffd47a, lt: 0xffa846, base: 0xf47e2a, sh: 0xc8521a, dk: 0x8a320e };
+const EMB: Ramp5 = { hi: 0xff7a3a, lt: 0xf0541c, base: 0xd63812, sh: 0xa8240e, dk: 0x701608 };
+/** the reddest ember: the very tips of flight feathers only (the boss shader tears these away) */
+const TEAR = 0xc4180a;
+const HOOD: Ramp5 = { hi: 0x7c5a4c, lt: 0x5c3e36, base: 0x40282a, sh: 0x2a1a1e, dk: 0x170d10 };
+const FACE: Ramp5 = { hi: 0xfff6dc, lt: 0xffe6b0, base: 0xf4cf8a, sh: 0xcf9f5c, dk: 0x8e6430 };
+const BEAKR: Ramp5 = { hi: 0xfff0b0, lt: 0xf6cf6a, base: 0xdca83c, sh: 0xa87422, dk: 0x5e3c10 };
+const HORN: Ramp5 = { hi: 0x6a6276, lt: 0x4a4456, base: 0x302c3a, sh: 0x1e1b26, dk: 0x0e0c12 };
+const CERE: Ramp5 = { hi: 0xfffbb0, lt: 0xffe66a, base: 0xf6c834, sh: 0xc4901a, dk: 0x7c5808 };
+const LAP: Ramp5 = { hi: 0x7398dc, lt: 0x416bbc, base: 0x2d509c, sh: 0x1f3b78, dk: 0x14244c };
+const CRN: Ramp5 = { hi: 0xf2906a, lt: 0xd65a3c, base: 0xb23c28, sh: 0x86281a, dk: 0x50160c };
+const EYE = { pupil: 0x060304, corona: 0xffd25a, iris0: 0xf8a632, iris1: 0xe0761a, iris2: 0xb04a10, fibre: 0xffc85a, limbal: 0x3a0e06, back: 0x2a0e08, glint: 0xffffff };
+const MET = VF.SOLID | VF.METAL;
+const EMI = VF.EMISSIVE;
 
-// ----------------------------------------------------------------------------- math
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-function sstep(a: number, b: number, x: number) {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-}
-function h3(x: number, y: number, z: number, s: number) {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1274126177) ^ Math.imul(s | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
+// ----------------------------------------------------------------------------- noise (the sun's own surface only)
 /** smooth value noise on a unit lattice, 0..1 */
 function vn(x: number, y: number, z: number, s: number) {
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
@@ -83,52 +93,6 @@ function vn(x: number, y: number, z: number, s: number) {
   const ab = a + (b - a) * fx, cd = c + (d - c) * fx, ef = e + (f - e) * fx, gh = g + (h - g) * fx;
   const lo = ab + (cd - ab) * fy, hi = ef + (gh - ef) * fy;
   return lo + (hi - lo) * fz;
-}
-const pk = (c: number, f: number = VF.SOLID) => ((f << 24) | (c & 0xffffff)) >>> 0;
-const norm = (v: V3): V3 => {
-  const l = Math.hypot(v[0], v[1], v[2]) || 1;
-  return [v[0] / l, v[1] / l, v[2] / l];
-};
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-/** voxel-space pivot of a metric point at a grid resolution */
-const Pv = (m: V3, s = S): V3 => [m[0] * s + 0.5, m[1] * s, m[2] * s];
-const P = (m: V3) => Pv(m, S);
-/** rig-local metres of a metric point (what the boss reads from meta) */
-const RL = (m: V3): V3 => [m[0] + XS, m[1], m[2]];
-
-// ----------------------------------------------------------------------------- distance-field bits (metres)
-function ell(px: number, py: number, pz: number, cx: number, cy: number, cz: number, rx: number, ry: number, rz: number) {
-  const x = (px - cx) / rx, y = (py - cy) / ry, z = (pz - cz) / rz;
-  const k0 = Math.sqrt(x * x + y * y + z * z);
-  const k1 = Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (z / rz) ** 2);
-  return k1 < 1e-6 ? -Math.min(rx, ry, rz) : (k0 * (k0 - 1)) / k1;
-}
-const ellV = (px: number, py: number, pz: number, c: V3, r: V3) => ell(px, py, pz, c[0], c[1], c[2], r[0], r[1], r[2]);
-/** round cone between a and b (radius lerps along the segment) */
-function cone(px: number, py: number, pz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, ra: number, rb: number) {
-  const bax = bx - ax, bay = by - ay, baz = bz - az;
-  const pax = px - ax, pay = py - ay, paz = pz - az;
-  const t = clamp01((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz || 1));
-  const dx = pax - bax * t, dy = pay - bay * t, dz = paz - baz * t;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz) - (ra + (rb - ra) * t);
-}
-const coneV = (px: number, py: number, pz: number, a: V3, b: V3, ra: number, rb: number) => cone(px, py, pz, a[0], a[1], a[2], b[0], b[1], b[2], ra, rb);
-/** parameter t of the closest point on segment ab */
-function segT(px: number, py: number, pz: number, a: V3, b: V3) {
-  const bax = b[0] - a[0], bay = b[1] - a[1], baz = b[2] - a[2];
-  return clamp01(((px - a[0]) * bax + (py - a[1]) * bay + (pz - a[2]) * baz) / (bax * bax + bay * bay + baz * baz || 1));
-}
-function smin(a: number, b: number, k: number) {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-}
-function smax(a: number, b: number, k: number) {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.max(a, b) + h * h * k * 0.25;
 }
 /** 2D cellular noise: [F1, F2 - F1] on a unit lattice */
 function cell2(u: number, v: number, seed: number): [number, number] {
@@ -145,198 +109,263 @@ function cell2(u: number, v: number, seed: number): [number, number] {
     }
   return [Math.sqrt(f1), Math.sqrt(f2) - Math.sqrt(f1)];
 }
-
-// ----------------------------------------------------------------------------- dense sculpting grid
-type Field = (x: number, y: number, z: number) => number;
-type Paint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => number;
-
-class Grid {
-  readonly i0: number;
-  readonly j0: number;
-  readonly k0: number;
-  readonly nx: number;
-  readonly ny: number;
-  readonly nz: number;
-  readonly occ: Uint8Array;
-  /** metric origin of the sampled frame (local sculpts: the grid is centred on a pivot) */
-  constructor(readonly s: number, box: number[], readonly o: V3 = [0, 0, 0]) {
-    const s0 = s;
-    this.i0 = Math.floor((box[0] - o[0]) * s0) - 2;
-    this.j0 = Math.floor((box[1] - o[1]) * s0) - 2;
-    this.k0 = Math.floor((box[2] - o[2]) * s0) - 2;
-    this.nx = Math.ceil((box[3] - o[0]) * s0) + 3 - this.i0;
-    this.ny = Math.ceil((box[4] - o[1]) * s0) + 3 - this.j0;
-    this.nz = Math.ceil((box[5] - o[2]) * s0) + 3 - this.k0;
-    this.occ = new Uint8Array(this.nx * this.ny * this.nz);
-  }
-  X(i: number) {
-    return (this.i0 + i) / this.s + this.o[0];
-  }
-  Y(j: number) {
-    return (this.j0 + j + 0.5) / this.s + this.o[1];
-  }
-  Z(k: number) {
-    return (this.k0 + k + 0.5) / this.s + this.o[2];
-  }
-  fill(f: Field) {
-    const { nx, ny, nz, occ } = this;
-    for (let k = 1; k < nz - 1; k++) {
-      const z = this.Z(k);
-      for (let j = 1; j < ny - 1; j++) {
-        const y = this.Y(j);
-        let n = 1 + nx * (j + ny * k);
-        for (let i = 1; i < nx - 1; i++, n++) if (!occ[n] && f(this.X(i), y, z) < 0) occ[n] = 1;
-      }
-    }
-  }
-  /** surface cells get painted with an occupancy normal; interior cells stay plain fill (never meshed) */
-  emit(m: VoxelModel, paint: Paint, inner = SOCKET) {
-    const { nx, ny, nz, occ } = this;
-    const sxy = nx * ny;
-    for (let k = 1; k < nz - 1; k++)
-      for (let j = 1; j < ny - 1; j++)
-        for (let i = 1; i < nx - 1; i++) {
-          const n = i + nx * (j + ny * k);
-          if (!occ[n]) continue;
-          let surf = false;
-          for (let dz = -1; dz <= 1 && !surf; dz++)
-            for (let dy = -1; dy <= 1 && !surf; dy++)
-              for (let dx = -1; dx <= 1; dx++)
-                if (!occ[n + dx + nx * dy + sxy * dz]) {
-                  surf = true;
-                  break;
-                }
-          if (!surf) {
-            m.set(this.i0 + i, this.j0 + j, this.k0 + k, inner);
-            continue;
-          }
-          let ax = 0, ay = 0, az = 0;
-          for (let dz = -2; dz <= 2; dz++) {
-            const kk = k + dz;
-            if (kk < 0 || kk >= nz) continue;
-            for (let dy = -2; dy <= 2; dy++) {
-              const jj = j + dy;
-              if (jj < 0 || jj >= ny) continue;
-              for (let dx = -2; dx <= 2; dx++) {
-                const ii = i + dx;
-                if (ii < 0 || ii >= nx) continue;
-                if (!occ[ii + nx * (jj + ny * kk)]) {
-                  ax += dx;
-                  ay += dy;
-                  az += dz;
-                }
-              }
-            }
-          }
-          const l = Math.hypot(ax, ay, az) || 1;
-          const v = paint(this.X(i), this.Y(j), this.Z(k), ax / l, ay / l, az / l);
-          if (v < 0) continue;
-          m.set(this.i0 + i, this.j0 + j, this.k0 + k, v & 0xffffff, v >>> 24 || VF.SOLID);
-        }
-  }
-}
-function bounds(pts: V3[], r: number): number[] {
-  const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
-  for (const p of pts)
-    for (let a = 0; a < 3; a++) {
-      b[a] = Math.min(b[a], p[a] - r);
-      b[a + 3] = Math.max(b[a + 3], p[a] + r);
-    }
-  return b;
-}
-function sculpt(m: VoxelModel, box: number[], f: Field, paint: Paint, s = S, origin: V3 = [0, 0, 0]) {
-  const g = new Grid(s, box, origin);
-  g.fill(f);
-  g.emit(m, paint);
-  return g;
-}
+const P = (m: V3) => Pv(m, S);
+/** rig-local metres of a metric point (what the boss reads from meta) */
+const RL = (m: V3): V3 => [m[0] + XS, m[1], m[2]];
+const sculpt = (m: VoxelModel, box: number[], f: Field, paint: Paint, s = S) => sculptK(m, box, f, paint, s);
 
 // ----------------------------------------------------------------------------- shared paint
-/** plasma colour by heat (1 = white-hot core, 0 = red flame tip) */
+/** plasma colour by heat (1 = white-hot core, 0 = red flame tip): the sun's lens and meteors */
 function plasma(heat: number, x: number, y: number, z: number, grain = 1, tips = false): number {
   const n = (vn(x * 0.9, y * 0.55, z * 0.9, 7) - 0.5) * 0.22 * grain;
-  // only thin flames may reach the red tip tones (the shader tears those away)
   const h = Math.max(tips ? 0 : 0.3, clamp01(heat + n));
   const idx = Math.min(PLASMA.length - 1, Math.max(0, Math.round((1 - h) * (PLASMA.length - 1))));
   return pk(PLASMA[idx], h > 0.82 ? VF.GLOW : VF.EMISSIVE);
 }
-/** polished gold, lit from above, darker in recesses */
+/** polished gold, lit from above, darker in recesses (the disc rim and the uraeus) */
 function gold(ny: number, k = 0): number {
   const c = ny > 0.55 + k ? GOLD.hi : ny > -0.2 ? GOLD.base : ny > -0.65 ? GOLD.shade : GOLD.dark;
   return pk(c, VF.METAL);
 }
 const molten = (hot: boolean) => pk(hot ? MOLTEN.yellow : MOLTEN.amber, hot ? VF.GLOW : VF.EMISSIVE);
+/** engraved gold: the plane tone, k 1 a chased line (one down), 2 a lit edge (one up), 3 a deep cut */
+function eg(k: number, nx: number, ny: number, nz: number, b = 0.06) {
+  const c = toneN(GLD, nx, ny, nz, b);
+  return pk(k === 1 ? dnR(GLD, c) : k === 2 ? upR(GLD, c) : k === 3 ? dnR(GLD, dnR(GLD, c)) : c, MET);
+}
+/** hammered field: staggered dents, a dark lower lip and a bright upper rim (cell in metres) */
+function dents(a: number, b: number, cell: number): number {
+  const row = Math.floor(b / cell);
+  const fa = frac(a / cell + (row & 1) * 0.5) - 0.5, fb = frac(b / cell) - 0.5;
+  const d = Math.hypot(fa, fb);
+  if (d < 0.18 || (d < 0.34 && fb < -0.1)) return 1;
+  if (d < 0.36 && fb > 0.14) return 2;
+  return 0;
+}
+/** living fire, designed: a heat stepped into the plasma ramp; k 1 a cooler flute, 2 a hot ridge */
+function fire(heat: number, k = 0): number {
+  const h = clamp01(heat + (k === 1 ? -0.16 : k === 2 ? 0.14 : 0));
+  const idx = Math.min(PLASMA.length - 3, Math.max(0, Math.round((1 - h) * (PLASMA.length - 1))));
+  return pk(PLASMA[idx], h > 0.86 ? VF.GLOW : VF.EMISSIVE);
+}
+/** flame flutes along a limb a→b: lines along it every p voxels in staggered dashes, hot ridges between */
+function flute(x: number, y: number, z: number, a: V3, b: V3, p = 4): number {
+  const ax = norm(sub(b, a));
+  const t = segT(x, y, z, a, b), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const rel = sub([x, y, z], lerp3(a, b, t));
+  const ref: V3 = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const e1 = norm(cross(ax, ref)), e2 = cross(ax, e1);
+  const r = Math.hypot(rel[0], rel[1], rel[2]);
+  const A = (Math.atan2(dot(rel, e2), dot(rel, e1)) * r) / VS, col = Math.floor(A / p), fa = A - col * p;
+  const B = (t * L) / VS + (col & 1) * 4;
+  if (fa < 1 && frac(B / 9) < 0.72) return 1;
+  if (fa >= p * 0.5 && fa < p * 0.5 + 1 && frac((B + 4) / 9) < 0.45) return 2;
+  return 0;
+}
+/** a feather of fire: gold at the root, fire, ember at the margins and tip. g: 0 root .. 1 tip */
+function fireFeather(f: Feather, vs: number, nx: number, ny: number, nz: number, g = FO[0], pitch = 3.2): number {
+  const code = featherCode(f, vs, pitch);
+  const flight = f.kind === K.PRI || f.kind === K.SEC || f.kind === K.TER || f.kind === K.TAIL || f.kind === K.CREST;
+  const jit = (f.seed % 3) * 0.04;
+  const gEnd = (flight ? 0.3 : 0.6) + jit, fEnd = (flight ? 0.8 : 1.2) - jit;
+  const zone = g < gEnd ? 0 : g < fEnd ? 1 : 2;
+  const R = zone === 0 ? FGO : zone === 1 ? FIR : EMB;
+  const fl = zone === 0 ? MET : EMI;
+  const c = toneN(R, nx, ny, nz, 0.05);
+  if (code === 3) return zone === 0 ? pk(FGO.sh, MET) : pk(zone === 2 ? EMB.sh : FIR.sh, EMI);
+  if (code === 2) return zone === 0 ? pk(FGO.hi, MET) : pk(FIR.hi, EMI);
+  if (code === 1) return pk(dnR(R, c), fl);
+  if (code === 4) return pk(upR(R, c), fl);
+  if (zone === 2 && flight && g > 0.93) return pk(TEAR, EMI);
+  return pk(c, fl);
+}
 
 // ============================================================================= landmarks (metric rig space)
 const PELVIS_PIV: V3 = [0, 11.0, 0];
 const TORSO_PIV: V3 = [0, 12.4, 0];
 const HEAD_PIV: V3 = [0, 22.2, 0.9];
 /** the head is sculpted in design units and grown by HS into the rig */
-const HS = 1.3;
+const HS = 1.7;
 const SH: V3 = [4.9, 19.3, -0.2];
 const EL: V3 = [7.3, 15.3, 0.7];
 const WR: V3 = [8.5, 11.6, 2.5];
-const DISC_C: V3 = [0, 32.2, -4.3];
+/** the disc sits high and behind: its rim clears the crown, so it frames the head and never hides it */
+const DISC_C: V3 = [0, 34.6, -5.4];
 const DISC_R = 4.6;
 const W0: V3 = [2.3, 19.4, -2.4];
 const W1: V3 = [9.6, 24.6, -3.3];
 const W2: V3 = [16.8, 26.4, -3.1];
 const WT: V3 = [21.4, 26.0, -3.25];
-/** head-local landmarks (relative to HEAD_PIV) */
-const EYE_L: V3 = [1.28, 2.8, 1.3];
-const EYE_R = 0.56;
-const EYE_AX = norm([0.78, 0.03, 1]);
-const BROW_PIV: V3 = [0.5, 3.05, 2.25];
-const JAW_PIV: V3 = [0, 1.82, 2.1];
+const HIP: V3 = [1.75, 9.0, 0.35];
+const KNEE: V3 = [2.2, 6.2, 1.15];
+const ANK: V3 = [2.3, 3.5, 0.4];
+const FOOTB: V3 = [2.35, 2.3, 0.8];
+/** the train of tail plumes: tail1..tail4 pivots and the tip */
+const TRAIN: V3[] = [[0, 10.2, -2.35], [0, 7.75, -3.1], [0, 5.35, -3.65], [0, 2.95, -4.0], [0, 0.55, -4.2]];
+/** head-local landmarks (design units, relative to HEAD_PIV) */
+const EYE_L: V3 = [1.12, 2.8, 1.42];
+const EYE_R = 0.52;
+const EYE_AX = norm([0.6, 0.04, 1]);
+const BROW_PIV: V3 = [1.0, 3.4, 1.45];
+const JAW_PIV: V3 = [0, 1.9, 1.85];
 const hp = (c: V3): V3 => add(HEAD_PIV, c, HS);
 const hfS = (f: Field): Field => (x, y, z) => f(x / HS, y / HS, z / HS) * HS;
 const hpS = (p: Paint): Paint => (x, y, z, nx, ny, nz) => p(x / HS, y / HS, z / HS, nx, ny, nz);
 
-// ----------------------------------------------------------------------------- plasma trunk (the star below the waist)
-/** centre line of the trunk: sweeps back and twists as it tapers to the point */
-function trunkC(y: number): [number, number] {
-  const k = clamp01((10 - y) / 10);
-  return [0.35 * Math.sin(k * 3.1) * k, -2.6 * k * k - 0.3 * k];
+// ----------------------------------------------------------------------------- legs (left; mirrored)
+// feathered trousers over the thigh, an engraved greave down the shin, a yellow scaled foot with
+// three forward toes and a hallux, each curling down to a hooked obsidian talon
+const TH_A = norm(sub(KNEE, HIP));
+const TH_E1 = norm(cross(TH_A, [0, 0, 1])), TH_E2 = cross(TH_A, TH_E1);
+const TROUSERS: Feather[] = (() => {
+  const out: Feather[] = [];
+  for (let k = 0; k < 3; k++)
+    for (let i = 0; i < 10; i++) {
+      const a = ((i + (k & 1) * 0.5) / 10) * Math.PI * 2;
+      const o = norm(add(lerp3([0, 0, 0], TH_E1, Math.cos(a)), TH_E2, Math.sin(a)));
+      const c = lerp3(HIP, KNEE, 0.15 + k * 0.24);
+      const r = 1.62 - k * 0.14;
+      out.push(feather(add(c, o, r - 0.25), norm(add(TH_A, o, 0.34 - k * 0.04)), o, 2.9 - k * 0.25, 1.5, 0.18, K.BODY, 800 + k * 10 + i, { curl: 0.04, pri: k }));
+    }
+  return out;
+})();
+const TROUSERS_F = feathersF(TROUSERS);
+function thighF(x: number, y: number, z: number) {
+  let d = coneV(x, y, z, HIP, KNEE, 1.7, 1.2);
+  d = smin(d, ellV(x, y, z, lerp3(HIP, KNEE, 0.3), [1.75, 1.8, 1.7]), 0.6);
+  return Math.min(d, TROUSERS_F(x, y, z));
 }
-function trunkR(y: number) {
-  const k = clamp01(y / 10);
-  return 0.18 + 2.5 * Math.pow(k, 0.62);
+function thighPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  const f = ownFeather(TROUSERS, x, y, z, VS);
+  if (f) return fireFeather(f, VS, nx, ny, nz, FO[0] * 0.8);
+  const k = scallop(Math.atan2(dot(sub([x, y, z], HIP), TH_E2), dot(sub([x, y, z], HIP), TH_E1)) * 1.4, -segT(x, y, z, HIP, KNEE) * 3.2, VS, 5, 4);
+  const c = toneN(FGO, nx, ny, nz);
+  return pk(k === 1 ? dnR(FGO, c) : k === 2 ? upR(FGO, c) : c, MET);
 }
-function trunkF(x: number, y: number, z: number) {
-  if (y > 11.2 || y < -0.4) return 1;
-  const [cx, cz] = trunkC(y);
-  const dx = x - cx, dz = (z - cz) / 0.85;
-  const R = trunkR(y);
-  const rho = Math.hypot(dx, dz), th = Math.atan2(dz, dx);
-  // flame flutes spiralling down the trunk (calmer up inside the kilt)
-  const calm = 0.3 + 0.7 * (1 - sstep(8.0, 10.2, y));
-  const flute = (0.16 * R * Math.sin(5 * th + y * 0.9) + 0.08 * R * Math.sin(9 * th - y * 1.7)) * calm;
-  let d = (rho - R - flute) * 0.8;
-  // three coronal ropes wound round it
-  for (let k = 0; k < 3; k++) {
-    const a = y * 0.72 + (k * Math.PI * 2) / 3;
-    const rr = R * (0.86 + 0.06 * calm);
-    const rx = cx + Math.cos(a) * rr, rz = cz + Math.sin(a) * rr * 0.85;
-    const r0 = (0.2 + 0.36 * clamp01(y / 10)) * (0.6 + 0.4 * calm);
-    d = smin(d, Math.hypot(x - rx, z - rz) * 0.85 - r0, 0.5);
+const SH_FWD = norm([0.05, 0.25, 1]);
+function shinF(x: number, y: number, z: number) {
+  let d = coneV(x, y, z, KNEE, ANK, 1.12, 0.78);
+  const t = segT(x, y, z, KNEE, ANK);
+  // the greave: a shell over the front and sides, a gold boss over the knee
+  if (t > 0.06 && t < 0.94) {
+    const rel = sub([x, y, z], lerp3(KNEE, ANK, t));
+    if (dot(norm(rel), SH_FWD) > -0.3) d = Math.min(d, coneV(x, y, z, KNEE, ANK, 1.27, 0.93) + 0.02 * Math.abs(Math.sin(t * Math.PI * 3)));
   }
-  d = Math.max(d, -y - 0.05);
-  return d + (vn(x * 0.8, y * 0.35, z * 0.8, 21) - 0.5) * 0.35;
+  d = Math.min(d, ellV(x, y, z, add(KNEE, SH_FWD, 0.8), [0.9, 0.8, 0.55]));
+  // the anklet: a gold band where the greave ends
+  d = Math.min(d, Math.max(coneV(x, y, z, KNEE, ANK, 1.1, 0.97), -coneV(x, y, z, KNEE, ANK, 0.6, 0.6), Math.abs(t - 0.95) * 2.9 - 0.18));
+  return d;
 }
-function trunkPaint(x: number, y: number, z: number) {
-  const [cx, cz] = trunkC(y);
-  const rho = Math.hypot(x - cx, z - cz);
-  const R = trunkR(y);
-  // hotter up into the body and along the ropes, cooling to flame at the point... then white again at the very tip (a star point)
-  const rope = clamp01((rho - R * 0.9) / 0.5);
-  let heat = 0.42 + 0.5 * clamp01((y - 1.5) / 8) + rope * 0.18;
-  if (y < 1.2) heat = 0.95; // the white star point
-  const spot = vn(x * 0.7, y * 0.7, z * 0.7, 33);
-  if (spot > 0.72 && y > 2) heat -= 0.35; // cooler granules
-  return plasma(heat, x, y, z);
+function shinPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  const t = segT(x, y, z, KNEE, ANK), L = Math.hypot(...sub(ANK, KNEE));
+  const rel = sub([x, y, z], lerp3(KNEE, ANK, t));
+  const ang = Math.atan2(rel[0] - 0, dot(rel, SH_FWD));
+  const boss = ellV(x, y, z, add(KNEE, SH_FWD, 0.8), [0.9, 0.8, 0.55]);
+  if (boss < VS * 0.8) {
+    // the knee boss: a sun rosette with a lapis heart
+    const r = Math.hypot(x - KNEE[0] - SH_FWD[0] * 0.8, y - KNEE[1] - SH_FWD[1] * 0.8);
+    if (r < 0.26) return pk(toneN(LAP, nx, ny, nz));
+    return eg(r < 0.4 ? 1 : frac(Math.atan2(y - KNEE[1], x - KNEE[0]) * 1.9) < 0.3 ? 1 : 0, nx, ny, nz);
+  }
+  if (t > 0.9) return eg(frac((t * L) / (VS * 2)) < 0.5 ? 1 : 0, nx, ny, nz);
+  if (coneV(x, y, z, KNEE, ANK, 1.12, 0.78) > VS * 0.4 && t > 0.06) {
+    // engraved greave: rule lines top and bottom, a ridge down the front, lapis inlay columns, hammered fields
+    const along = t * L, across = ang * 0.9;
+    if (Math.abs(along - 0.35) < VS * 0.6 || Math.abs(along - (L - 0.45)) < VS * 0.6) return eg(1, nx, ny, nz);
+    if (Math.abs(across) < VS * 0.6) return eg(2, nx, ny, nz);
+    if (Math.abs(Math.abs(across) - 0.5) < VS * 0.6 && along > 0.5 && along < L - 0.6) return pk(toneN(LAP, nx, ny, nz), VF.SOLID);
+    return eg(dents(across, along, 0.8), nx, ny, nz);
+  }
+  return fire(0.6, flute(x, y, z, KNEE, ANK));
+}
+interface Toe {
+  p: V3[];
+  r: number;
+}
+const TOES: Toe[] = [
+  { d: norm([0.45, -0.42, 1]), l: 1.85 },
+  { d: norm([0.04, -0.46, 1]), l: 2.15 },
+  { d: norm([-0.4, -0.42, 1]), l: 1.8 },
+  { d: norm([0.06, -0.36, -1]), l: 1.3 },
+].map(({ d, l }) => {
+  const j1 = add(FOOTB, d, l * 0.55);
+  const d2 = norm(add(d, [0, -0.75, 0]));
+  const j2 = add(j1, d2, l * 0.42);
+  const d3 = norm(add(d2, [0, -0.9, 0]));
+  const c1 = add(j2, d3, 0.5);
+  const c2 = add(add(c1, [0, -0.4, 0]), [d[0], 0, d[2]], -0.2);
+  return { p: [FOOTB, j1, j2, c1, c2], r: 0.46 };
+});
+function talonD(x: number, y: number, z: number, t: Toe) {
+  return Math.min(coneV(x, y, z, t.p[2], t.p[3], t.r * 0.6, t.r * 0.36), coneV(x, y, z, t.p[3], t.p[4], t.r * 0.36, 0.05));
+}
+function footF(x: number, y: number, z: number) {
+  let d = coneV(x, y, z, ANK, FOOTB, 0.78, 0.62);
+  d = smin(d, ellV(x, y, z, FOOTB, [0.78, 0.52, 0.78]), 0.3);
+  for (const t of TOES) {
+    d = smin(d, coneV(x, y, z, t.p[0], t.p[1], t.r, t.r * 0.86), 0.25);
+    d = smin(d, ellV(x, y, z, t.p[1], [t.r * 1.05, t.r * 0.95, t.r * 1.05]), 0.12);
+    d = smin(d, coneV(x, y, z, t.p[1], t.p[2], t.r * 0.86, t.r * 0.7), 0.15);
+    d = Math.min(d, talonD(x, y, z, t));
+  }
+  return d;
+}
+function footPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  for (const t of TOES)
+    if (talonD(x, y, z, t) < VS * 0.6) {
+      // obsidian talons: a lit ridge down the back of the hook
+      const c = toneN(HORN, nx, ny, nz, 0.1);
+      return pk(ny > 0.3 ? upR(HORN, c) : c, MET);
+    }
+  // yellow scaled skin: broad scutes across the top, reticulate cells on the sides, dark pads below
+  let best = 9, a = 0, b = 0;
+  const segs: [V3, V3][] = [[ANK, FOOTB]];
+  for (const t of TOES) segs.push([t.p[0], t.p[1]], [t.p[1], t.p[2]]);
+  for (const [p0, p1] of segs) {
+    const d = coneV(x, y, z, p0, p1, 0, 0);
+    if (d < best) {
+      best = d;
+      const tt = segT(x, y, z, p0, p1);
+      const ax = norm(sub(p1, p0));
+      const rel = sub([x, y, z], lerp3(p0, p1, tt));
+      const e1 = norm(cross(ax, [0, 1, 0.001])), e2 = cross(ax, e1);
+      a = Math.atan2(dot(rel, e2), dot(rel, e1)) * 0.45;
+      b = tt * Math.hypot(...sub(p1, p0));
+    }
+  }
+  const c = toneN(CERE, nx, ny, nz, -0.05);
+  if (ny < -0.55) return pk(dnR(CERE, dnR(CERE, c)));
+  const k = ny > 0.25 ? scute(a * 2, b, VS, 7, 2) : scute(a, b, VS, 3, 3);
+  return pk(k === 1 ? dnR(CERE, c) : k === 2 ? upR(CERE, c) : c);
 }
 
-// ----------------------------------------------------------------------------- kilt (shendyt), belt
+// ----------------------------------------------------------------------------- tail: the fanned rectrices and the train of plumes
+const FAN: Feather[] = (() => {
+  const out: Feather[] = [];
+  const sp = [-0.98, -0.72, -0.47, -0.23, 0.23, 0.47, 0.72, 0.98];
+  sp.forEach((a, i) => {
+    const dir = norm([Math.sin(a) * 1.15, -Math.cos(a), -0.42]);
+    out.push(feather([Math.sin(a) * 0.9, 10.3, -2.45 - Math.cos(a) * 0.2], dir, [0, 0.2, 1], 6.6 - Math.abs(a) * 1.5, 1.45, 0.2, K.TAIL, 500 + i, { curl: -0.04, bend: a * 0.05, pri: -Math.abs(a) }));
+  });
+  for (let i = 0; i < 5; i++) {
+    const a = (i - 2) * 0.32;
+    out.push(feather([Math.sin(a) * 1.5, 11.0, -2.5], norm([Math.sin(a) * 0.5, -1, -0.32]), [0, 0.2, 1], 2.8, 1.3, 0.18, K.GC, 520 + i, { curl: -0.02 }));
+  }
+  return out;
+})();
+function trainFeathers(i: number): Feather[] {
+  const a = TRAIN[i], b = TRAIN[i + 1];
+  const dir = norm(sub(b, a)), L = Math.hypot(...sub(b, a));
+  const out: Feather[] = [];
+  const w = 1.3 - i * 0.12;
+  for (const s of [-1, 1]) out.push(feather(add(a, [s * w * 0.32, 0, 0.05 * s]), norm(add(dir, [s * 0.05, 0, 0])), [0, 0.15, 1], (i === 3 ? L + 0.2 : L + 1.1), w, 0.19, K.TAIL, 540 + i * 4 + (s > 0 ? 1 : 0), { curl: -0.03, pri: s > 0 ? 0.1 : 0 }));
+  out.push(feather(add(a, [0, 0.1, 0.22]), dir, [0, 0.15, 1], L * 0.8, w * 0.9, 0.17, K.TAIL, 560 + i, { pri: 0.5 }));
+  return out;
+}
+/** the train's heat runs gold at the rump to ember at the tip */
+const trainG = (y: number) => clamp01((TRAIN[0][1] - y) / (TRAIN[0][1] - TRAIN[4][1]));
+
+// ----------------------------------------------------------------------------- kilt (shendyt), belt; the hip mass inside
 function kiltF(x: number, y: number, z: number) {
   if (y < 6.8 || y > 12.4) return 1;
   // a flared pleated skirt round the hips: wider at the hem, open at the bottom
@@ -346,8 +375,7 @@ function kiltF(x: number, y: number, z: number) {
   const pleat = 0.07 * Math.abs(Math.sin(th * 15));
   const rho = Math.hypot(x / rx, (z + 0.15) / rz);
   const shell = Math.abs(rho - 1 + pleat) * Math.min(rx, rz) - 0.26;
-  // ragged hem: plates of different length
-  const plate = Math.floor((th + Math.PI) * 15 / Math.PI);
+  const plate = Math.floor(((th + Math.PI) * 15) / Math.PI);
   const hem = 7.5 + 0.55 * h3(plate, 3, 1, 5) - 0.6 * Math.max(0, Math.cos(th - Math.PI / 2)); // longer at the front apron
   let d = Math.max(shell, hem - y, y - 11.9);
   // the belt: a thick gold band
@@ -359,139 +387,155 @@ function kiltF(x: number, y: number, z: number) {
   d = Math.min(d, apron);
   // the sun buckle
   d = Math.min(d, ell(x, y, z, 0, 11.65, 2.55, 0.62, 0.62, 0.3));
-  return d;
+  // the hips inside: the thighs root into them
+  return Math.min(d, ell(x, y, z, 0, 9.9, 0.15, 2.7, 1.6, 2.0));
 }
 function kiltPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
-  // buckle: a little sun with a white-hot centre
+  // buckle: a little sun with a white-hot centre and engraved rays
   const bd = Math.hypot(x, y - 11.65);
-  if (z > 2.4 && bd < 0.66) return bd < 0.28 ? pk(MOLTEN.white, VF.GLOW) : bd < 0.42 ? molten(false) : gold(ny);
+  if (z > 2.4 && bd < 0.66) return bd < 0.24 ? pk(MOLTEN.white, VF.GLOW) : bd < 0.36 ? molten(false) : eg(frac(Math.atan2(y - 11.65, x) * 1.6) < 0.35 ? 1 : 0, nx, ny, nz);
   if (Math.abs(y - 11.65) < 0.44 && Math.hypot(x / 3.05, (z + 0.1) / 2.45) > 0.85) {
-    // belt: gold with lapis cells and molten seams top and bottom
+    // belt: a row of lapis beads between gold rules, molten seams top and bottom
     if (Math.abs(y - 11.65) > 0.34) return molten(false);
-    const th = Math.atan2(z, x);
-    const c = Math.floor((th + Math.PI) * 7);
-    return c % 2 ? pk(LAPIS.base) : gold(ny);
+    if (Math.abs(y - 11.65) > 0.22) return eg(Math.abs(y - 11.65) > 0.28 ? 2 : 0, nx, ny, nz);
+    const u = (Math.atan2(z, x) + Math.PI) * 2.9, cu = frac(u / (3 * VS));
+    return cu < 0.25 ? eg(1, nx, ny, nz) : pk(cu < 0.55 ? LAP.lt : LAP.base);
   }
   const ay = clamp01((11.3 - y) / 3.8);
   if (Math.abs(x) < 0.9 + 0.55 * ay && z > 2.2 && y < 11.3) {
-    // apron: vertical stripes of gold, lapis and carnelian, edged in gold
-    if (Math.abs(x) > 0.7 + 0.55 * ay) return gold(ny, 0.2);
-    const st = Math.floor((x + 2) / 0.32);
-    const band = Math.floor((11.3 - y) / 0.9);
-    if ((11.3 - y) % 0.9 < 0.12) return molten(false);
-    return st % 3 === 0 ? pk(LAPIS.base) : st % 3 === 1 ? gold(ny) : pk(band % 2 ? CARNELIAN.base : TURQ);
+    // apron: columns of gold, lapis and carnelian between gold rules, a molten line every row
+    if (Math.abs(x) > 0.7 + 0.55 * ay) return eg(2, nx, ny, nz);
+    const st = Math.floor((x + 2) / 0.4), band = Math.floor((11.3 - y) / 0.9);
+    if ((11.3 - y) % 0.9 < 0.16) return molten(false);
+    if (frac((x + 2) / 0.4) < 0.4) return eg(1, nx, ny, nz);
+    return st % 3 === 0 ? pk(toneN(LAP, nx, ny, nz)) : st % 3 === 1 ? eg(0, nx, ny, nz) : pk(toneN(band % 2 ? CRN : LAP, nx, ny, nz));
   }
-  // pleated plates: gold, alternating shade on the pleat faces, molten under the hem
-  const th = Math.atan2(z, x);
-  const pf = Math.sin(th * 15);
+  if (y < 10.4 && Math.hypot(x / 3.0, (z + 0.15) / 2.4) < 0.9) return fire(0.7, (Math.floor(x / (VS * 3)) & 1) as 0 | 1);
   if (ny < -0.6) return molten(false);
+  // pleated gold: each pleat a lit face and a shaded face with a cut line between; a glyph hem band
+  const th = Math.atan2(z, x);
+  const pl = ((th + Math.PI) * 15) / Math.PI, pf = frac(pl);
   const k = clamp01((11.6 - y) / 4.2);
-  if ((11.4 - y) % 1.1 < 0.12 && y < 11.3) return pk(GOLD.white, VF.METAL); // engraved bands
-  void nx;
-  void nz;
-  return pk(pf > 0.35 ? GOLD.hi : pf < -0.35 ? GOLD.shade : k > 0.85 ? GOLD.dark : GOLD.base, VF.METAL);
+  const hem = 7.5 + 0.55 * h3(Math.floor(pl), 3, 1, 5) - 0.6 * Math.max(0, Math.cos(th - Math.PI / 2));
+  const R = 3.0 + 0.95 * k;
+  if (y - hem < VS * 9 && y > hem) return eg(glyphBand(th * R, y - hem, VS, Math.floor(pl)) ? 3 : 0, nx, ny, nz, 0.1);
+  if (pf < 0.1) return eg(3, nx, ny, nz);
+  return eg(pf < 0.5 ? 2 : 1, nx, ny, nz, 0.1);
 }
 
-// ----------------------------------------------------------------------------- torso
+// ----------------------------------------------------------------------------- torso: collar, barred breast, cuirass, mantle
 function torsoBase(x: number, y: number, z: number) {
   let d = ell(x, y, z, 0, 17.4, 0.15, 3.6, 3.3, 2.15); // ribcage
   if (d > 4.5) return d;
   d = smin(d, cone(x, y, z, 0, 12.0, 0.1, 0, 15.4, 0.25, 2.2, 2.75), 1.1); // abdomen: a narrow waist
   d = smin(d, ell(x, y, z, 0, 18.0, -1.2, 3.6, 2.9, 1.45), 1.0); // upper back
   for (let s = 1; s >= -1; s -= 2) {
-    d = smin(d, ell(x, y, z, s * 1.95, 18.0, 1.55, 2.05, 1.4, 1.0), 0.8); // pectorals
+    d = smin(d, ell(x, y, z, s * 1.95, 17.8, 1.4, 2.15, 1.7, 1.15), 0.9); // the breast: a deep keel of muscle under feathers
     d = smin(d, ell(x, y, z, s * 3.15, 16.6, -0.45, 1.3, 2.6, 1.5), 0.9); // lats: the V
     d = smin(d, ell(x, y, z, s * 4.85, 19.15, -0.15, 1.75, 1.65, 1.75), 0.9); // deltoid mass
     d = smin(d, cone(x, y, z, s * 1.0, 21.0, -0.65, s * 4.3, 19.85, -0.4, 1.3, 1.1), 0.9); // trapezius
     d = smin(d, ell(x, y, z, s * 2.25, 19.4, -2.35, 1.25, 1.45, 1.05), 0.7); // wing roots
-    d = smin(d, ell(x, y, z, s * 1.05, 13.6, 1.95, 0.95, 0.6, 0.5), 0.5); // obliques/abs
   }
   d = smin(d, cone(x, y, z, 0, 19.6, -0.2, 0, 23.0, 0.9, 1.7, 1.25), 1.0); // neck
   return d;
 }
-/** the broad usekh collar: a draped shell of bands round the neck */
+/** the usekh collar: a draped shell of bands round the neck */
 function collarR(x: number, y: number, z: number) {
   return Math.hypot(x, y - 20.6, (z - 0.25) / 0.92);
 }
-const inCollar = (r: number, y: number) => r > 1.75 && r < 4.85 && y < 21.3;
+const COL_IN = 1.78, COL_OUT = 4.0;
+const inCollar = (r: number, y: number) => r > COL_IN && r < COL_OUT && y < 21.3;
+const inBreast = (x: number, y: number, z: number) => y > 13.9 && y < 20.2 && z > -0.2 && Math.abs(x) < 3.9;
 function torsoF(x: number, y: number, z: number) {
   const base = torsoBase(x, y, z);
   if (base > 1.2) return base;
   let d = base;
-  // gold abdomen scale plates: a little raised over the belly front
-  if (y > 12.0 && y < 15.6 && z > 0.6) {
-    const row = (y - 12.0) / 0.78, f = row - Math.floor(row);
-    d -= 0.1 * sstep(0.12, 0.3, f) * (1 - sstep(0.82, 0.95, f));
-  }
-  // pectoral plates
-  for (let s = 1; s >= -1; s -= 2) d = Math.min(d, Math.max(ell(x, y, z, s * 1.95, 18.05, 1.75, 2.15, 1.45, 0.95), 16.7 - y));
-  // usekh collar
+  // the cuirass plates stand a little proud over the belly
+  if (y > 12.0 && y < 13.9 && z > 0.6) d -= 0.12;
+  // breast feathers: each scallop's tip a little proud
+  if (inBreast(x, y, z) && scallop(x, y, VS, 5, 4) === 0) d -= 0.06;
   const r = collarR(x, y, z);
-  if (inCollar(r, y)) d = Math.min(d, Math.max(base - 0.32, 1.78 - r, r - 4.82));
+  if (inCollar(r, y)) d = Math.min(d, Math.max(base - 0.36, COL_IN - r, r - COL_OUT - 0.08 * Math.abs(Math.sin(Math.atan2(x, z) * 14))));
   return d;
 }
 function torsoPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
   const base = torsoBase(x, y, z);
   const r = collarR(x, y, z);
-  if (inCollar(r, y) && base > -0.45) {
-    // collar bands: gold / lapis beads / gold / carnelian drops / gold scallop rim, molten seams between
-    const b = (r - 1.78) / 0.76, bi = Math.floor(b), bf = b - bi;
-    if (bf < 0.14) return molten(bi % 2 === 0);
-    const th = Math.atan2(x, z);
-    const seg = Math.floor((th + Math.PI) * (6 + bi * 2.5));
-    if (bi === 1) return seg % 2 ? pk(LAPIS.base) : pk(LAPIS.hi);
-    if (bi === 3) return seg % 3 === 0 ? pk(TURQ) : pk(CARNELIAN.base);
-    return seg % 2 ? gold(ny) : pk(GOLD.hi, VF.METAL);
-  }
-  // pectoral plates: gold feather scallops engraved in rows
-  for (let s = 1; s >= -1; s -= 2) {
-    if (y > 16.7 && ell(x, y, z, s * 1.95, 18.05, 1.75, 2.15, 1.45, 0.95) < 0.18 && z > 0.9) {
-      const u = (x * s) * 2.2, v = (19.2 - y) * 2.4;
-      const row = Math.floor(v), off = row % 2 ? 0.5 : 0;
-      const fu = u + off - Math.floor(u + off), fv = v - row;
-      if (Math.hypot(fu - 0.5, fv * 0.9) > 0.55) return molten(false);
-      return fv < 0.25 ? pk(GOLD.white, VF.METAL) : gold(ny);
+  if (inCollar(r, y) && base > -0.5) {
+    // collar bands: engraved gold chevrons / lapis beads / gold rule / carnelian and turquoise drops / scalloped rim
+    const th = Math.atan2(x, z), u = th * r;
+    if (r < 2.45) return eg(frac((u + (r - COL_IN) * 1.2) / (VS * 4)) < 0.28 ? 1 : 0, nx, ny, nz);
+    if (r < 2.6) return molten(false);
+    if (r < 3.15) {
+      const cu = frac(u / (VS * 3)), cr = (r - 2.6) / 0.55;
+      if (cu < 0.3) return pk(LAP.dk);
+      return pk(cr > 0.62 && cu > 0.5 ? LAP.hi : cr < 0.25 ? LAP.sh : LAP.lt);
     }
+    if (r < 3.4) return eg(r < 3.22 ? 2 : 0, nx, ny, nz);
+    const cu = frac(u / (VS * 4)), drop = Math.abs(cu - 0.5) * 2 < 1 - (r - 3.4) * 1.2;
+    if (r > COL_OUT - 0.2) return molten(true);
+    if (!drop) return eg(1, nx, ny, nz);
+    return pk(toneN(Math.floor(u / (VS * 4)) % 3 === 0 ? { hi: 0x9ef0e2, lt: 0x5cd2c0, base: 0x34b8a6, sh: 0x1f8070, dk: 0x0e4a40 } : CRN, nx, ny, nz));
   }
-  if (y > 12.0 && y < 15.6 && z > 0.6) {
-    // a cuirass of abdominal plates: two columns either side of a molten seam
-    const row = (y - 12.0) / 0.78, f = row - Math.floor(row);
-    if (f < 0.12 || Math.abs(x) < 0.13) return molten(true);
-    const ax = Math.abs(x);
-    if (Math.abs(ax - 1.15) < 0.09) return molten(false);
-    return ax > 1.15 ? gold(ny, 0.1) : f > 0.7 ? pk(GOLD.hi, VF.METAL) : gold(ny);
+  if (inBreast(x, y, z) && base > -0.5 && !(y > 12.0 && y < 13.9 && z > 0.6)) {
+    // a falcon's barred breast: pale gold scallops, a dark bar near each tip, gilt shafts
+    const side = Math.abs(nx) > 0.75;
+    const k = scallop(side ? z : x, y + (side ? 0 : Math.abs(x) * 0.18), VS, 5, 4, true);
+    const c = toneN(FACE, nx, ny, nz, 0.02);
+    return pk(k === 1 ? dnR(FACE, c) : k === 3 ? HOOD.lt : k === 2 ? upR(FACE, c) : c, VF.SOFTAO);
   }
-  // the living fire: muscled plasma, hotter in the grooves between masses
-  const groove = clamp01(-base * 3);
-  void nx;
-  void nz;
-  return plasma(0.55 + 0.3 * groove + (y - 12) * 0.012, x, y, z);
+  if (y > 12.0 && y < 13.9 && z > 0.6) {
+    // the cuirass: two rows of chased plates either side of a molten seam, hammered inside a border
+    const row = (y - 12.0) / 0.95, f = frac(row), ax = Math.abs(x);
+    if (ax < VS * 0.7) return molten(true);
+    const col = ax < 1.35 ? 0 : 1, fx = col ? ax - 1.35 : ax;
+    if (f < 0.1 || Math.abs(ax - 1.35) < VS * 0.6) return eg(3, nx, ny, nz);
+    if (f < 0.24 || f > 0.86 || fx < VS * 1.6 || (col === 0 && ax > 1.35 - VS * 1.6)) return eg(f > 0.86 ? 2 : 1, nx, ny, nz);
+    return eg(dents(x, y, 0.8), nx, ny, nz);
+  }
+  // the mantle and flanks: gold contour feathers flowing down
+  const k = scallop(Math.abs(nx) > 0.7 ? z : x, y, VS, 5, 5);
+  const c = toneN(FGO, nx, ny, nz);
+  return pk(k === 1 ? dnR(FGO, c) : k === 2 ? upR(FGO, c) : c, MET);
 }
 
 // ----------------------------------------------------------------------------- arms
+const PAUL = [0, 1, 2].map((i) => ({ c: [SH[0] + 0.35 + i * 0.25, SH[1] + 0.5 - i * 0.85, SH[2] - 0.05] as V3, r: [1.95 - i * 0.12, 1.25, 1.95 - i * 0.1] as V3 }));
+const BAND_T = 0.62;
 function armF(x: number, y: number, z: number) {
   let d = coneV(x, y, z, SH, EL, 1.35, 1.02);
   d = smin(d, ellV(x, y, z, lerp3(SH, EL, 0.38), [1.3, 1.75, 1.35]), 0.6); // biceps / triceps
   d = smin(d, ellV(x, y, z, SH, [1.55, 1.5, 1.55]), 0.6);
-  // pauldron: three overlapping gold feather plates over the shoulder
-  for (let i = 0; i < 3; i++) {
-    const c: V3 = [SH[0] + 0.35 + i * 0.25, SH[1] + 0.5 - i * 0.85, SH[2] - 0.05];
-    const sh = Math.max(Math.abs(ellV(x, y, z, c, [1.95 - i * 0.12, 1.25, 1.95 - i * 0.1])) - 0.17, c[1] - 0.55 - y, SH[0] - 0.9 - x);
-    d = Math.min(d, sh);
+  // pauldron: three overlapping gold feather plates over the shoulder, lobed at the hem
+  for (const p of PAUL) {
+    const lobe = 0.12 * Math.abs(Math.sin(Math.atan2(z - p.c[2], x - p.c[0]) * 4));
+    d = Math.min(d, Math.max(Math.abs(ellV(x, y, z, p.c, p.r)) - 0.17, p.c[1] - 0.55 + lobe - y, SH[0] - 0.9 - x));
   }
+  // the armband
+  const t = segT(x, y, z, SH, EL);
+  if (Math.abs(t - BAND_T) < 0.08) d = Math.min(d, coneV(x, y, z, SH, EL, 1.5, 1.17));
   return d;
 }
-function armPaint(x: number, y: number, z: number, _nx: number, ny: number) {
-  for (let i = 0; i < 3; i++) {
-    const c: V3 = [SH[0] + 0.35 + i * 0.25, SH[1] + 0.5 - i * 0.85, SH[2] - 0.05];
-    const e = ellV(x, y, z, c, [1.95 - i * 0.12, 1.25, 1.95 - i * 0.1]);
-    if (Math.abs(e) < 0.3 && y > c[1] - 0.6 && x > SH[0] - 0.95) {
-      if (y < c[1] - 0.38) return molten(i === 0); // the glowing scalloped edge
-      const ribs = Math.sin(Math.atan2(z - c[2], x - c[0]) * 9);
-      return ribs > 0.7 ? pk(GOLD.white, VF.METAL) : gold(ny);
+function armPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  for (let i = 0; i < PAUL.length; i++) {
+    const p = PAUL[i];
+    const e = ellV(x, y, z, p.c, p.r);
+    if (Math.abs(e) < 0.3 && y > p.c[1] - 0.75 && x > SH[0] - 0.95) {
+      // engraved feather plate: a molten hem, radial rib lines, a lit rim above the hem
+      const lobe = 0.12 * Math.abs(Math.sin(Math.atan2(z - p.c[2], x - p.c[0]) * 4));
+      const hy = y - (p.c[1] - 0.55 + lobe);
+      if (hy < VS * 0.9) return molten(i === 0);
+      if (hy < VS * 1.9) return eg(2, nx, ny, nz);
+      const a = Math.atan2(z - p.c[2], x - p.c[0]) * 1.9;
+      return eg(frac(a / (VS * 4)) < 0.25 ? 1 : 0, nx, ny, nz);
     }
   }
-  return plasma(0.6 + 0.1 * Math.sin(y * 2.1), x, y, z);
+  const t = segT(x, y, z, SH, EL);
+  if (Math.abs(t - BAND_T) < 0.08 && coneV(x, y, z, SH, EL, 1.35, 1.02) > 0.04) {
+    const k = Math.abs(t - BAND_T) / 0.08;
+    return k > 0.7 ? eg(2, nx, ny, nz) : k < 0.3 ? pk(toneN(LAP, nx, ny, nz)) : eg(1, nx, ny, nz);
+  }
+  return fire(0.6 + 0.08 * (1 - t), flute(x, y, z, SH, EL));
 }
 function foreF(x: number, y: number, z: number) {
   let d = coneV(x, y, z, EL, WR, 1.08, 0.78);
@@ -501,17 +545,21 @@ function foreF(x: number, y: number, z: number) {
   if (t > 0.3 && t < 0.92) d = Math.min(d, coneV(x, y, z, EL, WR, 1.26, 0.98));
   return d;
 }
-function forePaint(x: number, y: number, z: number, _nx: number, ny: number) {
+function forePaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
   const t = segT(x, y, z, EL, WR);
   const inB = coneV(x, y, z, EL, WR, 1.08, 0.78) > 0.06;
   if (t > 0.3 && t < 0.92 && inB) {
-    if (t < 0.36 || t > 0.86) return molten(true);
-    const u = (t - 0.36) / 0.5;
-    if (Math.abs(u - 0.5) < 0.12) return pk(LAPIS.base); // lapis band with a gold eye of Ra
-    if (Math.abs(u - 0.5) < 0.16) return pk(GOLD.white, VF.METAL);
-    return Math.floor(u * 9) % 2 ? gold(ny) : pk(GOLD.base, VF.METAL);
+    // the bracer: molten rims, gold rules, a lapis band, engraved chevrons pointing to the hand
+    if (t < 0.34 || t > 0.88) return molten(true);
+    if (t < 0.38 || t > 0.84) return eg(2, nx, ny, nz);
+    const u = (t - 0.38) / 0.46, L = Math.hypot(...sub(WR, EL)) * 0.46;
+    if (Math.abs(u - 0.5) < 0.1) return pk(toneN(LAP, nx, ny, nz));
+    if (Math.abs(u - 0.5) < 0.15) return eg(1, nx, ny, nz);
+    const rel = sub([x, y, z], lerp3(EL, WR, t));
+    const a = Math.atan2(rel[2], rel[0]) * 1.1;
+    return eg(frac((u * L + Math.abs(frac(a / (VS * 8)) - 0.5) * VS * 4) / (VS * 3)) < 0.34 ? 1 : 0, nx, ny, nz);
   }
-  return plasma(0.62, x, y, z);
+  return fire(0.62, flute(x, y, z, EL, WR));
 }
 
 // hand frame (left): +Z fingers, +Y back of the hand, +X outward (thumb on -X)
@@ -547,7 +595,7 @@ function palmF(x: number, y: number, z: number) {
 function handPaint(x: number, y: number, z: number) {
   const h = toHand(x, y, z);
   if (h[2] < 0.25 && h[2] > -0.2) return molten(false); // the bracer's cuff glow at the wrist
-  return plasma(0.66, x, y, z);
+  return fire(0.66, frac(h[0] / (VS * 3)) < 0.3 ? 1 : 0);
 }
 /** a finger segment with a gold talon on the last one */
 function digit(a: V3, b: V3, ra: number, rb: number, claw: boolean): Field {
@@ -560,375 +608,243 @@ function digit(a: V3, b: V3, ra: number, rb: number, claw: boolean): Field {
     return d;
   };
 }
-function digitPaint(b: V3, rb: number, claw: boolean): Paint {
-  return (x, y, z, _nx, ny) => {
-    if (claw && Math.hypot(x - b[0], y - b[1], z - b[2]) > rb * 0.75) return gold(ny);
-    return plasma(0.68, x, y, z);
-  };
-}
-
-// ----------------------------------------------------------------------------- feathers (wings, crest, tail fan, falcons)
-interface Feather {
-  b: V3;
-  U: V3;
-  V: V3;
-  W: V3;
-  len: number;
-  wid: number;
-  th: number;
-  bend: number;
-  curl: number;
-  seed: number;
-  /** 'fire' flight feather, 'gold' covert plate */
-  kind: 'fire' | 'gold';
-  box: number[];
-}
-function feather(b: V3, dir: V3, span: V3, len: number, wid: number, th: number, kind: 'fire' | 'gold', seed: number, bend = 0.05, curl = 0.04): Feather {
-  const U = norm(dir);
-  const V = norm(sub(span, [U[0] * dot(span, U), U[1] * dot(span, U), U[2] * dot(span, U)]));
-  const W = cross(U, V);
-  const pts: V3[] = [];
-  for (const t of [0, 0.35, 0.7, 1])
-    for (const s of [-1, 1]) {
-      const u = len * t;
-      pts.push(add(add(add(b, U, u), V, s * wid * 0.6 + bend * u * t), W, curl * u * t));
-    }
-  return { b, U, V, W, len, wid, th, bend, curl, seed, kind, box: bounds(pts, th + 0.35) };
-}
-/** distance to a feather vane and its (t, |v|/half-width) */
-function featherD(f: Feather, x: number, y: number, z: number, out?: number[]) {
-  const dx = x - f.b[0], dy = y - f.b[1], dz = z - f.b[2];
-  const u = dx * f.U[0] + dy * f.U[1] + dz * f.U[2];
-  const t = clamp01(u / f.len);
-  const v = dx * f.V[0] + dy * f.V[1] + dz * f.V[2] - f.bend * u * t;
-  const w = dx * f.W[0] + dy * f.W[1] + dz * f.W[2] - f.curl * u * t;
-  const prof = Math.sin(Math.PI * Math.pow(t, 0.6));
-  const ser = 1 + (f.kind === 'fire' ? 0.2 * Math.sin(u * 4.6 + f.seed * 2.3) * t * t : 0);
-  const half = f.wid * 0.5 * (0.18 + 0.82 * prof) * ser;
-  const tw = f.th * (1 - 0.4 * t) + (Math.abs(v) < f.wid * 0.08 ? 0.06 : 0);
-  const du = Math.max(-u, u - f.len), dv = Math.abs(v) - half, dw = Math.abs(w) - tw;
-  if (out) {
-    out[0] = t;
-    out[1] = half > 1e-4 ? Math.abs(v) / half : 1;
-    out[2] = u;
-  }
-  const ox = Math.max(du, 0), oy = Math.max(dv, 0), oz = Math.max(dw, 0);
-  return Math.hypot(ox, oy, oz) + Math.min(Math.max(du, dv, dw), 0);
-}
-function feathersF(list: Feather[]): Field {
-  return (x, y, z) => {
-    let d = 1;
-    for (const f of list) {
-      const b = f.box;
-      if (x < b[0] || y < b[1] || z < b[2] || x > b[3] || y > b[4] || z > b[5]) continue;
-      d = Math.min(d, featherD(f, x, y, z));
-    }
-    return d;
-  };
-}
-const _fo = [0, 0, 0];
-/** paint of the nearest feather: fire burns white at the quill, tears into red flame at the tip; gold coverts are plates */
-function featherPaint(f: Feather, x: number, y: number, z: number, ny: number): number {
-  featherD(f, x, y, z, _fo);
-  const t = _fo[0], v = _fo[1], u = _fo[2];
-  if (f.kind === 'gold') {
-    if (t > 0.86 || v > 0.86) return molten(t > 0.92);
-    if (v < 0.12) return pk(GOLD.white, VF.METAL); // rachis
-    const barb = (u * 3.2 + v * 2.4) % 1;
-    return barb < 0.16 ? pk(GOLD.shade, VF.METAL) : gold(ny);
-  }
-  if (t < 0.08) return gold(ny); // the gold quill root
-  if (v < 0.1 && t < 0.75) return pk(MOLTEN.white, VF.GLOW); // rachis: a white-hot spine
-  let heat = 1.02 - t * 0.95 - v * 0.12;
-  const barb = (u * 2.7 + v * f.wid * 2.2 + f.seed * 0.37) % 1;
-  if (barb < 0.18) heat -= 0.12; // barbs read as cooler stripes
-  if (v > 0.84) heat += 0.1; // a hot rim
-  return plasma(heat, x, y, z, 0.8, true);
-}
-function paintFeathers(list: Feather[]): Paint {
-  return (x, y, z, _nx, ny) => {
-    let best = list[0], bd = 9;
-    for (const f of list) {
-      const b = f.box;
-      if (x < b[0] - 0.3 || y < b[1] - 0.3 || z < b[2] - 0.3 || x > b[3] + 0.3 || y > b[4] + 0.3 || z > b[5] + 0.3) continue;
-      const d = featherD(f, x, y, z);
-      if (d < bd) {
-        bd = d;
-        best = f;
-      }
-    }
-    return featherPaint(best, x, y, z, ny);
+function digitPaint(a: V3, b: V3, rb: number, claw: boolean): Paint {
+  return (x, y, z, nx, ny, nz) => {
+    if (claw && Math.hypot(x - b[0], y - b[1], z - b[2]) > rb * 0.75) return eg(ny > 0.4 ? 2 : 0, nx, ny, nz);
+    const t = segT(x, y, z, a, b);
+    if (Math.abs(t - 0.5) < 0.12) return eg(1, nx, ny, nz); // a gold ring on every segment
+    return fire(0.68, flute(x, y, z, a, b, 3));
   };
 }
 
 // ----------------------------------------------------------------------------- wings (left; mirrored)
-/** the wing plane: roughly facing forward, tilted back at the tips */
+/** the wing plane faces forward: the fan is displayed behind him, the coverts toward the viewer */
 const WN = norm([0.0, 0.08, 1]);
-interface WingSet {
-  bone: [V3, V3, number, number][];
-  inner: Feather[];
-  mid: Feather[];
-  outer: Feather[];
-}
-function wingSet(): WingSet {
-  const bone: [V3, V3, number, number][] = [
-    [W0, W1, 0.85, 0.62],
-    [W1, W2, 0.62, 0.44],
-    [W2, WT, 0.44, 0.24],
-  ];
-  const inner: Feather[] = [], mid: Feather[] = [], outer: Feather[] = [];
-  const down: V3 = [0, -1, 0];
-  // secondaries along the arm and forearm: long, hanging down-out, shingled back
-  const sec = (a: V3, b: V3, n: number, l0: number, l1: number, into: Feather[], seed: number, z0: number) => {
-    const e = norm(sub(b, a));
-    const perp = norm(cross(e, WN)); // in-plane, pointing down-out
-    const pd = dot(perp, down) < 0 ? ([-perp[0], -perp[1], -perp[2]] as V3) : perp;
-    for (let i = 0; i < n; i++) {
-      const s = (i + 0.5) / n;
-      const base = add(add(lerp3(a, b, s), pd, 0.9), [0, 0, 1], z0 - i * 0.07);
-      const dir = norm(add(lerp3(pd, down, 0.45), [0, 0, -1], 0.22));
-      const len = l0 + (l1 - l0) * s + (h3(i, seed, 3, 9) - 0.5) * 0.6;
-      into.push(feather(base, dir, e, len, 1.15, 0.2, 'fire', seed + i, 0.05 + s * 0.06, -0.05));
-      // a gold covert plate over the root
-      const cb = add(add(lerp3(a, b, s), pd, 0.15), [0, 0, 1], 0.3);
-      into.push(feather(cb, norm(add(pd, [0, 0, -1], 0.15)), e, 2.3 + 0.3 * h3(i, seed, 5, 9), 1.0, 0.2, 'gold', seed + 50 + i, 0.03, 0.02));
-      // greater coverts, a row further down
-      if (i % 2 === 0) into.push(feather(add(cb, pd, 1.1), norm(add(pd, [0, 0, -1], 0.2)), e, 2.9, 1.2, 0.18, 'gold', seed + 80 + i, 0.04, 0.02));
+const WING = buildWing({
+  S: W0, E: W1, W: W2, T: WT, N: WN, back: norm([0, -1, -0.12]),
+  chord: 7.0, wid: 1.3, th: 0.2, nTer: 7, nSec: 7, nPri: 10,
+  prim: (i) => [7.4, 8.0, 8.6, 9.2, 9.7, 10.1, 10.4, 10.5, 10.0, 9.0][i],
+  fan: [0.1, 0.8], finger: 0.3, nFinger: 4,
+  edgeT: [0.8, 0.6, 0.32], edgeD: [2.2, 1.7, 0.9], scap: 4.6, droop: 0.015, seed: 11,
+});
+const BONES: [V3, V3][] = [[W0, W1], [W1, W2], [W2, WT]];
+const boneOf = (x: number, y: number, z: number) => {
+  let bi = 0, bd = 1e9;
+  for (let i = 0; i < 3; i++) {
+    const d = coneV(x, y, z, BONES[i][0], BONES[i][1], 0, 0);
+    if (d < bd) {
+      bd = d;
+      bi = i;
     }
-  };
-  sec(W0, W1, 11, 5.6, 7.4, inner, 100, 0.0);
-  sec(W1, W2, 9, 7.4, 8.4, mid, 200, -0.8);
-  // primaries: fanned from down-out to straight out, longest toward the tip (a falcon's pointed hand)
-  const e2 = norm(sub(WT, W2));
-  const perp2 = norm(cross(e2, WN));
-  const pd2 = dot(perp2, down) < 0 ? ([-perp2[0], -perp2[1], -perp2[2]] as V3) : perp2;
-  const LEN = [7.6, 8.2, 8.8, 9.4, 9.9, 10.3, 10.5, 9.9, 8.8];
-  for (let i = 0; i < LEN.length; i++) {
-    const s = i / (LEN.length - 1);
-    const base = add(lerp3(W2, WT, 0.1 + 0.9 * s), pd2, 0.55 - s * 0.3);
-    const dir = norm(add(add(lerp3(pd2, e2, 0.15 + s * 0.66), [0, -1, 0], 0.18 * (1 - s)), [0, 0, -1], 0.18));
-    outer.push(feather(add(base, [0, 0, 1], -1.4 - i * 0.08), dir, e2, LEN[i], 1.05, 0.2, 'fire', 300 + i, 0.18 * s, -0.08));
   }
-  // primary coverts: gold plates along the hand
-  for (let i = 0; i < 5; i++) {
-    const s = (i + 0.5) / 5;
-    outer.push(feather(add(add(lerp3(W2, WT, s), pd2, 0.1), [0, 0, 1], -0.6), norm(add(lerp3(pd2, e2, 0.3 + s * 0.4), [0, 0, -1], 0.15)), e2, 2.6, 1.0, 0.18, 'gold', 360 + i, 0.05, 0.02));
+  return bi;
+};
+const EDGE_LEN = Math.hypot(...sub(W2, W0)) + Math.hypot(...sub(WT, W2));
+/** the leading edge: gold armour plates along the front, then marginal coverts flowing back */
+function edgePaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  const [t, , v] = WING.edge.at(x, y, z);
+  const a = t * EDGE_LEN;
+  if (v < -0.25) {
+    // armour: segmented plates with molten joints, a lit ridge on the front edge
+    const f = frac(a / 1.6);
+    if (f < 0.08) return molten(true);
+    return eg(f < 0.2 ? 2 : frac(a / (VS * 3)) < 0.3 ? 1 : 0, nx, ny, nz);
   }
-  // alula: three small gold feathers at the wrist
-  for (let i = 0; i < 3; i++) outer.push(feather(add(W2, [0, 0.2, 0.3]), norm(add(e2, [0, 0.35 - i * 0.2, 0.1])), [0, 1, 0], 2.0 + i * 0.4, 0.7, 0.16, 'gold', 390 + i, 0.02, 0.0));
-  return { bone, inner, mid, outer };
+  const k = scallop(a, -v, VS, 4, 3);
+  const c = toneN(FGO, nx, ny, nz);
+  return pk(k === 1 ? dnR(FGO, c) : k === 2 ? upR(FGO, c) : c, MET);
 }
-function boneF(seg: [V3, V3, number, number]): Field {
-  const [a, b, ra, rb] = seg;
-  return (x, y, z) => {
-    let d = coneV(x, y, z, a, b, ra, rb);
-    d = smin(d, ellV(x, y, z, a, [ra * 1.15, ra * 1.15, ra * 1.15]), 0.4);
-    // scalloped gold armour on the leading edge
-    const t = segT(x, y, z, a, b);
-    d -= 0.08 * Math.abs(Math.sin(t * 9 * Math.PI));
-    return d;
-  };
-}
-function bonePaint(seg: [V3, V3, number, number]): Paint {
-  const [a, b] = seg;
-  return (x, y, z, _nx, ny) => {
-    const t = segT(x, y, z, a, b);
-    const f = (t * 9) % 1;
-    if (f < 0.1) return molten(true);
-    if (ny < -0.5) return molten(false);
-    return f > 0.75 ? pk(GOLD.white, VF.METAL) : gold(ny);
-  };
-}
-function wingPart(m: VoxelModel, seg: [V3, V3, number, number], fs: Feather[]) {
-  const bf = boneF(seg), ff = feathersF(fs);
-  const box = bounds([seg[0], seg[1]], seg[2] + 0.6);
-  for (const f of fs)
-    for (let a = 0; a < 3; a++) {
-      box[a] = Math.min(box[a], f.box[a]);
-      box[a + 3] = Math.max(box[a + 3], f.box[a + 3]);
-    }
-  const bp = bonePaint(seg), fp = paintFeathers(fs);
-  sculpt(m, box, (x, y, z) => Math.min(bf(x, y, z), ff(x, y, z)), (x, y, z, nx, ny, nz) => (bf(x, y, z) < 0.3 ? bp(x, y, z, nx, ny, nz) : fp(x, y, z, nx, ny, nz)));
+function wingPart(m: VoxelModel, seg: number) {
+  const fs = wingSeg(WING, [seg]);
+  const ff = feathersF(fs), ef = WING.edge.f;
+  const box = bounds(BONES[seg], 2.6);
+  for (const f of fs) growBox(box, f.box);
+  const mine = (x: number, y: number, z: number) => boneOf(x, y, z) === seg;
+  sculpt(m, box, (x, y, z) => Math.min(ff(x, y, z), mine(x, y, z) ? ef(x, y, z) : 1e9), (x, y, z, nx, ny, nz) => {
+    const de = ef(x, y, z);
+    const f = ownFeather(fs, x, y, z, VS);
+    if (f && featherD(f, x, y, z) <= de + VS * 0.2 && !(de < -VS * 0.5)) return fireFeather(f, VS, nx, ny, nz);
+    if (de < VS * 1.2) return edgePaint(x, y, z, nx, ny, nz);
+    return f ? fireFeather(f, VS, nx, ny, nz) : pk(FIR.base, EMI);
+  });
 }
 
-// ----------------------------------------------------------------------------- tail fan (flame tail feathers behind the trunk)
-function tailFan(): Feather[] {
-  const out: Feather[] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i - 3) * 0.17;
-    const base: V3 = [Math.sin(a) * 1.6, 9.6, -2.2 - Math.cos(a) * 0.3];
-    const dir = norm([Math.sin(a) * 0.55, -1, -0.38]);
-    out.push(feather(base, dir, [1, 0, 0], 7.6 - Math.abs(i - 3) * 0.55, 1.25, 0.2, 'fire', 500 + i, 0.02 * (i - 3), -0.12));
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = (i - 1.5) * 0.3;
-    out.push(feather([Math.sin(a) * 2.2, 10.8, -2.85], norm([Math.sin(a) * 0.4, -1, -0.3]), [1, 0, 0], 2.8, 1.2, 0.2, 'gold', 520 + i, 0.02, -0.04));
-  }
-  return out;
+// ----------------------------------------------------------------------------- head (head-local design units; built twice: body rig 1/5 m, close-up 1/6.5 m)
+/** the texture voxel in head design units (set before each head build) */
+let HVS = VS / HS;
+/** the upper mandible's core line: a short deep beak hooking down to the point */
+const BEAK_L = loft([[0, 2.4, 1.92], [0, 2.52, 2.4], [0, 2.46, 2.88], [0, 2.22, 3.28], [0, 1.82, 3.5], [0, 1.4, 3.46], [0, 1.14, 3.28]], (t) => 0.56 - 0.48 * Math.pow(t, 0.8), (t) => 0.55 - 0.44 * Math.pow(t, 0.75), { ref: [1, 0, 0], n: 2.2, wedge: 0.3, N: 40 });
+const JAW_L = loft([[0, 1.86, 1.92], [0, 1.83, 2.5], [0, 1.75, 2.9], [0, 1.64, 3.14]], (t) => 0.5 - 0.36 * t, (t) => 0.2 - 0.1 * t, { ref: [1, 0, 0], n: 2.2, N: 24 });
+const CERE_C: V3 = [0, 2.58, 1.96], CERE_RAD: V3 = [0.64, 0.46, 0.42];
+const NOSTRIL = (s: number): V3 => [s * 0.28, 2.66, 2.24];
+const TOOTH = (s: number): [V3, V3] => [[s * 0.2, 2.02, 3.2], [s * 0.15, 1.76, 3.29]];
+const NOTCH = (s: number): V3 => [s * 0.24, 1.9, 2.98];
+const EZ = EYE_AX;
+const EX = norm(cross([0, 1, 0], EZ));
+const EY = cross(EZ, EX);
+/** eye-local frame: +Z along the left eye's gaze axis */
+function eyeLocal(x: number, y: number, z: number): V3 {
+  return [x * EX[0] + y * EX[1] + z * EX[2], x * EY[0] + y * EY[1] + z * EY[2], x * EZ[0] + y * EZ[1] + z * EZ[2]];
 }
-
-// ----------------------------------------------------------------------------- head (head-local metres; built twice: body rig 1/5, close-up 1/10)
-// beak centre line: base at the cere, hooking down to the point
-const BK: [V3, number][] = [
-  [[0, 2.42, 2.05], 0.78],
-  [[0, 2.38, 3.0], 0.62],
-  [[0, 2.05, 3.78], 0.45],
-  [[0, 1.42, 4.12], 0.26],
-  [[0, 0.86, 3.96], 0.08],
-];
-const JW: [V3, number][] = [
-  [[0, 1.76, 2.2], 0.5],
-  [[0, 1.46, 3.2], 0.3],
-  [[0, 1.28, 3.64], 0.13],
-];
-function chainD(x: number, y: number, z: number, ch: [V3, number][], sx: number) {
-  let d = 9;
-  const xs = x / sx;
-  for (let i = 0; i < ch.length - 1; i++) d = Math.min(d, coneV(xs, y, z, ch[i][0], ch[i + 1][0], ch[i][1], ch[i + 1][1]));
-  return d * sx;
-}
-function crestFeathers(): Feather[] {
-  const out: Feather[] = [];
-  for (let i = 0; i < 9; i++) {
-    const s = (i - 4) / 4;
-    const base: V3 = [s * 1.35, 3.55 - Math.abs(s) * 0.55, -0.35 - Math.abs(s) * 0.4];
-    const dir = norm([s * 0.55, -0.42 - Math.abs(s) * 0.2, -1]);
-    out.push(feather(base, dir, [1, 0, 0.0], 4.6 - Math.abs(s) * 1.2, 0.95, 0.18, 'fire', 600 + i, s * 0.25, 0.32));
-  }
-  // side lappets: gold plates down behind the cheeks, like a nemes of metal feathers
-  for (const sx of [1, -1])
-    for (let i = 0; i < 3; i++)
-      out.push(feather([sx * (1.55 + i * 0.12), 2.6 - i * 0.6, -0.5 - i * 0.25], norm([sx * 0.25, -1, -0.45]), [0, 0, 1], 2.4 - i * 0.3, 0.95, 0.18, 'gold', 640 + i + (sx > 0 ? 0 : 5), 0.02, 0.02));
-  return out;
-}
-const CREST = crestFeathers();
-const CREST_F = feathersF(CREST);
-const CREST_P = paintFeathers(CREST);
-/**
- * Feather scallops on the head: rows run from the beak back over the skull,
- * staggered; returns [edge 0..1 (1 on a feather's rim), centre 0..1, row tone].
- */
-function plumeCell(x: number, y: number, z: number): [number, number, number] {
-  const u = Math.atan2(x, y - 1.6) * 1.9; // round the head
-  const v = (2.4 - z) * 2.3 + Math.abs(x) * 0.25; // back from the beak
-  const row = Math.floor(v), fv = v - row;
-  const uu = u * 2.4 + (row % 2) * 0.5;
-  const col = Math.floor(uu), fu = uu - col;
-  const d = Math.hypot((fu - 0.5) * 1.15, fv * 0.95); // a feather tip rounds off toward the back
-  const edge = sstep(0.42, 0.56, d) * (1 - sstep(0.62, 0.7, d));
-  return [edge, 1 - Math.min(1, d / 0.56), h3(row, col, 3, 79)];
+const eyeQ = (x: number, y: number, z: number) => eyeLocal(Math.abs(x) - EYE_L[0], y - EYE_L[1], z - EYE_L[2]);
+/** the raised gold eye ring (a torus round the socket) */
+function ringD(x: number, y: number, z: number) {
+  const q = eyeQ(x, y, z);
+  return Math.hypot(Math.hypot(q[0], q[1]) - EYE_R * 1.17, q[2] - 0.06) - 0.11;
 }
 function skullD(x: number, y: number, z: number) {
-  let d = ell(x, y, z, 0, 2.7, -0.35, 1.78, 1.85, 2.25); // cranium: wide at the back
-  d = smin(d, ell(x, y, z, 0, 2.55, 1.2, 1.0, 1.2, 1.45), 0.8); // a narrow forehead sloping into the beak
+  let d = smax(ell(x, y, z, 0, 2.85, -0.15, 1.55, 1.6, 1.95), y - 4.25, 0.4); // cranium: a broad, flat-topped crown
+  d = smin(d, ell(x, y, z, 0, 3.0, 0.95, 1.1, 1.05, 1.25), 0.7); // forehead sloping into the cere
+  d = smin(d, ell(x, y, z, 0, 2.2, -1.2, 1.35, 1.5, 1.2), 0.6); // nape
   for (let s = 1; s >= -1; s -= 2) {
-    d = smin(d, ell(x, y, z, s * 0.8, 1.65, 0.6, 0.7, 0.9, 1.0), 0.6); // cheek / jowl
-    d = smin(d, cone(x, y, z, s * 1.72, 3.42, 0.95, s * 0.58, 3.1, 2.22, 0.38, 0.26), 0.25); // brow ridge: a hard shelf over the eye
+    d = smin(d, ell(x, y, z, s * 0.92, 1.95, 0.7, 0.78, 0.95, 1.05), 0.6); // cheeks
+    d = smin(d, ell(x, y, z, s * 1.02, 2.8, 1.3, 0.72, 0.74, 0.74), 0.4); // the orbit round the big eye
+    d = smin(d, cone(x, y, z, s * 1.5, 3.32, 0.8, s * 0.6, 3.2, 1.95, 0.26, 0.17), 0.3); // brow ridge under the shelf
   }
-  d = smin(d, cone(x, y, z, 0, -0.1, -0.45, 0, 1.4, 0.05, 1.15, 1.35), 0.8); // throat
+  d = smin(d, cone(x, y, z, 0, -0.2, -0.3, 0, 1.5, 0.35, 1.25, 1.2), 0.8); // throat
   return d;
 }
+/** crest: flame feathers laid back over the crown; hackles: dark nape feathers in three rows */
+const CREST: Feather[] = (() => {
+  const out: Feather[] = [];
+  for (let i = 0; i < 5; i++) {
+    const s = i - 2;
+    out.push(feather([s * 0.36, 4.05 - Math.abs(s) * 0.12, 0.55 - Math.abs(s) * 0.2], norm([s * 0.16, 0.1, -1]), [0, 1, 0.1], 2.9 - Math.abs(s) * 0.4, 0.72, 0.1, K.CREST, 600 + i, { curl: -0.08, bend: s * 0.03, pri: -Math.abs(s) * 0.1 }));
+  }
+  for (let k = 0; k < 3; k++)
+    for (let i = 0; i < 7; i++) {
+      const a = -1.15 + ((i + (k & 1) * 0.5) / 6.5) * 2.3;
+      const o = norm([Math.sin(a), 0.25, -Math.cos(a)]);
+      out.push(feather([Math.sin(a) * (1.35 - k * 0.08), 3.25 - k * 0.72, -0.45 - Math.cos(a) * (1.1 - k * 0.05)], norm([Math.sin(a) * 0.22, -0.75, -0.5]), o, 1.55 - k * 0.15, 0.78, 0.09, K.BODY, 640 + k * 10 + i, { curl: 0.03, pri: k * 0.2 }));
+    }
+  return out;
+})();
+const CREST_F = feathersF(CREST);
 function headF(x: number, y: number, z: number) {
   let d = skullD(x, y, z);
-  if (d < 1.4) {
-    // falcon plumage: rows of scalloped feathers, each tip a little proud
-    const pc = plumeCell(x, y, z);
-    d -= 0.05 * pc[1];
-  }
-  d = Math.min(d, chainD(x, y, z, BK, 0.74)); // upper beak
-  d = smin(d, ell(x, y, z, 0, 2.46, 2.2, 0.72, 0.6, 0.36), 0.15); // cere
+  d = Math.min(d, smin(BEAK_L.f(x, y, z), ell(x, y, z, CERE_C[0], CERE_C[1], CERE_C[2], CERE_RAD[0], CERE_RAD[1], CERE_RAD[2]), 0.12));
   for (let s = 1; s >= -1; s -= 2) {
-    d = smax(d, -ell(x, y, z, s * EYE_L[0], EYE_L[1], EYE_L[2], 0.62, 0.6, 0.6), 0.12); // eye socket
-    d = smax(d, -ell(x, y, z, s * 0.3, 2.55, 2.36, 0.11, 0.1, 0.16), 0.04); // nostril
+    const [a, b] = TOOTH(s);
+    d = Math.min(d, cone(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], 0.12, 0.04)); // the tomial tooth
+    d = smax(d, -ellV(x, y, z, NOTCH(s), [0.15, 0.11, 0.13]), 0.03); // the notch behind it
+    const n = NOSTRIL(s);
+    d = smax(d, -ellV(x, y, z, n, [0.13, 0.12, 0.14]), 0.03); // nostril
+    d = Math.min(d, ellV(x, y, z, add(n, [0, 0, -0.02]), [0.055, 0.055, 0.06])); // its tubercle
+    d = smax(d, -ell(x, y, z, s * EYE_L[0], EYE_L[1], EYE_L[2], EYE_R * 1.05, EYE_R * 1.05, EYE_R * 1.05), 0.08); // eye socket
   }
-  // the mouth line under the beak: cut so the jaw can open
-  d = smax(d, -Math.max(chainD(x, y, z, JW, 0.8) + 0.04, -(y - 1.25)), 0.05);
-  d = Math.min(d, CREST_F(x, y, z));
-  return d;
+  d = Math.min(d, ringD(x, y, z));
+  // the gape: cut a slot for the lower mandible so the jaw can open
+  if (z > 1.7 && y < 2.15) d = smax(d, -(JAW_L.f(x, y, z) - 0.02), 0.04);
+  return Math.min(d, CREST_F(x, y, z));
+}
+const malarD = (x: number, y: number, z: number) => {
+  // the broad dark moustache stripe: a teardrop down the cheek from under the eye (side view)
+  const ax = Math.abs(x);
+  if (ax < 0.35) return 9;
+  const t = clamp01(((y - 2.3) * (1.25 - 2.3) + (z - 1.62) * (1.18 - 1.62)) / ((1.25 - 2.3) ** 2 + (1.18 - 1.62) ** 2));
+  return Math.hypot(y - (2.3 + (1.25 - 2.3) * t), z - (1.62 + (1.18 - 1.62) * t)) - (0.4 - 0.1 * t);
+};
+function plumeTex(R: Ramp5, x: number, y: number, z: number, nx: number, ny: number, nz: number, w: number, h: number, bar: boolean, fl: number = VF.SOFTAO) {
+  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+  const [a, b] = ay > ax && ay > az ? [x, z] : ax > az ? [y, z + y * 0.3] : [x, y];
+  const k = scallop(a, b, HVS, w, h, bar);
+  const c = toneN(R, nx, ny, nz, 0.04);
+  return pk(k === 1 ? dnR(R, c) : k === 2 ? upR(R, c) : k === 3 ? (R === HOOD ? GLD.sh : dnR(R, dnR(R, c))) : c, k === 3 && R === HOOD ? MET : fl);
 }
 function headPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
-  if (CREST_F(x, y, z) < 0.12 && skullD(x, y, z) > -0.05) return CREST_P(x, y, z, nx, ny, nz);
-  // beak: gold, burnt dark toward the hooked point, the cere white-hot
-  if (chainD(x, y, z, BK, 0.74) < 0.12 && z > 2.05) {
-    if (ell(x, y, z, 0, 2.46, 2.2, 0.74, 0.62, 0.38) < 0.05) {
-      if (ell(x, y, z, Math.sign(x) * 0.3, 2.55, 2.36, 0.15, 0.14, 0.2) < 0.02) return pk(SOCKET);
-      return pk(MOLTEN.white, VF.GLOW);
+  if (CREST_F(x, y, z) < HVS && skullD(x, y, z) > -HVS * 0.5) {
+    const f = ownFeather(CREST, x, y, z, HVS);
+    if (f) {
+      if (f.kind === K.CREST) return fireFeather(f, HVS, nx, ny, nz);
+      const code = featherCode(f, HVS, 3);
+      const c = toneN(HOOD, nx, ny, nz, 0.05);
+      return code === 3 ? pk(GLD.sh, MET) : code === 4 ? pk(GLD.dk, MET) : code === 2 ? pk(upR(HOOD, c)) : code === 1 ? pk(dnR(HOOD, c)) : pk(c);
     }
-    const tip = clamp01((z - 3.1) / 0.8) * clamp01((2.3 - y) / 1.2);
-    if (tip > 0.55) return pk(tip > 0.8 ? BEAK.tip : BEAK.burnt, VF.METAL);
-    if (y < 1.95 && Math.abs(x) > 0.25) return molten(false); // the cutting edge glows
-    return pk(ny > 0.5 ? BEAK.hi : ny > -0.3 ? BEAK.base : BEAK.shade, VF.METAL);
   }
-  for (let s = 1; s >= -1; s -= 2) {
-    const ex = x - s * EYE_L[0], ey = y - EYE_L[1], ez = z - EYE_L[2];
-    const er = Math.hypot(ex, ey, ez);
-    // eye ring: a molten gold rim round the socket
-    if (er < 0.8) return er < 0.66 ? pk(SOCKET) : molten(true);
-    // the Eye-of-Ra malar stripe: an obsidian teardrop sweeping down the cheek, gold-rimmed
-    const my = EYE_L[1] - 0.55 - y;
-    if (my > -0.1 && my < 1.35 && x * s > 0.4) {
-      const cx = s * (EYE_L[0] - 0.08 - my * 0.18), cz = EYE_L[2] - 0.15 - my * 0.3;
-      const w = 0.36 * (1 - my / 1.6) + 0.06;
-      const dd = Math.hypot((x - cx) * 0.9, z - cz);
-      if (dd < w) return pk(dd > w - 0.12 ? GOLD.hi : OBSIDIAN.base, dd > w - 0.12 ? VF.METAL : VF.SOLID);
-    }
-    // a long gold kohl line behind the eye (the god's painted eye)
-    if (x * s > 0.9 && Math.abs(y - (EYE_L[1] - 0.05 - (EYE_L[2] - z) * 0.08)) < 0.09 && z < EYE_L[2] - 0.6 && z > EYE_L[2] - 1.9) return pk(GOLD.hi, VF.METAL);
+  const ax = Math.abs(x), s = x >= 0 ? 1 : -1;
+  // the eye ring: raised gold, a dark inner lip, beaded segments
+  if (ringD(x, y, z) < HVS * 0.8) {
+    const q = eyeQ(x, y, z);
+    if (Math.hypot(q[0], q[1]) < EYE_R * 1.06) return pk(SOCKET);
+    return eg(frac((Math.atan2(q[1], q[0]) * EYE_R * 1.2) / (HVS * 3)) < 0.3 ? 1 : 0, nx, ny, nz, 0.1);
+  }
+  if (Math.hypot(...eyeQ(x, y, z)) < EYE_R * 1.2) return pk(SOCKET);
+  // the beak: gold horn with growth lines along it, a lit culmen, a burnt horn hook, a dark cutting edge
+  const bk = BEAK_L.f(x, y, z);
+  const [ta, tb] = TOOTH(s);
+  if (cone(x, y, z, ta[0], ta[1], ta[2], tb[0], tb[1], tb[2], 0.12, 0.04) < HVS * 0.7) return pk(toneN(HORN, nx, ny, nz));
+  const cer = ell(x, y, z, CERE_C[0], CERE_C[1], CERE_C[2], CERE_RAD[0], CERE_RAD[1], CERE_RAD[2]);
+  if (bk < HVS * 0.8 && z > 1.95 && cer > HVS * 0.5) {
+    const [t, , v] = BEAK_L.at(x, y, z);
+    const H = 0.55 - 0.44 * Math.pow(t, 0.75);
+    if (v < -H + HVS * 0.9 && t < 0.72 && Math.abs(nx) > 0.45) return pk(BEAKR.dk, MET); // the tomium
+    if (t > 0.78) return pk(toneN(HORN, nx, ny, nz, 0.1));
+    if (t > 0.72) return pk(BEAKR.dk, MET);
+    const c = toneN(BEAKR, nx, ny, nz, 0.05);
+    if (ax < HVS * 0.7 && ny > 0.3) return pk(BEAKR.hi, MET);
+    return pk(frac(v / (HVS * 3)) < 0.32 ? dnR(BEAKR, c) : c, MET);
+  }
+  // the cere: bright yellow skin with fine wrinkles across it; the nostril and its tubercle
+  if (cer < HVS * 0.9 || (bk < HVS && z <= 1.95)) {
+    const n = NOSTRIL(s);
+    if (ellV(x, y, z, add(n, [0, 0, -0.02]), [0.055, 0.055, 0.06]) < HVS * 0.6) return pk(CERE.hi);
+    if (ellV(x, y, z, n, [0.17, 0.16, 0.18]) < 0) return pk(CERE.dk);
+    const c = toneN(CERE, nx, ny, nz, 0.05);
+    return pk(frac(z / (HVS * 2.5)) < 0.34 ? dnR(CERE, c) : c);
   }
   // inside the mouth: a furnace
-  if (chainD(x, y, z, JW, 0.8) < 0.25 && y < 1.95 && z > 2.0) return pk(MOLTEN.orange, VF.GLOW);
-  // plumage: scalloped feathers flowing back from the beak, an ember edge on each, lighter on the crown
-  const pc = plumeCell(x, y, z);
-  // the plumage is solid (the cel light shapes the face); only the feather rims smoulder
-  if (pc[0] > 0.88) return pk(PLUME.edge, VF.EMISSIVE);
-  const lift = 0.3 + (y - 1.0) / 3.2 + pc[1] * 0.3 + (pc[2] - 0.5) * 0.3;
-  const c = lift > 0.85 ? PLUME.hi : lift > 0.4 ? PLUME.base : lift > 0.05 ? PLUME.shade : PLUME.dark;
-  return pk(c, VF.SOFTAO);
+  if (JAW_L.f(x, y, z) < 0.12 && y < 2.0 && z > 1.8) return pk(MOLTEN.orange, VF.GLOW);
+  // the god's kohl line: gold, running back from the eye (the wedjat)
+  const ky = EYE_L[1] - 0.06 + (EYE_L[2] - z) * 0.06;
+  if (ax > 0.85 && Math.abs(y - ky) < HVS * 0.9 && z < EYE_L[2] - 0.7 && z > EYE_L[2] - 1.9) return eg(0, nx, ny, nz);
+  // plumage zones: the dark hood (crown, nape, behind the eye) and malar stripe; pale gold cheeks and throat
+  const hood = y > EYE_L[1] + 0.3 + 0.1 * (z - 1.2) || (z < 0.3 && y > 2.15) || z < -0.35 || malarD(x, y, z) < 0;
+  if (hood) return plumeTex(HOOD, x, y, z, nx, ny, nz, 4, 3, true, VF.SOLID);
+  return plumeTex(FACE, x, y, z, nx, ny, nz, 5, 4, false);
 }
 function jawF(x: number, y: number, z: number) {
-  return Math.max(chainD(x, y, z, JW, 0.78), y - 1.95);
+  return Math.max(JAW_L.f(x, y, z), y - 2.06);
 }
-function jawPaint(x: number, y: number, z: number, _nx: number, ny: number, _nz = 0) {
-  if (ny > 0.5) return pk(MOLTEN.orange, VF.GLOW); // tongue-side: the furnace
-  const tip = clamp01((z - 3.0) / 0.5);
-  void x;
-  return pk(tip > 0.5 ? BEAK.burnt : ny > -0.3 ? BEAK.base : BEAK.shade, VF.METAL);
+function jawPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  if (ny > 0.55) return pk(MOLTEN.orange, VF.GLOW); // tongue-side: the furnace
+  const [t] = JAW_L.at(x, y, z);
+  if (t > 0.72) return pk(toneN(HORN, nx, ny, nz));
+  const c = toneN(BEAKR, nx, ny, nz);
+  return pk(frac(z / (HVS * 3)) < 0.3 ? dnR(BEAKR, c) : c, MET);
 }
-/** the gold brow plate over the left eye (its own part: it glares) */
+/** the brow shelf over the left eye (its own part: it glares): dark feathers, a gold lower lip */
+const BROW_A: V3 = [1.55, 3.48, 0.85], BROW_B: V3 = [0.58, 3.34, 2.02];
 function browF(x: number, y: number, z: number) {
-  return cone(x, y, z, 1.74, 3.6, 1.0, 0.46, 3.24, 2.38, 0.27, 0.18);
+  return cone(x, y, z, BROW_A[0], BROW_A[1], BROW_A[2], BROW_B[0], BROW_B[1], BROW_B[2], 0.33, 0.22);
 }
-function browPaint(x: number, y: number, z: number, _nx: number, ny: number, _nz = 0) {
-  void x;
-  void z;
-  if (ny < -0.45) return molten(true);
-  return gold(ny);
+function browPaint(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
+  if (ny < -0.35) return eg(ny < -0.7 ? 1 : 0, nx, ny, nz, 0.2);
+  return plumeTex(HOOD, x, y, z, nx, ny, nz, 3, 3, true, VF.SOLID);
 }
-const HEAD_BOX = [-3.4, -1.3, -5.5, 3.4, 4.9, 4.5];
+const HEAD_BOX = [-2.15, -1.3, -3.6, 2.15, 4.75, 3.85];
 
-// ----------------------------------------------------------------------------- the eye (eye-local metres: +Z the gaze)
+// ----------------------------------------------------------------------------- the eye (eye-local design units: +Z the gaze)
 function eyeF(x: number, y: number, z: number) {
   const r = Math.hypot(x, y, z);
   // the cornea bulges a little over the iris
   const th = Math.acos(clamp01(z / (r || 1)));
-  return r - EYE_R - (th < 0.7 ? 0.03 * Math.cos(th * 2.2) : 0);
+  return r - EYE_R - (th < 0.7 ? 0.035 * Math.cos(th * 2.2) : 0);
 }
 function eyePaint(x: number, y: number, z: number) {
   const r = Math.hypot(x, y, z) || 1;
   const th = Math.acos(Math.max(-1, Math.min(1, z / r)));
   const az = Math.atan2(y, x);
-  // glint: up and toward the beak
-  if (Math.hypot(th - 0.38, (az - 2.3) * 0.35) < 0.07) return pk(EYE.glint, VF.GLOW);
-  if (th < 0.17) return pk(EYE.pupil);
-  if (th < 0.235) return pk(EYE.corona, VF.GLOW); // the eclipse corona round the pupil
-  if (th < 0.62) {
-    // radial fibres: streaks running out from the pupil
-    const f = (th - 0.235) / 0.385;
-    const fib = vn(az * 9, f * 0.9, 0.5, 91);
-    if (fib > 0.68) return pk(EYE.fibre, VF.GLOW);
-    return pk(f < 0.35 ? EYE.iris0 : f < 0.7 ? EYE.iris1 : EYE.iris2, VF.GLOW);
+  // the light catch: a bright window up toward the beak, a small second one below it
+  if (Math.hypot(th - 0.42, (az - 2.2) * 0.36) < 0.085 || Math.hypot(th - 0.5, (az + 2.3) * 0.36) < 0.04) return pk(EYE.glint, VF.GLOW);
+  if (th < 0.3) return pk(EYE.pupil);
+  if (th < 0.34) return pk(EYE.corona, VF.GLOW); // the eclipse corona round the pupil
+  if (th < 0.66) {
+    // a molten iris: three rings, radial fibres every few degrees
+    const f = (th - 0.34) / 0.32;
+    if (frac((az * 22) / (Math.PI * 2) + Math.floor(f * 3) * 0.5) < 0.16) return pk(EYE.fibre, VF.GLOW);
+    return pk(f < 0.33 ? EYE.iris0 : f < 0.7 ? EYE.iris1 : EYE.iris2, VF.GLOW);
   }
-  if (th < 0.72) return pk(EYE.limbal, VF.EMISSIVE);
+  if (th < 0.74) return pk(EYE.limbal, VF.EMISSIVE);
   return pk(EYE.back);
 }
 
@@ -1055,31 +971,38 @@ function uraeusPaint(x: number, y: number, z: number, _nx: number, ny: number, n
 }
 
 // ============================================================================= the colossus
+
 export function raRig(): RigSpec {
   const rig = new TRig('ra', VS);
-  const W = wingSet();
 
-  // ------------------------------------------------------------------ body
+  // ------------------------------------------------------------------ hips, kilt, legs
   sculpt(rig.part('pelvis', undefined, P(PELVIS_PIV)), [-4.4, 6.6, -3.6, 4.4, 12.6, 3.8], kiltF, kiltPaint);
-  const tailCuts = [10.6, 7.4, 4.9, 2.5, -0.4];
+  sculpt(rig.part('thigh_l', 'pelvis', P(HIP)), TROUSERS.reduce((b, f) => growBox(b, f.box), bounds([HIP, KNEE], 1.8)), thighF, thighPaint);
+  sculpt(rig.part('shin_l', 'thigh_l', P(KNEE)), bounds([KNEE, ANK, add(KNEE, SH_FWD, 0.8)], 1.5), shinF, shinPaint);
+  const footPts: V3[] = [ANK];
+  for (const t of TOES) footPts.push(...t.p);
+  sculpt(rig.part('foot_l', 'shin_l', P(ANK)), bounds(footPts, 0.7), footF, footPaint);
+
+  // ------------------------------------------------------------------ tail: the train of plumes (tail1..4) and the fan
   for (let i = 0; i < 4; i++) {
-    const yTop = tailCuts[i], yBot = tailCuts[i + 1];
-    const c = trunkC(yTop);
+    const fs = trainFeathers(i);
     const parent = i === 0 ? 'pelvis' : 'tail' + i;
-    const lo = i === 3 ? yBot : yBot - 0.5;
-    sculpt(rig.part('tail' + (i + 1), parent, P([c[0], yTop, c[1]])), [-4.2, lo, -6.2, 4.2, yTop + 0.3, 4.0], (x, y, z) => (y < lo || y > yTop + 0.3 ? 1 : trunkF(x, y, z)), trunkPaint);
+    const box = bounds([TRAIN[i]], 0.8);
+    for (const f of fs) growBox(box, f.box);
+    const ff = feathersF(fs);
+    sculpt(rig.part('tail' + (i + 1), parent, P(TRAIN[i])), box, ff, (x, y, z, nx, ny, nz) => {
+      const f = ownFeather(fs, x, y, z, VS);
+      return f ? fireFeather(f, VS, nx, ny, nz, trainG(y)) : pk(FIR.base, EMI);
+    });
   }
-  const fan = tailFan();
   {
-    const m = rig.part('tailfan', 'pelvis', P([0, 10.2, -2.2]));
-    const ff = feathersF(fan), fp = paintFeathers(fan);
-    const box = bounds([[0, 10, -2]], 1);
-    for (const f of fan)
-      for (let a = 0; a < 3; a++) {
-        box[a] = Math.min(box[a], f.box[a]);
-        box[a + 3] = Math.max(box[a + 3], f.box[a + 3]);
-      }
-    sculpt(m, box, ff, fp);
+    const box = bounds([[0, 10.2, -2.2]], 1);
+    for (const f of FAN) growBox(box, f.box);
+    const ff = feathersF(FAN);
+    sculpt(rig.part('tailfan', 'pelvis', P([0, 10.2, -2.2])), box, ff, (x, y, z, nx, ny, nz) => {
+      const f = ownFeather(FAN, x, y, z, VS);
+      return f ? fireFeather(f, VS, nx, ny, nz) : pk(FIR.base, EMI);
+    });
   }
   sculpt(rig.part('torso', 'pelvis', P(TORSO_PIV)), [-7.0, 11.4, -4.2, 7.0, 22.6, 4.6], torsoF, torsoPaint);
 
@@ -1093,9 +1016,10 @@ export function raRig(): RigSpec {
     const g = hpS(p);
     return (x, y, z, nx, ny, nz) => g(x - HEAD_PIV[0], y - HEAD_PIV[1], z - HEAD_PIV[2], nx, ny, nz);
   };
+  HVS = VS / HS;
   const hb = HEAD_BOX.map((v) => v * HS);
   sculpt(rig.part('head', 'torso', P(HEAD_PIV)), [hb[0], hb[1] + HEAD_PIV[1], hb[2] + HEAD_PIV[2], hb[3], hb[4] + HEAD_PIV[1], hb[5] + HEAD_PIV[2]], local(headF), localP(headPaint));
-  sculpt(rig.part('jaw', 'head', P(hp(JAW_PIV))), bounds([hp([0, 1.6, 2.3]), hp([0, 1.3, 3.7])], 0.8), local(jawF), localP(jawPaint));
+  sculpt(rig.part('jaw', 'head', P(hp(JAW_PIV))), bounds([hp([0, 1.75, 1.9]), hp([0, 1.42, 3.25])], 0.9), local(jawF), localP(jawPaint));
   const ec = hp(EYE_L);
   sculpt(rig.part('eye_l', 'head', P(ec)), bounds([ec], EYE_R * HS + 0.3), (x, y, z) => {
     const l = eyeLocal((x - ec[0]) / HS, (y - ec[1]) / HS, (z - ec[2]) / HS);
@@ -1104,7 +1028,7 @@ export function raRig(): RigSpec {
     const l = eyeLocal((x - ec[0]) / HS, (y - ec[1]) / HS, (z - ec[2]) / HS);
     return eyePaint(l[0], l[1], l[2]);
   });
-  sculpt(rig.part('brow_l', 'head', P(hp(BROW_PIV))), bounds([hp([1.74, 3.6, 1.0]), hp([0.46, 3.24, 2.38])], 0.7), local(browF), localP(browPaint));
+  sculpt(rig.part('brow_l', 'head', P(hp(BROW_PIV))), bounds([hp(BROW_A), hp(BROW_B)], 0.8), local(browF), localP(browPaint));
 
   // ------------------------------------------------------------------ the sun disc
   const disc = rig.part('disc', 'torso', P(DISC_C));
@@ -1116,9 +1040,9 @@ export function raRig(): RigSpec {
   }, (x, y, z, nx, ny, nz) => {
     const dz = z - DISC_C[2];
     if (dz < -0.4 && Math.hypot(x - DISC_C[0], y - DISC_C[1]) < DISC_R - 0.3) {
-      // the back plate: gold with concentric molten rings
+      // the back plate: engraved gold rings with molten seams
       const r = Math.hypot(x - DISC_C[0], y - DISC_C[1]);
-      return r % 1.1 < 0.12 ? molten(false) : gold(ny);
+      return r % 1.1 < 0.2 ? molten(false) : eg(frac(Math.atan2(y - DISC_C[1], x - DISC_C[0]) * r / (VS * 4)) < 0.25 ? 1 : 0, nx, ny, nz);
     }
     return rimPaint(x, y, z, nx, ny, nz);
   });
@@ -1133,39 +1057,40 @@ export function raRig(): RigSpec {
   sculpt(rig.part('hand_l', 'fore_l', P(WR)), bounds(pc, 0.2), palmF, handPaint);
   const fingerAxes: V3[] = [];
   FINGERS.forEach((f, k) => {
-    const K: V3 = [f.x, -0.05, f.z];
-    const J = add(K, fdir(f.sp, REST_CURL[0]), f.l1);
+    const Kn: V3 = [f.x, -0.05, f.z];
+    const J = add(Kn, fdir(f.sp, REST_CURL[0]), f.l1);
     const T = add(J, fdir(f.sp, REST_CURL[0] + REST_CURL[1]), f.l2);
-    const [Kr, Jr, Tr] = [fromHand(K), fromHand(J), fromHand(T)];
-    sculpt(rig.part(`fing${k + 1}_l`, 'hand_l', P(Kr)), bounds([Kr, Jr], f.r0 + 0.4), digit(Kr, Jr, f.r0, f.r1, false), digitPaint(Jr, f.r1, false));
+    const [Kr, Jr, Tr] = [fromHand(Kn), fromHand(J), fromHand(T)];
+    sculpt(rig.part(`fing${k + 1}_l`, 'hand_l', P(Kr)), bounds([Kr, Jr], f.r0 + 0.4), digit(Kr, Jr, f.r0, f.r1, false), digitPaint(Kr, Jr, f.r1, false));
     const tdir = norm(sub(Tr, Jr));
-    sculpt(rig.part(`tip${k + 1}_l`, `fing${k + 1}_l`, P(Jr)), bounds([Jr, add(Tr, tdir, 0.5)], f.r1 + 0.4), digit(Jr, Tr, f.r1, f.r2, true), digitPaint(Tr, f.r2, true));
+    sculpt(rig.part(`tip${k + 1}_l`, `fing${k + 1}_l`, P(Jr)), bounds([Jr, add(Tr, tdir, 0.5)], f.r1 + 0.4), digit(Jr, Tr, f.r1, f.r2, true), digitPaint(Jr, Tr, f.r2, true));
     fingerAxes.push(handVec([Math.cos(f.sp), 0, -Math.sin(f.sp)]));
   });
   {
     const B = THUMB.b, J = add(B, THUMB.d1, THUMB.l1), T = add(J, THUMB.d2, THUMB.l2);
     const [Br, Jr, Tr] = [fromHand(B), fromHand(J), fromHand(T)];
-    sculpt(rig.part('thumb_l', 'hand_l', P(Br)), bounds([Br, Jr], THUMB.r[0] + 0.4), digit(Br, Jr, THUMB.r[0], THUMB.r[1], false), digitPaint(Jr, THUMB.r[1], false));
+    sculpt(rig.part('thumb_l', 'hand_l', P(Br)), bounds([Br, Jr], THUMB.r[0] + 0.4), digit(Br, Jr, THUMB.r[0], THUMB.r[1], false), digitPaint(Br, Jr, THUMB.r[1], false));
     const tdir = norm(sub(Tr, Jr));
-    sculpt(rig.part('thumbtip_l', 'thumb_l', P(Jr)), bounds([Jr, add(Tr, tdir, 0.5)], THUMB.r[1] + 0.4), digit(Jr, Tr, THUMB.r[1], THUMB.r[2], true), digitPaint(Tr, THUMB.r[2], true));
+    sculpt(rig.part('thumbtip_l', 'thumb_l', P(Jr)), bounds([Jr, add(Tr, tdir, 0.5)], THUMB.r[1] + 0.4), digit(Jr, Tr, THUMB.r[1], THUMB.r[2], true), digitPaint(Jr, Tr, THUMB.r[2], true));
   }
   const thumbAxis = handVec(norm(cross(THUMB.d1, norm([0.55, -0.55, 0.62]))));
 
-  // ------------------------------------------------------------------ wings
-  wingPart(rig.part('wing_l', 'torso', P(W0)), W.bone[0], W.inner);
-  wingPart(rig.part('wing2_l', 'wing_l', P(W1)), W.bone[1], W.mid);
-  wingPart(rig.part('wing3_l', 'wing2_l', P(W2)), W.bone[2], W.outer);
+  // ------------------------------------------------------------------ wings: arm, forearm, hand
+  wingPart(rig.part('wing_l', 'torso', P(W0)), 0);
+  wingPart(rig.part('wing2_l', 'wing_l', P(W1)), 1);
+  wingPart(rig.part('wing3_l', 'wing2_l', P(W2)), 2);
 
   // ------------------------------------------------------------------ sockets, mirror, build
   const palm = fromHand([0, -0.5, 1.0]);
   rig.socket('core', 'core', P([DISC_C[0], DISC_C[1], DISC_C[2] + 1.25]));
-  rig.socket('mouth', 'head', P(hp([0, 1.7, 3.5])));
-  rig.socket('head_top', 'head', P(hp([0, 4.2, 0])));
-  rig.socket('chest', 'torso', P([0, 18.0, 2.6]));
+  rig.socket('mouth', 'head', P(hp([0, 1.85, 3.3])));
+  rig.socket('head_top', 'head', P(hp([0, 4.3, 0.2])));
+  rig.socket('chest', 'torso', P([0, 17.6, 2.8]));
   rig.socket('hand_l', 'hand_l', P(palm));
   rig.socket('wingtip_l', 'wing3_l', P(add(WT, [3.5, -5.5, -1.5])));
   rig.socket('wingmid_l', 'wing2_l', P(add(lerp3(W1, W2, 0.5), [0, -4.5, -0.8])));
-  rig.socket('tailtip', 'tail4', P([trunkC(0.3)[0], 0.3, trunkC(0.3)[1]]));
+  rig.socket('tailtip', 'tail4', P(TRAIN[4]));
+  rig.socket('talon_l', 'foot_l', P(TOES[1].p[4]));
   rig.socket('gaze_l', 'eye_l', P(add(ec, EYE_AX, EYE_R * HS)));
   rig.mirrorLR();
 
@@ -1194,11 +1119,13 @@ export function raRig(): RigSpec {
     disc: RL(DISC_C),
     discR: DISC_R,
     headPivot: RL(HEAD_PIV),
+    headS: HS,
     eyeCenter: RL(ec),
     eyeAxis: EYE_AX,
     eyeR: EYE_R * HS,
     chest: RL([0, 17.6, 1.2]),
     wing: { w0: RL(W0), w1: RL(W1), w2: RL(W2), wt: RL(WT) },
+    leg: { hip: RL(HIP), knee: RL(KNEE), ankle: RL(ANK) },
     hd: { headS: RA_HEAD_S, eyeS: RA_EYE_S },
     defaultExpression: 'smug',
     expressions: {
@@ -1214,41 +1141,37 @@ export function raRig(): RigSpec {
     noEyes: true,
   });
 }
-/** eye-local frame: +Z along the left eye's gaze axis */
-const EZ = EYE_AX;
-const EX = norm(cross([0, 1, 0], EZ));
-const EY = cross(EZ, EX);
-function eyeLocal(x: number, y: number, z: number): V3 {
-  return [x * EX[0] + y * EX[1] + z * EX[2], x * EY[0] + y * EY[1] + z * EY[2], x * EZ[0] + y * EZ[1] + z * EZ[2]];
-}
 
-// ============================================================================= close-up head and eyes
 /**
- * The head at 1/10 m (the boss swaps it in over the body-rig head): head-local
+ * The head at 1/6.5 m (the boss swaps it in over the body-rig head): head-local
  * voxels, pivot at the head pivot. The jaw and brows stay rig parts.
  */
 export function raHeadHD(): { model: VoxelModel; voxelSize: number; pivot: V3 } {
   const m = new VoxelModel('ra_head_hd');
   const s = RA_HEAD_S;
+  HVS = 1 / (s * HS);
   const g = new Grid(s, HEAD_BOX.map((v) => v * HS));
   g.fill(hfS(headF));
   g.emit(m, hpS(headPaint));
+  HVS = VS / HS;
   return { model: m, voxelSize: 1 / s, pivot: Pv([0, 0, 0], s) };
 }
-/** a jaw at 1/10 m, jaw-pivot local */
+/** a jaw at 1/6.5 m, jaw-pivot local */
 export function raJawHD(): { model: VoxelModel; voxelSize: number; pivot: V3 } {
   const m = new VoxelModel('ra_jaw_hd');
   const s = RA_HEAD_S;
   const o = JAW_PIV;
-  const g = new Grid(s, bounds([sub([0, 1.6, 2.3], o), sub([0, 1.3, 3.7], o)], 0.8).map((v) => v * HS));
+  HVS = 1 / (s * HS);
+  const g = new Grid(s, bounds([sub([0, 1.75, 1.9], o), sub([0, 1.42, 3.25], o)], 0.9).map((v) => v * HS));
   const f = hfS((x, y, z) => jawF(x + o[0], y + o[1], z + o[2]));
   const pnt = hpS((x, y, z, nx, ny, nz) => jawPaint(x + o[0], y + o[1], z + o[2], nx, ny, nz));
   g.fill(f);
   g.emit(m, pnt);
+  HVS = VS / HS;
   return { model: m, voxelSize: 1 / s, pivot: Pv([0, 0, 0], s) };
 }
 /**
- * A modelled eye at 1/24 m, centred on the eyeball, sculpted in the left eye's
+ * A modelled eye at 1/13 m, centred on the eyeball, sculpted in the left eye's
  * frame (+Z gaze); `right` mirrors it. The boss parents it to eye_l / eye_r.
  */
 export function raEyeHD(right = false): { model: VoxelModel; voxelSize: number; pivot: V3 } {
@@ -1256,7 +1179,6 @@ export function raEyeHD(right = false): { model: VoxelModel; voxelSize: number; 
   const s = RA_EYE_S;
   const r = EYE_R * HS + 0.15;
   const g = new Grid(s, [-r, -r, -r, r, r, r]);
-  // sculpt in rig orientation: the eye frame rotated into head space (design units, grown by HS)
   const toE = (x: number, y: number, z: number) => eyeLocal((right ? -x : x) / HS, y / HS, z / HS);
   g.fill((x, y, z) => {
     const l = toE(x, y, z);
@@ -1269,81 +1191,159 @@ export function raEyeHD(right = false): { model: VoxelModel; voxelSize: number; 
   return { model: m, voxelSize: 1 / s, pivot: [0.5, 0, 0] };
 }
 
-// ============================================================================= fire falcon (Jumpin' Jack Flash)
+// ============================================================================= the fire falcon
 /**
- * A falcon of living flame, ~2 m long, 4.4 m span, 1/12 m. Bird convention:
- * body (root), head, wing_l / wing_r (→ wtip_l / wtip_r), tail. Faces +Z.
+ * A falcon of living flame, 2.1 m long, 4.5 m across, 1/36 m (bird kit). A sleek peregrine body
+ * (a keeled breast barred in pale gold, a mantle of gold-fire scallops, a tapered rump), a dark
+ * hooded head with a malar stripe, a hooked gold beak with a tomial tooth and a yellow cere, big
+ * modelled eyes (black pupil, molten iris, a light catch) in gold rings; thick wings with a curved
+ * leading edge, coverts in gold, secondaries and fingered primaries of fire; a fanned tail; yellow
+ * scaled feet tucked under the tail with obsidian talons.
+ * Bird convention: body (root), head, wing_l / wing_r (→ wtip_l / wtip_r), tail. Faces +Z.
  */
 export function fireFalconRig(): RigSpec {
-  const s = 12;
-  const rig = new TRig('ra_falcon', 1 / s);
+  const s = 36, vs = 1 / s;
+  const rig = new TRig('ra_falcon', vs);
   const Pf = (m: V3) => Pv(m, s);
-  const bodyF: Field = (x, y, z) => {
-    let d = ell(x, y, z, 0, 0, 0, 0.34, 0.32, 0.85);
-    d = smin(d, ell(x, y, z, 0, 0.06, 0.45, 0.3, 0.3, 0.42), 0.15); // chest
-    d = smin(d, ell(x, y, z, 0, 0.02, -0.7, 0.18, 0.12, 0.42), 0.12); // rump
-    return d;
+  const N: V3 = norm([-0.07, 1, 0]);
+  const wing = buildWing({
+    S: [0.17, 0.08, 0.2], E: [0.58, 0.12, 0.04], W: [1.0, 0.14, 0.16], T: [1.4, 0.13, 0.04], N, back: [0, 0, -1],
+    chord: 0.72, wid: 0.19, th: 0.024, nTer: 3, nSec: 9, nPri: 10,
+    prim: (i) => 0.6 + 0.4 * Math.sin(Math.min(1, (i + 1) / 9) * Math.PI * 0.5),
+    fan: [0.12, 0.8], finger: 0.45, nFinger: 3,
+    edgeT: [0.095, 0.068, 0.036], edgeD: [0.22, 0.16, 0.08], scap: 0.36, droop: 0.04, seed: 21,
+  });
+  const fp = (list: Feather[]): Paint => (x, y, z, nx, ny, nz) => {
+    const f = ownFeather(list, x, y, z, vs);
+    return f ? fireFeather(f, vs, nx, ny, nz, FO[0], 3) : pk(FIR.base, EMI);
   };
-  const bodyP: Paint = (x, y, z, _nx, ny) => {
-    // breast barring: cooler stripes across a hot chest, darker back
-    if (ny > 0.4) return plasma(0.45, x, y, z);
-    if (Math.floor(z * 9 + Math.sin(x * 12) * 0.4) % 2 === 0 && ny < -0.2) return plasma(0.62, x, y, z);
-    return plasma(0.8, x, y, z);
-  };
-  sculpt(rig.part('body', undefined, Pf([0, 0, 0])), [-0.6, -0.5, -1.3, 0.6, 0.5, 1.1], bodyF, bodyP, s);
-  const headFf: Field = (x, y, z) => {
-    let d = ell(x, y, z, 0, 0.12, 0.98, 0.21, 0.22, 0.26);
-    d = smin(d, cone(x, y, z, 0, 0.12, 1.16, 0, 0.02, 1.36, 0.09, 0.02), 0.04); // hooked beak
-    for (const sx of [1, -1]) d = smax(d, -ell(x, y, z, sx * 0.13, 0.17, 1.06, 0.07, 0.07, 0.07), 0.02);
-    return d;
-  };
-  sculpt(rig.part('head', 'body', Pf([0, 0.1, 0.82])), [-0.35, -0.2, 0.65, 0.35, 0.45, 1.45], (x, y, z) => {
-    let d = headFf(x, y, z);
-    for (const sx of [1, -1]) d = Math.min(d, ell(x, y, z, sx * 0.13, 0.17, 1.06, 0.06, 0.06, 0.06)); // eyeballs
-    return d;
-  }, (x, y, z, _nx, ny) => {
-    for (const sx of [1, -1]) {
-      const r = Math.hypot(x - sx * 0.13, y - 0.17, z - 1.06);
-      if (r < 0.075) return r < 0.03 && z > 1.09 ? pk(EYE.pupil) : pk(EYE.iris0, VF.GLOW);
+  // ---------------------------------------------------------------- body: keel, mantle, rump, feet
+  const EYE_C: V3 = [0.083, 0.19, 0.84], ER = 0.058;
+  const feet: [V3, V3, V3, V3][] = [];
+  for (const sx of [1, -1])
+    for (const [dx, l] of [[0.035, 0.12], [0, 0.14], [-0.035, 0.115]] as [number, number][]) {
+      const a: V3 = [sx * 0.075, -0.2, -0.43], b: V3 = [sx * (0.075 + dx), -0.23, -0.43 - l];
+      const c: V3 = add(b, [0, -0.035, -0.025]);
+      feet.push([[sx * 0.08, -0.12, -0.28], a, b, c]);
     }
-    if (z > 1.16) return pk(z > 1.3 ? BEAK.tip : BEAK.base, VF.METAL);
-    if (y < 0.06 && Math.abs(x) > 0.08) return pk(OBSIDIAN.base); // malar stripe
-    return plasma(ny > 0 ? 0.7 : 0.55, x, y, z);
-  }, s);
-  // wing: bone + 6 primaries + 5 secondaries, all flame
-  const a0: V3 = [0.25, 0.12, 0.25], a1: V3 = [1.05, 0.28, 0.05], a2: V3 = [2.05, 0.18, -0.25];
-  const fs1: Feather[] = [], fs2: Feather[] = [];
-  for (let i = 0; i < 5; i++) {
-    const t = (i + 0.5) / 5;
-    fs1.push(feather(lerp3(a0, a1, t), norm([0.15, 0, -1]), [1, 0, 0], 0.85 + t * 0.2, 0.3, 0.04, 'fire', 700 + i, 0.02, 0));
-  }
-  for (let i = 0; i < 6; i++) {
-    const t = i / 5;
-    fs2.push(feather(lerp3(a1, a2, t), norm([0.25 + t * 0.9, 0, -1 + t * 0.6]), [1, 0, 0.3], 1.05 + t * 0.35, 0.28, 0.04, 'fire', 710 + i, 0.03, 0));
-  }
-  const wingSeg = (a: V3, b: V3, fs: Feather[]): [Field, Paint, number[]] => {
-    const ff = feathersF(fs), fp = paintFeathers(fs);
-    const box = bounds([a, b], 0.2);
-    for (const f of fs)
-      for (let k = 0; k < 3; k++) {
-        box[k] = Math.min(box[k], f.box[k]);
-        box[k + 3] = Math.max(box[k + 3], f.box[k + 3]);
-      }
-    const f: Field = (x, y, z) => Math.min(coneV(x, y, z, a, b, 0.08, 0.06), ff(x, y, z));
-    const p: Paint = (x, y, z, nx, ny, nz) => (coneV(x, y, z, a, b, 0.08, 0.06) < 0.05 ? gold(ny) : fp(x, y, z, nx, ny, nz));
-    return [f, p, box];
+  const bodyF: Field = (x, y, z) => {
+    let d = ell(x, y, z, 0, 0.0, 0.2, 0.25, 0.25, 0.4); // the keeled breast
+    d = smin(d, ell(x, y, z, 0, -0.04, -0.12, 0.2, 0.19, 0.36), 0.1); // belly
+    d = smin(d, ell(x, y, z, 0, 0.08, -0.04, 0.22, 0.11, 0.44), 0.1); // mantle
+    d = smin(d, cone(x, y, z, 0, 0.01, -0.3, 0, 0.02, -0.58, 0.14, 0.075), 0.1); // rump
+    d = smin(d, cone(x, y, z, 0, 0.06, 0.42, 0, 0.12, 0.62, 0.16, 0.13), 0.1); // neck
+    for (const [h, a, b, c] of feet) {
+      d = smin(d, cone(x, y, z, h[0], h[1], h[2], a[0], a[1], a[2], 0.05, 0.03), 0.04);
+      d = Math.min(d, cone(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], 0.022, 0.016), cone(x, y, z, b[0], b[1], b[2], c[0], c[1], c[2], 0.014, 0.004));
+    }
+    return d;
   };
-  const [f1, p1, b1] = wingSeg(a0, a1, fs1);
-  sculpt(rig.part('wing_l', 'body', Pf(a0)), b1, f1, p1, s);
-  const [f2, p2, b2] = wingSeg(a1, a2, fs2);
-  sculpt(rig.part('wtip_l', 'wing_l', Pf(a1)), b2, f2, p2, s);
+  sculpt(rig.part('body', undefined, Pf([0, 0, 0])), [-0.34, -0.36, -0.75, 0.34, 0.3, 0.72], bodyF, (x, y, z, nx, ny, nz) => {
+    for (const [, a, b, c] of feet) {
+      if (cone(x, y, z, b[0], b[1], b[2], c[0], c[1], c[2], 0.016, 0.004) < vs * 0.7) return pk(toneN(HORN, nx, ny, nz));
+      if (cone(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], 0.024, 0.018) < vs * 0.7 || (y < -0.15 && z < -0.25)) return pk(frac(z / (vs * 2)) < 0.4 ? CERE.sh : toneN(CERE, nx, ny, nz));
+    }
+    // a pale gold barred breast below, a mantle of gold-fire scallops above
+    const a = Math.atan2(x, y + 0.02) * 0.24;
+    if (ny < 0.15 && z > -0.3) {
+      const k = scallop(a, z, vs, 4, 3, true);
+      const c = toneN(FACE, nx, ny, nz);
+      return pk(k === 1 ? dnR(FACE, c) : k === 3 ? HOOD.lt : k === 2 ? upR(FACE, c) : c, VF.SOFTAO);
+    }
+    const k = scallop(a, z, vs, 4, 4);
+    const R = z > 0.3 ? HOOD : FGO;
+    const c = toneN(R, nx, ny, nz);
+    return pk(k === 1 ? (R === FGO ? FIR.dk : dnR(R, c)) : k === 2 ? upR(R, c) : c, R === FGO ? MET : VF.SOLID);
+  }, s);
+  // ---------------------------------------------------------------- head: hood, malar, beak, cere, eyes
+  const beak = loft([[0, 0.195, 0.9], [0, 0.205, 0.96], [0, 0.185, 1.01], [0, 0.15, 1.04], [0, 0.108, 1.035], [0, 0.078, 1.01]], (t) => 0.046 - 0.04 * Math.pow(t, 0.9), (t) => 0.046 - 0.038 * Math.pow(t, 0.8), { ref: [1, 0, 0], n: 2.2, wedge: 0.3, N: 30 });
+  const lowJ = loft([[0, 0.142, 0.9], [0, 0.132, 0.96], [0, 0.122, 1.0]], (t) => 0.04 - 0.028 * t, (t) => 0.016 - 0.008 * t, { ref: [1, 0, 0], n: 2.2, N: 16 });
+  const eyeAt = (x: number, y: number, z: number): V3 => sub([Math.abs(x), y, z], EYE_C);
+  const skull: Field = (x, y, z) => {
+    let d = smax(ell(x, y, z, 0, 0.19, 0.74, 0.135, 0.13, 0.165), y - 0.3, 0.04);
+    d = smin(d, ell(x, y, z, 0, 0.2, 0.84, 0.095, 0.085, 0.1), 0.05); // forehead
+    for (const sx of [1, -1]) {
+      d = smin(d, ell(x, y, z, sx * 0.07, 0.13, 0.8, 0.07, 0.08, 0.09), 0.05); // cheeks
+      d = smin(d, cone(x, y, z, sx * 0.11, 0.245, 0.78, sx * 0.055, 0.236, 0.88, 0.028, 0.02), 0.03); // brow shelf
+    }
+    return smin(d, cone(x, y, z, 0, 0.08, 0.6, 0, 0.13, 0.76, 0.13, 0.11), 0.05);
+  };
+  const cere: Field = (x, y, z) => ell(x, y, z, 0, 0.2, 0.9, 0.05, 0.038, 0.034);
+  const headF: Field = (x, y, z) => {
+    let d = Math.min(skull(x, y, z), smin(beak.f(x, y, z), cere(x, y, z), 0.01), lowJ.f(x, y, z));
+    for (const sx of [1, -1]) {
+      d = Math.min(d, cone(x, y, z, sx * 0.016, 0.152, 1.015, sx * 0.012, 0.128, 1.022, 0.01, 0.004)); // tomial tooth
+      d = smax(d, -ell(x, y, z, sx * EYE_C[0], EYE_C[1], EYE_C[2], ER * 1.05, ER * 1.05, ER * 1.05), 0.01);
+      d = smax(d, -ell(x, y, z, sx * 0.022, 0.205, 0.925, 0.01, 0.01, 0.012), 0.004); // nostril
+    }
+    // the eyeballs and their gold rings
+    const q = eyeAt(x, y, z);
+    d = Math.min(d, Math.hypot(q[0], q[1], q[2]) - ER, Math.hypot(Math.hypot(q[1], q[2] - 0.004) - ER * 1.12, q[0] - 0.012) - 0.011);
+    return d;
+  };
+  sculpt(rig.part('head', 'body', Pf([0, 0.1, 0.6])), [-0.2, -0.02, 0.55, 0.2, 0.34, 1.08], headF, (x, y, z, nx, ny, nz) => {
+    const q = eyeAt(x, y, z);
+    const r = Math.hypot(q[0], q[1], q[2]);
+    if (r < ER + vs * 0.6) {
+      // the eye: looking out to the side and forward; black pupil, molten iris, a light catch
+      const g = norm(q), ax = norm([1, 0.02, 0.45]);
+      const c = dot(g, ax);
+      if (c > 0.6 && g[1] > 0.32 && g[2] > 0.1) return pk(EYE.glint, VF.GLOW);
+      if (c > 0.9) return pk(EYE.pupil);
+      if (c > 0.6) return pk(c > 0.78 ? EYE.iris0 : EYE.iris2, VF.GLOW);
+      return pk(EYE.back);
+    }
+    if (Math.hypot(Math.hypot(q[1], q[2] - 0.004) - ER * 1.12, q[0] - 0.012) < 0.011 + vs * 0.7) return eg(0, nx, ny, nz, 0.1);
+    if (cone(x, y, z, 0.016 * Math.sign(x), 0.152, 1.015, 0.012 * Math.sign(x), 0.128, 1.022, 0.01, 0.004) < vs * 0.6) return pk(toneN(HORN, nx, ny, nz));
+    if (cere(x, y, z) < vs * 0.6 && z < 0.93) return pk(Math.abs(x) > 0.012 && Math.abs(x) < 0.034 && Math.abs(y - 0.205) < 0.012 ? CERE.dk : toneN(CERE, nx, ny, nz));
+    if (beak.f(x, y, z) < vs * 0.6 && z > 0.9) {
+      const [t] = beak.at(x, y, z);
+      return t > 0.62 ? pk(toneN(HORN, nx, ny, nz)) : pk(toneN(BEAKR, nx, ny, nz), MET);
+    }
+    if (lowJ.f(x, y, z) < vs * 0.6 && z > 0.9) return pk(z > 0.98 ? HORN.base : toneN(BEAKR, nx, ny, nz), MET);
+    // the hood over crown, nape and malar; pale gold cheeks and throat
+    const ax = Math.abs(x);
+    const t = clamp01(((y - 0.17) * -0.1 + (z - 0.85) * -0.03) / (0.01 + 0.0009));
+    const mal = ax > 0.03 && Math.hypot(y - (0.17 - 0.1 * t), z - (0.85 - 0.03 * t)) < 0.036 - 0.01 * t;
+    const hood = y > 0.215 || z < 0.72 || mal;
+    const R = hood ? HOOD : FACE;
+    const k = scallop(ax > 0.06 ? y : x, z, vs, 3, 3);
+    const c = toneN(R, nx, ny, nz, 0.04);
+    return pk(k === 1 ? dnR(R, c) : c);
+  }, s);
+  // ---------------------------------------------------------------- wings and tail
+  const segPart = (name: string, parent: string, piv: V3, list: Feather[], inner: boolean) => {
+    const ff = feathersF(list), ef = wing.edge.f;
+    const box = bounds([piv], 0.2);
+    for (const f of list) growBox(box, f.box);
+    growBox(box, bounds(inner ? wing.le.slice(0, 3) : wing.le.slice(2), 0.2));
+    const W = wing.le[2];
+    const mine = (x: number) => (inner ? x <= W[0] : x > W[0]);
+    sculpt(rig.part(name, parent, Pf(piv)), box, (x, y, z) => Math.min(ff(x, y, z), mine(x) ? ef(x, y, z) : 1e9), (x, y, z, nx, ny, nz) => {
+      const de = mine(x) ? ef(x, y, z) : 1e9;
+      const f = ownFeather(list, x, y, z, vs);
+      if (f && !(de < -vs * 0.5)) return fireFeather(f, vs, nx, ny, nz, FO[0], 3);
+      const [t, , v] = wing.edge.at(x, y, z);
+      if (v < -0.03) return eg(frac((t * 1.5) / (vs * 3)) < 0.3 ? 1 : 0, nx, ny, nz);
+      const k = scallop(t * 1.5, -v, vs, 3, 3);
+      const c = toneN(FGO, nx, ny, nz);
+      return pk(k === 1 ? FIR.dk : k === 2 ? upR(FGO, c) : c, k === 1 ? EMI : MET);
+    }, s);
+  };
+  segPart('wing_l', 'body', [0.17, 0.08, 0.2], wingSeg(wing, [0, 1]), true);
+  segPart('wtip_l', 'wing_l', [1.0, 0.14, 0.16], wingSeg(wing, [2]), false);
   const tf: Feather[] = [];
-  for (let i = 0; i < 5; i++) tf.push(feather([(i - 2) * 0.05, 0.02, -0.95], norm([(i - 2) * 0.22, 0, -1]), [1, 0, 0], 0.9 - Math.abs(i - 2) * 0.08, 0.26, 0.04, 'fire', 730 + i, 0, 0.03));
-  const tfF = feathersF(tf), tfP = paintFeathers(tf);
-  sculpt(rig.part('tail', 'body', Pf([0, 0.02, -0.9])), [-0.7, -0.4, -2.1, 0.7, 0.4, -0.8], tfF, tfP, s);
-  rig.socket('beak', 'head', Pf([0, 0.05, 1.38]));
+  for (let i = 0; i < 12; i++) {
+    const a = ((i - 5.5) / 5.5) * 0.3;
+    tf.push(feather([Math.sin(a) * 0.06, 0.02, -0.5], norm([Math.sin(a), -0.03, -Math.cos(a)]), [0, 1, 0], 0.7 - Math.abs(a) * 0.3, 0.13, 0.022, K.TAIL, 730 + i, { curl: 0.02, pri: -Math.abs(i - 5.5) * 0.01 }));
+  }
+  for (let i = 0; i < 5; i++) tf.push(feather([(i - 2) * 0.035, 0.05, -0.47], norm([(i - 2) * 0.12, -0.05, -1]), [0, 1, 0], 0.28, 0.1, 0.02, K.GC, 750 + i, { pri: 1 }));
+  const tbox = bounds([[0, 0.02, -0.5]], 0.1);
+  for (const f of tf) growBox(tbox, f.box);
+  sculpt(rig.part('tail', 'body', Pf([0, 0.02, -0.5])), tbox, feathersF(tf), fp(tf), s);
+  rig.socket('beak', 'head', Pf([0, 0.08, 1.02]));
   rig.mirrorLR();
-  return rig.build({ kind: 'ra_falcon', height: 0.8, radius: 0.7, length: 2.2 });
+  return rig.build({ kind: 'ra_falcon', height: 0.75, radius: 0.7, length: 2.1, wingspan: 4.5 });
 }
 
 // ============================================================================= sunfire meteor and the obsidian spire it cools into

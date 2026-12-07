@@ -70,3 +70,5 @@ Sandworms are frozen: ask the user before touching them.
 **I.** Cinematic sets: tomb, domain, backstory camp, menu ruin and Anubis hall.
 
 **Then:** a low-res playtest mode with full play-through fix passes, feel tuning, a calm HUD, cutting or finishing half-done features, and performance.
+
+Known bug for the fix pass: rank-up FX logs a NaN geometry error in SerketSpirit.ts LightSigil (seen at Nile wave 99 when Ra's arrival clears the horde).
