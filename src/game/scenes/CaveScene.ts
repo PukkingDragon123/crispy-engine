@@ -467,6 +467,7 @@ export class CaveScene implements GameScene {
       codex: { ...this.codexKills },
       bosses: [...this.bossNames],
       ult: this.ult.variant,
+      picks: this.picker?.pending,
     };
   }
 

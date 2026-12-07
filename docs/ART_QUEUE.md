@@ -100,3 +100,5 @@ Known bug for the fix pass: rank-up FX logs a NaN geometry error in SerketSpirit
 
 **Playtest pass 1 [done]:** fixed the white ghost player, the pale slabs (near-camera text), NaN guards, the double boss spawn, cancelled boss moves, the card picker during death, and the camera sinking under dunes. Added `?draw=N`. Open: the in-run cave trip and return is untested; the shop was not hand-played; the Nile is heavy (1315 draws, 10M triangles); hot spots are terrain chunk meshing, updateMatrixWorld and particles.
 **Perf pass [next]:** Nile and cave draw calls and triangles (LOD, instancing, crowd merging), terrain meshing time; then the in-run cave round trip and a hand-played shop.
+**Perf pass [done]:** Nile w99 draws 1575 -> 466; frame about -16% Nile, -15% desert, -25% cave. Tris still about 12.6M at Nile w99 (about 100 near foes at full detail, kept on purpose).
+**Playtest pass 2 [done]:** no perf regressions; unpicked rank-up cards now survive the cave trip; the card picker waits for the shop and its modals. Open: shop price tags cluster at low resolution; `enemies.spawn` accepts non-finite positions.

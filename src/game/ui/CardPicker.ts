@@ -224,6 +224,17 @@ export class CardPicker {
     this.queue++;
   }
 
+  /** picks still waiting (a stage hosted below, the cave, hands them back up with the run) */
+  get pending() {
+    return { ranks: [...this.ranks], queue: this.queue };
+  }
+  /** take over picks earned on another stage (they queue as if earned here) */
+  carryIn(p: { ranks: number[]; queue: number } | null | undefined) {
+    if (!p || !(p.queue > 0)) return;
+    this.ranks.push(...p.ranks.slice(0, p.queue));
+    this.queue += p.queue;
+  }
+
   private heroNow(): CineHero | null {
     const h = this.opts.hero?.() ?? ((this.ctx.engine.current as any)?.player as CineHero | undefined) ?? null;
     return h && h.root && h.rig && h.material && h.pos ? h : null;
@@ -237,10 +248,15 @@ export class CardPicker {
 
   /** the hunter is down (dying, weighed in the Duat, the run over) or the pause menu is up */
   private holdOff() {
-    const cur = this.ctx.engine.current as any;
-    if (!cur) return true;
+    const top = this.ctx.engine.current as any;
+    if (!top) return true;
+    // a stage hosted below (the cave) owns its own modals
+    const cur = top.cavePit?.stage ?? top;
     const h = this.heroNow() as any;
-    return !!(cur.dying || cur.trial || cur.gameOver || cur.pausedByUser || (h && h.alive === false));
+    if (top.dying || top.trial || top.gameOver || cur.pausedByUser || (h && h.alive === false)) return true;
+    // another modal owns the screen (the shop and its arrival, a choice, a gear reveal, the ledger):
+    // the pick waits for it, so neither one unpauses the world under the other when it closes
+    return !!(cur.shop?.active || cur.shop?.visiting || cur.choice?.active || cur.gearLoot?.active || cur.ledger?.open || cur.colony?.modal || cur.jerboa?.modal || cur.treasure?.modal);
   }
 
   /** another cinematic holds the lens (a boss arrival, an area title, the zone flyover): the rank-up waits for it */

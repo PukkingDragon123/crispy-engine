@@ -128,6 +128,8 @@ export interface RunCarry {
   ult: string;
   gear?: string[];
   deadHand?: boolean;
+  /** rank-up / card picks earned below and not yet taken (CardPicker.pending) */
+  picks?: { ranks: number[]; queue: number };
 }
 
 function resolveRig(keys: string[], fallback: () => RigSpec): RigSpec {
@@ -1101,6 +1103,8 @@ export class RunScene implements GameScene {
     this.bossNames = [...c.bosses];
     this.equipment.restore((c.gear ?? []) as any);
     this.equipment.deadHandSpent = !!c.deadHand;
+    // picks earned below but not yet taken (the geyser came first): they open up here
+    this.picker.carryIn(c.picks);
   }
 
   private pausedByUser = false;
