@@ -15,6 +15,8 @@ interface PartMsg {
   pivot: V3;
   attach: V3;
   rest?: V3;
+  /** the part's own voxel size (fine heads) */
+  vs?: number;
   attrs: Record<string, { array: Float32Array; itemSize: number; normalized: boolean }>;
   index: Uint32Array | Uint16Array | null;
 }
@@ -104,7 +106,7 @@ function assemble(m: GeoMsg): RigGeo {
   const spec: RigSpec = {
     name: m.name,
     voxelSize: vs,
-    parts: m.parts.map((p) => ({ name: p.name, model: new VoxelModel(p.name), pivot: p.pivot, parent: p.parent, attach: p.attach, rest: p.rest })),
+    parts: m.parts.map((p) => ({ name: p.name, model: new VoxelModel(p.name), pivot: p.pivot, parent: p.parent, attach: p.attach, rest: p.rest, vs: p.vs })),
     sockets: m.sockets,
     meta: m.meta,
   };
@@ -116,17 +118,18 @@ function assemble(m: GeoMsg): RigGeo {
     g.computeBoundingBox();
     const pi = p.parent ? index[p.parent] : -1;
     const pp = pi >= 0 ? m.parts[pi] : null;
+    const qv = pp?.vs ?? vs, pv = p.vs ?? vs;
     const offset = pp
-      ? new THREE.Vector3((p.attach[0] - pp.pivot[0]) * vs, (p.attach[1] - pp.pivot[1]) * vs, (p.attach[2] - pp.pivot[2]) * vs)
-      : new THREE.Vector3(p.attach[0] * vs, p.attach[1] * vs, p.attach[2] * vs);
-    return { name: p.name, geo: g, parent: pi, offset, rest: new THREE.Euler(...(p.rest ?? [0, 0, 0])), model: spec.parts[index[p.name]].model, pivot: p.pivot };
+      ? new THREE.Vector3((p.attach[0] - pp.pivot[0]) * qv, (p.attach[1] - pp.pivot[1]) * qv, (p.attach[2] - pp.pivot[2]) * qv)
+      : new THREE.Vector3(p.attach[0] * pv, p.attach[1] * pv, p.attach[2] * pv);
+    return { name: p.name, geo: g, parent: pi, offset, rest: new THREE.Euler(...(p.rest ?? [0, 0, 0])), model: spec.parts[index[p.name]].model, pivot: p.pivot, vs: p.vs };
   });
   const sockets: RigGeo['sockets'] = {};
   for (const [k, s] of Object.entries(m.sockets ?? {})) {
     const pi = index[s.part];
     if (pi === undefined) continue;
-    const pp = m.parts[pi];
-    sockets[k] = { part: pi, offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * vs, (s.at[1] - pp.pivot[1]) * vs, (s.at[2] - pp.pivot[2]) * vs), rot: new THREE.Euler(...(s.rot ?? [0, 0, 0])) };
+    const pp = m.parts[pi], sv = pp.vs ?? vs;
+    sockets[k] = { part: pi, offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * sv, (s.at[1] - pp.pivot[1]) * sv, (s.at[2] - pp.pivot[2]) * sv), rot: new THREE.Euler(...(s.rot ?? [0, 0, 0])) };
   }
   return { spec, parts, index, sockets, exprGeos: {} };
 }

@@ -14,7 +14,7 @@ ctx.onmessage = (ev: MessageEvent<string[] | string>) => {
     const spec = build();
     const transfer: Transferable[] = [];
     const parts = spec.parts.map((p) => {
-      const g = buildVoxelGeometry(p.model, { voxelSize: spec.voxelSize, pivot: p.pivot });
+      const g = buildVoxelGeometry(p.model, { voxelSize: p.vs ?? spec.voxelSize, pivot: p.pivot });
       const attrs: Record<string, { array: ArrayLike<number>; itemSize: number; normalized: boolean }> = {};
       for (const [k, a] of Object.entries(g.attributes)) {
         const arr = (a as { array: Float32Array }).array;
@@ -23,7 +23,7 @@ ctx.onmessage = (ev: MessageEvent<string[] | string>) => {
       }
       const index = g.index ? (g.index.array as Uint32Array | Uint16Array) : null;
       if (index) transfer.push(index.buffer);
-      return { name: p.name, parent: p.parent, pivot: p.pivot, attach: p.attach, rest: p.rest, attrs, index };
+      return { name: p.name, parent: p.parent, pivot: p.pivot, attach: p.attach, rest: p.rest, vs: p.vs, attrs, index };
     });
     ctx.postMessage({ key, ms: performance.now() - t0, geo: { name: spec.name, voxelSize: spec.voxelSize, parts, sockets: spec.sockets, meta: spec.meta } }, transfer);
   }

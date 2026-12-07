@@ -52,11 +52,11 @@ export class CB {
     return s;
   }
   /** rasterise a rig-space SDF into a part: parts with a (chained) rest rotation are filled in their local frame */
-  rast(name: string, box: Box, f: F, paint: Paint, fl: number | ((c: number, x: number, y: number, z: number) => number) = 0) {
+  rast(name: string, box: Box, f: F, paint: Paint, fl: number | ((c: number, x: number, y: number, z: number) => number) = 0, only?: (x: number, y: number, z: number) => boolean) {
     const P = this.get(name);
     const R = P.R, c = P.pivot;
     const ident = R[0] === 1 && R[4] === 1 && R[8] === 1;
-    if (ident) return rast(P.s, box, f, paint, fl);
+    if (ident) return rast(P.s, box, f, paint, fl, only);
     const W = (x: number, y: number, z: number): V => add(c, mv(R, [x - c[0], y - c[1], z - c[2]]));
     // the local box around the rotated world box
     const lo: V = [Infinity, Infinity, Infinity], hi: V = [-Infinity, -Infinity, -Infinity];
@@ -76,7 +76,10 @@ export class CB {
     }, typeof fl === 'number' ? fl : (col, x, y, z) => {
       const w = W(x, y, z);
       return fl(col, w[0], w[1], w[2]);
-    });
+    }, only ? (x, y, z) => {
+      const w = W(x, y, z);
+      return only(w[0], w[1], w[2]);
+    } : undefined);
   }
   sock(name: string, part: string, at: V) {
     this.sockets[name] = { part, at };

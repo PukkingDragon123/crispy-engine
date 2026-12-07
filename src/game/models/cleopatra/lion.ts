@@ -1,35 +1,46 @@
-// CLEOPATRA'S TAMED LIONS: a black-maned male ("Sekhem") and a lioness ("Bast's
-// Daughter"), realistic and heavy, 1/48 m voxels. One continuous anatomical
-// sculpt (deep thorax, sloping back, muscled shoulders and haunches, swinging
-// primordial pouch, broad muzzle) cut into a joint-rich quadruped rig:
-//   hips (root) → chest → neck → head → jaw (+ tongue), ear_l/_r, eye_l/_r
+// CLEOPATRA'S TAMED LIONS: a dark-maned male ("Sekhem") and a lioness ("Bast's Daughter"), real,
+// heavy, majestic big cats on the SDF kit (enemies/sdf.ts, CB from enemies/critterKit.ts).
+//  - Two grids: the body at 1/36 m, the head, jaw, ears and eyes on a finer 1/72 m grid.
+//  - Anatomy: a deep thorax and brisket, withers and a sloping back, scapula, deltoid and triceps
+//    masses, a muscled forearm, a tucked loin, a heavy croup, quadriceps, gaskin and hock; broad
+//    paws with four toes, a dewclaw and ivory claws; a tail ending in a black tuft.
+//  - The head is a set of named planes: flat cranium, heavy brow ridges, wide zygomatic cheeks,
+//    a long straight nose bridge, a broad boxy muzzle with whisker pads and hanging flews, a wide
+//    T-shaped nose leather with nostrils, masseters and a deep chin; modelled amber eyes (iris,
+//    round pupil, a light catch) in dark-rimmed sockets; canines that show when it roars.
+//  - The male's mane is layered in real locks (six rows of lofted, tapering, curling locks), golden
+//    at the face ruff, darkening to umber and near black over the shoulders and the bib.
+//  - Designed texture (CONTRACT.md rule 4): short-hair strokes along the hair flow, countershaded
+//    cream belly and inner legs, white muzzle and chin, whisker-spot rows, black lips and tear lines,
+//    black-backed ears; strand lines down every mane lock; the queen's broad gold collar with lapis,
+//    carnelian and turquoise bead rows and a sun medallion.
+// Rig: hips (root) → chest → neck → head → jaw, mane (the face ruff), ear_l/_r, eye_l/_r
 //   chest → leg_fl → shin_fl → paw_fl (and _fr) · hips → leg_bl → shin_bl → paw_bl (and _br)
-//   hips → tail1 → tail2 → tail3 → tail4 (black tuft)
-// Coat: tawny guard hair streaked along the body, countershaded cream belly
-// and inner legs, white muzzle and chin, whisker-spot rows, black lips and
-// tear lines, black-edged ears. The male's mane runs from golden at the face to
-// near black over the shoulders, in clumped strands. Both wear the queen's
-// jewelled gold collar with lapis inlay and a sun medallion.
-// Modelled glossy amber eyes with round pupils; canines that show when it roars.
-import { KRig, VoxelModel, VF, E, C, SUB, union, raster, rasterU, cutBones, finish, eyeball, curve, tubePrims, stampTube, pk, mixc, mulc, nS, n01, sstep, clamp01, mirX, norm3, type V3, type Prim, type Bone, type RigSpec, type Field } from './kit';
-import { hash3 } from '../../../engine/math/rand';
+//   hips → tail1 → tail2 → tail3 → tail4. Sockets: mouth, head_top, chest, back.
+// meta: legF/legB (Court.ts gait IK), height, radius, length, hit (spheres), headFrac.
+import { CB, eyePaint, eyeFlags, tubeF, R5, type Iris } from '../enemies/critterKit';
+import { type Box, type F, type Paint, type V, type Ramp, Un, add, bound, boxF, capF, clamp, cross, dot, ellF, faceUV, frac, ihash, L3, lerp, lit, loft, mul, nrm, shd, smin, sstep, sub, tex, tone } from '../enemies/sdf';
+import { GOLD, LAPIS, CARN, hammered } from '../nile/sdfBoss';
+import { VF } from '../enemies/real/sculpt';
+import type { RigSpec } from '../../../engine/voxel/Rig';
+import { cutRast, fur, beadAt, flagsBy, TURQ, type CutBone } from './courtKit';
 
-const VS = 1 / 48;
+const VS = 1 / 36;
+const HVS = 1 / 72;
 
-// ---------------------------------------------------------------------------- palette
-const COAT = { base: 0xc2955a, light: 0xd9b37a, shade: 0x9c7342, dark: 0x6e4c2a };
-const CREAM = 0xeedcb4;
-const MUZZLE = 0xf4ead2;
-const BLACK = 0x1c1410;
-const NOSE = 0x7a4a3c;
-const MANE = { face: 0xd8a058, mid: 0xa86c34, deep: 0x6e4424, black: 0x3e2616 };
-const GOLD = { hi: 0xffe08a, base: 0xe0b24a, shade: 0xaa7c26, dark: 0x6e4c12 };
-const LAPIS = 0x2c4c9e;
-const CARN = 0xb4382a;
-const TOOTH = 0xf2ead6;
-const GUM = 0x9a4a48;
-const MOUTH = 0x4a1a1a;
-const TONGUE = 0xc86a6a;
+const COAT_M = R5(0xeccb92, 0xd8ad6e, 0xc29254, 0x9a6c3c, 0x664424);
+const COAT_F = R5(0xf2d6a2, 0xe0bb80, 0xc9a064, 0xa07848, 0x6a4c2c);
+const CREAM = R5(0xfdf4e0, 0xf3e4c6, 0xe2cca4, 0xc0a67e, 0x8a7352);
+const MANE_G = R5(0xf0c27c, 0xd8a058, 0xb67e3e, 0x8a582a, 0x5a3818);
+const MANE_M = R5(0xbc8652, 0x946036, 0x704426, 0x4e2e18, 0x2e1a0e);
+const MANE_D = R5(0x7e563a, 0x5a3a24, 0x3e2616, 0x2a190e, 0x160d07);
+const BLK = R5(0x5c4c42, 0x40342e, 0x2c231f, 0x1d1714, 0x0f0c0a);
+const NOSE = R5(0xc89082, 0xae7464, 0x925848, 0x6c3c32, 0x42221c);
+const IVORY = R5(0xfffaec, 0xf2e8d0, 0xdccca8, 0xb4a27e, 0x7a6c50);
+const MOUTH = R5(0xc8686e, 0xa84c54, 0x84343c, 0x5e2026, 0x3a1014);
+const AMBER: Iris = { lt: 0xf6c84e, base: 0xd4942a, dk: 0x6c3a10, pupil: 0x0a0604 };
+const MET = new Set<number>([GOLD.hi, GOLD.lt, GOLD.base, GOLD.sh, GOLD.dk]);
+const flOf = flagsBy(MET);
 
 export interface LionOpts {
   maned?: boolean;
@@ -37,337 +48,389 @@ export interface LionOpts {
 
 function build(maned: boolean): RigSpec {
   const K = maned ? 1 : 0.9;
+  const Wd = maned ? 1 : 0.92; // the lioness is slighter
   const k = (v: number) => v * K;
-  const p = (x: number, y: number, z: number): V3 => [x * K, y * K, z * K];
-  const rig = new KRig(maned ? 'cleo_lion' : 'cleo_lioness', VS);
+  const p = (x: number, y: number, z: number): V => [x * K, y * K, z * K];
+  const m = (v: V, s: number): V => [v[0] * s, v[1], v[2]];
+  const COAT = maned ? COAT_M : COAT_F;
+  const cb = new CB(maned ? 'cleo_lion' : 'cleo_lioness', VS);
 
-  // ------------------------------------------------------------------ landmarks (left side; mirrored for the right)
-  const S: V3 = p(0.17, 0.84, 0.44), EB: V3 = p(0.165, 0.5, 0.32), WR: V3 = p(0.15, 0.13, 0.43), PF: V3 = p(0.15, 0.055, 0.53), TF: V3 = p(0.15, 0.04, 0.62);
-  const HP: V3 = p(0.15, 0.84, -0.84), KN: V3 = p(0.16, 0.54, -0.62), HK: V3 = p(0.15, 0.25, -0.95), PB: V3 = p(0.15, 0.05, -0.8), TB: V3 = p(0.15, 0.04, -0.71);
-  const NECK_A: V3 = p(0, 0.94, 0.52), NECK_B: V3 = p(0, 1.06, 0.9);
-  const HEAD_P: V3 = p(0, 1.08, 0.92), JAW_P: V3 = p(0, 1.0, 1.04);
-  const NOSE_C: V3 = p(0, 1.06, 1.41);
-  const TAIL: V3[] = [p(0, 0.95, -1.06), p(0, 0.9, -1.2), p(0, 0.74, -1.32), p(0, 0.55, -1.38), p(0, 0.38, -1.36), p(0, 0.27, -1.3)];
-  const EYE_C: V3 = p(0.07, 1.137, 1.218);
-  const EAR: V3 = p(0.12, 1.27, 0.99);
+  // ------------------------------------------------------------------ landmarks (left; right mirrored)
+  const S = p(0.17, 0.84, 0.44), EB = p(0.165, 0.5, 0.32), WR = p(0.15, 0.13, 0.43), PF = p(0.15, 0.055, 0.53), TF = p(0.15, 0.04, 0.62);
+  const HP = p(0.15, 0.84, -0.84), KN = p(0.16, 0.54, -0.62), HK = p(0.15, 0.25, -0.95), PB = p(0.15, 0.05, -0.8), TB = p(0.15, 0.04, -0.71);
+  const NECK_A = p(0, 0.94, 0.52), NECK_B = p(0, 1.06, 0.9), HEAD_P = p(0, 1.08, 0.92), JAW_P = p(0, 1.0, 1.04);
+  const TAIL = [p(0, 0.95, -1.06), p(0, 0.9, -1.2), p(0, 0.74, -1.32), p(0, 0.55, -1.38), p(0, 0.38, -1.36), p(0, 0.27, -1.3)];
+  const EYE = p(0.07, 1.137, 1.222), ER = k(0.021);
   const neckR = maned ? 1 : 0.82;
-  /** lip line height along the muzzle (the jaw owns what is below it) */
-  const lipY = (z: number) => k(0.99) - Math.max(0, z - k(1.1)) * 0.06;
+  const lipY = (z: number) => k(0.992) - Math.max(0, z - k(1.1)) * 0.06;
 
-  // ------------------------------------------------------------------ anatomy
-  const L: Prim[] = [
-    // thorax, brisket, withers, scapulae
-    E(p(0, 0.8, 0.3), [k(0.25) * (maned ? 1 : 0.92), k(0.32), k(0.4)]),
-    E(p(0, 0.7, 0.52), [k(0.19), k(0.25), k(0.18)]),
-    E(p(0, 1.0, 0.36), [k(0.17), k(0.12), k(0.26)]),
-    // abdomen, pouch, loin, croup
-    E(p(0, 0.79, -0.22), [k(0.22) * (maned ? 1 : 0.92), k(0.23), k(0.4)]),
-    E(p(0, 0.6, -0.4), [k(0.15), k(0.07), k(0.24)]),
-    E(p(0, 0.93, -0.52), [k(0.19), k(0.12), k(0.3)]),
-    E(p(0, 0.94, -0.86), [k(0.17), k(0.1), k(0.2)]),
-    // neck
-    C(NECK_A, NECK_B, k(0.2) * neckR, k(0.15) * neckR),
-    E(p(0, 0.86, 0.66), [k(0.13) * neckR, k(0.16), k(0.12)]), // dewlap / throat
-    // head
-    E(p(0, 1.14, 1.03), [k(0.155), k(0.14), k(0.18)]),
-    E(p(0, 1.17, 1.15), [k(0.12), k(0.08), k(0.09)]),
-    E(p(0, 1.035, 1.29), [k(0.095), k(0.085), k(0.12)]),
-    C(p(0, 1.14, 1.19), p(0, 1.085, 1.39), k(0.055), k(0.046)),
-    E(NOSE_C, [k(0.046), k(0.034), k(0.03)]),
-    E(p(0, 0.935, 1.26), [k(0.068), k(0.04), k(0.11)]),
-    // tail
-    ...tubePrims(curve(TAIL, 10), (t) => k(0.05 - t * 0.022)),
-  ];
-  const side: Prim[] = [
-    E(p(0.16, 0.88, 0.42), [k(0.09), k(0.22), k(0.15)], [0.35, 0, 0.08]), // scapula
-    E(p(0.11, 0.82, -0.84), [k(0.14), k(0.22), k(0.24)]), // haunch
-    E(p(0.09, 0.66, -0.92), [k(0.1), k(0.16), k(0.14)]), // buttock
-    E(p(0.095, 1.07, 1.12), [k(0.075), k(0.075), k(0.1)]), // cheek
-    E(p(0.042, 0.985, 1.355), [k(0.05), k(0.045), k(0.06)]), // upper lip lobe
-    E(p(0.075, 0.97, 1.06), [k(0.06), k(0.07), k(0.1)]), // masseter
-    E(p(0.065, 1.168, 1.2), [k(0.045), k(0.02), k(0.03)]), // brow ridge
-    E(EAR, [k(0.055), k(0.06), k(0.028)], [0, -0.3, 0.2]), // ear
-    // front leg
-    C(S, EB, k(0.115), k(0.085)),
-    E(p(0.17, 0.66, 0.3), [k(0.09), k(0.15), k(0.1)]),
-    E(p(0.18, 0.7, 0.44), [k(0.075), k(0.14), k(0.08)]),
-    C(EB, WR, k(0.075), k(0.058)),
-    E(p(0.16, 0.4, 0.38), [k(0.07), k(0.13), k(0.075)]),
-    C(WR, p(0.15, 0.06, 0.48), k(0.058), k(0.06)),
-    E(PF, [k(0.085), k(0.058), k(0.105)]),
-    // back leg
-    C(HP, KN, k(0.13), k(0.09)),
-    E(p(0.15, 0.68, -0.74), [k(0.115), k(0.2), k(0.16)]),
-    C(KN, HK, k(0.07), k(0.048)),
-    E(p(0.15, 0.45, -0.82), [k(0.06), k(0.12), k(0.07)]),
-    C(HK, p(0.15, 0.07, -0.84), k(0.048), k(0.05)),
-    E(PB, [k(0.075), k(0.05), k(0.095)]),
-  ];
-  // toes: four pads in front of each paw
-  for (const [pc, z0, r] of [[PF, k(0.6), 0.026], [PB, k(-0.715), 0.023]] as [V3, number, number][])
-    for (const t of [-1.5, -0.5, 0.5, 1.5]) side.push(E([pc[0] + t * k(0.038), k(0.042), z0 + (1.5 - Math.abs(t)) * k(0.012)], [k(r), k(0.04), k(0.034)]));
-  for (const q of side) {
-    L.push(q);
-    if (q.c) L.push({ ...q, c: mirX(q.c), rot: q.rot ? [q.rot[0], -q.rot[1], -q.rot[2]] : undefined });
-    else L.push({ ...q, a: mirX(q.a!), b: mirX(q.b!) });
-  }
-  // eye pockets and the mouth line
-  L.push(SUB(E(EYE_C, [k(0.032), k(0.024), k(0.026)])), SUB(E(mirX(EYE_C), [k(0.032), k(0.024), k(0.026)])));
-  const body = union(L, k(0.05));
-
-  // ------------------------------------------------------------------ coat paint (metres, normal, depth)
-  const toFace = (x: number, y: number, z: number) => Math.hypot(x / K, (y / K - 1.06) * 1.2, (z / K - 1.3) * 0.9);
-  const coat = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
-    const X = x / K, Y = y / K, Z = z / K;
-    const ax = Math.abs(X);
-    const leg = Y < 0.52 && (ax > 0.07 || Y < 0.4);
-    // guard hair streaks: along the body on the trunk, down the legs
-    const st = leg ? nS(x, y * 0.3, z, 16, 3) : nS(x, y, z * 0.32, 14, 3);
-    let c = mixc(COAT.base, COAT.light, sstep(0.2, 0.75, st) * 0.6);
-    c = mixc(c, COAT.shade, sstep(-0.25, -0.8, st) * 0.55);
-    // dorsal darkening, countershaded belly and inner legs
-    if (ny > 0.55 && Y > 0.9 && Z < 0.7) c = mixc(c, COAT.shade, 0.25);
-    const under = ny < -0.25 || (leg && ax < 0.13 && nx * Math.sign(X) < -0.2);
-    if (under) c = mixc(c, CREAM, 0.65);
-    if (Z > 1.04) {
-      // the face: white muzzle and chin, whisker spots, black lips, nose pad
-      const fd = toFace(x, y, z);
-      if (Y < 1.07 && Z > 1.2 && fd < 0.13) c = mixc(MUZZLE, c, sstep(0.08, 0.13, fd));
-      if (Y < 0.985 && Z > 1.16) c = MUZZLE;
-      // whisker spot rows on the muzzle sides
-      if (Z > 1.26 && Z < 1.4 && ax > 0.03 && Y > 0.995 && Y < 1.055) {
-        const gy = (Y - 0.995) / 0.016, gz = (Z - 1.26) / 0.025;
-        if (Math.abs(gy - Math.round(gy)) < 0.22 && Math.abs(gz - Math.round(gz)) < 0.22 && hash3(Math.round(gy), Math.round(gz), Math.sign(X)) > 0.35) c = 0x3a2a20;
-      }
-      // tear lines: inner eye corner down to the muzzle
-      const tz = Z - 1.23, ty = Y - (1.12 - tz * 0.7);
-      if (ax > 0.03 && ax < 0.055 && tz > 0 && tz < 0.09 && Math.abs(ty) < 0.008) c = BLACK;
-      // white patch under the eye
-      if (Math.hypot(ax - 0.07, Y - 1.115, Z - 1.215) < 0.02) c = MUZZLE;
-      // lips
-      if (Math.abs(Y - lipY(z) / K) < 0.008 && Z > 1.15) c = BLACK;
-      if (Z > 1.38 && Y > 1.03 && Math.hypot(X, Y - 1.06) < 0.05) c = nz > 0.5 ? NOSE : mulc(NOSE, 0.7);
-      if (Z > 1.43 && Math.abs(X) < 0.012 && Y < 1.06) c = BLACK; // philtrum
-    }
-    // black-backed, edged ears
-    if (Math.hypot(ax - 0.12, Y - 1.27, Z - 0.99) < 0.07) c = nz < -0.2 || Y > 1.31 ? BLACK : mixc(c, CREAM, 0.5);
-    // paws: darker pads underneath
-    if (Y < 0.02) c = 0x3a2a22;
-    return c;
-  };
-  const whole = new VoxelModel('lion');
-  rasterU(whole, VS, body, (x, y, z, nx, ny, nz) => {
-    let c = coat(x, y, z, nx, ny, nz);
-    if (ny > 0.6) c = mulc(c, 1.04);
-    else if (ny < -0.6) c = mulc(c, 0.9);
-    return pk(c);
-  }, { interior: COAT.dark });
-
-  // ------------------------------------------------------------------ the tail tuft
-  {
-    const tip = TAIL[TAIL.length - 1];
-    const tuft: Field = (x, y, z) => {
-      const d = Math.hypot((x - tip[0]) / k(0.05), (y - tip[1] + k(0.03)) / k(0.09), (z - tip[2]) / k(0.05)) - 1;
-      return d * k(0.05) + nS(x, y, z, 70, 9) * k(0.012);
-    };
-    raster(whole, VS, [tip[0] - k(0.09), tip[1] - k(0.15), tip[2] - k(0.09)], [tip[0] + k(0.09), tip[1] + k(0.08), tip[2] + k(0.09)], tuft, (x, y, z) => pk(n01(x, y, z, 60, 2) > 0.6 ? MANE.deep : BLACK));
-  }
-
-  // ------------------------------------------------------------------ the mane
-  if (maned) {
-    const faceC: V3 = [0, 1.09, 1.2];
-    const M = union(
-      [
-        E([0, 1.12, 0.92], [0.32, 0.33, 0.3]),
-        E([0, 1.21, 0.8], [0.26, 0.22, 0.3]),
-        E([0, 0.88, 0.71], [0.25, 0.32, 0.22]),
-        E([0, 0.68, 0.62], [0.17, 0.2, 0.14]),
-        E([0, 1.07, 0.56], [0.27, 0.24, 0.22]),
-        E([0, 1.26, 0.98], [0.18, 0.09, 0.14]),
-        SUB(E([0, 1.07, 1.21], [0.16, 0.165, 0.22])),
-        SUB(E([0, 0.92, 1.18], [0.12, 0.1, 0.2])),
-      ],
-      0.08
-    );
-    const shag: Field = (x, y, z) => {
-      const vx = x - faceC[0], vy = y - faceC[1], vz = z - faceC[2];
-      const a1 = Math.atan2(vy, vx), a2 = Math.atan2(vz, Math.hypot(vx, vy));
-      const clump = nS(Math.cos(a1) * 2.2, Math.sin(a1) * 2.2, a2 * 2.4, 1, 5) * 0.05;
-      const strand = Math.sin(a1 * 26 + nS(x, y, z, 9, 6) * 4) * 0.012;
-      return M(x, y, z) + clump + strand + nS(x, y, z, 40, 7) * 0.01;
-    };
-    const maneCol = (x: number, y: number, z: number, nz: number) => {
-      const vx = x - faceC[0], vy = y - faceC[1], vz = z - faceC[2];
-      const fd = Math.hypot(vx, vy * 1.1, vz);
-      const a1 = Math.atan2(vy, vx);
-      const clump = nS(Math.cos(a1) * 2.2, Math.sin(a1) * 2.2, Math.atan2(vz, Math.hypot(vx, vy)) * 2.4, 1, 5);
-      const groove = Math.sin(a1 * 26 + nS(x, y, z, 9, 6) * 4);
-      let c = fd < 0.26 ? mixc(MANE.face, MANE.mid, sstep(0.14, 0.26, fd)) : mixc(MANE.mid, MANE.deep, sstep(0.26, 0.5, fd));
-      if (y < 0.78) c = mixc(c, MANE.deep, 0.5);
-      c = mixc(c, clump > 0 ? MANE.face : MANE.deep, Math.abs(clump) * 0.35);
-      if (groove < -0.6) c = mixc(c, MANE.black, 0.35);
-      if (nz > 0.6 && fd < 0.3) c = mixc(c, MANE.face, 0.2);
-      return c;
-    };
-    raster(whole, VS, [-0.42, 0.42, 0.28], [0.42, 1.5, 1.3], shag, (x, y, z, _nx, _ny, nz) => pk(maneCol(x, y, z, nz)), { interior: MANE.deep });
-    // loose strands flowing out of the silhouette
-    const surf: V3[] = [];
-    whole.forEach((i, j, kk, c) => {
-      const x = (i + 0.5) * VS, y = (j + 0.5) * VS, z = (kk + 0.5) * VS;
-      if (z < 0.4 || z > 1.18 || y < 0.6) return;
-      if (M(x, y, z) > 0.02) return;
-      if (!whole.has(i, j + 1, kk) || !whole.has(i + 1, j, kk) || !whole.has(i - 1, j, kk) || !whole.has(i, j, kk - 1)) surf.push([x, y, z]);
-      void c;
-    });
-    for (let s = 0; s < 150 && surf.length; s++) {
-      const a = surf[Math.floor(hash3(s, 3, 7) * surf.length) % surf.length];
-      const out = norm3([a[0] - faceC[0], (a[1] - faceC[1]) * 0.8 - 0.35, (a[2] - faceC[2]) * 0.9 - 0.3]);
-      const L2 = 0.06 + hash3(s, 5, 1) * 0.1;
-      const b: V3 = [a[0] + out[0] * L2, a[1] + out[1] * L2, a[2] + out[2] * L2];
-      const sag: V3 = [b[0], b[1] - L2 * 0.35, b[2]];
-      stampTube(whole, VS, [a, b, sag], VS * 1.1, VS * 0.45, (x, y, z) => pk(mixc(maneCol(x, y, z, 0), MANE.deep, 0.15)), true);
-    }
-    // a belly fringe
-    const fr = union([E([0, 0.56, 0.1], [0.14, 0.06, 0.28])], 0.04);
-    raster(whole, VS, fr.lo, fr.hi, (x, y, z) => fr(x, y, z) + nS(x, y, z, 50, 12) * 0.02, (x, y, z) => pk(n01(x, y, z, 40, 3) > 0.5 ? MANE.deep : MANE.mid), { under: true });
-  }
-
-  // ------------------------------------------------------------------ the queen's collar (gold, lapis inlay, sun medallion)
-  {
-    const zc = maned ? 0.72 : k(0.74), yc = maned ? 1.0 : k(0.98);
-    const R = maned ? 0.285 : k(0.16), Ry = maned ? 0.27 : k(0.15);
-    const tilt = 0.55;
-    const ca = Math.cos(tilt), sa = Math.sin(tilt);
-    const ring: Field = (x, y, z) => {
-      // ellipse around the neck axis, tilted forward with the neck
-      const ly = (y - yc) * ca - (z - zc) * sa, lz = (y - yc) * sa + (z - zc) * ca;
-      const q = Math.hypot(x / R, ly / Ry);
-      const dr = (q - 1) * Math.min(R, Ry);
-      return Math.hypot(dr, lz) - 0.024 * (maned ? 1 : K);
-    };
-    raster(whole, VS, [-R - 0.05, yc - 0.35, zc - 0.3], [R + 0.05, yc + 0.35, zc + 0.3], ring, (x, y, z, _nx, ny) => {
-      const a = Math.atan2(y - yc, x);
-      const seg = Math.floor((a / (Math.PI * 2)) * 28 + 28) % 2;
-      const c = seg ? (ny > 0.3 ? GOLD.hi : GOLD.base) : LAPIS;
-      return pk(c, seg ? VF.METAL : VF.SOLID);
-    });
-    // sun medallion hanging at the front bottom of the collar
-    const mc: V3 = [0, yc - Ry * ca - 0.07, zc + Ry * sa + 0.06];
-    const med: Field = (x, y, z) => Math.max(Math.hypot(x - mc[0], y - mc[1]) - 0.065, Math.abs(z - mc[2]) - 0.013);
-    raster(whole, VS, [mc[0] - 0.1, mc[1] - 0.1, mc[2] - 0.05], [mc[0] + 0.1, mc[1] + 0.1, mc[2] + 0.05], med, (x, y, z, _nx, _ny, nz) => {
-      const r = Math.hypot(x - mc[0], y - mc[1]);
-      if (r < 0.028 && nz > 0.3) return pk(CARN, VF.EMISSIVE);
-      const ray = Math.sin(Math.atan2(y - mc[1], x - mc[0]) * 12) > 0.3;
-      return pk(r > 0.055 ? GOLD.shade : ray ? GOLD.hi : GOLD.base, VF.METAL);
-    });
-  }
-
-  // ------------------------------------------------------------------ cut into the rig
-  rig.part('hips', undefined, p(0, 0.9, -0.5));
-  rig.part('chest', 'hips', p(0, 0.88, -0.38));
-  rig.part('neck', 'chest', NECK_A);
-  rig.part('head', 'neck', HEAD_P);
-  rig.part('jaw', 'head', JAW_P);
+  // ------------------------------------------------------------------ parts
+  cb.p('hips', undefined, p(0, 0.9, -0.5));
+  cb.p('chest', 'hips', p(0, 0.88, -0.38));
+  cb.p('neck', 'chest', NECK_A);
+  cb.p('head', 'neck', HEAD_P, HVS);
+  cb.p('jaw', 'head', JAW_P, HVS);
+  cb.p('mane', 'head', HEAD_P);
   for (const s of [1, -1]) {
-    const sf = s > 0 ? '_l' : '_r';
-    const m = (v: V3): V3 => [v[0] * s, v[1], v[2]];
-    rig.part('ear' + sf, 'head', m(p(0.11, 1.24, 0.99)));
-    rig.part('leg_f' + sf.slice(1), 'chest', m(S));
-    rig.part('shin_f' + sf.slice(1), 'leg_f' + sf.slice(1), m(EB));
-    rig.part('paw_f' + sf.slice(1), 'shin_f' + sf.slice(1), m(WR));
-    rig.part('leg_b' + sf.slice(1), 'hips', m(HP));
-    rig.part('shin_b' + sf.slice(1), 'leg_b' + sf.slice(1), m(KN));
-    rig.part('paw_b' + sf.slice(1), 'shin_b' + sf.slice(1), m(HK));
+    const sf = s > 0 ? 'l' : 'r';
+    cb.p('ear_' + sf, 'head', m(p(0.11, 1.24, 0.99), s), HVS);
+    cb.p('eye_' + sf, 'head', m(EYE, s), HVS);
+    cb.p('leg_f' + sf, 'chest', m(S, s));
+    cb.p('shin_f' + sf, 'leg_f' + sf, m(EB, s));
+    cb.p('paw_f' + sf, 'shin_f' + sf, m(WR, s));
+    cb.p('leg_b' + sf, 'hips', m(HP, s));
+    cb.p('shin_b' + sf, 'leg_b' + sf, m(KN, s));
+    cb.p('paw_b' + sf, 'shin_b' + sf, m(HK, s));
   }
-  rig.part('tail1', 'hips', TAIL[0]);
-  rig.part('tail2', 'tail1', TAIL[2]);
-  rig.part('tail3', 'tail2', TAIL[3]);
-  rig.part('tail4', 'tail3', TAIL[4]);
-  const jawOnly = (x: number, y: number, z: number) => z > k(1.06) && y < lipY(z) && Math.abs(x) < k(0.11) && y > k(0.85);
-  const bones: Bone[] = [
+  cb.p('tail1', 'hips', TAIL[0]);
+  cb.p('tail2', 'tail1', TAIL[2]);
+  cb.p('tail3', 'tail2', TAIL[3]);
+  cb.p('tail4', 'tail3', TAIL[4]);
+
+  // ------------------------------------------------------------------ the body (one sculpt, cut by bones)
+  const big: F[] = [
+    ellF(p(0, 0.8, 0.3), [k(0.25) * Wd, k(0.32), k(0.4)]), // thorax
+    ellF(p(0, 0.69, 0.52), [k(0.18) * Wd, k(0.24), k(0.17)]), // brisket
+    ellF(p(0, 1.0, 0.36), [k(0.17) * Wd, k(0.12), k(0.26)]), // withers
+    ellF(p(0, 0.79, -0.22), [k(0.215) * Wd, k(0.22), k(0.4)]), // barrel
+    ellF(p(0, 0.62, -0.42), [k(0.14) * Wd, k(0.07), k(0.24)]), // pouch
+    ellF(p(0, 0.93, -0.52), [k(0.19) * Wd, k(0.12), k(0.3)]), // loin
+    ellF(p(0, 0.94, -0.86), [k(0.17) * Wd, k(0.11), k(0.2)]), // croup
+    capF(NECK_A, NECK_B, k(0.2) * neckR, k(0.15) * neckR), // neck
+    ellF(p(0, 0.86, 0.66), [k(0.13) * neckR, k(0.16), k(0.12)]), // throat
+  ];
+  for (const s of [1, -1]) {
+    const q = (x: number, y: number, z: number) => p(x * s * Wd, y, z);
+    big.push(
+      ellF(q(0.16, 0.88, 0.42), [k(0.09), k(0.22), k(0.15)], [0.35, 0, 0.08 * s]), // scapula
+      ellF(q(0.18, 0.86, 0.5), [k(0.08), k(0.1), k(0.09)]), // deltoid
+      ellF(q(0.17, 0.64, 0.36), [k(0.085), k(0.14), k(0.09)]), // triceps
+      ellF(q(0.18, 0.7, 0.45), [k(0.072), k(0.14), k(0.075)]), // biceps
+      ellF(q(0.11, 0.82, -0.84), [k(0.14), k(0.22), k(0.24)]), // haunch
+      ellF(q(0.14, 0.72, -0.64), [k(0.1), k(0.15), k(0.12)]), // quadriceps
+      ellF(q(0.09, 0.66, -0.94), [k(0.1), k(0.16), k(0.13)]), // buttock
+      capF(m(S, s), m(EB, s), k(0.112), k(0.084)),
+      capF(m(EB, s), m(WR, s), k(0.074), k(0.056)),
+      ellF(q(0.16, 0.4, 0.37), [k(0.068), k(0.13), k(0.072)]), // forearm
+      capF(m(WR, s), m(add(PF, [0, k(0.02), -k(0.04)]), s), k(0.056), k(0.06)),
+      capF(m(HP, s), m(KN, s), k(0.13), k(0.088)),
+      ellF(q(0.15, 0.45, -0.82), [k(0.06), k(0.12), k(0.07)]), // gaskin
+      capF(m(KN, s), m(HK, s), k(0.068), k(0.046)),
+      capF(m(HK, s), m(add(PB, [0, k(0.03), -k(0.03)]), s), k(0.046), k(0.05)),
+    );
+  }
+  const BODY = Un(k(0.05), big);
+  // paws: tight unions so the toes stay separate
+  const paw: F[] = [], claws: F[] = [];
+  for (const s of [1, -1]) {
+    for (const [pc, sz, front] of [[PF, 1, true], [PB, 0.88, false]] as [V, number, boolean][]) {
+      const c = m(pc, s);
+      paw.push(ellF(add(c, [0, k(0.005), -k(0.01)]), [k(0.08 * sz), k(0.055), k(0.095 * sz)]));
+      for (const t of [-1.5, -0.5, 0.5, 1.5]) {
+        const tc: V = [c[0] + t * k(0.036 * sz), k(0.042), c[2] + k(0.07 * sz) + (1.5 - Math.abs(t)) * k(0.012)];
+        paw.push(ellF(tc, [k(0.025 * sz), k(0.04), k(0.034 * sz)]));
+        if (front) claws.push(capF(add(tc, [0, k(0.012), k(0.024)]), add(tc, [0, -k(0.02), k(0.05)]), k(0.0085), k(0.0035)));
+      }
+      if (front) {
+        const dc: V = [c[0] - s * k(0.06), k(0.15), c[2] - k(0.06)];
+        paw.push(ellF(dc, [k(0.02), k(0.03), k(0.022)]));
+        claws.push(capF(add(dc, [0, -k(0.01), k(0.012)]), add(dc, [-s * k(0.006), -k(0.04), k(0.03)]), k(0.007), k(0.003)));
+      }
+    }
+  }
+  const PAW = Un(k(0.012), paw);
+  const CLAW = Un(0.002, claws);
+  const tail = tubeF(TAIL, k(0.05), k(0.028), 20);
+  const tipD = nrm(sub(TAIL[5], TAIL[4]));
+  const tuftPts: V[] = [sub(TAIL[5], mul(tipD, k(0.03))), add(TAIL[5], [0, -k(0.06), -k(0.01)]), add(TAIL[5], [0, -k(0.15), k(0.01)])];
+  const tuft = loft(tuftPts, (t) => k(0.058) * Math.sin(Math.PI * (0.18 + 0.82 * t)) + k(0.004), (t) => k(0.05) * Math.sin(Math.PI * (0.18 + 0.82 * t)) + k(0.004), { N: 14 });
+  const F_BODY: F = (x, y, z) => Math.min(smin(smin(BODY(x, y, z), PAW(x, y, z), k(0.02)), tail.f(x, y, z), k(0.03)), CLAW(x, y, z), tuft.f(x, y, z));
+
+  const coat = (x: number, y: number, z: number, n: V, d: number): number => {
+    const X = x / K, Y = y / K, ax = Math.abs(X);
+    if (d < -VS * 2.5) return COAT.sh;
+    if (CLAW(x, y, z) < VS * 0.7) return tone(IVORY, n, 0.1);
+    if (tuft.f(x, y, z) < VS * 0.7) {
+      const [t, u] = tuft.at(x, y, z);
+      const c = tone(BLK, n, 0.05);
+      return frac(u / (VS * 2.2) + t * 1.5) < 0.4 ? shd(BLK, c) : t > 0.85 ? lit(BLK, c) : c;
+    }
+    if (y < k(0.022) && (PAW(x, y, z) < VS || Y < 0.015)) return tone(BLK, n); // pads
+    const leg = Y < 0.56 && (ax > 0.07 || Y < 0.42);
+    const tailZ = z < k(-1.08);
+    let R: Ramp = COAT;
+    const inner = leg && X * n[0] < -0.25 && ax < 0.2;
+    if ((n[1] < -0.35 && Y > 0.45 && !tailZ) || inner || (Y < 0.85 && z > k(0.6) && n[2] > 0.3 && ax < 0.09)) R = CREAM;
+    let c = tone(R, n);
+    if (R === COAT && n[1] > 0.55 && Y > 0.98 && z < k(0.7)) c = shd(R, c); // the darker saddle
+    let a: number, b: number;
+    if (leg || tailZ) [a, b] = faceUV(x, y, z, n);
+    else [a, b] = Math.abs(n[1]) > 0.7 ? [x, z] : [y, z];
+    return tex(R, c, fur(a, b, VS, 6, 5));
+  };
+
+  const bones: CutBone[] = [
     { part: 'hips', a: p(0, 0.92, -1.02), b: p(0, 0.9, -0.48), r: k(0.24) },
     { part: 'chest', a: p(0, 0.86, -0.42), b: p(0, 0.86, 0.52), r: k(0.3) },
-    { part: 'neck', a: p(0, 0.95, 0.5), b: p(0, 1.06, 0.86), r: k(0.22) },
-    { part: 'head', a: p(0, 1.12, 0.96), b: p(0, 1.07, 1.42), r: k(0.15), only: (x, y, z) => !jawOnly(x, y, z) },
-    { part: 'jaw', a: p(0, 0.95, 1.08), b: p(0, 0.94, 1.38), r: k(0.06), only: jawOnly },
+    { part: 'neck', a: p(0, 0.95, 0.5), b: p(0, 1.06, 0.88), r: k(0.22) },
     { part: 'tail1', a: TAIL[0], b: TAIL[2], r: k(0.06) },
     { part: 'tail2', a: TAIL[2], b: TAIL[3], r: k(0.05) },
     { part: 'tail3', a: TAIL[3], b: TAIL[4], r: k(0.045) },
-    { part: 'tail4', a: TAIL[4], b: [TAIL[5][0], TAIL[5][1] - k(0.12), TAIL[5][2]], r: k(0.06) },
+    { part: 'tail4', a: TAIL[4], b: add(TAIL[5], [0, -k(0.14), 0]), r: k(0.06) },
   ];
   for (const s of [1, -1]) {
     const sf = s > 0 ? 'l' : 'r';
-    const m = (v: V3): V3 => [v[0] * s, v[1], v[2]];
-    const sideOk = (x: number) => x * s > k(0.02);
+    const side = (x: number) => x * s > k(0.02);
     bones.push(
-      { part: 'ear_' + sf, a: m(EAR), b: m([EAR[0] + k(0.01), EAR[1] + k(0.03), EAR[2]]), r: k(0.045), only: (x, y) => sideOk(x) && y > k(1.22) },
-      { part: 'leg_f' + sf, a: m(S), b: m(EB), r: k(0.1), only: (x, y) => sideOk(x) && y < k(0.95) },
-      { part: 'shin_f' + sf, a: m(EB), b: m(WR), r: k(0.07), only: (x, y) => sideOk(x) && y < k(0.58) },
-      { part: 'paw_f' + sf, a: m(WR), b: m(TF), r: k(0.07), only: (x, y) => sideOk(x) && y < k(0.2) },
-      { part: 'leg_b' + sf, a: m(HP), b: m(KN), r: k(0.12), only: (x, y) => sideOk(x) && y < k(0.95) },
-      { part: 'shin_b' + sf, a: m(KN), b: m(HK), r: k(0.065), only: (x, y) => sideOk(x) && y < k(0.6) },
-      { part: 'paw_b' + sf, a: m(HK), b: m(TB), r: k(0.06), only: (x, y) => sideOk(x) && y < k(0.3) },
+      { part: 'leg_f' + sf, a: m(S, s), b: m(EB, s), r: k(0.1), only: (x, y) => side(x) && y < k(0.95) },
+      { part: 'shin_f' + sf, a: m(EB, s), b: m(WR, s), r: k(0.07), only: (x, y) => side(x) && y < k(0.58) },
+      { part: 'paw_f' + sf, a: m(WR, s), b: m(TF, s), r: k(0.07), only: (x, y) => side(x) && y < k(0.2) },
+      { part: 'leg_b' + sf, a: m(HP, s), b: m(KN, s), r: k(0.12), only: (x, y) => side(x) && y < k(0.95) },
+      { part: 'shin_b' + sf, a: m(KN, s), b: m(HK, s), r: k(0.065), only: (x, y) => side(x) && y < k(0.6) },
+      { part: 'paw_b' + sf, a: m(HK, s), b: m(TB, s), r: k(0.06), only: (x, y) => side(x) && y < k(0.3) },
     );
   }
-  cutBones(whole, VS, rig, bones);
+  cutRast(cb, VS, [p(-0.45, -0.02, -1.55), p(0.45, 1.3, 1.0)], F_BODY, coat, flOf, bones);
 
-  // ------------------------------------------------------------------ mouth: canines, gums, tongue, dark gape
-  const head = rig.m('head'), jaw = rig.m('jaw');
-  const gape = union([E(p(0, lipY(1.25) / K, 1.24), [k(0.06), k(0.022), k(0.12)])], 0.01);
-  raster(head, VS, gape.lo, gape.hi, gape, () => pk(MOUTH), { keep: (_x, y) => y >= lipY(1.2) - 0.002 });
-  raster(jaw, VS, gape.lo, gape.hi, gape, (x, y, z) => pk(Math.abs(x) < k(0.035) && z < k(1.33) ? TONGUE : GUM), { keep: (_x, y) => y < lipY(1.2) });
+  // ------------------------------------------------------------------ the head (fine grid)
+  const hw = maned ? 1 : 0.95;
+  const hq = (x: number, y: number, z: number) => p(x * hw, y, z);
+  const head: F[] = [
+    ellF(p(0, 1.14, 1.0), [k(0.15) * hw, k(0.135), k(0.17)]), // cranium
+    ellF(p(0, 1.08, 0.9), [k(0.13) * hw, k(0.13), k(0.12)]), // occiput into the neck
+    ellF(p(0, 1.178, 1.13), [k(0.112) * hw, k(0.072), k(0.11)]), // forehead plateau
+    capF(p(0, 1.152, 1.2), p(0, 1.1, 1.395), k(0.056), k(0.047)), // nose bridge
+    boxF(p(0, 1.035, 1.3), [k(0.084) * hw, k(0.068), k(0.1)], k(0.05)), // muzzle
+    ellF(p(0, 1.078, 1.426), [k(0.048) * hw, k(0.03), k(0.022)]), // nose leather
+    capF(p(0, 0.952, 1.08), p(0, 0.936, 1.3), k(0.074), k(0.056)), // lower jaw
+    ellF(p(0, 0.94, 1.31), [k(0.054), k(0.038), k(0.05)]), // chin
+    ellF(p(0, 0.93, 0.98), [k(0.1) * hw, k(0.08), k(0.12)]), // throat
+  ];
   for (const s of [1, -1]) {
-    const up = union([C([s * k(0.036), lipY(1.33) + k(0.012), k(1.335)], [s * k(0.033), lipY(1.33) - k(0.045), k(1.345)], k(0.011), k(0.004))], 0.002);
-    rasterU(head, VS, up, (_x, _y, _z, _nx, ny) => pk(ny > 0.5 ? mulc(TOOTH, 0.85) : TOOTH));
-    const lo = union([C([s * k(0.03), lipY(1.3) - k(0.012), k(1.3)], [s * k(0.028), lipY(1.3) + k(0.035), k(1.305)], k(0.01), k(0.004))], 0.002);
-    rasterU(jaw, VS, lo, () => pk(TOOTH));
-    // whiskers: long pale hairs sweeping back from the whisker pads
-    for (let w = 0; w < 5; w++) {
-      const y0 = k(1.0 + w * 0.012), z0 = k(1.3 + (w % 2) * 0.03);
-      const a: V3 = [s * k(0.075), y0, z0];
-      const b: V3 = [s * k(0.21), y0 - k(0.015) + w * k(0.008), z0 - k(0.07)];
-      for (let t = 0; t <= 1.0001; t += 0.08) {
-        const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - t * t * k(0.02), a[2] + (b[2] - a[2]) * t];
-        head.set(Math.floor(q[0] / VS), Math.floor(q[1] / VS), Math.floor(q[2] / VS), 0xf0e8d8, VF.SOFTAO);
+    head.push(
+      ellF(hq(s * 0.062, 1.168, 1.205), [k(0.05), k(0.026), k(0.036)], [0, 0, -s * 0.2]), // brow ridge
+      ellF(hq(s * 0.098, 1.085, 1.11), [k(0.07), k(0.07), k(0.1)]), // zygomatic cheek
+      ellF(hq(s * 0.048, 1.005, 1.35), [k(0.056), k(0.05), k(0.068)]), // whisker pad / flews
+      ellF(hq(s * 0.078, 0.985, 1.07), [k(0.06), k(0.075), k(0.1)]), // masseter
+      capF(hq(s * 0.07, 0.97, 1.02), hq(s * 0.045, 0.94, 1.28), k(0.04), k(0.03)), // jaw line
+    );
+  }
+  const HU = Un(k(0.034), head);
+  const sock = (x: number, y: number, z: number) => Math.min(ellF(EYE, [ER * 1.22, ER * 1.05, ER * 1.1])(x, y, z), ellF(m(EYE, -1), [ER * 1.22, ER * 1.05, ER * 1.1])(x, y, z));
+  const nostril = (x: number, y: number, z: number) => Math.min(ellF(p(0.022, 1.07, 1.445), [k(0.011), k(0.008), k(0.012)], [0, 0.4, 0])(x, y, z), ellF(p(-0.022, 1.07, 1.445), [k(0.011), k(0.008), k(0.012)], [0, -0.4, 0])(x, y, z));
+  const F_HEAD: F = (x, y, z) => Math.max(HU(x, y, z), -sock(x, y, z), -nostril(x, y, z));
+  const noseF = ellF(p(0, 1.078, 1.426), [k(0.05) * hw, k(0.032), k(0.026)]);
+  const tear0 = p(0.046, 1.13, 1.24), tear1 = p(0.054, 1.07, 1.31);
+  const segDist = (q: V, a: V, b: V) => {
+    const ab = sub(b, a), t = clamp(dot(sub(q, a), ab) / dot(ab, ab), 0, 1);
+    return Math.hypot(...sub(q, add(a, mul(ab, t))));
+  };
+  const headPaint = (jawPart: boolean): Paint => (x, y, z, n, d) => {
+    const X = x / K, Y = y / K, Z = z / K, ax = Math.abs(X);
+    const lip = lipY(z);
+    if (d < -HVS * 2.2) {
+      // only seen when the jaw opens: palate ridges above, tongue and gums below
+      if (Z > 1.08 && Math.abs(y - lip) < k(0.035)) return jawPart ? (ax < 0.035 && Z < 1.34 ? tone(MOUTH, n, 0.2) : MOUTH.sh) : frac(z / (HVS * 3)) < 0.34 ? MOUTH.dk : MOUTH.sh;
+      return COAT.sh;
+    }
+    const q: V = [x, y, z];
+    if (noseF(x, y, z) < HVS * 0.6 && Z > 1.4) {
+      const c = tone(NOSE, n, 0.05);
+      if (ax < 0.006 && Y < 1.08) return NOSE.dk; // philtrum
+      return nostril(x, y, z) < HVS * 1.5 ? BLK.sh : c;
+    }
+    // black lips along the mouth line
+    if (Z > 1.2 && Math.abs(y - lip) < HVS * 0.75 && n[1] < 0.5) return tone(BLK, n);
+    // eye rims: black liner round the socket, cream patches above and below
+    const de = Math.min(Math.hypot((x - EYE[0]) / 1.22, y - EYE[1], (z - EYE[2]) / 1.1), Math.hypot((x + EYE[0]) / 1.22, y - EYE[1], (z - EYE[2]) / 1.1));
+    if (de < ER * 1.05 + HVS * 1.8) return tone(BLK, n);
+    const tl = Math.min(segDist(q, tear0, tear1), segDist(q, m(tear0, -1), m(tear1, -1)));
+    if (tl < HVS * 0.9) return BLK.base;
+    let R: Ramp = COAT;
+    const muzzle = (Z > 1.26 && Y < 1.065 && ax < 0.11) || (jawPart && Z > 1.12) || (Y < 0.975 && Z > 1.0);
+    const patch = Math.hypot(ax - 0.074, Y - 1.112, Z - 1.226) < 0.018 || Math.hypot(ax - 0.06, Y - 1.162, Z - 1.226) < 0.012;
+    if (muzzle || patch) R = CREAM;
+    let c = tone(R, n);
+    // whisker-spot rows on the pads
+    if (R === CREAM && !jawPart && Z > 1.29 && Z < 1.4 && ax > 0.03 && Y > 0.998 && Y < 1.05) {
+      const gy = (Y - 0.998) / 0.017, gz = (Z - 1.29) / 0.024;
+      if (Math.abs(gy - Math.round(gy)) < 0.3 && Math.abs(gz - Math.round(gz)) < 0.3 && (Math.round(gy) + Math.round(gz)) % 2 === 0) return BLK.lt;
+    }
+    if (R === COAT && ax < 0.042 && Y > 1.1 && Z > 1.22) c = shd(R, c); // the darker bridge
+    // short hair flowing back from the nose
+    const [a, b] = Math.abs(n[1]) > 0.6 ? [x, z] : Math.abs(n[0]) > 0.5 ? [y, z] : [x, y];
+    return tex(R, c, fur(a, b, HVS, 5, 4));
+  };
+  const jawOnly = (x: number, y: number, z: number) => z > k(1.02) && y < lipY(z) && Math.abs(x) < k(0.12) * hw && y > k(0.86);
+  const hb: Box = [p(-0.3, 0.84, 0.74), p(0.3, 1.32, 1.48)];
+  cb.rast('head', hb, F_HEAD, headPaint(false), flOf, (x, y, z) => !jawOnly(x, y, z));
+  cb.rast('jaw', hb, F_HEAD, headPaint(true), flOf, jawOnly);
+  // canines (seen when it roars) and the incisor row
+  for (const s of [1, -1]) {
+    const up = capF([s * k(0.036), lipY(k(1.33)) + k(0.014), k(1.336)], [s * k(0.033), lipY(k(1.33)) - k(0.044), k(1.346)], k(0.011), k(0.004));
+    cb.rast('head', [p(-0.06, 0.9, 1.3), p(0.06, 1.04, 1.38)], up, (_x, _y, _z, n) => tone(IVORY, n, 0.1));
+    const lo = capF([s * k(0.03), lipY(k(1.3)) - k(0.014), k(1.3)], [s * k(0.028), lipY(k(1.3)) + k(0.034), k(1.306)], k(0.01), k(0.004));
+    cb.rast('jaw', [p(-0.06, 0.9, 1.26), p(0.06, 1.04, 1.34)], lo, (_x, _y, _z, n) => tone(IVORY, n, 0.1));
+  }
+  // eyes: glossy amber globes with round pupils and a light catch
+  for (const s of [1, -1]) {
+    const c = m(EYE, s);
+    const fwd = nrm([s * 0.34, 0.04, 1]);
+    cb.rast(s > 0 ? 'eye_l' : 'eye_r', [sub(c, [ER * 1.5, ER * 1.5, ER * 1.5]), add(c, [ER * 1.5, ER * 1.5, ER * 1.5])], ellF(add(c, mul(fwd, -HVS * 0.3)), [ER, ER, ER]), eyePaint(c, ER, fwd, AMBER, { pupil: 0.3, catchSide: s }), eyeFlags(AMBER));
+  }
+  // ears: short and round, cupped forward, black backs with a pale centre
+  for (const s of [1, -1]) {
+    const ec = hq(s * (maned ? 0.132 : 0.122), maned ? 1.29 : 1.276, maned ? 1.0 : 0.99);
+    const rot: V = [0.1, -s * 0.35, -s * 0.28];
+    const shell = ellF(ec, [k(0.06), k(0.064), k(0.026)], rot);
+    const cup = ellF(add(ec, mul(nrm([s * 0.3, 0.1, 1]), k(0.018))), [k(0.043), k(0.047), k(0.02)], rot);
+    const ear: F = (x, y, z) => Math.max(shell(x, y, z), -cup(x, y, z), k(1.212) - y);
+    cb.rast(s > 0 ? 'ear_l' : 'ear_r', [sub(ec, [k(0.09), k(0.09), k(0.07)]), add(ec, [k(0.09), k(0.09), k(0.07)])], ear, (x, y, z, n) => {
+      const fwd = dot(n, nrm([s * 0.3, 0.1, 1]));
+      if (cup(x, y, z) < HVS * 1.2 && fwd > -0.1) return frac((y - ec[1]) / (HVS * 2.5)) < 0.4 ? COAT.sh : CREAM.base; // inner fur lines
+      if (fwd < -0.2) return Math.hypot(x - ec[0], y - ec[1] + k(0.008)) < k(0.024) ? tone(COAT, n) : tone(BLK, n); // black back, pale spot
+      return y > ec[1] + k(0.04) ? tone(BLK, n) : tone(COAT, n);
+    }, flOf);
+  }
+
+  // ------------------------------------------------------------------ the mane: rows of real locks
+  interface Lock { f: F; at: (x: number, y: number, z: number) => [number, number, number, number]; R: Ramp; bc: V; br: number; w: number }
+  const ruff: Lock[] = [], neckL: Lock[] = [], chestL: Lock[] = [];
+  if (maned) {
+    const A1: V = [0, 1.13, 0.95], A0: V = [0, 0.86, 0.46];
+    const D = nrm(sub(A1, A0)), X: V = [1, 0, 0], Y = nrm(cross(D, X));
+    const NR = 5;
+    for (let r = 0; r < NR; r++) {
+      const sr = r / (NR - 1);
+      const C = L3(A1, A0, sr);
+      const nr = 10 + r * 2;
+      for (let i = 0; i < nr; i++) {
+        const th = ((i + (r & 1) * 0.5) / nr) * Math.PI * 2 + 0.11;
+        const h = ihash(r, i, 7), h2 = ihash(i, r, 3);
+        const ss = Math.sin(th), cs = Math.cos(th);
+        const radial = nrm(add(mul(X, cs), mul(Y, ss)));
+        let rho = lerp(0.19, 0.27, sstep(0, 0.6, sr)) * (1 + 0.1 * Math.max(0, ss)) * (1 + 0.42 * Math.max(0, -ss) * sr);
+        if (r === 0) rho *= 1 + 0.12 * Math.max(0, -ss); // the beard under the chin
+        const root = add(C, mul(radial, rho - 0.035));
+        const out = nrm(add(add(mul(radial, 1.15 - 0.45 * sr), mul(D, -(0.35 + 0.65 * sr))), [0, -0.3 - 0.3 * Math.max(0, -ss), 0]));
+        const L = lerp(0.14, 0.31, sstep(0, 0.7, sr)) * (0.85 + 0.3 * h) * (ss < -0.3 ? 1.15 : 1);
+        const pts: V[] = [root, add(add(root, mul(out, L * 0.35)), mul(radial, 0.035)), add(add(root, mul(out, L * 0.72)), [0, -0.02, 0]), add(add(root, mul(out, L)), add([0, -0.06 - 0.03 * h2, 0], mul(radial, -0.03)))];
+        const w = lerp(0.058, 0.084, sr) * (0.9 + 0.2 * h2), th0 = 0.03;
+        const T = nrm(add(mul(X, -ss), mul(Y, cs)));
+        const lf = loft(pts, (t) => w * (1 - 0.82 * Math.pow(t, 1.5)) + 0.004, (t) => th0 * (1 - 0.6 * t) + 0.004, { ref: T, n: 2.2, N: 12 });
+        const band = sr < 0.2 ? 0 : sr < 0.55 ? 1 : 2;
+        const bandK = clamp(band + (h > 0.8 ? 1 : h < 0.15 ? -1 : 0), 0, 2);
+        const R = [MANE_G, MANE_M, MANE_D][bandK];
+        const bc = L3(pts[0], pts[3], 0.5), br = L * 0.6 + w + 0.06;
+        const lk: Lock = { f: bound(lf.f, bc, br), at: lf.at, R, bc, br, w };
+        (r <= 1 ? ruff : sr < 0.6 ? neckL : chestL).push(lk);
       }
     }
-  }
-  // claws peeking at the front of the fore paws
-  for (const s of [1, -1]) {
-    const pm = rig.m(s > 0 ? 'paw_fl' : 'paw_fr');
-    for (const t of [-1.5, -0.5, 0.5, 1.5]) {
-      const x = s * PF[0] + t * k(0.038);
-      const cl = union([C([x, k(0.05), TF[2] + k(0.01)], [x, k(0.018), TF[2] + k(0.04)], k(0.008), k(0.003))], 0.002);
-      rasterU(pm, VS, cl, () => pk(0xe8dcc0), { under: true });
-    }
+    const nearest = (ls: Lock[], x: number, y: number, z: number): [number, Lock | null] => {
+      let bd = 1, bl: Lock | null = null;
+      for (const l of ls) {
+        const dx = x - l.bc[0], dy = y - l.bc[1], dz = z - l.bc[2];
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) - l.br > bd) continue;
+        const d = l.f(x, y, z);
+        if (d < bd) (bd = d), (bl = l);
+      }
+      return [bd, bl];
+    };
+    const lockPaint = (ls: Lock[]): Paint => (x, y, z, n, d) => {
+      const [, l] = nearest(ls, x, y, z);
+      if (!l) return MANE_D.dk;
+      if (d < -VS * 2) return l.R.sh;
+      const [t, u] = l.at(x, y, z);
+      const c = tone(l.R, n, 0.04);
+      const W = l.w * (1 - 0.82 * Math.pow(t, 1.5)) + 0.004;
+      if (Math.abs(u) > W * 0.78) return shd(l.R, c); // the lock's parting
+      if (l.R !== MANE_D && frac(u / (VS * 3.5) + 0.5) < 0.28) return shd(l.R, c); // strands
+      if (t > 0.82) return lit(l.R, c);
+      if (t < 0.12) return shd(l.R, c);
+      return c;
+    };
+    const lockF = (ls: Lock[]): F => (x, y, z) => nearest(ls, x, y, z)[0];
+    // the dark core between the locks
+    const core = Un(0.06, [ellF([0, 1.08, 0.82], [0.26, 0.28, 0.24]), ellF([0, 0.9, 0.62], [0.22, 0.28, 0.2]), ellF([0, 1.0, 0.5], [0.23, 0.22, 0.2])]);
+    const coreP: Paint = (_x, _y, _z, n) => tone(MANE_D, n, -0.25);
+    cutRast(cb, VS, [[-0.45, 0.55, 0.25], [0.45, 1.42, 1.1]], core, coreP, 0, [bones[1], bones[2]]);
+    const mb: Box = [[-0.62, 0.4, 0.05], [0.62, 1.62, 1.3]];
+    cutRast(cb, VS, mb, lockF(chestL), lockPaint(chestL), 0, [bones[1], bones[2]]);
+    cutRast(cb, VS, mb, lockF(neckL), lockPaint(neckL), 0, [bones[2]]);
+    cb.rast('mane', mb, lockF(ruff), lockPaint(ruff), 0);
   }
 
-  // ------------------------------------------------------------------ eyes (modelled, glossy amber, round pupils)
-  for (const s of [1, -1]) {
-    const c: V3 = [EYE_C[0] * s, EYE_C[1], EYE_C[2]];
-    const em = rig.part(s > 0 ? 'eye_l' : 'eye_r', 'head', c);
-    eyeball(em, VS, c, k(0.021), norm3([s * 0.32, 0.05, 1]), { iris: 0xd09a2a, sclera: 0x6a4a28, pupil: 0x060403, irisR: 0.9, pupilR: 0.36 });
-    // dark lid rims around the socket
-    head.forEach((x, y, z, col, f) => {
-      const X = (x + 0.5) * VS, Y = (y + 0.5) * VS, Z = (z + 0.5) * VS;
-      const d = Math.hypot(X - c[0], (Y - c[1]) * 1.2, Z - c[2]);
-      if (d < k(0.04) && d > k(0.022)) head.set(x, y, z, Y > c[1] + k(0.008) ? BLACK : mixc(col, BLACK, 0.6), f);
-    });
+  // ------------------------------------------------------------------ the queen's broad collar and sun medallion
+  {
+    const cc = maned ? ([0, 0.93, 0.6] as V) : L3(NECK_A, NECK_B, 0.32);
+    const Dn = maned ? nrm(sub([0, 1.13, 0.95], [0, 0.86, 0.46])) : nrm(sub(NECK_B, NECK_A));
+    const Xn: V = [1, 0, 0], Yn = nrm(cross(Dn, Xn));
+    const rN = maned ? 0.285 : lerp(k(0.2), k(0.15), 0.32) * neckR + k(0.008);
+    const Rx = rN * (maned ? 1.02 : 1.0), Ry = rN * (maned ? 1.05 : 1.08);
+    const hwB = k(0.062), th = k(0.018);
+    const frame = (x: number, y: number, z: number) => {
+      const q = sub([x, y, z], cc);
+      return [dot(q, Xn), dot(q, Yn), dot(q, Dn)];
+    };
+    const ring: F = (x, y, z) => {
+      const [lx, ly, lh] = frame(x, y, z);
+      const e = (Math.hypot(lx / Rx, ly / Ry) - 1) * Math.min(Rx, Ry);
+      const qx = Math.abs(e) - th + 0.006, qy = Math.abs(lh) - hwB + 0.006;
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.006;
+    };
+    const bot = add(cc, mul(Yn, -Ry - th));
+    const nrmM = nrm([0, -0.3, 1]);
+    const mc = add(add(bot, [0, -k(0.07), 0]), mul(nrmM, k(0.02)));
+    const disc: F = (x, y, z) => {
+      const q = sub([x, y, z], mc), a = dot(q, nrmM);
+      return Math.max(Math.hypot(...sub(q, mul(nrmM, a))) - k(0.058), Math.abs(a) - k(0.012));
+    };
+    const cab = ellF(add(mc, mul(nrmM, k(0.012))), [k(0.025), k(0.025), k(0.025)]);
+    const link = capF(bot, add(mc, [0, k(0.05), 0]), k(0.012), k(0.012));
+    const col: F = (x, y, z) => Math.min(ring(x, y, z), disc(x, y, z), cab(x, y, z), link(x, y, z));
+    const BEADS = [GOLD, LAPIS, CARN, TURQ, LAPIS, GOLD];
+    const paint: Paint = (x, y, z, n) => {
+      if (cab(x, y, z) < VS * 0.6) return tone(CARN, n, 0.15);
+      if (disc(x, y, z) < VS * 0.7) {
+        const q = sub([x, y, z], mc), a = dot(q, nrmM), rr = Math.hypot(...sub(q, mul(nrmM, a)));
+        if (rr > k(0.046)) return shd(GOLD, tone(GOLD, n, 0.1));
+        const ang = Math.atan2(q[1], q[0]);
+        return frac((ang / (Math.PI * 2)) * 16) < 0.4 ? GOLD.sh : hammered(x, y, z, n, 0.03);
+      }
+      if (link(x, y, z) < VS * 0.6) return tone(GOLD, n, 0.1);
+      const [lx, ly, lh] = frame(x, y, z);
+      const u = Math.atan2(ly, lx) * rN;
+      const [row, gap] = beadAt(u, lh + hwB, VS, 1, 2);
+      const NRow = Math.ceil((2 * hwB) / VS);
+      const R = row <= 0 || row >= NRow - 1 ? GOLD : BEADS[row % BEADS.length];
+      const c = tone(R, n, 0.12);
+      return gap && R !== GOLD ? shd(R, c) : c;
+    };
+    const box: Box = [sub(cc, [rN + 0.08, rN + 0.18, rN + 0.08]), add(cc, [rN + 0.08, rN + 0.08, rN + 0.12])];
+    cutRast(cb, VS, box, col, paint, flOf, [bones[1], bones[2]]);
   }
 
-  for (const part of rig.parts) finish(part.model, 1.03, 0.92, (_c, f) => (f & VF.METAL) !== 0);
-  rig.socket('mouth', 'head', p(0, 0.99, 1.4));
-  rig.socket('head_top', 'head', p(0, 1.3, 1.0));
-  rig.socket('chest', 'chest', p(0, 0.78, 0.5));
-  rig.socket('back', 'chest', p(0, 1.12, 0.1));
-  return rig.build({
+  // ------------------------------------------------------------------ sockets and meta
+  cb.sock('mouth', 'head', p(0, 0.99, 1.4));
+  cb.sock('head_top', 'head', p(0, 1.3, 1.0));
+  cb.sock('chest', 'chest', p(0, 0.78, 0.5));
+  cb.sock('back', 'chest', p(0, 1.12, 0.1));
+  const height = maned ? 1.36 : k(1.345);
+  return cb.build({
     kind: 'lion',
     maned,
-    height: k(1.15),
+    height,
     radius: k(0.55),
     length: k(2.5),
     legF: { hip: S[1], upper: Math.hypot(EB[1] - S[1], EB[2] - S[2]), lower: Math.hypot(WR[1] - EB[1], WR[2] - EB[2]) },
     legB: { hip: HP[1], upper: Math.hypot(KN[1] - HP[1], KN[2] - HP[2]), lower: Math.hypot(HK[1] - KN[1], HK[2] - KN[2]) },
+    hit: [
+      { node: 'head', r: k(0.22), part: 'head', weak: 1.5, offset: [0, k(0.05), k(0.22)] },
+      { node: 'neck', r: k(maned ? 0.36 : 0.24), part: 'neck', weak: 1, offset: [0, k(0.1), k(0.2)] },
+      { node: 'chest', r: k(0.36), part: 'chest', weak: 1, offset: [0, -k(0.04), k(0.66)] },
+      { node: 'hips', r: k(0.33), part: 'hips', weak: 0.9, offset: [0, -k(0.04), -k(0.3)] },
+    ],
+    headFrac: 0.88,
     noEyes: false,
   });
 }
@@ -380,4 +443,4 @@ export function cleoLionRig(o: LionOpts = {}): RigSpec {
   if (!r) cache.set(key, (r = build(o.maned !== false)));
   return r;
 }
-void clamp01;
+void VF;
