@@ -125,6 +125,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
     sh.uniforms.uHFInfo = uHFInfo;
     sh.uniforms.uShC = uShC;
     sh.uniforms.uSunDirW = globalUniforms.uSunDirW;
+    sh.uniforms.uSunCol = globalUniforms.uSunCol;
     sh.uniforms.uLook = globalUniforms.uLook;
     sh.uniforms.uPxTex = { value: pixelAtlas() };
     sh.uniforms.uBurn = BURN;
@@ -155,7 +156,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
         uniform float uMarkArea, uMarkClock;
         uniform sampler2D uHF;
         uniform vec4 uHFInfo, uShC, uLook;
-        uniform vec3 uSunDirW;
+        uniform vec3 uSunDirW, uSunCol;
         varying vec2 vTM;
         varying vec3 vWP;
         varying vec3 vWN;
@@ -207,28 +208,52 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
           float m = floor(vTM.x + 0.5);
           // near field: big blocks with pixel-art material textures (fade to the painted far look)
           float pxK = (1.0 - smoothstep(62.0, 108.0, distance(vWP, cameraPosition))) * step(m, 8.5);
-          float jit = (h1 - 0.5) * 0.11 * (1.0 - 0.75 * pxK);
+          // world metres per screen pixel (geometric mean of the footprint): pixel-scale detail is drawn while its
+          // texels span a few pixels and fades to the smooth painted look beyond, so the far field never shimmers
+          float fpG = sqrt(length(pxDX) * length(pxDY));
+          float jit = (h1 - 0.5) * 0.11 * (1.0 - 0.75 * pxK) * (1.0 - smoothstep(0.05, 0.11, fpG));
+          // dune relief from the coarse heightfield: + on crests, - in troughs (a dune scale and a hummock scale)
+          float crest = 0.0, trough = 0.0;
           if (m <= 2.0 || m == 6.0) {
+            if (uHFInfo.w > 0.5) {
+              vec2 xz = vWP.xz;
+              float hc = hfAt(xz);
+              float hA = (hfAt(xz + vec2(10.0, 0.0)) + hfAt(xz - vec2(10.0, 0.0)) + hfAt(xz + vec2(0.0, 10.0)) + hfAt(xz - vec2(0.0, 10.0))) * 0.25;
+              float hB = (hfAt(xz + vec2(3.5, 3.5)) + hfAt(xz - vec2(3.5, 3.5)) + hfAt(xz + vec2(3.5, -3.5)) + hfAt(xz - vec2(3.5, -3.5))) * 0.25;
+              float cv = clamp((hc - hA) * 0.42 + (hc - hB) * 1.1, -1.0, 1.0);
+              crest = smoothstep(0.04, 0.6, cv);
+              trough = smoothstep(-0.04, -0.6, cv);
+            }
             if (top) {
               float camD = distance(vWP, cameraPosition);
-              // wind ripples: asymmetric (gentle windward, steep lee) bands that catch the low sun,
-              // creeping slowly downwind
               vec2 wd = normalize(uWind + vec2(1e-4));
               // slipfaces (steep lee faces) are smooth avalanche sand: no ripples, grain-flow streaks instead
               float lee = smoothstep(0.1, 0.32, dot(vWN.xz, wd)) * smoothstep(0.12, 0.34, 1.0 - vWN.y);
-              // ripples snapped to the texel grid (crisp pixel lines), bending with the dune's height so
-              // they wrap round the slopes instead of running dead straight
+              // wind ripples: asymmetric bands (a gentle lit stoss, a steep shaded lee) snapped to the texel grid and
+              // creeping slowly downwind. The dune's height warps their phase, so the crest lines bend to follow the
+              // slope and wrap round each face instead of running dead straight
               vec2 qr = (floor(vWP.xz * 16.0) + 0.5) / 16.0;
               vec2 pw = vec2(dot(qr, wd), dot(qr, vec2(-wd.y, wd.x)));
               float hR = uHFInfo.w > 0.5 ? hfAt(qr) : 0.0;
-              float ph = pw.x * 2.6 + hR * 1.6 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
+              float ph = pw.x * 2.4 + hR * 3.2 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
               float rf = fract(ph);
-              float dh = rf < 0.72 ? 1.0 / 0.72 : -1.0 / 0.28;
-              float fade = smoothstep(48.0, 8.0, camD) * (1.0 - lee);
-              vec2 g = wd * dh * 2.6 * 0.026 * fade;
+              float dh = rf < 0.7 ? 1.0 / 0.7 : -1.0 / 0.3;
+              // everywhere but the slipfaces; drawn crisp while a ripple spans several pixels, then faded out
+              float rAmt = 1.0 - lee;
+              float fade = (1.0 - smoothstep(0.08, 0.22, fpG)) * rAmt;
+              float fadeT = (1.0 - smoothstep(0.05, 0.13, fpG)) * rAmt;
+              vec2 g = wd * dh * 0.13 * fade;
               sandBump = vec3(-g.x, 0.0, -g.y);
-              // pixel ripple marks: a dark trough, a half-tone lee step, a lit crest line
-              jit += (rf > 0.8 ? -0.12 : rf > 0.72 ? -0.06 : (rf < 0.12 ? 0.07 : 0.0)) * fade;
+              // pixel ripple marks: a dark trough line, a half-tone lee step, a lit crest line
+              jit += (rf > 0.8 ? -0.13 : rf > 0.66 ? -0.065 : (rf < 0.12 ? 0.08 : 0.0)) * fadeT;
+              // wind-sorted patches (metres across, pixel-edged): coarse darker sand and pale fine sand, so even a flat
+              // pan has structure at play distance without any fine noise (also breaks up the texture's 8 m repeat)
+              {
+                vec2 qs = floor(vWP.xz * 16.0) / 16.0;
+                float pn = vn(qs * 0.31 + vec2(5.3, 1.7)) * 0.65 + vn(qs * 0.83 - vec2(2.1, 7.7)) * 0.35;
+                pn += trough * 0.12 - crest * 0.12;
+                jit += pn > 0.64 ? -0.055 : (pn < 0.34 ? 0.04 : 0.0);
+              }
               // mega-ripples: long sand waves that keep the far dunes detailed
               float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
               float rf2 = fract(ph2);
@@ -246,11 +271,34 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
                 float gfFade = smoothstep(90.0, 6.0, camD);
                 jit += ((gf > 0.66 ? -0.07 : (gf < 0.22 ? 0.045 : 0.0)) * gfFade - 0.035) * lee;
               }
-              // grain: three-tone speckle at 32 px / m, a finer 64 px / m layer up close
+              // pebbles: sparse pixel pebbles (32 px / m) lit on the sun side with a small shadow falling away from it,
+              // gathered in patches on the trough floors (a coarse lag), rare on the loose crests
+              float onPeb = 0.0;
+              float pebK = 1.0 - smoothstep(0.03, 0.07, fpG);
+              if (pebK > 0.0) {
+                vec2 t32 = floor(vWP.xz * 32.0);
+                vec2 cid = floor(t32 / 16.0);
+                float dens = (0.09 + 0.3 * trough) * (0.35 + 1.3 * vn(cid * 0.17 + 4.1)) * (1.0 - 0.75 * crest) * (1.0 - lee);
+                if (th(cid * 1.31 + 17.3) < dens) {
+                  float r = 1.4 + th(cid + 3.9) * 2.2;
+                  vec2 o = t32 + 0.5 - (cid * 16.0 + 5.0 + vec2(th(cid + 1.1), th(cid + 2.7)) * 6.0);
+                  o.y *= 0.75 + th(cid + 4.6) * 0.55;
+                  float d = length(o);
+                  float ls = dot(o, normalize(uSunDirW.xz + vec2(1e-4)));
+                  float pi = th(cid + 5.8);
+                  vec3 pc = pi < 0.3 ? vec3(0.68, 0.62, 0.6) : pi < 0.55 ? vec3(0.92, 0.66, 0.52) : pi < 0.8 ? vec3(0.5, 0.47, 0.48) : vec3(1.12, 1.1, 1.08);
+                  if (d < r) {
+                    diffuseColor.rgb *= mix(vec3(1.0), pc * (ls > r * 0.35 ? 1.3 : (ls < -r * 0.4 ? 0.72 : 1.0)), pebK);
+                    onPeb = pebK;
+                  } else if (d < r + 1.3 && ls < -0.25 * r) diffuseColor.rgb *= 1.0 - 0.2 * pebK;
+                }
+              }
+              // grain at 32 px / m: dark grit settles in the troughs, pale quartz on the wind-swept crests
+              float gK = (1.0 - smoothstep(0.016, 0.036, fpG)) * (1.0 - onPeb);
               float gr = th(floor(vWP.xz * 32.0));
-              jit += gr > 0.93 ? 0.06 : (gr < 0.07 ? -0.07 : 0.0);
+              jit += (gr > 0.94 - 0.05 * crest ? 0.055 : (gr < 0.06 + 0.09 * trough ? -0.075 : 0.0)) * gK;
               float gr2 = th(floor(vWP.xz * 64.0) + 7.0);
-              jit += (gr2 > 0.95 ? 0.05 : (gr2 < 0.05 ? -0.05 : 0.0)) * smoothstep(14.0, 4.0, camD);
+              jit += (gr2 > 0.95 ? 0.045 : (gr2 < 0.05 ? -0.045 : 0.0)) * (1.0 - smoothstep(0.008, 0.018, fpG)) * (1.0 - onPeb);
               // saltation: thin pixel wisps of sand skimming downwind, gusting in patches
               float sf = smoothstep(85.0, 6.0, camD);
               if (sf > 0.0) {
@@ -263,9 +311,6 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
                 jit += streak * 0.09;
                 sparkle += streak * step(0.982, th(px * 0.73 + floor(uTime * 12.0)));
               }
-              vec2 q = floor(vWP.xz * 16.0) / 16.0;
-              float rp = fract(dot(q, uWind) * 1.25 + th(floor(vWP.xz * 0.35)) * 0.45 + sin(dot(q, vec2(-uWind.y, uWind.x)) * 0.6) * 0.25);
-              jit += rp < 0.3 ? -0.055 : (rp < 0.42 ? 0.035 : 0.0);
               float s = th(px * 1.37 + floor(uTime * 3.0 + h1 * 7.0));
               sparkle = step(0.9992, s) * step(0.5, h1) * smoothstep(30.0, 6.0, distance(vWP, cameraPosition));
             } else {
@@ -283,16 +328,17 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
           } else if (m == 7.0) {
             jit += (h1 > 0.75 ? 0.08 : 0.0) - (h1 < 0.15 ? 0.1 : 0.0);
           }
-          // dune colour: bleached dry crests, damp darker troughs, warm / cool sand fields
-          if ((m <= 2.0 || m == 6.0) && uHFInfo.w > 0.5) {
+          // dune colour: pale loose sand on the crests, darker compacted sand in the troughs, warm / cool sand
+          // fields, and the light's own temperature: faces turned to the sun run warm, faces turned away take the sky
+          if (m <= 2.0 || m == 6.0) {
+            vec3 tint = mix(vec3(1.0), vec3(1.075, 1.05, 0.985), crest);
+            tint *= mix(vec3(1.0), vec3(0.85, 0.8, 0.78), trough);
             vec2 xz = vWP.xz;
-            float hc = hfAt(xz);
-            float hA = (hfAt(xz + vec2(10.0, 0.0)) + hfAt(xz - vec2(10.0, 0.0)) + hfAt(xz + vec2(0.0, 10.0)) + hfAt(xz - vec2(0.0, 10.0))) * 0.25;
-            float cv = clamp((hc - hA) * 0.42, -1.0, 1.0);
-            vec3 tint = mix(vec3(1.0), vec3(1.06, 1.035, 0.96), smoothstep(0.05, 0.8, cv));
-            tint *= mix(vec3(1.0), vec3(0.87, 0.83, 0.82), smoothstep(-0.05, -0.9, cv));
             float wc = vn(xz * 0.0045 + 3.7) * 0.65 + vn(xz * 0.013 - 1.3) * 0.35;
             tint *= mix(vec3(0.97, 0.985, 1.03), vec3(1.035, 0.99, 0.94), smoothstep(0.3, 0.7, wc));
+            float warmK = clamp((uSunCol.r - uSunCol.b) / max(uSunCol.r, 1e-3) * 3.5, 0.0, 1.0);
+            float facing = smoothstep(-0.05, 0.55, dot(vWN, uSunDirW));
+            tint *= mix(vec3(0.955, 0.975, 1.045), mix(vec3(1.0), vec3(1.04, 1.0, 0.95), warmK), facing);
             diffuseColor.rgb *= tint;
           }
           if (pxK > 0.001) {
@@ -391,7 +437,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
       );
     celify(sh);
   };
-  m.customProgramCacheKey = () => 'terrain-v9burn';
+  m.customProgramCacheKey = () => 'terrain-v10sand';
   (m as any).userData = { uWind, uMarks, uMarkArea, uMarkClock, uHF, uHFInfo, uShC };
   return m;
 }

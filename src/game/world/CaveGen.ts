@@ -299,9 +299,10 @@ export function generateCave(seed = 1): CaveLayout {
 // ============================================================================ runtime
 const CAVE_PRESET: EnvPreset = {
   zenith: 0x5b8ad6, horizon: 0x24384a, ground: 0x0c0a10, sunColor: 0xffe0b0, sunIntensity: 2.4, sunElev: SUN_ELEV, sunAzim: SUN_AZIM,
-  // a cool sky fill from the cracks, warm light thrown back up off the sunlit sand pools (walls and
-  // columns read as modelled rock in the dark, not black cut-outs)
-  hemiSky: 0x52709a, hemiGround: 0x60422e, hemiIntensity: 2.3, fog: 0x0d1922, fogNear: 8, fogFar: 135, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
+  // a cool bounce fill from the cracks (the floor reads as sand, not a black sheet), warm light thrown back up off
+  // the sunlit sand pools (walls and columns read as modelled rock in the dark, not black cut-outs), and a deep
+  // blue-teal haze a little lighter than the far rock, so the hollow layers off into depth instead of going black
+  hemiSky: 0x6e8cb4, hemiGround: 0x5c3f2c, hemiIntensity: 3.0, fog: 0x1a3243, fogNear: 4, fogFar: 118, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
 };
 
 const lakeVert = /* glsl */ `
@@ -456,12 +457,12 @@ export class CaveWorld {
     // ---- the sky light, ambient and atmosphere
     this.env = new Env(scene, 'underworld', seed);
     this.env.apply({ ...CAVE_PRESET });
-    // dark but readable: a gentle lift keeps the rock's mid-tones, a cool rim cuts the hunter and his
+    // dark but readable: a gentle lift keeps the rock's mid-tones, a strong cool rim cuts the hunter and his
     // foes off the walls, a moonlike sun rim where the shafts catch them
-    ATMO.grade.p.x = 1.2;
-    ATMO.grade.p.y = 0.045;
-    globalUniforms.uLook.value.y = 0.55;
-    globalUniforms.uLook.value.w = 0.7;
+    ATMO.grade.p.x = 1.22;
+    ATMO.grade.p.y = 0.055;
+    globalUniforms.uLook.value.y = 0.62;
+    globalUniforms.uLook.value.w = 1.05;
     this.env.shadowExtent = 100;
     this.env.sun.shadow.camera.far = 320;
     (this.env.sun.shadow as any).radius = 2.4;
@@ -469,7 +470,7 @@ export class CaveWorld {
     this.env.setHazeFloor(-1);
     ATMO.shafts = 0.75;
     ATMO.u[10] = 6; // a deeper dust layer
-    ATMO.u[11] = 0.22;
+    ATMO.u[11] = 0.3;
     scene.background = new THREE.Color(0x05080c);
     // ---- floor + mirrored ceiling
     this.terrain = new Terrain(L.field, this.sa.wind, this.sand);
@@ -736,10 +737,18 @@ export class CaveWorld {
     for (const c of lit) {
       const big = c.key!.endsWith('_l');
       // glow pools: the clusters throw their colour well out over the nearby rock and sand
-      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 110 : 40, big ? 42 : 24, 1.6);
+      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 140 : 40, big ? 50 : 24, 1.6);
       light.position.set(c.x, (c.y ?? 0) + (big ? 2.4 : 1.2) * (c.scale ?? 1), c.z);
       this.group.add(light);
       this.crystalLights.push({ light, base: light.intensity, phase: Math.random() * 6.28 });
+    }
+    // warm pools: the sunlit sand under each sky crack throws amber light back out over the floor, the walls
+    // and whoever rides through it (a GI-like bounce, so the shafts light their surroundings, not just a spot)
+    for (const k of L.cracks) {
+      const light = new THREE.PointLight(0xffb27a, k.exit ? 70 : 50, k.exit ? 26 : 21, 1.5);
+      light.position.set(k.x, Math.max(this.field.heightAt(k.x, k.z), CAVE_WATER) + 3.2, k.z);
+      this.group.add(light);
+      this.lights.push(light);
     }
     for (const a of [0.6]) {
       const light = new THREE.PointLight(0x40d8e8, 95, 48, 1.5);

@@ -173,7 +173,6 @@ function shell(x: number, y: number): number {
   if (e <= 1.9 && u + v > 0.3 && v > -0.4) return SHELL[3];
   return -1;
 }
-const PEB_GRIT = [[0x8a6a4c, 0xa0805e, 0xbc9c78], [0xb88a5a, 0xcda070, 0xe2bc8c], [0x6a5a4c, 0x7e6c5c, 0x9a8874]];
 
 function sandTop(x: number, y: number) {
   // wind-sorted sand: broad tonal drifts, mottled clusters of light quartz and darker grains,
@@ -187,17 +186,14 @@ function sandTop(x: number, y: number) {
   const g2 = cell(x, y, 6, 19);
   const gk2 = ih(g2.id, 1, 19);
   if (g2.f1 < 1.2 && gk2 < 0.45) i += gk2 < 0.2 ? 1 : -1;
-  const h = ih(x, y, 21);
   i = Math.max(0, Math.min(4, i));
-  let c = SAND_T[i];
-  if (h > 0.994) c = 0xfff4dc; // quartz glint
-  else if (h < 0.007) c = 0x9a7a58; // heavy mineral
+  const c = SAND_T[i];
+  // single-texel glints and grit read as confetti at this scale: the terrain shader lays finer, sun-shaded grit and
+  // pebbles over the near field (32 px / m) and gathers them in the troughs; the tile keeps the odd larger pebble
   const sh = shell(x, y);
   if (sh >= 0) return sh;
-  const p = pebble(x, y, 16, 31, 0.6, 1.3, PEB_SAND, 0xc49860, 0.42);
-  if (p >= 0) return p;
-  const q = pebble(x, y, 7, 33, 0.45, 0.8, PEB_GRIT, -1, 0.18);
-  return q >= 0 ? q : c;
+  const p = pebble(x, y, 16, 31, 0.9, 1.4, PEB_SAND, 0xc49860, 0.16);
+  return p >= 0 ? p : c;
 }
 function sandSide(x: number, y: number) {
   // horizontal laminae, gently undulating, with grains
@@ -583,7 +579,7 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
   // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
   const GAIN: Record<number, number> = {
-    [PX.SAND]: 1.75, [PX.SAND_SIDE]: 1.6, [PX.PACKED]: 1.55, [PX.ROCK_TOP]: 1.45, [PX.ROCK_SIDE]: 1.45,
+    [PX.SAND]: 1.6, [PX.SAND_SIDE]: 1.6, [PX.PACKED]: 1.55, [PX.ROCK_TOP]: 1.45, [PX.ROCK_SIDE]: 1.45,
     [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
     [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
     [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1,

@@ -303,7 +303,7 @@ export class CaveScene implements GameScene {
     this.populate();
     this.wireEvents();
     // a soft cool fill riding with the hunter keeps him readable in the dark
-    this.fill = new THREE.PointLight(0xb8d4ff, 7, 11, 1.6);
+    this.fill = new THREE.PointLight(0xb8d4ff, 9.5, 13, 1.6);
     this.scene.add(this.fill);
     // ---- place him on the mound under the chute
     const L = this.world.layout;
