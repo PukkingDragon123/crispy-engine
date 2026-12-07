@@ -135,7 +135,7 @@ const PLACE_LORE: Record<string, string> = {
 };
 
 const LEGENDS: { id: string; name: string; title: string; model: string; lore: string; hint: string; via?: string[] }[] = [
-  { id: 'sundown', name: 'Sundown', title: 'The Bounty Hunter Who Came Back', model: '@hero', lore: 'A dead bounty hunter that Serket remade as a scorpion revenant: a scorpion skull with iron trap teeth, four arms, a stinger tail and a good hat. He has died more times than he will admit, and woken up at home every time. He prefers not to ask how.', hint: 'You.' },
+  { id: 'sundown', name: 'Sundown', title: 'The Bounty Hunter Who Came Back', model: '@hero', lore: 'A dead bounty hunter that Serket remade as a scorpion revenant: a scorpion skull with iron trap teeth, one bony gun arm, one great claw, a stinger tail and a good hat. He has died more times than he will admit, and woken up at home every time. He prefers not to ask how.', hint: 'You.' },
   { id: 'pinch', name: 'Pinch', title: 'Small, Loyal, Mostly Asleep', model: 'pinch', lore: 'The last of Serket\'s brood. Lives in Sundown\'s hat by day and in an empty socket of his skull by night. Claims to be his partner. Is mostly his alarm clock.', hint: 'Always close by.' },
   { id: 'mamaToad', name: 'Mama Toad', title: 'Keeper of the Hearth', model: 'mama_toad', lore: 'She found the hideout before Sundown did and she let him stay. Knits, cooks, worries, and never once asks where the bodies came from.', hint: 'Home.' },
   { id: 'serket', name: 'Serket', title: 'Scorpion Goddess of the Reach', model: 'serket_avatar', lore: 'The goddess of the stinging things, who heals the poisoned and poisons the proud. She sent Sundown into the storm. She has her reasons.', hint: 'She is waiting at the start of every story.' },

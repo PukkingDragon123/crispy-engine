@@ -109,13 +109,13 @@ called **Sundown Flats** now, and so is he.
 
 Nobody hires a scorpion-man for honest work. Bounties do not ask. The only reading he ever learned was wanted
 posters. The only riding he ever learned was a scrap of driftwood on a dune face, which became the fastest board in
-the Reach. By twenty he was the best gun between the Flats and the river: four arms, a tail, two pistols' worth of
+the Reach. By twenty he was the best gun between the Flats and the river: a gun arm, a claw, a tail, two pistols' worth of
 patience, and he always came at sundown, with the sun in his targets' eyes.
 
 What he looks like now: a lean scorpion-man about 1.6 m tall, his carapace bleached pale as bone over a ribcage you
 can see through, so people call him a revenant (he keeps coming back). A full scorpion head with modelled median eyes;
-the iron bear-trap grille; long curly hard-rock hair out from under a battered hat; a cigarette. Two bony humanoid arms
-for the gun and the grip; below them a pair of big pincer arms for everything else. A segmented bone tail with a green
+the iron bear-trap grille; long curly hard-rock hair out from under a battered hat; a cigarette. Two arms only: one bony
+humanoid arm for the gun, and one big scorpion claw for everything else (the claw is his melee). A segmented bone tail with a green
 venom stinger. No glasses. Cool, confident eyes.
 
 ### The First Job (the tomb in the Weeping Wall)

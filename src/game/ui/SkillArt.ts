@@ -597,7 +597,7 @@ function frameShot(v: Vig, aspect = ASPECT, display: 'screen' | 'scene' = 'scene
 
 // ------------------------------------------------------------------ the hero in every vignette
 // User note: the upgrade art uses the player model as the standard, so every diorama features the
-// current Sundown (the four-armed scorpion-man, the player's own rig and revolver) posed for it.
+// current Sundown (the scorpion-man with the gun arm and the claw, the player's own rig and revolver) posed for it.
 
 /** a rigged rose vine (props/roses.ts) at a scale; geometry shared with the Guns N' Roses skill */
 function roseVine(k: Kit, scale: number) {

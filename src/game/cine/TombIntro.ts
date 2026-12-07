@@ -35,6 +35,8 @@ import { realScorpionRig } from '../models/enemies/real/rscorpion';
 import { chitin } from '../models/enemies/real/rk';
 import { scorpionGirlRig } from '../models/characters/scorpionGirl';
 import { buildArena, DomainSky, setMaterial, setUniforms } from './DomainSet';
+import { obeliskShard } from '../models/props/domainRelics';
+import { lightShaft } from '../fx/LightShaft';
 import { carvedBlock, CHAMBER, pinchAltar, tombChamber, tombCliff, tombDoorSlab, tombGround, tombGroundH, tombPortal, torchSconce } from '../models/props/serketDomain';
 
 export interface TombDeps {
@@ -156,14 +158,19 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
     plinth.scale.set(1.7, 0.85, 1.5);
     const r = new RigInstance(girl, { material: matStone, castShadow: true });
     r.root.position.set(s * 9.6, 1.55, 1.1);
-    r.root.rotation.y = -s * 0.12;
+    r.root.rotation.y = -s * 0.3;
     r.root.scale.setScalar(3.4);
+    // the guardian pose of the boy-king's shrine goddesses: arms held low and open toward the door, as if
+    // to shield it, the head turned to the threshold and a little down at whoever comes up the steps
     const n = r.nodes;
-    n.arm_l?.rotation.set(-0.35, 0, 0.8);
-    n.fore_l?.rotation.set(-0.55, 0, 0.1);
-    n.arm_r?.rotation.set(-0.35, 0, -0.8);
-    n.fore_r?.rotation.set(-0.55, 0, -0.1);
-    n.head?.rotation.set(0.12, 0, 0);
+    const inner = s < 0 ? 'l' : 'r', outer = s < 0 ? 'r' : 'l', sg = (side: string) => (side === 'l' ? 1 : -1);
+    n['arm_' + inner]?.rotation.set(-0.95, 0, sg(inner) * 0.3);
+    n['fore_' + inner]?.rotation.set(-0.45, 0, sg(inner) * 0.08);
+    n['arm_' + outer]?.rotation.set(-0.55, 0, sg(outer) * 0.42);
+    n['fore_' + outer]?.rotation.set(-0.6, 0, sg(outer) * 0.12);
+    n['hand_' + inner]?.rotation.set(0, 0, -sg(inner) * 0.35);
+    n['hand_' + outer]?.rotation.set(0, 0, -sg(outer) * 0.25);
+    n.head?.rotation.set(0.16, -s * 0.32, 0);
     scene.add(r.root);
     stoneRigs.push(r);
   }
@@ -180,13 +187,28 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
   }
   // the strange geometry: carved cubes half sunk on the approach, and shards hanging in the air by the door
   for (const [i, [x, z, sz]] of ([[-8, 12, 18], [11, 18, 24], [-15, 26, 20], [6, 33, 16], [-3, 46, 26], [19, 40, 22]] as const).entries()) {
-    const b = mesh(carvedBlock(i + 2, sz), V(x, tombGroundH(x, z) + sz / 8 * 0.2, z), 'center');
-    b.rotation.set(0.5 + i * 0.9, i * 1.7, 0.3 + i * 0.6);
+    if (i === 1 || i === 4) {
+      const b = mesh(carvedBlock(i + 2, sz), V(x, tombGroundH(x, z) + sz / 8 * 0.2, z), 'center');
+      b.rotation.set(0.5 + i * 0.9, i * 1.7, 0.3 + i * 0.6);
+      continue;
+    }
+    // a toppled obelisk section, one end driven into the sand
+    const o = mesh(obeliskShard(i + 3), V(x, tombGroundH(x, z) + 0.15, z), 'center');
+    o.scale.setScalar(1.5 + sz / 40);
+    o.rotation.set(1.15 + (i % 2) * 0.25, i * 1.3 + 0.4, 0.2 - (i % 3) * 0.15, 'YXZ');
   }
   const shards = ([[-5.4, 11.8, 1.4], [5.6, 12.6, 1.2], [0, 18.8, 1.5]] as const).map(([x, y, z], i) => {
-    const o = mesh(carvedBlock(9 + i, 10), V(x, y, z), 'center');
+    const o = mesh(obeliskShard(i), V(x, y, z), 'center');
+    o.rotation.set(0.35 - i * 0.3, i * 1.1, 0.5 - i * 0.45);
     return { o, y, ph: i * 2.1 };
   });
+  // inside: the late sun pours through the doorway as a dusty shaft (the slab cuts it off), and the jade
+  // inlay of her sigil glows faintly behind the altar, pulling the eye down the dark hall
+  const doorShaft = lightShaft(V(-1.55, FLOOR_Y + 2.3, DOOR_Z + 0.5), V(3.1, 0, 0), V(0, 3.8, 0), V(-0.12, -0.16, -0.98).normalize().multiplyScalar(15), 0xffc890, 0.05);
+  scene.add(doorShaft.mesh);
+  const sigilLight = new THREE.PointLight(0x46ffbc, 0, 17, 1.5);
+  sigilLight.position.set(0, FLOOR_Y + 5.2, DOOR_Z - CHAMBER.depth * CHAMBER.vs + 1.4);
+  scene.add(sigilLight);
   // the domain waiting behind it all
   const arena = buildArena(scene, DOMAIN_CENTER, matArena);
   arena.rise = 0;
@@ -270,6 +292,7 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
   let shake = 0;
   const tick = (dt: number) => {
     T += dt;
+    (window as any).__tombT = T; // debug clock (headless shots wait on it)
     camera.aspect = eng.width / Math.max(1, eng.height);
     const k = 1 - Math.exp(-dt * (camBlend ? 6 : 60));
     camAt.pos.lerp(camTo.pos, k);
@@ -298,6 +321,8 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
     actor.root.updateMatrixWorld(true);
     pm?.update(dt, { speed: 0, mode: 'idle' });
     // the set breathes: shards hang and turn, torches flicker
+    doorShaft.density = 0.05 * Math.min(1, sun.intensity / 3.1) * (0.9 + 0.1 * Math.sin(T * 0.7));
+    sigilLight.intensity = (sun.intensity > 0.5 ? 1.1 : 1.6) * (0.85 + 0.15 * Math.sin(T * 1.3));
     for (const s of shards) {
       s.o.position.y = s.y + Math.sin(T * 0.6 + s.ph) * 0.25;
       s.o.rotation.y += dt * 0.12;
@@ -467,8 +492,8 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
     await runFor(2.6, (k) => actor.root.position.set(0, 0, 6.6 - k * 9.2));
     // ================================================================ 3. THE HALL
     phase('hall');
-    hemi.intensity = 0.16;
-    hemi.color.set(0x6a5a70);
+    hemi.intensity = 0.22;
+    hemi.color.set(0x7a6670);
     scene.fog = new THREE.Fog(0x140c08, 6, 42);
     actor.setExpression('focus');
     eng.audio.play('door_creak', { volume: 0.3, pitch: 0.6 });
@@ -680,6 +705,7 @@ export async function playTombIntro(d: TombDeps): Promise<{ skipped: boolean }> 
     vortex.dispose();
     night.dispose();
     arena.dispose();
+    doorShaft.dispose();
     fx.group.removeFromParent();
     for (const g of geos) g.dispose();
     for (const r of stoneRigs) r.root.removeFromParent();

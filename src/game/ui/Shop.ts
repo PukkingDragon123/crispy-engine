@@ -211,7 +211,7 @@ const LORE = [
   'Gobi swallowed an acacia seed in the old kingdom. Now it shades us both.',
   'You remind me of a customer I had once. Better face. Fewer arms.',
   'When outlaws come, Gobi digs in and I bar the shutters. Sand is a fine door.',
-  'Four arms, and still you pay with one hand. Hrrm.',
+  'A gun hand and a great claw, and still you count coins with neither. Hrrm.',
   'If Gobi starts digging, you start riding. That is the only rule out here.',
   'A million on your skull and a million on Sethos. That makes you even, little bones.',
   'Every jar on that shelf has a story. Most of them end badly.',

@@ -249,7 +249,8 @@ export async function playColdOpen(d: ColdOpenDeps): Promise<void> {
       actor.root.updateMatrixWorld(true);
       // ---- the camera: low behind him as he walks off; he turns round into it, it creeps in; on the shot it lunges at the muzzle
       const k = ease(sat(dd / FIRE));
-      const cp = ap.clone().addScaledVector(dir, 2.95 - k * 0.3).addScaledVector(side, 0.34).add(new THREE.Vector3(0, 1.2, 0));
+      // (a step further back, higher and off his shoulder: the board slung on his back no longer walls off the frame)
+      const cp = ap.clone().addScaledVector(dir, 3.5 - k * 0.8).addScaledVector(side, 0.55 - k * 0.15).add(new THREE.Vector3(0, 1.36 - k * 0.1, 0));
       if (fired) cp.lerp(mz, 0.55 * Math.pow(sat((dd - FIRE) / BLOOM), 1.6));
       shot(cp, ap.clone().add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(dir, -2.2 * (1 - turnK)).addScaledVector(side, 0.06), 40 - k * 2);
       kit.update(cdt, cdt);

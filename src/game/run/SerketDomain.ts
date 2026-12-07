@@ -648,7 +648,9 @@ export class SerketDomain {
   private applyNight() {
     const env = this.host.world.env as { apply?: (p: any) => void; preset?: any };
     if (!this.basePreset || !env.apply) return;
-    env.apply({ ...this.basePreset, ...PRESETS.night, zenith: 0x060c1e, horizon: 0x16243a, fog: 0x0a1424, fogNear: 28, fogFar: 170, sunColor: 0xa8c0ff, sunIntensity: 1.25, sunElev: 52, hemiIntensity: 0.62, stars: 1, clouds: 0.05, exposure: 1.12 });
+    // her night: a low cold moon for long shadows and a hard rim, deep indigo overhead, a jade glow on the
+    // horizon where the fog swallows the drifting bones (atmospheric depth), a darker fill for contrast
+    env.apply({ ...this.basePreset, ...PRESETS.night, zenith: 0x040818, horizon: 0x103a3a, hemiSky: 0x3e6a88, hemiGround: 0x16302c, fog: 0x0a1c22, fogNear: 30, fogFar: 150, sunColor: 0xb4ccff, sunIntensity: 1.5, sunElev: 30, hemiIntensity: 0.52, stars: 1, clouds: 0.05, exposure: 1.14 });
   }
 
   // ------------------------------------------------------------------ the lesson

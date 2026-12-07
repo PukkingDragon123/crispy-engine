@@ -463,7 +463,7 @@ export class FrogFamily {
         ? `You again! That is ${road + 1} times you have found me crying in a puddle. Do not tell the toadlets.`
         : n > 0
           ? `Sugar? Is that you? I have patched you up on my couch ${n === 1 ? 'once' : n + ' times'}, and now you find me out here in a puddle.`
-          : 'Well, I will be. Is that you under that hat? All grown up and four arms on you.';
+          : 'Well, I will be. Is that you under that hat? All grown up, and a claw like that on you.';
       const past = [
         'I used to leave scraps on my kitchen step for a little scorpion boy. He never said thank you. He never had to.',
         'Folks left you by a cold fire once, honey. I know. I will not leave a single one of mine out in this sand.',

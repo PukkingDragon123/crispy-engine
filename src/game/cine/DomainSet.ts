@@ -4,12 +4,15 @@
 //    assembling), `stone` turns any rig into carved sandstone (the statues are the game's own models).
 //  - DomainSky: her night: pixel stars, a slow nebula band and three scorpion constellations whose
 //    lines are strings of beads with light running along them. It sits round the camera (at infinity).
-//  - buildArena(): the floating ring (floor with the riding bowl, megaliths, drifting shards).
+//  - buildArena(): the floating ring (floor with the riding bowl, megaliths), the old bones of the colossal
+//    scorpions drifting round it (props/domainRelics) and slanting shafts of moon and jade light.
 import * as THREE from 'three';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { globalUniforms, makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { hash3 } from '../../engine/math/rand';
-import { ARENA, carvedBlock, domainFloor, standingStone } from '../models/props/serketDomain';
+import { ARENA, arenaProfile, domainFloor, standingStone } from '../models/props/serketDomain';
+import { fossilClaw, fossilRib, fossilTail, fossilVertebra } from '../models/props/domainRelics';
+import { lightShaft } from '../fx/LightShaft';
 
 export interface SetUniforms {
   uDis: { value: number };
@@ -219,6 +222,8 @@ export interface Arena {
   group: THREE.Group;
   stones: { mesh: THREE.Mesh; rest: THREE.Vector3 }[];
   shards: { mesh: THREE.Mesh; rest: THREE.Vector3; spin: THREE.Vector3; ph: number }[];
+  /** the light shafts falling on the ring (they come up with it) */
+  shafts: ReturnType<typeof lightShaft>[];
   /** 0..1 the megaliths rising out of the void */
   rise: number;
   update(dt: number, t: number): void;
@@ -242,10 +247,14 @@ export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: T
       const s = standingStone(i);
       STONES.push({ g: buildVoxelGeometry(s.model, { voxelSize: s.voxelSize, pivot: [0.5, 0, 0.5] }), h: s.height });
     }
-    for (let i = 0; i < 3; i++) {
-      const b = carvedBlock(20 + i, 14 + i * 4);
-      SHARDS.push(buildVoxelGeometry(b.model, { voxelSize: b.voxelSize, pivot: 'center' as any }));
-    }
+    // the old bones: claw, tail, rib, vertebra (two seeds each, so no two drift alike)
+    for (const mk of [fossilClaw, fossilTail, fossilRib, fossilVertebra, fossilClaw, fossilRib, fossilTail, fossilVertebra].map((f, i) => () => f(i >> 2)))
+      try {
+        const b = mk();
+        SHARDS.push(buildVoxelGeometry(b.model, { voxelSize: b.voxelSize, pivot: 'center' as any }));
+      } catch (e) {
+        console.warn('[domain] relic', e);
+      }
   }
   const floor = new THREE.Mesh(FLOOR, mat);
   floor.receiveShadow = true;
@@ -269,28 +278,47 @@ export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: T
     stones.push({ mesh, rest });
   }
   const shards: Arena['shards'] = [];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + 0.4;
-    const r = ARENA.radius + 6 + hash3(i, 1, 13) * 14;
+  for (let i = 0; i < 11 && SHARDS.length; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.4;
+    const r = ARENA.radius + 5 + hash3(i, 1, 13) * 15;
     const mesh = new THREE.Mesh(SHARDS[i % SHARDS.length], mat);
-    const rest = new THREE.Vector3(Math.cos(a) * r, -4 + hash3(i, 2, 13) * 16, Math.sin(a) * r);
+    const rest = new THREE.Vector3(Math.cos(a) * r, -3 + hash3(i, 2, 13) * 15, Math.sin(a) * r);
     mesh.position.copy(rest);
-    mesh.scale.setScalar(1 + hash3(i, 3, 13) * 1.6);
+    // colossal, but each one a different size: the near ones smaller, the far ones vast
+    mesh.scale.setScalar(1.1 + hash3(i, 3, 13) * 0.9 + (r - ARENA.radius - 5) * 0.03);
+    mesh.rotation.set(hash3(i, 7, 13) * 6.28, hash3(i, 8, 13) * 6.28, hash3(i, 9, 13) * 6.28);
     mesh.castShadow = true;
     group.add(mesh);
-    shards.push({ mesh, rest, spin: new THREE.Vector3(hash3(i, 4, 13) - 0.5, hash3(i, 5, 13) - 0.5, hash3(i, 6, 13) - 0.5).multiplyScalar(0.25), ph: i * 1.7 });
+    shards.push({ mesh, rest, spin: new THREE.Vector3(hash3(i, 4, 13) - 0.5, hash3(i, 5, 13) - 0.5, hash3(i, 6, 13) - 0.5).multiplyScalar(0.09), ph: i * 1.7 });
+  }
+  // thin shafts of moonlight and jade light slanting down out of the night onto the bowl, just inside the
+  // megaliths: they stand behind the action as depth cues rather than a veil over it
+  const shafts: Arena['shafts'] = [];
+  const fall = new THREE.Vector3(0.34, -1, 0.22).normalize().multiplyScalar(46);
+  for (const [a, w, col, k] of [[0.6, 2.6, 0xa8c8ff, 0.045], [1.9, 2.0, 0x8cf0c8, 0.04], [3.1, 3.0, 0xa8c8ff, 0.04], [4.3, 2.2, 0x8cf0c8, 0.04], [5.4, 2.4, 0xa8c8ff, 0.045]] as const) {
+    const x = Math.cos(a) * 25.5, z = Math.sin(a) * 25.5, d = 1.5;
+    const O = new THREE.Vector3(x - w / 2, arenaProfile(25.5) + 0.05, z - d / 2).addScaledVector(fall, -1);
+    const sh = lightShaft(O, new THREE.Vector3(w, 0, 0), new THREE.Vector3(0, 0, d), fall, col, k);
+    sh.mesh.userData.k = k;
+    group.add(sh.mesh);
+    shafts.push(sh);
   }
   parent.add(group);
   const arena: Arena = {
     group,
     stones,
     shards,
+    shafts,
     rise: 1,
     update(dt, t) {
       const e = arena.rise * arena.rise * (3 - 2 * arena.rise);
       for (const [i, s] of stones.entries()) {
         const k = Math.max(0, Math.min(1, e * 1.6 - (i % 5) * 0.12));
         s.mesh.position.set(s.rest.x, s.rest.y - (1 - k) * 14, s.rest.z);
+      }
+      for (const sh of shafts) {
+        sh.sync();
+        sh.density = (sh.mesh.userData.k as number) * e * e * (0.85 + 0.15 * Math.sin(t * 0.3 + sh.mesh.id));
       }
       for (const s of shards) {
         s.mesh.position.set(s.rest.x, s.rest.y + Math.sin(t * 0.4 + s.ph) * 0.8 - (1 - e) * 20, s.rest.z);
@@ -300,6 +328,7 @@ export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: T
       }
     },
     dispose() {
+      for (const sh of shafts) sh.dispose();
       group.removeFromParent();
     },
   };

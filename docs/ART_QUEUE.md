@@ -44,6 +44,7 @@ Sandworms are frozen: ask the user before touching them.
 - Polish: Mark linen seams, Serket avatar eyes, scorpion girl eye depth
 - Environment passes 1-2: storm walls, night sky and moonlight, sand grain and ripples, cracked rock ledges, Nile water ripples, cave light pools (later: day sand still plain; player sometimes renders as a translucent white ghost in play; unidentified pale boxes seen once on the Nile; cave still dark)
 - UI pass 1: ledger on the pixel kit, hourglass hides in cinematics, toast wrapping, crisp text, marker vs tips (later: Thoth Hall unreviewed headless; calm-HUD pass done: one banner, 2 toasts, trail notes in the ledger)
+- Cinematic sets: domain fossil relics and shafts, tomb guardian poses, obelisk shards and hall light, cold-open and bench framing, four-arm text purged (later: Anubis scale pans coarse; cold-open and thinned domain shafts not seen on screen)
 
 ## Next (in order)
 
@@ -91,7 +92,7 @@ Sandworms are frozen: ask the user before touching them.
 
 **H.** [done] Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
 
-**I.** Cinematic sets: tomb, domain, backstory camp, menu ruin and Anubis hall.
+**I.** [done] Cinematic sets: tomb, domain, backstory camp, menu ruin and Anubis hall.
 
 **Then:** a low-res playtest mode with full play-through fix passes, feel tuning, a calm HUD, cutting or finishing half-done features, and performance.
 

@@ -103,7 +103,7 @@ export const TALK = {
     // gossip about the hunter's story (docs/LORE.md)
     'Your real name has a LOT of consonants. That is all I am saying. That is ALL.',
     'Pinch rides in your hat, and she is a whole goddess. A whole one! In a hat!',
-    'Four arms! You could hold four books at once. Please hold four books at once.',
+    'A claw for a hand! Can it turn pages? Please turn all my pages.',
     'Serket keeps the canopic jars. I keep regular jars. Mine have more creatures in them.',
     'I wrote the Treaty of the Sands. Set says a storm is not a hand. RUDE.',
     'Khonsu still wants his five days back. Finders keepers!',

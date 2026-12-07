@@ -141,7 +141,7 @@ export const LOADING_LORE = [
   'The trap from his boyhood is his grille now.',
   'Every bounty buys back a letter of his name.',
   'Born with a tail. Left by a cold fire at dawn.',
-  'Four arms: two for the gun, two for everything else.',
+  'Two arms: a bony one for the gun, a claw for everything else.',
   'Pinch is Serket, made small. She whispers.',
   'Every fall makes his heart a little heavier.',
   'Three falls, and the heart will not balance.',

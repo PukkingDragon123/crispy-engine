@@ -492,6 +492,7 @@ export class HubScene implements GameScene {
   private mamaCd = 2;
   private mamaHead = new THREE.Vector3();
   private bubbleText = '';
+  private benchBoardOff = false;
   private bubbleT = 0;
   private mirror: Reflector | null = null;
   private duck: THREE.Object3D | null = null;
@@ -1679,6 +1680,13 @@ export class HubScene implements GameScene {
     this.moveK = damp(this.moveK, Math.min(1, sp / 1.2), 8, rdt);
     this.runK = damp(this.runK, Math.min(1, Math.max(0, (sp - 1.6) / 1.2)), 5, rdt);
     this.atK = damp(this.atK, this.route.length ? 0 : 1, this.route.length ? 8 : 3, rdt);
+    // nobody leans over a workbench with a sandboard on his back: it waits in the garage while he works there
+    // (the hideout opens on the bench, and the slung board walled off the whole shot)
+    const benchOff = !this.wake && this.atK > 0.5 && this.stations[this.idx]?.id === 'bench';
+    if (benchOff !== this.benchBoardOff && this.hero) {
+      this.benchBoardOff = benchOff;
+      for (const k of ['board_back', 'back']) this.hero.sockets[k]?.children.forEach((c) => (c.visible = !benchOff));
+    }
     // gait phase: a stance covers 2·amp at body speed
     const amp = 0.17 + 0.11 * this.runK;
     const duty = 0.62 - 0.14 * this.runK;
