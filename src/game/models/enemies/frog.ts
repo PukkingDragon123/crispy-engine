@@ -444,9 +444,9 @@ export function memo<A, R>(fn: (a: A) => R): (a?: A) => R {
 
 // the rain frogs, wig and moth are SDF sculpts on the critter kit
 import { mulRGB } from '../../../engine/voxel/VoxelModel';
-import { CB, R5, type Iris, eyePaint, eyeFlags, boxOf, tubeF } from './critterKit';
+import { CB, R5, CATCH, type Iris, eyePaint, eyeFlags, boxOf, tubeF } from './critterKit';
 import { Sc } from './real/sculpt';
-import { type F, type V, add, sub, mul, dot, cross, nrm, L3, frac, ellF, capF, grad, rast, carve, boxAround, tone, shd, lit, faceUV, locks, grain, punct } from './sdf';
+import { type F, type V, add, sub, mul, dot, cross, nrm, L3, frac, sstep, ellF, capF, grad, rast, carve, boxAround, tone, shd, lit, faceUV, locks, grain, punct } from './sdf';
 // ============================================================== RAIN FROGS
 // Desert rain frogs (Breviceps macrops), an SDF sculpt on the critter kit (enemies/critterKit.ts,
 // enemies/sdf.ts): a round, squishy body that settles onto the sand, big glossy modelled eyes
@@ -542,23 +542,26 @@ function wigRinglets(f: WigFit): V3[] {
     [x0 - S * 0.96, y0 - H * 0.6, z0 - D * 0.52],
   ];
 }
-/** a curl reads as a round, set ringlet: a lit crown with a small catch, a shaded rim ring, dark crevices between */
-function curlPaint(q: V, n: V, r: number, _ph: number, _nUp: number): number {
-  const l = Math.hypot(q[0], q[1], q[2]) || 1e-6;
-  const tn = dot(q, n) / l; // 1 on the curl's crown, 0 on its rim
-  const up = q[1] / l;
-  if (tn > 0.9 && up > -0.1 && l > r * 0.6) return WIG_R.hi;
-  if (tn > 0.62) return up < -0.35 ? WIG_R.base : WIG_R.lt;
-  if (tn > 0.3) return up < -0.2 ? WIG_R.sh : WIG_R.base;
-  return WIG_R.sh;
+/** a set curl on the bouffant: a round dome with one strand of hair coiled into it */
+interface Curl {
+  c: V;
+  n: V;
+  e1: V;
+  e2: V;
+  r: number;
+  hand: number;
 }
+/** the parting shows a pale line of scalp */
+const PART_C = 0xf4dcea;
 /**
- * Sculpt the bouffant into s (units of s.vs): a teased dome piled high, a back fall, side puffs
- * and a fringe roll, its whole surface built from round curls laid on a golden-angle lattice, each
- * with a spiral groove; corkscrew ringlets (into `rings[i]` when given) and a satin bow with a pearl.
+ * Sculpt the wig into s (units of s.vs): a teased bouffant whose top is combed into two smooth finger
+ * waves either side of a clean centre parting (front hairline back to the crown); everywhere else it is
+ * set in separate round curls (laid by a greedy spacing pass, so each one stands apart over a dark
+ * crevice), each with one clear spiral coiled into its face. Corkscrew ringlets (true helical tubes,
+ * into `rings[i]` when given) hang at the cheeks and nape, and a satin bow with a pearl sits on the side.
  */
 function wigSculpt(s: Sc, f: WigFit, rings?: Sc[]) {
-  const [x0, y0, z0] = f.hc, [S, H, D] = f.hr;
+  const [x0, y0, z0] = f.hc, [S, H, D] = f.hr, cr = f.cr, vs = s.vs;
   const prims = [
     ellF([x0, y0 + H * 0.58, z0 - D * 0.1], [S * 1.36, H * 0.8, D * 1.28]),
     ellF([x0, y0 + H * 1.02, z0 - D * 0.18], [S * 0.95, H * 0.5, D * 0.9]),
@@ -570,72 +573,115 @@ function wigSculpt(s: Sc, f: WigFit, rings?: Sc[]) {
   const clip = (x: number, y: number, z: number) => Math.max(-Math.max(f.faceZ - z, y - f.browY, Math.abs(x) - f.faceX), f.hangY - y);
   const mass: F = (x, y, z) => {
     let d = prims[0](x, y, z);
-    for (let i = 1; i < prims.length; i++) d = smin(d, prims[i](x, y, z), f.cr * 1.2);
+    for (let i = 1; i < prims.length; i++) d = smin(d, prims[i](x, y, z), cr * 1.2);
     return d;
   };
-  // curls on a golden-angle lattice over the mass, marched out from the wig's centre
-  const wc = wigCentre(f);
-  const curls: { c: V; n: V; r: number; ph: number }[] = [];
-  const NC = 120, far = Math.max(S, H, D) * 3;
+  // the combed top: membership of the parted, waved band (front of the crown, upper half, inside the temples)
+  const bandW = (x: number, y: number, z: number) => sstep(S * 0.95, S * 0.62, Math.abs(x - x0)) * sstep(z0 - D * 0.5, z0 - D * 0.2, z) * sstep(y0 + H * 0.3, y0 + H * 0.62, y);
+  const partZ = z0 - D * 0.28; // the parting runs from the front hairline back to here
+  const waveP = cr * 1.8;
+  const wave = (x: number) => Math.cos((Math.abs(x - x0) / waveP) * Math.PI * 2);
+  /** under the curls: the teased cap, sunk so every curl stands proud; in the band, the raised waves and the parting */
+  const cap: F = (x, y, z) => {
+    const m = mass(x, y, z);
+    if (m > cr * 2) return m;
+    const w = bandW(x, y, z);
+    let d = m + cr * 0.45 * (1 - w) - w * cr * (0.1 + 0.12 * wave(x));
+    if (w > 0.55 && z > partZ && Math.abs(x - x0) < vs * 0.9) d += vs * 1.3; // the parting groove
+    return d;
+  };
+  // curls: golden-angle candidates over the mass, kept only where they stand apart from the ones laid already
+  const wc = wigCentre(f), far = Math.max(S, H, D) * 3;
+  const curls: Curl[] = [];
+  const NC = 900, gap = cr * 2.12;
   for (let i = 0; i < NC; i++) {
     const yy = 1 - (2 * (i + 0.5)) / NC, rr = Math.sqrt(1 - yy * yy), th = i * 2.399963;
     const dir: V = [Math.cos(th) * rr, yy, Math.sin(th) * rr];
     let p: V | null = null;
-    for (let t = far; t > 0; t -= f.cr * 0.25) {
+    for (let t = far; t > 0; t -= cr * 0.15) {
       const q = add(wc, mul(dir, t));
       if (mass(q[0], q[1], q[2]) < 0) {
         p = q;
         break;
       }
     }
-    if (!p || clip(p[0], p[1], p[2]) > -f.cr * 0.3) continue;
-    const n = grad(mass, p[0], p[1], p[2], f.cr * 0.2);
-    const r = f.cr * (0.92 + 0.22 * frac(i * 0.618));
-    curls.push({ c: add(p, mul(n, -r * 0.3)), n, r, ph: frac(i * 0.37) });
+    if (!p || clip(p[0], p[1], p[2]) > -cr * 0.25 || bandW(p[0], p[1], p[2]) > 0.2) continue;
+    const n = grad(mass, p[0], p[1], p[2], cr * 0.2);
+    const c = add(p, mul(n, -cr * 0.25));
+    if (curls.some((C) => Math.hypot(C.c[0] - c[0], C.c[1] - c[1], C.c[2] - c[2]) < gap)) continue;
+    const e1 = nrm(cross(Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], n)), e2 = cross(n, e1);
+    curls.push({ c, n, e1, e2, r: cr, hand: p[0] - x0 >= 0 ? 1 : -1 });
   }
-  const nearC = (x: number, y: number, z: number) => {
-    let best = -1, bd = Infinity;
-    for (let i = 0; i < curls.length; i++) {
-      const c = curls[i].c;
-      const d = Math.hypot(x - c[0], y - c[1], z - c[2]) - curls[i].r;
-      if (d < bd) (bd = d), (best = i);
+  const turns = Math.max(1, Math.min(2, cr / (vs * 3.4))); // ~3.4 voxels between coils, so the spiral reads
+  const loc = (C: Curl, x: number, y: number, z: number): V => {
+    const q: V = [x - C.c[0], y - C.c[1], z - C.c[2]];
+    return [dot(q, C.e1) / C.r, dot(q, C.e2) / C.r, dot(q, C.n) / C.r];
+  };
+  /** the coiled strand's groove: an Archimedean spiral from the centre of the curl out to its rim */
+  const groove = (u: number, v: number, w: number, hand: number) => {
+    const rho = Math.hypot(u, v);
+    return w > 0.12 && rho > 0.1 && rho < 0.95 && frac(rho * turns - Math.atan2(v, u * hand) / (Math.PI * 2)) < 0.36;
+  };
+  const dome = (C: Curl, x: number, y: number, z: number) => {
+    const [u, v, w] = loc(C, x, y, z);
+    return (Math.hypot(u, v, w / 0.7) - 1) * C.r * 0.7;
+  };
+  const near = (x: number, y: number, z: number): [Curl | null, number] => {
+    let best: Curl | null = null, bd = Infinity;
+    for (const C of curls) {
+      if (Math.abs(x - C.c[0]) > cr * 1.3 || Math.abs(y - C.c[1]) > cr * 1.3 || Math.abs(z - C.c[2]) > cr * 1.3) continue;
+      const e = dome(C, x, y, z);
+      if (e < bd) (bd = e), (best = C);
     }
-    return [best, bd] as [number, number];
+    return [best, bd];
   };
   const hair: F = (x, y, z) => {
-    let d = mass(x, y, z) + f.cr * 0.5;
-    for (const c of curls) {
-      const e = Math.hypot(x - c.c[0], y - c.c[1], z - c.c[2]) - c.r;
-      if (e < f.cr) d = smin(d, e, f.cr * 0.28);
+    let d = cap(x, y, z);
+    const [C, e] = near(x, y, z);
+    if (C && e < d) {
+      const [u, v, w] = loc(C, x, y, z);
+      d = e > -vs * 1.4 && groove(u, v, w, C.hand) ? Math.min(d, e + vs * 1.1) : e;
     }
     return Math.max(d, clip(x, y, z));
   };
   const hairPaint = (x: number, y: number, z: number, n: V, d: number) => {
-    if (d < -s.vs * 2.5) return WIG_R.sh;
-    const [i, bd] = nearC(x, y, z);
-    if (i < 0 || bd > s.vs * 1.2) return WIG_R.dk; // the crevices between curls
-    const C = curls[i];
-    return curlPaint(sub([x, y, z], C.c), C.n, C.r, C.ph, n[1]);
+    if (d < -vs * 2.5) return WIG_R.sh;
+    const [C, e] = near(x, y, z);
+    if (C && e < vs * 1.2) {
+      const [u, v, w] = loc(C, x, y, z);
+      if (groove(u, v, w, C.hand)) return WIG_R.dk; // the spiral
+      if (w < 0.22) return WIG_R.sh; // the curl's under-rim
+      if (Math.hypot(u, v) < 0.2 && n[1] > 0) return WIG_R.hi;
+      return n[1] > 0.1 ? WIG_R.lt : WIG_R.base;
+    }
+    const w = bandW(x, y, z);
+    if (w > 0.35) {
+      if (z > partZ && Math.abs(x - x0) < vs * 1.9) return PART_C; // the parting
+      if (frac((z + Math.abs(x - x0) * 0.65) / (vs * 3.2)) < 0.22) return WIG_R.sh; // combed strands sweeping out and back
+      const wv = wave(x);
+      return wv > 0.35 ? WIG_R.hi : wv > -0.4 ? WIG_R.lt : WIG_R.base; // the finger waves
+    }
+    return WIG_R.dk; // the crevices between curls
   };
   // the bow: two satin loops, a knot with a pearl, two tails
-  let bp: V = add(wc, mul(nrm(f.bowDir), far));
-  for (let t = far; t > 0; t -= f.cr * 0.25) {
-    const q = add(wc, mul(nrm(f.bowDir), t));
+  const bn = nrm(f.bowDir);
+  let bp: V = add(wc, mul(bn, far));
+  for (let t = far; t > 0; t -= cr * 0.25) {
+    const q = add(wc, mul(bn, t));
     if (mass(q[0], q[1], q[2]) < 0) {
       bp = q;
       break;
     }
   }
-  const bn = nrm(f.bowDir);
   const side0 = nrm(cross([0, 1, 0], bn)), up0 = cross(bn, side0);
-  const cr = Math.cos(f.bowRoll), sr = Math.sin(f.bowRoll);
-  const e1 = add(mul(side0, cr), mul(up0, sr)), e2 = add(mul(up0, cr), mul(side0, -sr));
-  const bc = add(bp, mul(bn, f.bowS * 0.45));
+  const cr0 = Math.cos(f.bowRoll), sr0 = Math.sin(f.bowRoll);
+  const e1 = add(mul(side0, cr0), mul(up0, sr0)), e2 = add(mul(up0, cr0), mul(side0, -sr0));
+  const bS = f.bowS;
+  const bc = add(bp, mul(bn, bS * 0.45 + cr * 0.4));
   const bl = (x: number, y: number, z: number): V => {
     const q = sub([x, y, z], bc);
     return [dot(q, e1), dot(q, e2), dot(q, bn)];
   };
-  const bS = f.bowS;
   const bow: F = (x, y, z) => {
     const [u, v, w] = bl(x, y, z);
     if (Math.abs(u) > bS * 2.4 || Math.abs(v) > bS * 2.4 || Math.abs(w) > bS * 1.4) return bS;
@@ -649,41 +695,36 @@ function wigSculpt(s: Sc, f: WigFit, rings?: Sc[]) {
     }
     return Math.min(d, (Math.hypot(u / (bS * 0.34), v / (bS * 0.3), w / (bS * 0.3)) - 1) * bS * 0.3);
   };
-  const pearlC = add(bc, mul(bn, bS * 0.32));
-  const pearl = ellF(pearlC, [bS * 0.17, bS * 0.17, bS * 0.17]);
+  const pearl = ellF(add(bc, mul(bn, bS * 0.32)), [bS * 0.17, bS * 0.17, bS * 0.17]);
   const bowPaint = (x: number, y: number, z: number, n: V) => {
-    if (pearl(x, y, z) < s.vs * 0.6) return tone(PEARL, n, 0.2);
+    if (pearl(x, y, z) < vs * 0.6) return tone(PEARL, n, 0.2);
     const [u, v] = bl(x, y, z);
     const c = tone(BOW_R, n, 0.1);
     if (Math.hypot(u / (bS * 0.34), v / (bS * 0.3)) < 1.05) return shd(BOW_R, c); // the knot, pinched
     return frac(Math.atan2(v, Math.abs(u)) / 0.42) < 0.2 ? shd(BOW_R, c) : c; // satin folds fanning from the knot
   };
-  const box = (lo: V, hi: V): [V, V] => [lo, hi];
-  const B0 = box([x0 - S * 2.4, f.hangY - s.vs * 2, z0 - D * 2.2], [x0 + S * 2.4, y0 + H * 2.2, z0 + D * 2.0]);
-  rast(s, B0, (x, y, z) => Math.min(hair(x, y, z), bow(x, y, z), pearl(x, y, z)), (x, y, z, n, d) => {
-    if (Math.min(bow(x, y, z), pearl(x, y, z)) < s.vs * 0.6) return bowPaint(x, y, z, n);
+  rast(s, [[x0 - S * 2.4, f.hangY - vs * 2, z0 - D * 2.2], [x0 + S * 2.4, y0 + H * 2.2, z0 + D * 2.0]], (x, y, z) => Math.min(hair(x, y, z), bow(x, y, z), pearl(x, y, z)), (x, y, z, n, d) => {
+    if (Math.min(bow(x, y, z), pearl(x, y, z)) < vs * 0.6) return bowPaint(x, y, z, n);
     return hairPaint(x, y, z, n, d);
   }, (c) => (c === PEARL.hi || c === PEARL.lt || c === PEARL.base ? VF.SOLID | VF.METAL : VF.SOLID | VF.SOFTAO));
-  // corkscrew ringlets: stacked curls with one continuous helical groove
+  // corkscrew ringlets: a strand wound into a true helix, tapering to a curled tip
   wigRinglets(f).forEach((a, i) => {
     const t = rings?.[i] ?? s;
-    const balls: { c: V; r: number }[] = [];
-    for (let k = 0; k < 4; k++) balls.push({ c: [a[0] + Math.sin(k * 1.9 + i) * f.ringR * 0.3, a[1] - (k * f.ringLen) / 3.3, a[2] + Math.cos(k * 1.9 + i) * f.ringR * 0.3], r: f.ringR * (1 - k * 0.1) });
-    const rf: F = (x, y, z) => {
-      let d = Infinity;
-      for (const b of balls) d = smin(d, Math.hypot(x - b.c[0], y - b.c[1], z - b.c[2]) - b.r, f.ringR * 0.3);
-      return d;
-    };
-    rast(t, [[a[0] - f.ringR * 2, a[1] - f.ringLen * 1.3, a[2] - f.ringR * 2], [a[0] + f.ringR * 2, a[1] + f.ringR * 1.6, a[2] + f.ringR * 2]], rf, (x, y, z, n) => {
-      const ph = Math.atan2(z - a[2], x - a[0]) / (Math.PI * 2);
-      if (frac(ph + (y - a[1]) / (f.ringLen / 3.3)) < 0.26) return WIG_R.sh;
-      return n[1] > 0.3 ? WIG_R.lt : n[1] < -0.4 ? WIG_R.sh : WIG_R.base;
-    }, VF.SOLID | VF.SOFTAO);
+    const L = f.ringLen, rr = f.ringR, hand = i < 2 ? 1 : -1;
+    const nT = Math.max(1.4, Math.min(2.6, L / (rr * 1.7)));
+    const pts: V[] = [];
+    for (let k = 0; k <= 28; k++) {
+      const tt = k / 28, ang = hand * tt * nT * Math.PI * 2 + i * 1.3;
+      const hr = rr * 0.55 * (1 - tt * 0.25);
+      pts.push([a[0] + Math.cos(ang) * hr, a[1] + rr * 0.5 - L * tt, a[2] + Math.sin(ang) * hr]);
+    }
+    const tb = tubeF(pts, rr * 0.5, rr * 0.36, 90);
+    rast(t, boxOf(pts, rr * 1.2), tb.f, (_x, _y, _z, n) => (n[1] > 0.35 ? WIG_R.lt : n[1] < -0.35 ? WIG_R.sh : WIG_R.base), VF.SOLID | VF.SOFTAO);
   });
 }
 
 /** the hunter's fit, in Sundown's design units (= classic 1/36 voxels): skull rows 48-63, ~13 wide, brows ~57, face front z 6 */
-const SUNDOWN_WIG: WigFit = { hc: [0, 56, -0.5], hr: [6.6, 7.6, 7.0], cr: 2.35, faceZ: 1, browY: 58.6, faceX: 6.9, hangY: 46.5, ringLen: 5.2, ringR: 1.85, bowDir: [0.55, 0.7, 0.45], bowS: 2.3, bowRoll: -0.45, seed: 3 };
+const SUNDOWN_WIG: WigFit = { hc: [0, 56, -0.5], hr: [6.6, 7.6, 7.0], cr: 2.5, faceZ: 1, browY: 58.6, faceX: 6.9, hangY: 46.5, ringLen: 5.2, ringR: 1.85, bowDir: [0.55, 0.7, 0.45], bowS: 2.3, bowRoll: -0.45, seed: 3 };
 const scaleFit = (f: WigFit, k: number): WigFit => ({
   ...f,
   hc: [f.hc[0] * k, f.hc[1] * k, f.hc[2] * k],
@@ -800,7 +841,7 @@ function frog(c: FrogCfg): RigSpec {
     if (k === 2) return PATCH.dk;
     const Rm = k === 1 ? PATCH : k === 3 ? ramp(pal.hi) : S;
     const cc = tone(Rm, n, 0.05);
-    const g = granule(a, b, vs, 4);
+    const g = granule(a, b, vs, mama ? 5 : 4);
     return g === 2 ? lit(Rm, cc) : g === 1 ? shd(Rm, cc) : cc;
   };
   /** the head and jaw add the mouth: a dark line at the lips, lips and gums on the seam, the cavity walls */
@@ -981,15 +1022,16 @@ function frog(c: FrogCfg): RigSpec {
       return grain(a, b, vs, 5, 7) === 1 ? shd(PURSE, cc) : cc;
     }, (col) => (col === BRASS.hi || col === BRASS.lt || col === BRASS.base || col === BRASS.sh ? VF.SOLID | VF.METAL : 0));
     // the big fabulous curly wig, with corkscrew ringlets that bounce
-    const wf: WigFit = { hc: [0, R * 1.08, -R * 0.15], hr: [R * 0.7, R * 0.56, R * 0.78], cr: R * 0.12, faceZ: R * 0.1, browY: eL[1] + eyeR + R * 0.05, faceX: R * 0.86, hangY: R * 0.9, ringLen: R * 0.36, ringR: R * 0.105, bowDir: [0.55, 0.72, 0.42], bowS: R * 0.14, bowRoll: -0.45, seed: 5 };
-    cb.p('wig', 'head', [0, R * 1.55, -R * 0.16]);
+    const wf: WigFit = { hc: [0, R * 1.08, -R * 0.15], hr: [R * 0.7, R * 0.56, R * 0.78], cr: R * 0.165, faceZ: R * 0.1, browY: eL[1] + eyeR + R * 0.05, faceX: R * 0.86, hangY: R * 0.9, ringLen: R * 0.5, ringR: R * 0.11, bowDir: [0.6, 0.66, 0.45], bowS: R * 0.17, bowRoll: -0.45, seed: 5 };
+    const WVS = 1 / 58; // the wig on its own finer grid, so every curl's spiral reads
+    cb.p('wig', 'head', [0, R * 1.55, -R * 0.16], WVS);
     const rnames = ['ringlet_l1', 'ringlet_l2', 'ringlet_r1', 'ringlet_r2'];
-    const rings = wigRinglets(wf).map((a, i) => cb.p(rnames[i], 'wig', a));
+    const rings = wigRinglets(wf).map((a, i) => cb.p(rnames[i], 'wig', a, WVS));
     wigSculpt(cb.get('wig').s, wf, rings);
     const wm = cb.get('wig').model, b = wm.bounds();
-    top = (b.maxY + 1) * vs;
+    top = (b.maxY + 1) * WVS;
     cb.sock('wig_top', 'wig', [0, top - R * 0.06, wf.hc[2] - wf.hr[2] * 0.18]);
-    meta.wig = { top, width: (b.maxX - b.minX + 1) * vs };
+    meta.wig = { top, width: (b.maxX - b.minX + 1) * WVS };
   } else {
     top = Math.max(top, eL[1] + eyeR * 1.3);
   }
@@ -1020,7 +1062,7 @@ function surfZ(f: F, x: number, y: number, z1: number): number | null {
 }
 
 /** the mama rain frog (big mouth, sticky tongue, big fabulous curly lilac wig, pearls, purse) ~0.9 m with the wig */
-export const rainFrogMamaRig = memo((_: void): RigSpec => frog({ name: 'rain_frog_mama', vs: 1 / 52, evs: 1 / 80, lvs: 1 / 52, R: 30 / 70, pal: MAMA_PAL, eyeK: 0.28, mama: true, seed: 7 }));
+export const rainFrogMamaRig = memo((_: void): RigSpec => frog({ name: 'rain_frog_mama', vs: 1 / 52, evs: 1 / 72, lvs: 1 / 52, R: 30 / 70, pal: MAMA_PAL, eyeK: 0.28, mama: true, seed: 7 }));
 /** a tiny rain froglet, ~0.19 m; variant 0-4 = colour morph */
 export const rainFrogBabyRig = memo((o: { variant?: number } = {}): RigSpec => {
   const v = (((o?.variant ?? 0) % BABY_PALS.length) + BABY_PALS.length) % BABY_PALS.length;
@@ -1028,72 +1070,166 @@ export const rainFrogBabyRig = memo((o: { variant?: number } = {}): RigSpec => {
 });
 
 // ---------------------------------------------------------------- the moths she snaps out of the air
-/** a fluffy little desert moth, ~7 cm wingspan (parts `body`, `wing_l`, `wing_r`; flap = rotate the wings about Z).
- *  Sculpted in its own 1/300 voxel units: a furred thorax in layered locks, a banded abdomen, glossy
- *  modelled eyes, feathery antennae, six bent legs; patterned, scalloped wings. */
-export const desertMothRig = memo((_: void): RigSpec => {
-  const rig = new CRig('desert_moth', 1 / 300);
-  const body = rig.part('body', undefined, [0, 0, 0]);
-  const FUR = R5(0xfaf2dc, 0xeadfc6, 0xd8c8a4, 0xbca47c, 0x8c7450), BAND = R5(0xb89670, 0x9c7a56, 0x8c6c48, 0x6c5034, 0x4a3420);
-  const thorax = ellF([0, 0, 1.4], [2.1, 2.0, 2.4]), abdomen = ellF([0, -0.4, -3.0], [1.6, 1.5, 3.4]), headM = ellF([0, 0.3, 4.2], [1.5, 1.4, 1.3]);
-  const eyes = [1, -1].map((s) => ellF([s * 1.2, 0.6, 4.7], [1.0, 1.0, 1.0]));
-  const ants = [1, -1].map((s) => tubeF([[s * 0.6, 1.2, 4.9], [s * 1.9, 3.3, 6.5], [s * 3.4, 4.5, 7.6]], 0.5, 0.4, 10));
-  const barbs: F[] = [];
-  for (const s of [1, -1]) for (let t = 1; t < 6; t++) {
-    const p = L3([s * 1.9, 3.3, 6.5], [s * 3.4, 4.5, 7.6], (t - 1) / 5);
-    barbs.push(capF(p, add(p, [s * 0.9, -0.7, 0.1]), 0.4, 0.3));
+/** signed distance to a simple polygon in 2D (negative inside) */
+function polyD(u: number, v: number, P: [number, number][]): number {
+  let d = Infinity, sgn = 1;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [ax, ay] = P[j], [bx, by] = P[i];
+    const ex = bx - ax, ey = by - ay, wx = u - ax, wy = v - ay;
+    const t = Math.max(0, Math.min(1, (wx * ex + wy * ey) / (ex * ex + ey * ey)));
+    d = Math.min(d, Math.hypot(wx - ex * t, wy - ey * t));
+    const c1 = v >= ay, c2 = v < by, c3 = ex * wy > ey * wx;
+    if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) sgn = -sgn;
   }
-  const legs: F[] = [];
-  for (const s of [1, -1]) for (let i = 0; i < 3; i++) legs.push((x, y, z) => smin(capF([s * 0.9, -1.2, 2.4 - i * 1.2], [s * 2.1, -2.0, 2.7 - i * 1.5], 0.45, 0.4)(x, y, z), capF([s * 2.1, -2.0, 2.7 - i * 1.5], [s * 2.5, -3.2, 3.0 - i * 1.8], 0.4, 0.35)(x, y, z), 0.2));
-  const fur: F = (x, y, z) => smin(smin(thorax(x, y, z), abdomen(x, y, z), 1.1), headM(x, y, z), 1.1);
+  return sgn * d;
+}
+/**
+ * A fluffy little desert moth, ~7 cm wingspan (parts `body`, `wing_l`, `wing_r`; flap = rotate the wings
+ * about Z). Sculpted on a 1 mm grid: a furred head and thorax in layered backswept locks with a fluffy
+ * collar, a segmented banded abdomen ending in a tuft, big glossy modelled compound eyes, feathered
+ * (bipectinate) antennae, furry palps and six jointed legs. The wings have real thickness (3 voxels at
+ * the root tapering to 1 at the margin) with raised veins on top, wavy cross lines, kidney and ring
+ * spots, a pale subterminal zigzag and a chequered fringe; rosy hindwings tuck beneath.
+ */
+export const desertMothRig = memo((_: void): RigSpec => {
+  const rig = new CRig('desert_moth', 1 / 1000);
+  const body = rig.part('body', undefined, [0, 0, 0]);
   const s1 = new Sc(body, 1);
-  rast(s1, [[-5, -4.5, -7], [5, 6, 9]], (x, y, z) => {
-    let d = fur(x, y, z);
-    for (const e of eyes) d = Math.min(d, e(x, y, z));
+  const FUR = R5(0xfbf3de, 0xece0c4, 0xd9c8a2, 0xbca47a, 0x8a7350);
+  const BAND = R5(0xcaa87e, 0xae8c62, 0x94744e, 0x74583a, 0x4e3a26);
+  const LEG = R5(0xd8c2a0, 0xbaa07c, 0x9c805e, 0x7a6046, 0x54402e);
+  const MI: Iris = { lt: 0x8a6c48, base: 0x4c3a2a, dk: 0x1e1812, pupil: 0x0a0806 };
+  // ------------------------------------------------ the furred body
+  const headM = ellF([0, 0.6, 9.4], [2.5, 2.4, 2.1]);
+  const collar = ellF([0, 1.3, 7.3], [3.4, 3.1, 1.7]);
+  const thorax = ellF([0, 1.0, 3.6], [3.7, 3.5, 4.1]);
+  const abdo: F = (x, y, z) => {
+    const t = Math.max(0, Math.min(1, -z / 15));
+    const r = 3.1 * (1 - 0.55 * t * t) + (z < -0.6 ? 0.32 * Math.cos((-z / 2.1) * Math.PI * 2) : 0);
+    return Math.max(Math.hypot(x, (y - (0.2 - t * 1.2)) * 1.08) - r, -15.2 - z, z - 1.5);
+  };
+  const tuft = capF([0, -1.0, -14.6], [0, -1.2, -17.2], 1.5, 0.5);
+  // layered locks: short backswept tufts over the collar and thorax, a forward tuft on the frons
+  const locksL: F[] = [];
+  for (let ring = 0; ring < 5; ring++)
+    for (let a = 0; a < 9; a++) {
+      const ang = -1.2 + (a / 8) * 2.4 + (ring & 1) * 0.13, zz = 7.6 - ring * 1.8;
+      const rr = ring === 0 ? 3.0 : 3.3;
+      const p: V = [Math.sin(ang) * rr, 1.1 + Math.cos(ang) * rr * 0.95, zz];
+      const out: V = nrm([Math.sin(ang), Math.cos(ang), 0]);
+      locksL.push(capF(p, add(p, add(mul(out, 0.9), [0, 0, -2.0])), 1.0, 0.35));
+    }
+  locksL.push(capF([0, 2.3, 10.2], [0, 2.9, 11.6], 1.1, 0.4));
+  const furF: F = (x, y, z) => {
+    let d = smin(smin(thorax(x, y, z), collar(x, y, z), 1.0), headM(x, y, z), 0.9);
+    d = smin(d, abdo(x, y, z), 0.8);
+    d = smin(d, tuft(x, y, z), 0.8);
+    for (const l of locksL) d = Math.min(d, l(x, y, z));
+    return d;
+  };
+  const eyes = [1, -1].map((s) => ({ s, c: [s * 2.05, 0.9, 10.0] as V, f: ellF([s * 2.05, 0.9, 10.0], [1.9, 1.9, 1.9]) }));
+  // feathered antennae: a gently arched shaft with paired barbs swept toward the tip
+  const ants = [1, -1].map((s) => tubeF([[s * 0.8, 2.6, 10.6], [s * 2.2, 5.0, 12.4], [s * 4.2, 7.2, 14.2], [s * 6.4, 8.4, 15.2]], 0.78, 0.62, 30));
+  const barbs: F[] = [];
+  ants.forEach((A, ai) => {
+    const s = ai === 0 ? 1 : -1;
+    for (let k = 0; k < 9; k++) {
+      const t = 0.18 + k * 0.09, idx = Math.round(t * (A.pts.length - 1));
+      const p = A.pts[idx], q = A.pts[Math.min(A.pts.length - 1, idx + 1)];
+      const T = nrm(sub(q, p)), side = nrm(cross(T, [0, 1, 0]));
+      const L = 2.5 * (1 - 0.55 * t);
+      for (const e of [1, -1]) barbs.push(capF(p, add(p, mul(nrm(add(add(mul(side, e * s), mul(T, 0.55)), [0, -0.35, 0])), L)), 0.62, 0.55));
+    }
+  });
+  const palps = [1, -1].map((s) => capF([s * 0.8, -0.6, 11.0], [s * 0.7, 0.5, 12.7], 0.9, 0.7));
+  // six jointed legs: femur, tibia, tarsus; fore legs reach forward, hind legs back
+  const legs: { f: F; a: V; b: V; seg: number }[] = [];
+  for (const s of [1, -1])
+    for (let i = 0; i < 3; i++) {
+      const fz = [1.3, 0.1, -1.4][i];
+      const H: V = [s * 1.7, -1.4, 5.0 - i * 1.6], K: V = [s * 4.5, -1.2, H[2] + fz * 1.7], A: V = [s * 5.8, -4.4, K[2] + fz * 1.5], Tt: V = [s * 6.5, -5.8, A[2] + fz * 0.9];
+      legs.push({ f: capF(H, K, 0.9, 0.78), a: H, b: K, seg: 0 }, { f: capF(K, A, 0.78, 0.66), a: K, b: A, seg: 1 }, { f: capF(A, Tt, 0.64, 0.56), a: A, b: Tt, seg: 2 });
+    }
+  const all: F = (x, y, z) => {
+    let d = furF(x, y, z);
+    for (const e of eyes) d = Math.min(d, e.f(x, y, z));
     for (const a of ants) d = Math.min(d, a.f(x, y, z));
     for (const b of barbs) d = Math.min(d, b(x, y, z));
-    for (const l of legs) d = Math.min(d, l(x, y, z));
+    for (const p of palps) d = Math.min(d, p(x, y, z));
+    for (const l of legs) d = Math.min(d, l.f(x, y, z));
     return d;
-  }, (x, y, z, n) => {
-    for (const e of eyes) if (e(x, y, z) < 0.4) return n[1] > 0.5 && n[2] > 0.2 ? 0xfff8ee : 0x161010;
-    for (const a of ants) if (a.f(x, y, z) < 0.4) return 0x9c7c54;
-    for (const b of barbs) if (b(x, y, z) < 0.4) return 0xbca078;
-    for (const l of legs) if (l(x, y, z) < 0.4) return 0x7e6044;
-    if (z < -0.8) return frac(z / 1.6) < 0.5 ? tone(BAND, n, 0.05) : tone(FUR, n, -0.1); // banded abdomen
-    const c = tone(FUR, n, 0.05);
-    const [a, b] = faceUV(x, y, z, n);
-    const k = locks(a, b, 1, 3, 4); // the thorax's layered fur locks
-    return k === 1 ? shd(FUR, c) : k === 2 ? lit(FUR, c) : c;
-  }, (col) => (col === 0x161010 || col === 0xfff8ee ? VF.SOLID | VF.METAL : VF.SOLID | VF.SOFTAO));
-  // wings: cambered scalloped membranes in a shallow V, a thick costa, transverse band, eyespot, veins; rosy hindwings beneath
-  const wl = rig.part('wing_l', 'body', [1.2, 0.9, 1.8]);
-  const base: V3 = [1.2, 0.9, 1.8];
-  for (let i = 1; i <= 14; i++)
-    for (let k = -10; k <= 6; k++) {
-      const u = i + 0.5 - base[0], v = k + 0.5 - base[2];
-      const rho = Math.hypot(u, v), beta = Math.atan2(-v, u);
-      const fore = beta > -0.22 && beta < 0.78 && rho < 11.2 * (1 - 0.3 * ((beta - 0.25) / 0.53) ** 2) + 0.35 * Math.sin(beta * 30);
-      const hind = !fore && beta > 0.55 && beta < 1.42 && rho < 7.4 * (1 - 0.25 * ((beta - 1.0) / 0.45) ** 2) + 0.3 * Math.sin(beta * 26);
-      if (!fore && !hind) continue;
-      const y = Math.floor(base[1] + u * 0.14 + 0.02 * u * u - (hind ? 1 : 0));
-      let col: number;
-      if (fore) {
-        const rmax = 11.2 * (1 - 0.3 * ((beta - 0.25) / 0.53) ** 2);
-        const t = rho / rmax;
-        const spot = Math.hypot(u - Math.cos(0.32) * rmax * 0.74, v + Math.sin(0.32) * rmax * 0.74);
-        col = 0xcdb48c;
-        if (Math.abs(t - 0.58) < 0.06) col = 0x8e6e4a;
-        if ([0.02, 0.22, 0.42, 0.62].some((bv) => Math.abs(beta - bv) * rho < 0.42) && t < 0.9) col = 0xa88c64;
-        if (spot < 1.9) col = spot < 0.9 ? 0xf2e4c4 : 0x5c3c26;
-        if (t > 0.92) col = 0xeadfc8;
-        wl.set(i, y, k, col);
-        if (beta < -0.08) wl.set(i, y + 1, k, 0x9c7c58); // thick leading edge
-      } else {
-        const t = rho / 7.4;
-        col = t < 0.35 ? 0xb88a7a : t > 0.9 ? 0xf0dcd4 : 0xe2b4a4;
-        wl.set(i, y, k, col);
+  };
+  const eyeP = eyes.map((e) => eyePaint(e.c, 1.9, [e.s * 0.85, 0.25, 0.48], MI, { catchSide: e.s, pupil: 0.3 }));
+  rast(s1, [[-9, -7, -18.5], [9, 10.5, 17]], all, (x, y, z, n, d) => {
+    for (let i = 0; i < 2; i++) if (eyes[i].f(x, y, z) < 0.45) return eyeP[i](x, y, z, n, d);
+    for (const a of ants) if (a.f(x, y, z) < 0.45) return a.at(x, y, z)[0] > 0.9 ? BAND.dk : BAND.sh;
+    for (const b of barbs) if (b(x, y, z) < 0.45) return BAND.lt;
+    for (const l of legs)
+      if (l.f(x, y, z) < 0.45) {
+        if (l.seg === 0) return tone(FUR, n, -0.05); // hairy femur
+        const t = dot(sub([x, y, z], l.a), nrm(sub(l.b, l.a)));
+        return l.seg === 2 && frac(t / 1.3) < 0.4 ? LEG.dk : tone(LEG, n, 0.05); // ringed tarsi
       }
+    for (const p of palps) if (p(x, y, z) < 0.45) return tone(FUR, n, -0.1);
+    if (d < -2.4) return FUR.base;
+    if (z < 0.8 && tuft(x, y, z) > 0.45) {
+      const c = frac(-z / 2.1) < 0.36 ? tone(BAND, n, 0.05) : tone(FUR, n, -0.05); // banded abdomen segments
+      return n[1] < -0.5 ? shd(FUR, c) : c;
+    }
+    const c = tone(FUR, n, 0.08);
+    const [a, b] = faceUV(x, y, z, n);
+    const k = locks(a, b, 1, 2, 4);
+    return k === 1 ? shd(FUR, c) : k === 2 ? lit(FUR, c) : c;
+  }, (col) => (col === MI.lt || col === MI.base ? VF.SOLID | VF.EMISSIVE | VF.METAL : col === MI.dk || col === MI.pupil || col === CATCH ? VF.SOLID | VF.METAL : VF.SOLID | VF.SOFTAO));
+  // ------------------------------------------------ the wings: thick at the root, veined, patterned
+  const R0: V3 = [2.4, 2.6, 5.4];
+  const wl = rig.part('wing_l', 'body', R0);
+  const FW: [number, number][] = [[0, 1.2], [8, 3.0], [18, 4.6], [27, 5.6], [31.5, 5.0], [33, 3.2], [31, -2], [27.5, -7.5], [23.5, -11.5], [16, -10.5], [8, -7.5], [2, -4.5], [0, -2.5]];
+  const HW: [number, number][] = [[0.5, -2], [8, -6.5], [15.5, -9.5], [20, -12.5], [20.5, -15.5], [17, -18.5], [11, -19.5], [5.5, -16], [1.5, -10], [0, -5]];
+  const VEINS = [0.1, -0.06, -0.2, -0.34, -0.48];
+  const onVein = (u: number, v: number) => {
+    const rho = Math.hypot(u, v), be = Math.atan2(v, u);
+    return rho > 3.5 && VEINS.some((b) => Math.abs(be - b) * rho < 0.5);
+  };
+  const foreCol = (u: number, v: number, de: number) => {
+    const rho = Math.hypot(u, v), be = Math.atan2(v, u);
+    if (de > -1.3 && v > 1.2) return 0x8c6e4e; // the dark costa
+    if (de > -1.1) return frac(be * 6) < 0.32 ? 0x8a6a4a : 0xf2e8d2; // chequered fringe
+    const kid = Math.hypot((u - 14.5) / 2.2, (v + 1.6) / 3.0);
+    if (kid < 1) return kid < 0.55 ? 0xe8d8b8 : 0x684a30; // kidney spot
+    const orb = Math.hypot(u - 9.6, v - 0.2);
+    if (orb < 1.4) return orb < 0.7 ? 0xe4d2ae : 0x6e5236; // ring spot
+    if (Math.abs(rho - (9 + 0.8 * Math.sin(be * 9))) < 0.6) return 0x6a4e34; // antemedial line
+    const pm = 19.5 + 1.0 * Math.sin(be * 12);
+    if (Math.abs(rho - pm) < 0.6) return 0x6a4e34; // postmedial line
+    if (Math.abs(rho - pm - 1.2) < 0.55) return 0xeadcbc; // its pale shadow
+    if (Math.abs(rho - 25.5 - 0.8 * Math.sign(Math.sin(be * 16))) < 0.55) return 0xeee2c6; // subterminal zigzag
+    if (onVein(u, v)) return 0xa28460;
+    return rho < 9 ? 0xc9ad86 : rho > 22 ? 0xc0a07a : 0xd6c09a;
+  };
+  const hindCol = (u: number, v: number, de: number) => {
+    const rho = Math.hypot(u, v);
+    if (de > -1.0) return 0xf2e6da; // pale fringe
+    if (de > -3.0) return 0x8e6858; // dark border band
+    if (rho < 5) return 0xd6bc9c; // hairy base
+    return rho > 6 && [-0.5, -0.8, -1.1].some((b) => Math.abs(Math.atan2(v, u) - b) * rho < 0.45) ? 0xd4ae9a : 0xe6c2ae;
+  };
+  for (let i = Math.floor(R0[0]); i <= R0[0] + 34; i++)
+    for (let k = Math.floor(R0[2] - 21); k <= R0[2] + 7; k++) {
+      const u = i + 0.5 - R0[0], v = k + 0.5 - R0[2];
+      const df = polyD(u, v, FW), dh = polyD(u, v, HW);
+      const fore = df < 0, hind = !fore && dh < 0;
+      if (!fore && !hind) continue;
+      const yc = R0[1] + 0.12 * u + 0.004 * u * u - (hind ? 1.3 : 0);
+      const h = Math.max(0.5, 1.5 - 1.05 * Math.min(1, u / 30)) * (hind ? 0.85 : 1);
+      const col = fore ? foreCol(u, v, df) : hindCol(u, v, dh);
+      const under = mixc(col, 0xf2e8d4, 0.45);
+      const j0 = Math.round(yc - h), j1 = Math.max(j0, Math.round(yc + h) - 1);
+      for (let j = j0; j <= j1; j++) wl.set(i, j, k, j === j0 && j1 > j0 ? under : col);
+      // raised veins and costa on the upper face, so the wing reads edge-on
+      const costa = df > -1.3 && v > 1.2;
+      if (fore && u < 26 && (costa || onVein(u, v))) wl.set(i, j1 + 1, k, costa ? 0x7c5e40 : 0x9a7c58);
     }
   rig.mirror('wing_l', 'wing_r');
-  return rig.build({ kind: 'moth', span: 0.075 });
+  return rig.build({ kind: 'moth', span: 0.072 });
 });

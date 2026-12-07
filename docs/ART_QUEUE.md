@@ -35,6 +35,7 @@ Sandworms are frozen: ask the user before touching them.
 - Jackals + Nile soldiers (later: baboon muzzle, hippo grid, busy usekh stripes)
 - Skeleton outlaws, 10 types (later: poncho reads as a shield from the front, airy tumbleweed)
 - Critters: dune worm, thorny devil, ruin spider (later: devil spines stepped, worm eye bloom, spider palps crowd face)
+- Rain frogs, moth, wig, oasis croc, catfish, flytrap; wolf and snake under budget (later: headless check of frogs/moth/snake after the last fix, thin spines shed loose voxels)
 
 ## Next (in order)
 
@@ -63,7 +64,7 @@ Sandworms are frozen: ask the user before touching them.
 - Thorny lizard: a pale pancake.
 - Ruin spider: a fuzz cloud; give it jointed legs.
 
-**E2. Remaining critters**
+**E2. [done] Remaining critters**
 - Rain frogs (mama, baby, moth, wig), oasis croc, catfish, flytrap: review and rebuild if lazy.
 - Sand wolf (74k, alpha 121k) and bell snake (108k, alpha 112k) are well textured but over budget: bring to 40k/55k.
 
