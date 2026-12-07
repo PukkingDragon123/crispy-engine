@@ -16,6 +16,7 @@
 import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
 import { CRig, VoxelModel, blob, smoothVox, lumps, ell, cap, tube, paint, wetEye, mixc, n01, jawExpressions, memo, hollow, Prim } from './frog';
 import { hash3 } from '../../../engine/math/rand';
+const frac = (v: number) => v - Math.floor(v);
 
 export interface SnakeOpts {
   alpha?: boolean;
@@ -58,6 +59,9 @@ const ACID = { body: 0x9ce23c, vein: 0x4c8a1a, hi: 0xe2ffa0, drip: 0xb8f05c };
 
 // ------------------------------------------------------------ body dimensions (voxels at 1/64 m)
 const L = 24; // segment length
+/** the body segments' own (coarser) grid, and body units -> segment voxels */
+const SEG_VS = 1 / 46;
+const KB = 1 / 64 / SEG_VS;
 const NSEG = 16;
 const BODY = L * NSEG; // 6 m of body behind the head
 const RX = 1.1, RY = 0.92; // loaf cross-section: a touch wider than tall, flat belly
@@ -88,7 +92,8 @@ function pit(m: VoxelModel, from: V3, dir: V3, r: number, col: number) {
 function snake(name: string, vs: number, pal: SPal, alpha: boolean): RigSpec {
   const rig = new CRig(name, vs);
   // ---------------------------------------------------------- skin pattern on the body (shared grid)
-  const bodyCol = (x: number, y: number, z: number) => {
+  /** `st`: the sampling grid's voxel in body units (> 1 on the coarse segment grid) so lines stay one voxel wide */
+  const bodyCol = (x: number, y: number, z: number, st = 1) => {
     const s = Math.max(0, -(z + 0.5)); // distance back from the head joint
     const t = Math.min(1, s / BODY);
     const r = radius(t);
@@ -101,7 +106,7 @@ function snake(name: string, vs: number, pal: SPal, alpha: boolean): RigSpec {
       if (bellyZone) return k ? pal.belly : mixc(pal.ringDark, pal.belly, 0.6);
       return k ? pal.ringLight : pal.ringDark;
     }
-    if (bellyZone) return Math.floor(s) % 5 === 0 ? pal.scute : pal.belly; // broad ventral scutes
+    if (bellyZone) return frac(s / 5) < st / 5 ? pal.scute : pal.belly; // broad ventral scutes
     // dorsal diamonds: pale core, dark ring, one row of cream scales around
     const m = Math.floor(s / D);
     const u = s - (m + 0.5) * D;
@@ -134,14 +139,21 @@ function snake(name: string, vs: number, pal: SPal, alpha: boolean): RigSpec {
     const z0 = -(k - 1) * L, z1 = -k * L;
     const t0 = -z0 / BODY;
     const rr = radius(t0);
-    const seg = rig.part('seg' + k, parent, [0, cy(t0), z0]);
+    // the long body is sampled on a coarser grid (SEG_VS); the pattern is still designed in body units
+    const seg = rig.part('seg' + k, parent, [0, cy(t0) * KB, z0 * KB], undefined, SEG_VS);
     const rMax = Math.max(rr, radius(Math.min(1, -z1 / BODY))) + 1;
-    for (let z = z1; z < z0; z++)
-      for (let y = 0; y <= Math.ceil(rMax * 2); y++)
-        for (let x = -Math.ceil(rMax * RX) - 1; x <= Math.ceil(rMax * RX); x++) if (inTube(x, y, z)) seg.set(x, y, z, bodyCol(x, y, z));
-    const jr = rr - 0.7;
-    ell(seg, [0, cy(t0), z0], [jr * RX, jr * RY, rr * 0.85], bodyCol, { keep: (_lx, _ly, lz, _i, j) => lz > 0 && j >= 0, under: true });
-    hollow(seg, 2);
+    for (let iz = Math.floor(z1 * KB) - 1; iz <= Math.ceil(z0 * KB); iz++) {
+      const cz = (iz + 0.5) / KB; // this voxel's centre in body units
+      if (cz < z1 || cz >= z0) continue;
+      for (let iy = 0; iy <= Math.ceil(rMax * 2 * KB) + 1; iy++)
+        for (let ix = -Math.ceil(rMax * RX * KB) - 1; ix <= Math.ceil(rMax * RX * KB); ix++) {
+          const x = (ix + 0.5) / KB - 0.5, y = (iy + 0.5) / KB - 0.5, z = cz - 0.5;
+          if (inTube(x, y, z)) seg.set(ix, iy, iz, bodyCol(x, y, z, 1 / KB));
+        }
+    }
+    // the hidden joint ball, inset about a voxel inside the parent's skin
+    const jr = rr - 1.3;
+    ell(seg, [0, cy(t0) * KB, z0 * KB], [jr * RX * KB, jr * RY * KB, rr * 0.85 * KB], (i, j, l) => bodyCol((i + 0.5) / KB - 0.5, (j + 0.5) / KB - 0.5, (l + 0.5) / KB - 0.5, 1 / KB), { keep: (_lx, _ly, lz, _i, j) => lz > 0 && j >= 0, under: true });
     parent = 'seg' + k;
   }
 
@@ -336,8 +348,6 @@ function snake(name: string, vs: number, pal: SPal, alpha: boolean): RigSpec {
     rig.mirror('neck_sac_l', 'neck_sac_r', 'seg1');
     sacs.push('neck_sac_r');
   }
-  hollow(head, 2);
-  hollow(jaw, 2);
 
   // ---------------------------------------------------------- sockets + meta
   const tipF = U([2.8, mouthU(31.5) - 3.9, 31.2]);

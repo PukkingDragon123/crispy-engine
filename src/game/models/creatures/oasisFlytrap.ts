@@ -1,238 +1,397 @@
-// The walking flytrap (~2.6 m, 1/36 m voxels): a giant carnivorous plant that
-// pulls itself along on six gnarled root legs. Built for the horde's 'beetle'
-// skeleton (tripod root gait, rearing lunge, snapping side leaves):
-//   body (root: woody bulb, leaf rosette, baby traps) → head (stalk + upper
-//   lobe of the trap) → jaw (lower lobe, hinged at the trap's midrib);
-//   body → mandible_l / mandible_r (two long spiny leaves that clap shut);
-//   body → leg_l1..3 / leg_r1..3 (root legs with rootlets and dirt clods).
-// The trap: cupped crimson lobes with dark veins and trigger hairs, a glossy
-// rim fringed with long interlocking cilia, a green outside flushed red.
-// Variants: 0 classic green, 1 bog-wine morph. Alpha ("Pitcher Queen"): bigger,
-// thorny, with a ring of acid-filled pitcher cups growing from its bulb.
-import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
-import { CRig, VoxelModel, VF, units, sculpt, wetGlints, barbel, curve, leaf, tooth, mixc, mulc, ell, cap, hash3, noise, line, norm3, add3, scl3, sub3, type SPrim } from './oasisKit';
-import { vessel } from './ckit';
+// The walking flytrap (~2.5 m), an SDF sculpt on the critter kit (enemies/critterKit.ts,
+// enemies/sdf.ts): a giant Venus flytrap that pulls itself along on six gnarled root legs. Built for
+// the horde's 'beetle' skeleton (tripod root gait, rearing lunge, snapping side leaves). The bulb,
+// leaves and roots on a 1/32 grid, the stalk and the trap on 1/34.
+//  - A plant, sculpted as one (CLAUDE.md plant rules): every leaf is a real modelled blade (a
+//    thin loft along a curved rib) with a midrib, side veins and a scalloped margin; nothing is a
+//    flat card. The bulb is a woody corm under a rosette of drooping leaves and two baby traps;
+//    a thick fleshy stalk with a leafy sheath and a few thorns carries the trap.
+//  - The trap: two cupped lobes on a hinge (head = upper lobe, jaw = lower lobe), crimson inside
+//    with radiating veins and a band of digestive glands, three trigger hairs each, a glossy rim
+//    with nectar glands and a fringe of long interlocking cilia; green outside flushing red toward
+//    the rim, a lit midrib.
+//  - Roots: tapering gnarled legs with fissured bark, knots, hanging rootlets and a dirt clod.
+// Variants: 0 classic green, 1 bog-wine morph. Alpha ("Pitcher Queen"): thorny, with a ring of
+// acid-filled pitcher cups growing from its bulb.
+//
+// Rig (faces +Z): body (root) ─ head (stalk + upper lobe) ─ jaw (lower lobe, rest [0.4, 0, 0])
+//                            ├ mandible_l, mandible_r (snapping side leaves, rotate about Y)
+//                            └ leg_l1..3, leg_r1..3 (root legs)
+import type { RigSpec } from '../../../engine/voxel/Rig';
+import { VF } from '../enemies/real/sculpt';
+import { CB, R5, boxOf, tubeF } from '../enemies/critterKit';
+import { type F, type V, type Ramp, capF, ellF, smin, frac, tone, shd, lit, faceUV, boxAround, grain, loft, add, mul, sub, nrm, cross, L3, clamp, punct } from '../enemies/sdf';
 
 export interface FlytrapOpts {
   alpha?: boolean;
   variant?: number;
 }
 
-const VS = 1 / 36;
-const U = units(VS);
-const v = U.v;
-const n = U.n;
-const M = (i: number) => (i + 0.5) * VS;
-const E = (c: [number, number, number], r: [number, number, number], rot?: V3): SPrim => ({ c: v(...c), r: [n(r[0]), n(r[1]), n(r[2])], rot });
+const VS = 1 / 32, HVS = 1 / 32;
+// the trap's hinge (metres) and its shape: lobe half-width A, half-length B, cup depth
+const HY = 2.05, HZ = 0.42, A = 0.62, B = 0.56, CUP = 0.26, TH = 0.03;
+const UP_OPEN = -0.5, JAW_REST = 0.4;
 
-interface Pal { out: number; outD: number; outL: number; flush: number; inn: number; vein: number; rim: number; cil: number; cilB: number; wood: number; woodD: number; root: number; dirt: number }
+interface Pal { leaf: Ramp; flush: Ramp; inn: Ramp; rim: Ramp; cil: Ramp; bark: Ramp; root: Ramp; dirt: Ramp }
 const PALS: Pal[] = [
-  { out: 0x4a7a2a, outD: 0x2c4a16, outL: 0x8ab446, flush: 0xb8442e, inn: 0xc8283a, vein: 0x7a1020, rim: 0xd8483a, cil: 0xd8e08a, cilB: 0xb83030, wood: 0x6a5a32, woodD: 0x4a3c20, root: 0x6a4a2a, dirt: 0x4a3420 },
-  { out: 0x4a2a3a, outD: 0x2a1420, outL: 0x7a4a5a, flush: 0xa83038, inn: 0xa01820, vein: 0x4a0810, rim: 0xe0603a, cil: 0xe8c890, cilB: 0x8a1a20, wood: 0x5a4430, woodD: 0x3a2a1c, root: 0x5a3c26, dirt: 0x3e2c1c },
+  {
+    leaf: R5(0xa6d064, 0x82b048, 0x5e8a32, 0x426624, 0x284014), flush: R5(0xe8806a, 0xcc5a48, 0xa8403a, 0x7c2c2a, 0x4c1818),
+    inn: R5(0xf0606a, 0xd8384a, 0xb8243a, 0x8a1428, 0x560a18), rim: R5(0xfaa070, 0xec7454, 0xd4523e, 0xa63a2e, 0x6a2018),
+    cil: R5(0xf2f4b8, 0xdce098, 0xbec276, 0x969a56, 0x5e6236), bark: R5(0xa89464, 0x8a7848, 0x6c5c34, 0x4e4224, 0x2e2614),
+    root: R5(0x9a7a52, 0x7e623e, 0x624a2c, 0x46341e, 0x2a1e10), dirt: R5(0x8c7458, 0x705a42, 0x56442e, 0x3e3020, 0x241a10),
+  },
+  {
+    leaf: R5(0x9a6a7a, 0x7a4a5c, 0x5c3446, 0x422232, 0x28141e), flush: R5(0xe07a62, 0xc4583e, 0xa03c30, 0x762826, 0x461616),
+    inn: R5(0xd85462, 0xbc2c3e, 0x9a1a2c, 0x701020, 0x440810), rim: R5(0xf6aa70, 0xe88050, 0xd05c3a, 0xa0422c, 0x642618),
+    cil: R5(0xf6e6b6, 0xe8cc94, 0xcca872, 0xa08050, 0x664e30), bark: R5(0x9a8460, 0x7c6846, 0x604e32, 0x443622, 0x281e12),
+    root: R5(0x8e6c4c, 0x725238, 0x583e28, 0x3e2a1a, 0x24180e), dirt: R5(0x80684e, 0x64503a, 0x4c3c2a, 0x36281c, 0x20160e),
+  },
 ];
-const ALPHA: Pal = { out: 0x2e5a1e, outD: 0x1a3410, outL: 0x6a9a3a, flush: 0xc0303a, inn: 0xb01428, vein: 0x5a0818, rim: 0xe8402e, cil: 0xe8e8a0, cilB: 0xa01c20, wood: 0x5a4a2a, woodD: 0x3a2e18, root: 0x5e4226, dirt: 0x40301e };
+const ALPHA: Pal = {
+  ...PALS[0],
+  leaf: R5(0x8cba52, 0x6a983c, 0x4c742a, 0x34541c, 0x1e3410), inn: R5(0xec5262, 0xd02a40, 0xae1832, 0x820e24, 0x500814),
+};
+const ACID = 0x9dff3a, THORN = R5(0xfff6e0, 0xf2e2bc, 0xdcc49a, 0xae946c, 0x6e5a40);
 
-// the trap's hinge (metres) and its shape
-const HY = 2.05, HZ = 0.42, A = 0.62, B = 0.56, CUP = 0.3;
-
-/** rotate p (voxels) about the X axis through the hinge by ang */
-function hingeRot(p: V3, ang: number): V3 {
-  const hy = n(HY), hz = n(HZ);
-  const y = p[1] - hy, z = p[2] - hz;
-  const c = Math.cos(ang), s = Math.sin(ang);
-  return [p[0], hy + y * c - z * s, hz + y * s + z * c];
-}
-
-/** one lobe of the trap: a cupped crimson bowl (side = +1 upper, -1 lower), rotated open by ang */
-function lobe(m: VoxelModel, P: Pal, side: 1 | -1, ang: number, seed: number) {
-  const zc = HZ + B;
-  const step = 0.45;
-  const R = n(Math.max(A, B));
-  for (let ix = -R; ix <= R; ix += step)
-    for (let iz = -R; iz <= R; iz += step) {
-      const X = ix * VS, Z = zc + iz * VS;
-      const r2 = (X / A) ** 2 + ((Z - zc) / B) ** 2;
-      if (r2 > 1) continue;
-      const r = Math.sqrt(r2);
-      const depth = CUP * (1 - r2) * (0.75 + 0.25 * Math.sin(Math.atan2(Z - zc, X) * 2 + seed) * 0.2);
-      const rimK = r > 0.9;
-      const ph = Math.atan2(Z - zc, X / A * B);
-      for (let t = 0; t < 3; t++) {
-        // t = 0 inner face (red), 2 outer face (green)
-        const y = HY + side * (depth + t * VS * 0.9);
-        let col: number;
-        if (rimK) col = t === 0 ? P.rim : mixc(P.flush, P.rim, 0.4);
-        else if (t === 0) {
-          const vein = Math.abs(Math.sin(ph * 9 + r * 4)) < 0.16 || Math.abs(X) < 0.02;
-          col = vein ? P.vein : hash3(ix * 7, iz * 5, seed) > 0.93 ? mixc(P.inn, 0xffffff, 0.25) : P.inn;
-        } else {
-          const fl = r > 0.62 ? (r - 0.62) / 0.38 : 0;
-          col = mixc(hash3(ix * 3, iz * 9, seed) > 0.8 ? P.outD : P.out, P.flush, fl * 0.85);
-          if (Math.abs(X) < 0.025) col = P.outL; // midrib
-        }
-        const p = hingeRot([X / VS, y / VS, Z / VS], ang);
-        m.set(Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]), col, t === 0 && !rimK ? VF.METAL : VF.SOLID);
-      }
-    }
-  // the cilia: long interlocking teeth fringing the rim (none at the hinge)
-  const N = 22;
+/** rotate p about the X axis through the hinge by ang (three.js sense: +ang tips +Z down) */
+const hingeRot = (p: V, ang: number): V => {
+  const y = p[1] - HY, z = p[2] - HZ, c = Math.cos(ang), s = Math.sin(ang);
+  return [p[0], HY + y * c - z * s, HZ + y * s + z * c];
+};
+/** one lobe (side +1 upper, -1 lower) opened by ang: its SDF and its local frame for painting */
+function lobe(side: 1 | -1, ang: number, seed: number) {
+  const loc = (x: number, y: number, z: number): V => {
+    const q = hingeRot([x, y, z], -ang);
+    return [q[0], q[1] - HY, q[2] - HZ];
+  };
+  const shellF = (lx: number, ly: number, lz: number) => {
+    const ex = lx / A, ez = (lz - B) / B, r = Math.hypot(ex, ez);
+    const hm = side * (CUP * (1 - Math.min(1, r * r)) + 0.012);
+    return Math.max(Math.abs(ly - hm) - TH, (r - 1) * Math.min(A, B) * 0.9);
+  };
+  // cilia: long teeth round the free rim, leaning toward the other lobe so they interlock
+  const cilia: { f: F; a: V; b: V }[] = [];
+  const N = 21;
   for (let i = 0; i <= N; i++) {
-    const ph = -Math.PI * 0.08 + (i / N) * Math.PI * 1.16;
+    const ph = -Math.PI * 0.12 + (i / N) * Math.PI * 1.24 + (side > 0 ? 0 : Math.PI / N / 2);
     const ca = Math.cos(ph), sa = Math.sin(ph);
-    const base: V3 = v(A * ca * 0.98, HY + side * 0.02, zc + B * sa * 0.98);
-    const out = norm3([ca / A, 0, sa / B]);
-    const len = n(0.2 + 0.06 * Math.sin(i * 1.7 + seed));
-    const tip = add3(base, add3(scl3(out, len), [0, -side * len * 0.35, 0]));
-    const b2 = hingeRot(base, ang), t2 = hingeRot(tip, ang);
-    const mid = scl3(add3(b2, t2), 0.5);
-    line(m, [b2, mid], P.cilB);
-    line(m, [mid, t2], P.cil);
+    const base: V = [A * ca * 0.97, side * 0.016, B + B * sa * 0.97];
+    const out = nrm([ca / A, 0, sa / B]);
+    const len = 0.17 + 0.05 * Math.sin(i * 1.7 + seed);
+    const tip = add(base, add(mul(out, len), [0, -side * len * 0.42, 0]));
+    cilia.push({ f: capF(base, tip, 0.021, 0.009), a: base, b: tip });
   }
-  // trigger hairs on the inner face
+  const trig: { f: F; a: V }[] = [];
   for (let i = 0; i < 3; i++) {
     const a = seed + i * 2.1;
-    const X = Math.cos(a) * 0.22, Z = zc + Math.sin(a) * 0.18;
-    const r2 = (X / A) ** 2 + ((Z - zc) / B) ** 2;
-    const y = HY + side * CUP * (1 - r2);
-    line(m, [hingeRot(v(X, y, Z), ang), hingeRot(v(X, y - side * 0.07, Z + 0.01), ang)], 0x2a0a10);
+    const lx = Math.cos(a) * 0.2, lz = B + Math.sin(a) * 0.16;
+    const r2 = (lx / A) ** 2 + ((lz - B) / B) ** 2;
+    const ly = side * (CUP * (1 - r2) + 0.012) - side * TH;
+    trig.push({ f: capF([lx, ly, lz], [lx, ly - side * 0.08, lz + 0.01], 0.01, 0.003), a: [lx, ly, lz] });
   }
+  const f: F = (x, y, z) => {
+    const [lx, ly, lz] = loc(x, y, z);
+    let d = shellF(lx, ly, lz);
+    if (Math.hypot(lx / A, (lz - B) / B) > 0.8) for (const c of cilia) d = Math.min(d, c.f(lx, ly, lz));
+    for (const t of trig) d = Math.min(d, t.f(lx, ly, lz));
+    return d;
+  };
+  const paint = (P: Pal) => (x: number, y: number, z: number, n: V, d: number) => {
+    const [lx, ly, lz] = loc(x, y, z);
+    if (d < -HVS * 2.5) return P.leaf.base;
+    const ex = lx / A, ez = (lz - B) / B, r = Math.hypot(ex, ez);
+    if (r > 0.97) {
+      for (const c of cilia) if (c.f(lx, ly, lz) < 0.005) {
+        const t = Math.hypot(...sub([lx, ly, lz], c.a)) / Math.hypot(...sub(c.b, c.a));
+        return t < 0.35 ? tone(P.rim, n, 0) : tone(P.cil, n, t > 0.8 ? 0.3 : 0.05);
+      }
+    }
+    for (const t of trig) if (t.f(lx, ly, lz) < 0.004) return 0x2a0a10;
+    const hm = side * (CUP * (1 - Math.min(1, r * r)) + 0.012);
+    const inner = (ly - hm) * side < 0;
+    const ph = Math.atan2(lz, lx * (B / A));
+    if (r > 0.86) {
+      // the glossy rim, dotted with nectar glands
+      const c = tone(P.rim, n, inner ? 0.1 : -0.1);
+      return frac(ph / 0.13) < 0.24 ? lit(P.rim, c) : c;
+    }
+    if (inner) {
+      const c = tone(P.inn, n, 0.15);
+      if (Math.abs(lx) < HVS * 0.8 || frac(ph / 0.16) < HVS * 1.1 / (0.16 * Math.max(0.05, Math.hypot(lx, lz)))) return shd(P.inn, shd(P.inn, c)); // radiating veins
+      return r > 0.7 && frac(ph / 0.13) < 0.3 ? lit(P.inn, c) : c; // the gland band inside the rim
+    }
+    // outside: green with a red flush toward the rim, a lit midrib and cross veins
+    const R = r > 0.62 ? P.flush : P.leaf;
+    const c = tone(R, n, 0.05);
+    if (Math.abs(lx) < HVS * 0.8) return lit(P.leaf, lit(P.leaf, tone(P.leaf, n)));
+    return frac(ph / 0.27) < HVS * 1.1 / (0.27 * Math.max(0.05, Math.hypot(lx, lz))) ? shd(R, c) : c;
+  };
+  return { f, paint };
+}
+
+/** a leaf blade along a rib: a thin loft, midrib, chevron side veins, scalloped margin, flushed edge */
+function blade(rib: V[], wMax: number, th: number, ref: V, P: Pal, vs: number, o: { serr?: number; flush?: boolean } = {}) {
+  const Lf = loft(rib, (t) => Math.max(0.004, wMax * Math.sin(Math.min(1, t * 1.08 + 0.04) * Math.PI) * (1 - 0.18 * (o.serr ?? 0) * (0.5 + 0.5 * Math.cos(t * 60)))), (t) => th * (1 - 0.5 * t) + 0.004, { ref, N: 36 });
+  let len = 0;
+  for (let i = 1; i < rib.length; i++) len += Math.hypot(...sub(rib[i], rib[i - 1]));
+  const paint = (x: number, y: number, z: number, n: V) => {
+    const [t, u] = Lf.at(x, y, z);
+    const w = wMax * Math.sin(Math.min(1, t * 1.08 + 0.04) * Math.PI);
+    const R = o.flush && Math.abs(u) > w * 0.72 ? P.flush : P.leaf;
+    const c = tone(R, n, 0.08);
+    if (Math.abs(u) < vs * 0.7) return lit(P.leaf, lit(P.leaf, tone(P.leaf, n))); // midrib
+    if (Math.abs(u) > w * 0.84) return lit(R, c); // the pale margin
+    return frac((t * len - Math.abs(u) * 0.7) / (vs * 5)) < 0.2 ? shd(R, c) : c; // chevron veins
+  };
+  return { f: Lf.f, paint };
 }
 
 function build(o: FlytrapOpts): RigSpec {
   const alpha = !!o.alpha;
-  const P = alpha ? ALPHA : PALS[(o.variant ?? 0) % PALS.length];
-  const rig = new CRig(alpha ? 'oasis_flytrap_alpha' : 'oasis_flytrap' + (o.variant ? '_v' + o.variant : ''), VS);
-  const seed = alpha ? 31 : 7 + (o.variant ?? 0) * 5;
-  // ------------------------------------------------------------------ the bulb (root crown)
-  const body = rig.part('body', undefined, v(0, 0.72, 0));
-  const bark = (x: number, y: number, z: number) => {
-    const Y = M(y);
-    const rings = Math.sin(Y * 40 + noise.n2(x * 0.3, z * 0.3) * 3) > 0.55;
-    let c = rings ? P.woodD : P.wood;
-    if (Y > 0.95) c = mixc(c, P.out, Math.min(1, (Y - 0.95) * 6));
-    if (hash3(x, y, z) > 0.94) c = mulc(c, 1.2);
-    return c;
+  const variant = ((o.variant ?? 0) % PALS.length + PALS.length) % PALS.length;
+  const P = alpha ? ALPHA : PALS[variant];
+  const cb = new CB(alpha ? 'oasis_flytrap_alpha' : 'oasis_flytrap' + (o.variant ? '_v' + o.variant : ''), VS);
+  const seed = alpha ? 31 : 7 + variant * 5;
+
+  // ------------------------------------------------------------ the bulb: woody corm, leaf rosette, baby traps
+  cb.p('body', undefined, [0, 0.72, 0], 1 / 30);
+  const cormF: F = (x, y, z) => {
+    let d = ellF([0, 0.72, 0], [0.42, 0.36, 0.4])(x, y, z);
+    d = smin(d, ellF([0.2, 0.86, 0.14], [0.2, 0.16, 0.2])(x, y, z), 0.08);
+    d = smin(d, ellF([-0.18, 0.62, -0.16], [0.22, 0.18, 0.2])(x, y, z), 0.08);
+    d = smin(d, ellF([0.12, 0.55, -0.2], [0.2, 0.16, 0.18])(x, y, z), 0.08);
+    d = smin(d, ellF([-0.14, 0.58, 0.2], [0.18, 0.14, 0.17])(x, y, z), 0.08);
+    d = smin(d, ellF([0, 1.0, 0], [0.24, 0.12, 0.24])(x, y, z), 0.08);
+    return smin(d, ellF([0, 0.45, 0], [0.32, 0.12, 0.3])(x, y, z), 0.08);
   };
-  sculpt(body, [
-    E([0, 0.72, 0], [0.42, 0.36, 0.4]),
-    E([0.2, 0.86, 0.14], [0.2, 0.16, 0.2]),
-    E([-0.18, 0.62, -0.16], [0.22, 0.18, 0.2]),
-    E([0.1, 0.55, -0.2], [0.2, 0.16, 0.18]),
-    E([0, 1.0, 0.0], [0.24, 0.12, 0.24]),
-    E([0, 0.45, 0], [0.32, 0.12, 0.3]),
-  ], bark, { k: n(0.08), disp: (x, y, z) => noise.n3(x * 0.18, y * 0.18, z * 0.18) * 1.4, dispMax: 1.5, interior: 0x3a2c18 });
-  // a rosette of drooping leaves round the crown
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    const out: V3 = [Math.sin(a), 0, Math.cos(a)];
-    const p0: V3 = v(out[0] * 0.18, 1.02, out[2] * 0.18);
-    const rib = curve([p0, add3(p0, v(out[0] * 0.35, 0.18, out[2] * 0.35)), add3(p0, v(out[0] * 0.62, 0.05, out[2] * 0.62)), add3(p0, v(out[0] * 0.78, -0.22, out[2] * 0.78))], 10);
-    leaf(body, rib, (t) => n(0.11) * Math.sin(Math.min(1, t * 1.1) * Math.PI) + 0.5, [0, 1, 0], { blade: P.out, vein: P.outD, margin: P.outL, cup: 1.5, serr: 0.25, seed: i + seed, th: 1 });
+  const barkPaint = (x: number, y: number, z: number, n: V) => {
+    if (y > 0.96) return tone(P.leaf, n, 0.05); // green where the leaves sheath the crown
+    const R = y > 0.9 ? P.leaf : P.bark;
+    const c = tone(R, n, 0.04);
+    if (frac((y + 0.02 * Math.sin(Math.atan2(z, x) * 5)) / (VS * 6)) < 0.17) return shd(R, shd(R, c)); // growth rings
+    const [a, b] = faceUV(x, y, z, n);
+    const g = grain(a, b, VS, 5, 8); // vertical fissures
+    return g === 1 ? shd(R, c) : g === 2 ? lit(R, c) : c;
+  };
+  const leaves: ReturnType<typeof blade>[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.3;
+    const out: V = [Math.sin(a), 0, Math.cos(a)];
+    const p0: V = [out[0] * 0.16, 1.0, out[2] * 0.16];
+    const L = 0.72 + 0.1 * Math.sin(i * 2.3);
+    const rib: V[] = [p0, add(p0, [out[0] * L * 0.42, 0.2, out[2] * L * 0.42]), add(p0, [out[0] * L * 0.78, 0.08, out[2] * L * 0.78]), add(p0, [out[0] * L, -0.22, out[2] * L])];
+    leaves.push(blade(rib, 0.12, 0.022, [-out[2], 0, out[0]], P, VS, { serr: 1, flush: true }));
   }
   // two baby traps on short stalks
-  for (const [x, z, h] of [[0.28, -0.12, 1.2], [-0.24, 0.16, 1.12]] as [number, number, number][]) {
-    barbel(body, curve([v(x * 0.6, 0.98, z * 0.6), v(x, h - 0.08, z), v(x * 1.15, h, z * 1.1)], 5), n(0.03), n(0.022), () => P.out);
-    const c = v(x * 1.15, h + 0.04, z * 1.1);
-    ell(body, [c[0], c[1] + 1.5, c[2]], [n(0.09), n(0.035), n(0.08)], (xx, yy, zz) => (yy > c[1] + 1.5 ? P.out : P.inn));
-    ell(body, [c[0], c[1] - 1.5, c[2]], [n(0.09), n(0.035), n(0.08)], (xx, yy) => (yy < c[1] - 1.5 ? P.out : P.inn));
+  const babies: { stalk: ReturnType<typeof tubeF>; c: V; up: F; lo: F }[] = [];
+  for (const [x, z, h, yaw] of [[0.28, -0.12, 1.22, 1.2], [-0.24, 0.16, 1.14, -0.6]] as [number, number, number, number][]) {
+    const c: V = [x * 1.15, h + 0.03, z * 1.1];
+    const st = tubeF([[x * 0.6, 0.98, z * 0.6], [x, h - 0.08, z], c], 0.03, 0.022, 10);
+    const fw: V = [Math.sin(yaw), 0, Math.cos(yaw)];
+    const lc = add(c, mul(fw, 0.07));
+    babies.push({ stalk: st, c: lc, up: ellF(add(lc, [0, 0.025, 0]), [0.08, 0.03, 0.075], [0.3, yaw, 0]), lo: ellF(add(lc, [0, -0.025, 0]), [0.08, 0.03, 0.075], [-0.25, yaw, 0]) });
   }
-  // ------------------------------------------------------------------ the stalk and the trap
-  const head = rig.part('head', 'body', v(0, 1.02, 0.0));
-  const stalk = curve([v(0, 1.0, 0.0), v(0, 1.45, -0.06), v(0, 1.8, 0.06), v(0, 2.0, 0.26), v(0, 2.05, HZ - 0.02)], 14);
-  barbel(head, stalk, n(alpha ? 0.14 : 0.115), n(0.08), (t, x, y, z) => (Math.sin(t * 70) > 0.85 ? P.outD : hash3(x, y, z) > 0.9 ? P.outL : P.out));
-  // leafy sheath at the base, a few spines up the stalk
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const rib = curve([v(Math.sin(a) * 0.08, 1.04, Math.cos(a) * 0.08), v(Math.sin(a) * 0.16, 1.28, Math.cos(a) * 0.16), v(Math.sin(a) * 0.2, 1.42, Math.cos(a) * 0.2)], 6);
-    leaf(head, rib, (t) => n(0.06) * (1 - t) + 0.5, [0, 0, 1], { blade: P.out, vein: P.outD, margin: P.outL, th: 1 });
-  }
-  for (let i = 0; i < (alpha ? 10 : 5); i++) {
-    const k = 3 + Math.floor((i / (alpha ? 10 : 5)) * 9);
-    const p = stalk[k];
-    const a = i * 2.4;
-    tooth(head, p, add3(p, v(Math.sin(a) * 0.09, 0.04, Math.cos(a) * 0.09)), n(0.014), 0xe0d8a0);
-  }
-  lobe(head, P, 1, -0.5, seed);
-  const jaw = rig.part('jaw', 'head', v(0, HY, HZ), [0.4, 0, 0]);
-  lobe(jaw, P, -1, 0, seed + 3);
-  // drool: acid strings hanging off the lower lobe
-  for (const [x, len] of [[0.25, 0.22], [-0.18, 0.3], [0.05, 0.16]] as [number, number][])
-    barbel(jaw, curve([v(x, HY - 0.22, HZ + 0.85), v(x + 0.01, HY - 0.22 - len * 0.6, HZ + 0.87), v(x, HY - 0.22 - len, HZ + 0.86)], 4), n(0.018), n(0.012), (t) => mixc(0xb8e85a, 0x8acc3a, t), VF.METAL);
-  // ------------------------------------------------------------------ the snapping side leaves
-  for (const s of [1, -1]) {
-    const md = rig.part(s > 0 ? 'mandible_l' : 'mandible_r', 'body', v(0.3 * s, 1.0, 0.15));
-    const rib = curve([v(0.3 * s, 1.0, 0.15), v(0.62 * s, 1.24, 0.4), v(0.86 * s, 1.52, 0.74), v(0.92 * s, 1.74, 1.02), v(0.84 * s, 1.84, 1.18)], 16);
-    leaf(md, rib, (t) => n(0.13) * Math.sin(Math.min(1, t * 1.05 + 0.08) * Math.PI) + 0.6, [0, 1, 0.2], { blade: P.out, vein: P.outD, margin: P.flush, cup: -1.2, serr: 0.35, seed: seed + s, th: 2 });
-    // spines along the margins and a hooked thorn at the tip
-    for (let i = 3; i < rib.length - 1; i += 2) {
-      const d = norm3(sub3(rib[i + 1], rib[i - 1]));
-      const side = norm3([d[2] * s, 0, -d[0] * s]);
-      tooth(md, add3(rib[i], scl3(side, n(0.1))), add3(rib[i], add3(scl3(side, n(0.18)), [0, n(0.03), 0])), 0.8, 0xe0d8a0);
-    }
-    tooth(md, rib[rib.length - 1], add3(rib[rib.length - 1], v(-0.06 * s, -0.08, 0.06)), n(0.025), 0xe8dcb0, v(0, 0.02, 0.03));
-  }
-  // ------------------------------------------------------------------ root legs
-  const rootCol = (t: number, x: number, y: number, z: number) => {
-    let c = mixc(P.root, P.dirt, t * 0.7);
-    if (Math.sin((x + z) * 0.9 + y * 0.4) > 0.75) c = mulc(c, 0.82);
-    if (hash3(x, y, z) > 0.95) c = 0x8a7a50;
-    return c;
-  };
-  const legs: [string, V3, number][] = [['1', [0.25, 0.5, 0.2], 0.5], ['2', [0.28, 0.48, 0.0], 0.0], ['3', [0.25, 0.5, -0.2], -0.5]];
-  for (const [k, piv, ang] of legs) {
-    const m = rig.part('leg_l' + k, 'body', v(...piv));
-    const dir: V3 = [Math.cos(ang), 0, Math.sin(ang)];
-    const pt = (r: number, y: number): V3 => v(piv[0] + dir[0] * r, y, piv[2] + dir[2] * r);
-    const pts = curve([v(...piv), pt(0.35, 0.64), pt(0.66, 0.5), pt(0.84, 0.22), pt(0.88, 0.02)], 14);
-    barbel(m, pts, n(alpha ? 0.13 : 0.105), n(0.03), rootCol);
-    // knots and rootlets
-    for (let i = 3; i < pts.length - 2; i += 3) {
-      ell(m, pts[i], [n(0.06), n(0.05), n(0.06)], (x, y, z) => rootCol(i / pts.length, x, y, z), { under: true });
-      const tip = add3(pts[i], v((hash3(i, 1, seed) - 0.5) * 0.2, -0.16 - hash3(i, 2, seed) * 0.12, (hash3(i, 3, seed) - 0.5) * 0.2));
-      barbel(m, curve([pts[i], scl3(add3(pts[i], tip), 0.5), tip], 4), n(0.025), n(0.008), (t) => mixc(P.root, P.dirt, t));
-    }
-    // a clod of dirt on the foot
-    ell(m, pts[pts.length - 1], [n(0.07), n(0.05), n(0.07)], (x, y, z) => (hash3(x, y, z) > 0.6 ? P.dirt : mulc(P.dirt, 1.25)), { under: true });
-    rig.mirror('leg_l' + k, 'leg_r' + k);
-  }
-  // ------------------------------------------------------------------ the Pitcher Queen's cups
+  // the Pitcher Queen's cups and thorns
+  const cups: { ax: V; top: V; f: F; acid: F; lid: F; c: V }[] = [];
+  const thorns: { f: F; a: V }[] = [];
   if (alpha) {
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.8;
-      const bx = Math.sin(a) * 0.38, bz = Math.cos(a) * 0.38;
-      const base: V3 = v(bx, 0.62, bz);
-      const prof = [0.04, 0.08, 0.11, 0.12, 0.12, 0.11, 0.095, 0.09, 0.1, 0.12].map((r) => n(r) * 1.1);
-      const lean: [number, number] = [Math.sin(a) * n(0.22), Math.cos(a) * n(0.22)];
-      vessel(body, base, [...prof, ...prof.slice(-3).map((r) => r * 1.04)], (row, x, z, ang) => {
-        const top = row > prof.length;
-        if (top) return Math.sin(ang * 14) > 0 ? 0xd83030 : 0x8a1418; // the ribbed peristome
-        const spot = hash3(x, row, z) > 0.86;
-        return spot ? 0xa02028 : mixc(0x9ab848, 0xc84a3a, row / prof.length);
-      }, { lean, hollowTop: 4, seed: i + 3 });
-      // acid inside, a lid above
-      const top: V3 = [base[0] + lean[0], base[1] + prof.length + 2, base[2] + lean[1]];
-      ell(body, [top[0], top[1] - 3, top[2]], [n(0.08), 1, n(0.08)], 0x9dff3a, { fl: VF.EMISSIVE });
-      ell(body, [top[0] - Math.sin(a) * 2.5, top[1] + 4, top[2] - Math.cos(a) * 2.5], [n(0.12), n(0.02), n(0.1)], 0x5a8a2a);
+      const out: V = [Math.sin(a), 0, Math.cos(a)];
+      const base: V = [out[0] * 0.34, 0.5, out[2] * 0.34], top: V = add(base, [out[0] * 0.2, 0.5, out[2] * 0.2]);
+      const ax = nrm(sub(top, base));
+      const R = (t: number) => 0.06 + 0.07 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.8) + (t > 0.9 ? (t - 0.9) * 0.4 : 0);
+      const f: F = (x, y, z) => {
+        const q = sub([x, y, z], base), h = dot3(q, ax), t = h / 0.54;
+        const r = Math.hypot(...sub(q, mul(ax, h)));
+        const tt = clamp(t, 0, 1);
+        let d = Math.max(r - R(tt), -h, h - 0.54);
+        if (t > 0.55) d = Math.max(d, R(tt) - 0.024 - r); // hollow mouth
+        return d;
+      };
+      const ac = add(base, mul(ax, 0.43));
+      cups.push({ ax, top, f, c: base, acid: (x, y, z) => Math.max(Math.hypot(...sub([x, y, z], ac)) - 0.11, Math.abs(y - ac[1]) - 0.012), lid: ellF(add(top, [-out[0] * 0.07, 0.1, -out[2] * 0.07]), [0.12, 0.022, 0.1], [0, a, 0.6]) });
     }
-    // thorns all over the bulb
-    for (let i = 0; i < 24; i++) {
-      const a = i * 2.39996, y = 0.45 + (i % 6) * 0.1;
-      const r = 0.36 + Math.sin(i) * 0.04;
-      const p = v(Math.sin(a) * r, y, Math.cos(a) * r);
-      tooth(body, p, add3(p, v(Math.sin(a) * 0.1, 0.03, Math.cos(a) * 0.1)), n(0.02), 0xe8dcb0);
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.39996, y = 0.42 + (i % 6) * 0.09;
+      const r = 0.38 + Math.sin(i) * 0.03;
+      const p: V = [Math.sin(a) * r, y, Math.cos(a) * r];
+      thorns.push({ f: capF(p, add(p, [Math.sin(a) * 0.1, 0.03, Math.cos(a) * 0.1]), 0.024, 0.009), a: p });
     }
   }
-  for (const m of [head, jaw]) wetGlints(m, 0.03, seed, (_x, _y, _z, c) => c === P.inn || c === P.out);
-  rig.socket('mouth', 'head', v(0, HY + 0.05, HZ + 0.55));
-  rig.socket('trap', 'jaw', v(0, HY, HZ + 0.55));
-  rig.socket('head_top', 'head', v(0, HY + 0.6, HZ + 0.3));
-  void cap;
-  return rig.build({
+  cb.rast('body', [[-1.05, 0.25, -1.05], [1.05, 1.5, 1.05]], (x, y, z) => {
+    let d = cormF(x, y, z);
+    if (y > 0.6) for (const l of leaves) d = Math.min(d, l.f(x, y, z));
+    for (const b of babies) d = Math.min(d, b.stalk.f(x, y, z), b.up(x, y, z), b.lo(x, y, z));
+    for (const c of cups) d = Math.min(d, c.f(x, y, z), c.acid(x, y, z), c.lid(x, y, z));
+    for (const t of thorns) d = Math.min(d, t.f(x, y, z));
+    return d;
+  }, (x, y, z, n, d) => {
+    if (d < -VS * 2.5) return P.bark.base;
+    for (const t of thorns) if (Math.hypot(...sub([x, y, z], t.a)) < 0.14 && t.f(x, y, z) < 0.004) return tone(THORN, n, 0.1);
+    for (const c of cups) {
+      if (c.acid(x, y, z) < 0.004 && c.f(x, y, z) > 0) return ACID;
+      if (c.lid(x, y, z) < 0.004) return tone(P.leaf, n, 0.1);
+      if (c.f(x, y, z) < 0.004) {
+        const h = dot3(sub([x, y, z], c.c), c.ax) / 0.54;
+        if (h > 0.9) return frac(Math.atan2(z - c.c[2], x - c.c[0]) * 3.2) < 0.5 ? tone(P.rim, n, 0.1) : tone(P.inn, n); // ribbed peristome
+        const R = h > 0.5 ? P.flush : P.leaf;
+        const cc = tone(R, n, 0.05);
+        return punct(Math.atan2(z - c.c[2], x - c.c[0]) * 0.12, h * 0.54, VS, 3) ? shd(R, shd(R, cc)) : cc; // red-veined spots
+      }
+    }
+    for (const b of babies) {
+      if (b.stalk.f(x, y, z) < 0.004) return tone(P.leaf, n, 0.05);
+      if (b.up(x, y, z) < 0.004 || b.lo(x, y, z) < 0.004) return Math.abs(y - b.c[1]) < 0.012 ? tone(P.inn, n, 0.2) : tone(P.flush, n);
+    }
+    if (y > 0.7 && cormF(x, y, z) > 0.004) for (const l of leaves) if (l.f(x, y, z) < 0.004) return l.paint(x, y, z, n);
+    return barkPaint(x, y, z, n);
+  }, (c) => (c === ACID ? VF.SOLID | VF.EMISSIVE : 0));
+
+  // ------------------------------------------------------------ the stalk + upper lobe (head)
+  cb.p('head', 'body', [0, 1.02, 0], HVS);
+  const stalk = tubeF([[0, 0.98, 0], [0, 1.45, -0.06], [0, 1.8, 0.06], [0, 2.0, 0.26], [0, 2.05, HZ - 0.02]], alpha ? 0.13 : 0.115, 0.08, 26);
+  const sheath = [0, 1, 2, 3].map((i) => {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const out: V = [Math.sin(a), 0, Math.cos(a)];
+    return blade([add([0, 1.02, 0], mul(out, 0.08)), add([0, 1.24, 0], mul(out, 0.16)), add([0, 1.42, 0], mul(out, 0.22))], 0.07, 0.016, [-out[2], 0, out[0]], P, HVS);
+  });
+  const spines: { f: F; a: V }[] = [];
+  for (let i = 0; i < (alpha ? 10 : 6); i++) {
+    const p = stalk.pts[4 + Math.floor((i / (alpha ? 10 : 6)) * 17)];
+    const a = i * 2.4;
+    spines.push({ f: capF(p, add(p, [Math.sin(a) * 0.12, 0.05, Math.cos(a) * 0.12]), 0.022, 0.009), a: p });
+  }
+  const upper = lobe(1, UP_OPEN, seed);
+  cb.rast('head', [[-0.95, 0.95, -0.4], [0.95, 2.75, 2.0]], (x, y, z) => {
+    let d = Math.min(stalk.f(x, y, z), upper.f(x, y, z));
+    if (y < 1.5) for (const s of sheath) d = Math.min(d, s.f(x, y, z));
+    for (const s of spines) d = Math.min(d, s.f(x, y, z));
+    return d;
+  }, (x, y, z, n, d) => {
+    if (d < -HVS * 2.5) return P.leaf.base;
+    for (const s of spines) if (Math.hypot(...sub([x, y, z], s.a)) < 0.16 && s.f(x, y, z) < 0.004) return tone(THORN, n, 0.1);
+    if (stalk.f(x, y, z) < 0.004) {
+      const [t, s] = stalk.at(x, y, z);
+      const c = tone(P.leaf, n, 0.05);
+      const ang = Math.atan2(z - stalk.pts[Math.round(t * 25)][2], x);
+      if (frac(ang / (Math.PI / 5)) < 0.12) return lit(P.leaf, c); // fleshy ridges along the stalk
+      return frac(s / (HVS * 7)) < 0.14 ? shd(P.leaf, c) : c;
+    }
+    if (y < 1.5) for (const s of sheath) if (s.f(x, y, z) < 0.004) return s.paint(x, y, z, n);
+    return upper.paint(P)(x, y, z, n, d);
+  });
+
+  // ------------------------------------------------------------ the lower lobe (jaw), built in its rest pose
+  cb.p('jaw', 'head', [0, HY, HZ], HVS, [JAW_REST, 0, 0]);
+  const lower = lobe(-1, JAW_REST, seed + 3);
+  // acid drool hanging off the lower lobe
+  const drool = ([[0.25, 0.22], [-0.18, 0.3], [0.05, 0.16]] as [number, number][]).map(([x, len]) => {
+    const a = hingeRot([x, HY - 0.2, HZ + 0.9], JAW_REST);
+    return tubeF([a, add(a, [0.01, -len * 0.6, 0.02]), add(a, [0, -len, 0.01])], 0.018, 0.012, 6);
+  });
+  cb.rast('jaw', [[-0.95, 1.2, 0.2], [0.95, 2.35, 1.9]], (x, y, z) => {
+    let d = lower.f(x, y, z);
+    for (const g of drool) d = Math.min(d, g.f(x, y, z));
+    return d;
+  }, (x, y, z, n, d) => {
+    for (const g of drool) if (g.f(x, y, z) < 0.004 && lower.f(x, y, z) > 0) return g.at(x, y, z)[0] > 0.8 ? 0xe2ffa0 : 0xb8e85a;
+    return lower.paint(P)(x, y, z, n, d);
+  }, (c) => (c === 0xe2ffa0 || c === 0xb8e85a ? VF.SOLID | VF.METAL : 0));
+
+  // ------------------------------------------------------------ the snapping side leaves
+  for (const s of [1, -1]) {
+    const nm = s > 0 ? 'mandible_l' : 'mandible_r';
+    cb.p(nm, 'body', [0.3 * s, 1.0, 0.15]);
+    const rib: V[] = [[0.3 * s, 1.0, 0.15], [0.62 * s, 1.24, 0.4], [0.86 * s, 1.52, 0.74], [0.92 * s, 1.74, 1.02], [0.84 * s, 1.84, 1.18]];
+    const bl = blade(rib, 0.15, 0.026, [0, 1, 0], P, VS, { serr: 0.6, flush: true });
+    const sp: { f: F; a: V }[] = [];
+    for (let i = 1; i < 9; i++) {
+      const t = i / 9, p = catmull(rib, t), q = catmull(rib, Math.min(1, t + 0.02));
+      const tan = nrm(sub(q, p));
+      const side = nrm(cross(tan, cross([0, 1, 0], tan)));
+      const w = 0.15 * Math.sin(Math.min(1, t * 1.08 + 0.04) * Math.PI);
+      for (const e of [1, -1]) {
+        const b0 = add(p, mul(side, e * w * 0.9));
+        sp.push({ f: capF(b0, add(b0, add(mul(side, e * 0.09), mul(tan, 0.04))), 0.019, 0.008), a: b0 });
+      }
+    }
+    const tip = rib[rib.length - 1];
+    sp.push({ f: capF(tip, add(tip, [-0.06 * s, -0.08, 0.06]), 0.028, 0.009), a: tip });
+    cb.rast(nm, boxOf(rib, 0.3), (x, y, z) => {
+      let d = bl.f(x, y, z);
+      for (const q of sp) d = Math.min(d, q.f(x, y, z));
+      return d;
+    }, (x, y, z, n, d) => {
+      if (d < -VS * 2.5) return P.leaf.base;
+      for (const q of sp) if (Math.hypot(...sub([x, y, z], q.a)) < 0.14 && q.f(x, y, z) < 0.004) return tone(THORN, n, 0.1);
+      return bl.paint(x, y, z, n);
+    });
+  }
+
+  // ------------------------------------------------------------ root legs
+  const legs: [string, V, number][] = [['1', [0.25, 0.5, 0.2], 0.5], ['2', [0.28, 0.48, 0.0], 0.0], ['3', [0.25, 0.5, -0.2], -0.5]];
+  for (const [k, piv, ang] of legs) for (const s of [1, -1]) {
+    const nm = (s > 0 ? 'leg_l' : 'leg_r') + k;
+    const pv: V = [piv[0] * s, piv[1], piv[2]];
+    const dir: V = [Math.cos(ang) * s, 0, Math.sin(ang)];
+    const pt = (r: number, y: number): V => [pv[0] + dir[0] * r, y, pv[2] + dir[2] * r];
+    cb.p(nm, 'body', pv, 1 / 28); // the roots on a slightly coarser grid
+    const root = tubeF([pv, pt(0.35, 0.64), pt(0.66, 0.5), pt(0.84, 0.22), pt(0.88, 0.03)], alpha ? 0.12 : 0.1, 0.035, 26);
+    const knots = [7, 13, 19].map((i) => ellF(root.pts[i], [0.06, 0.05, 0.06]));
+    const rootlets = [11, 19].map((i, j) => {
+      const p = root.pts[i];
+      const tip = add(p, [(Math.sin(j * 3 + seed) * 0.1), -0.14 - j * 0.03, Math.cos(j * 5 + seed) * 0.1]);
+      return tubeF([p, add(L3(p, tip, 0.5), [0, 0.03, 0]), tip], 0.024, 0.008, 8);
+    });
+    const foot = root.pts[25];
+    const clod = ellF([foot[0], 0.05, foot[2]], [0.08, 0.055, 0.08]);
+    cb.rast(nm, boxOf([...root.pts, foot], 0.2), (x, y, z) => {
+      let d = root.f(x, y, z);
+      for (const q of knots) d = smin(d, q(x, y, z), 0.03);
+      for (const r of rootlets) d = Math.min(d, r.f(x, y, z));
+      return Math.max(Math.min(d, clod(x, y, z)), -y);
+    }, (x, y, z, n, d) => {
+      if (d < -VS * 2.5) return P.root.base;
+      if (clod(x, y, z) < 0.004) {
+        const c = tone(P.dirt, n, 0.1);
+        return punct(x + z, y, VS, 3) ? shd(P.dirt, c) : c;
+      }
+      const t = root.at(x, y, z)[0];
+      const R = t > 0.78 ? P.dirt : P.root;
+      const c = tone(R, n, 0.04);
+      const [a, b] = faceUV(x, y, z, n);
+      const g = grain(a, b, VS, 5, 10);
+      return g === 1 ? shd(R, shd(R, c)) : g === 2 ? lit(R, c) : c;
+    });
+  }
+
+  // ------------------------------------------------------------ sockets + meta
+  cb.sock('mouth', 'head', [0, HY + 0.05, HZ + 0.55]);
+  cb.sock('trap', 'jaw', hingeRot([0, HY, HZ + 0.55], JAW_REST));
+  cb.sock('head_top', 'head', [0, HY + 0.6, HZ + 0.3]);
+  const top = cb.topY();
+  return cb.build({
     kind: 'plant',
-    height: 2.5,
+    height: top,
     radius: 0.75,
+    headFrac: 0.7,
+    hit: [
+      { node: 'head', offset: [0, 1.0, 0.7], r: 0.6, part: 'head', weak: 1.3 },
+      { node: 'body', offset: [0, 0, 0], r: 0.5, part: 'torso' },
+    ],
     expressions: { neutral: { jaw: 0 }, angry: { jaw: 0.15 }, hurt: { jaw: 0.25 }, defeated: { jaw: 0.4 } },
   });
+}
+
+const dot3 = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** a point on a Catmull-Rom curve at t (0..1) */
+function catmull(pts: V[], t: number): V {
+  const s = clamp(t, 0, 1) * (pts.length - 1), k = Math.min(pts.length - 2, Math.floor(s)), u = s - k;
+  const g = (i: number) => pts[clamp(i, 0, pts.length - 1)];
+  const p0 = g(k - 1), p1 = g(k), p2 = g(k + 1), p3 = g(k + 2);
+  const cr = (j: number) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * u + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * u * u + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * u * u * u);
+  return [cr(0), cr(1), cr(2)];
 }
 
 const cache = new Map<string, RigSpec>();

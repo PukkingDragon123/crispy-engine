@@ -10,7 +10,7 @@
 import type { PartSpec, RigSpec, SocketSpec } from '../../../engine/voxel/Rig';
 import { VoxelModel } from '../../../engine/voxel/VoxelModel';
 import { Sc, VF } from './real/sculpt';
-import { type Box, type F, type Paint, type Ramp, type V, add, dot, nrm, rast, sub } from './sdf';
+import { type Box, type F, type Paint, type Ramp, type V, add, dot, nrm, rast, sub, ihash, frac } from './sdf';
 
 export const R5 = (hi: number, lt: number, base: number, sh: number, dk: number): Ramp => ({ hi, lt, base, sh, dk });
 export interface Iris { lt: number; base: number; dk: number; pupil: number }
@@ -143,3 +143,125 @@ export const boxOf = (pts: V[], m: number): Box => {
   }
   return [lo, hi];
 };
+
+/** the highest point of f's surface over (x, z), searching down from y1 to y0 (null when it misses) */
+export function surfY(f: F, x: number, z: number, y1: number, y0: number, step = 0.006): number | null {
+  let y = y1;
+  for (; y > y0; y -= step) if (f(x, y, z) <= 0) break;
+  if (y <= y0) return null;
+  let lo = y, hi = y + step;
+  for (let i = 0; i < 8; i++) {
+    const m = (lo + hi) / 2;
+    if (f(x, m, z) <= 0) lo = m;
+    else hi = m;
+  }
+  return lo;
+}
+/** a torus about `axis` (unit) through c: ring radius R, tube radius r */
+export function torusF(c: V, axis: V, R: number, r: number): F {
+  const a = nrm(axis);
+  return (x, y, z) => {
+    const p = sub([x, y, z], c);
+    const h = dot(p, a);
+    const q = Math.hypot(p[0] - a[0] * h, p[1] - a[1] * h, p[2] - a[2] * h) - R;
+    return Math.hypot(q, h) - r;
+  };
+}
+// ---------------------------------------------------------------- designed skin patterns
+// Each takes plane coordinates in metres (faceUV) and the voxel size; 0 plain, 1 a groove (one tone
+// down), 2 a lit lip (one tone up), 3 a deep mark (two tones down). Cells are a few voxels across,
+// so no flat area grows past ~6 voxels, and every cell carries the same few designed marks.
+/** pebbled scales: staggered round cells w x h with a dark groove and a lit upper lip */
+export function pebble(a: number, b: number, vs: number, w = 4, h = 4): number {
+  const B = b / vs, row = Math.floor(B / h), fb = B - row * h - h / 2;
+  const A = a / vs + (row & 1) * w * 0.5, fa = A - Math.floor(A / w) * w - w / 2;
+  const r = Math.hypot(fa / (w / 2), fb / (h / 2));
+  if (r > 0.94) return 1;
+  if (fb > h * 0.1 && fb < h * 0.36 && Math.abs(fa) < w * 0.2) return 2;
+  return 0;
+}
+/** spots on a staggered grid (`cell` voxels): each cell holds one round spot whose size and offset
+ *  are set per cell (never per voxel); 1 inside a spot, 2 on a pale halo ring when `halo` */
+export function spots(a: number, b: number, vs: number, cell = 7, r = 1.7, halo = false, seed = 0): number {
+  const B = b / vs, row = Math.floor(B / cell);
+  const A = a / vs + (row & 1) * cell * 0.5, col = Math.floor(A / cell);
+  const h = ihash(col, row, seed), h2 = ihash(row, col, seed + 7);
+  const cx = col * cell + cell * (0.3 + 0.4 * h), cy = row * cell + cell * (0.3 + 0.4 * h2);
+  const rr = r * (0.75 + 0.5 * frac(h * 5.3));
+  const d = Math.hypot(A - cx, B - cy);
+  if (d < rr) return 1;
+  if (halo && d < rr + 1) return 2;
+  return 0;
+}
+/** annuli round a limb or barbel: s = distance along it (metres); 1 on a dark ring every p voxels */
+export const rings = (s: number, vs: number, p = 4) => (frac(s / (vs * p)) < 1 / p ? 1 : 0);
+/** a fin: a membrane fanned from base B out to the ray tips (in order round the fan), `th` half
+ *  thick, its free edge scalloped between the rays. `at` gives [where between two rays (0 or 1 on
+ *  a ray), how far out (0 base, 1 edge), the gap's width in metres there] for painting rays */
+export function fanFin(B: V, tips: V[], th: number, scal = 0.14): { f: F; at: (x: number, y: number, z: number) => [number, number, number] } {
+  const u = nrm(sub(tips[0], B));
+  const N = nrm([...(() => { const a = sub(tips[0], B), b = sub(tips[tips.length - 1], B); return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; })()] as V);
+  const v: V = [N[1] * u[2] - N[2] * u[1], N[2] * u[0] - N[0] * u[2], N[0] * u[1] - N[1] * u[0]];
+  const A = tips.map((t) => { const q = sub(t, B); return Math.atan2(dot(q, v), dot(q, u)); });
+  const L = tips.map((t) => Math.hypot(...sub(t, B)));
+  const loc = (x: number, y: number, z: number) => {
+    const q = sub([x, y, z], B);
+    return [dot(q, N), Math.atan2(dot(q, v), dot(q, u)), Math.hypot(dot(q, u), dot(q, v))];
+  };
+  const seg = (a: number) => {
+    let i = 0;
+    while (i < A.length - 2 && a > A[i + 1]) i++;
+    const s = Math.min(1, Math.max(0, (a - A[i]) / (A[i + 1] - A[i] || 1e-6)));
+    return [i, s];
+  };
+  const f: F = (x, y, z) => {
+    const [h, a, r] = loc(x, y, z);
+    const [i, s] = seg(a);
+    const Lr = (L[i] + (L[i + 1] - L[i]) * s) * (1 - scal * Math.sin(Math.PI * s));
+    const dA = Math.min(a - A[0], A[A.length - 1] - a) * Math.max(r, 0.01);
+    return Math.max(Math.abs(h) - th, r - Lr, -dA);
+  };
+  const at = (x: number, y: number, z: number): [number, number, number] => {
+    const [, a, r] = loc(x, y, z);
+    const [i, s] = seg(a);
+    const Lr = (L[i] + (L[i + 1] - L[i]) * s) * (1 - scal * Math.sin(Math.PI * s));
+    return [s, r / Lr, (A[i + 1] - A[i]) * r];
+  };
+  return { f, at };
+}
+/** a barbel or whisker: a tapering tube along a Catmull-Rom curve; `at` gives [t along it 0..1, arc length m] */
+export function tubeF(pts: V[], r0: number, r1: number, N = 24): { f: F; at: (x: number, y: number, z: number) => [number, number]; pts: V[] } {
+  const P: V[] = [];
+  const g = (k: number) => pts[Math.max(0, Math.min(pts.length - 1, k))];
+  for (let i = 0; i < N; i++) {
+    const s = (i / (N - 1)) * (pts.length - 1), k = Math.min(pts.length - 2, Math.floor(s)), t = s - k;
+    const p0 = g(k - 1), p1 = g(k), p2 = g(k + 1), p3 = g(k + 2);
+    const cr = (j: number) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t * t * t);
+    P.push([cr(0), cr(1), cr(2)]);
+  }
+  const S = [0];
+  for (let i = 1; i < N; i++) S.push(S[i - 1] + Math.hypot(...sub(P[i], P[i - 1])));
+  const T = S[N - 1] || 1;
+  const segs: { a: V; b: V; ra: number; rb: number }[] = [];
+  for (let i = 0; i < N - 1; i++) segs.push({ a: P[i], b: P[i + 1], ra: r0 + (r1 - r0) * (S[i] / T), rb: r0 + (r1 - r0) * (S[i + 1] / T) });
+  const near = (x: number, y: number, z: number) => {
+    let bi = 0, bd = Infinity, bt = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const { a, b } = segs[i];
+      const ab = sub(b, a), ap = sub([x, y, z], a);
+      const t = Math.max(0, Math.min(1, dot(ap, ab) / (dot(ab, ab) || 1e-9)));
+      const d = Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t) - (segs[i].ra + (segs[i].rb - segs[i].ra) * t);
+      if (d < bd) (bd = d), (bi = i), (bt = t);
+    }
+    return [bd, bi, bt];
+  };
+  return {
+    f: (x, y, z) => near(x, y, z)[0],
+    at: (x, y, z) => {
+      const [, i, t] = near(x, y, z);
+      const s = S[i] + (S[i + 1] - S[i]) * t;
+      return [s / T, s];
+    },
+    pts: P,
+  };
+}

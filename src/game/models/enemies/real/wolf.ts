@@ -5,11 +5,23 @@
 // Rig: hips (root) → chest → neck → head → jaw → tongue; ear_l/ear_r, eye_l/eye_r;
 // leg_fl → shin_fl → paw_fl (… fr; front legs on chest), leg_bl → shin_bl → paw_bl (… br; on hips);
 // tail1 → tail2 → tail3 (on hips). Alpha adds a bone mask (`mask`).
-import type { RigSpec } from '../../../../engine/voxel/Rig';
-import { RBm, Sc, M3, mix, mulRGB, hash3, noise, ell, cap, tube, paint, realFinish, lumpy, ridge, mammalEye, hollow, fur } from './rk';
+import type { RigSpec, V3 } from '../../../../engine/voxel/Rig';
+import { RBm, Sc, M3, mix, mulRGB, hash3, noise, ell, cap, tube, paint, lumpy, ridge, mammalEye, hollow } from './rk';
 import type { CSpec } from './rk';
 
 const V = 1 / 80;
+
+/** the coat: broad lit/shaded fur streaks along `axis` and soft darker patches (no per-voxel flecks) */
+function fur(base: number, light: number, dark: number, vs: number, seed = 0, axis: 'y' | 'z' = 'z'): (x: number, y: number, z: number) => number {
+  const cell = 0.05 / vs;
+  return (x: number, y: number, z: number) => {
+    const a = axis === 'z' ? noise.n3(x / cell + seed, y / cell, z / (cell * 4)) : noise.n3(x / cell + seed, y / (cell * 4), z / cell);
+    const b = noise.n3(x / (cell * 3), y / (cell * 3) + seed, z / (cell * 3)) * 0.5 + 0.5;
+    let c = a > 0.38 ? mix(base, light, 0.55) : a < -0.45 ? mix(base, dark, 0.5) : base;
+    if (b < 0.25) c = mix(c, dark, 0.15);
+    return c;
+  };
+}
 
 /** shaggy tufts that flow outward from `center` blended with `flow` */
 function tufts(s: Sc, center: M3, count: number, len: number, col: CSpec, pred: (x: number, y: number, z: number) => boolean, flow: M3, seed = 0) {
@@ -30,11 +42,25 @@ function tufts(s: Sc, center: M3, count: number, len: number, col: CSpec, pred: 
   }
 }
 
+/** the head group is sculpted on the fine grid, the body, legs and tail on a coarser one */
+const HEAD_PARTS = new Set(['head', 'eye_l', 'eye_r', 'ear_l', 'ear_r', 'jaw', 'tongue', 'mask']);
+const BODY_VS = 1 / 64;
 export function sandWolfRig(o: { alpha?: boolean } = {}): RigSpec {
-  const A = !!o.alpha;
-  const K = A ? 1.22 : 1;
+  const C = wolfAt(!!o.alpha, BODY_VS), Fn = wolfAt(!!o.alpha, V);
+  const kf = V / BODY_VS; // fine voxels -> coarse voxels
+  const parts = C.parts.map((p) => {
+    if (!HEAD_PARTS.has(p.name)) return p;
+    const q = Fn.parts.find((r) => r.name === p.name)!;
+    const a = HEAD_PARTS.has(q.parent ?? '') ? q.attach : ([q.attach[0] * kf, q.attach[1] * kf, q.attach[2] * kf] as V3);
+    return { ...q, attach: a, vs: V };
+  });
+  const sockets = { ...C.sockets };
+  for (const [k, sk] of Object.entries(Fn.sockets ?? {})) if (HEAD_PARTS.has(sk.part)) sockets[k] = sk;
+  return { ...C, parts, sockets };
+}
+function wolfAt(A: boolean, VS: number): RigSpec {
+  const K = 1; // the game scales alphas (1.32x)
   const k = (m: number) => m * K;
-  const VS = V;
   const rb = new RBm(A ? 'sand_wolf_alpha' : 'sand_wolf', VS);
   // coat: sandy fawn, grey saddle, cream underside/muzzle, black accents
   const fawn = A ? 0x9a7a58 : 0xc8995e;
@@ -194,12 +220,22 @@ export function sandWolfRig(o: { alpha?: boolean } = {}): RigSpec {
     paint(rb.sc('chest'), (x, y, z) => Math.abs(x) > k(0.07) && y > k(0.62) && y < k(0.76) && z > k(0.12) && z < k(0.3) && Math.abs(((z + y * 0.5 + 1) / k(0.05)) % 1) < 0.25, 0x8a3a1e);
   }
 
-  for (const p of rb.parts) if (p.model.count > 5000) hollow(p.model, 3);
-  realFinish(rb, 0.6, false);
   rb.sockM('mouth', 'jaw', [0, k(0.785), k(0.725)]);
   rb.sockM('head_top', 'head', [0, k(0.92), k(0.515)]);
   rb.sockM('back', 'chest', [0, k(0.8), k(0.05)]);
-  return rb.build({ height: k(1.02), radius: k(0.34), length: k(1.3), kind: 'quadruped', headY: k(0.84) });
+  return rb.build({
+    height: k(1.02),
+    radius: k(0.34),
+    length: k(1.3),
+    kind: 'quadruped',
+    headY: k(0.84),
+    headFrac: 0.78,
+    hit: [
+      { node: 'head', offset: [0, 0.03, 0.12], r: 0.12, part: 'head', weak: 1.5 },
+      { node: 'chest', offset: [0, 0.0, 0.1], r: 0.2, part: 'torso' },
+      { node: 'hips', offset: [0, 0.0, -0.05], r: 0.18, part: 'torso' },
+    ],
+  });
 }
 
 /** paw: pastern + 4 toe pads with dark claws + dewclaw (front) */

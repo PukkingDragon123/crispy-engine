@@ -27,6 +27,8 @@ interface CPart {
   pivot: V3;
   rest?: V3;
   model: VoxelModel;
+  /** the part's own voxel size (m) when it differs from the rig's; its voxels and pivot are on that grid */
+  vs?: number;
 }
 const LR = /_l(\d*)$|_(f|b)l$/;
 
@@ -34,9 +36,10 @@ export class CRig {
   parts: CPart[] = [];
   sockets: Record<string, SocketSpec> = {};
   constructor(public name: string, public vs: number) {}
-  part(name: string, parent: string | undefined, pivot: V3, rest?: V3): VoxelModel {
+  /** a part; `vs` gives it its own voxel grid (pivot and voxels then in that grid's units) */
+  part(name: string, parent: string | undefined, pivot: V3, rest?: V3, vs?: number): VoxelModel {
     const model = new VoxelModel(name);
-    this.parts.push({ name, parent, pivot, rest, model });
+    this.parts.push({ name, parent, pivot, rest, model, vs: vs && vs !== this.vs ? vs : undefined });
     return model;
   }
   m(name: string): VoxelModel {
@@ -61,7 +64,7 @@ export class CRig {
     if (!p) throw new Error(`[${this.name}] no part ${src}`);
     const m = new VoxelModel(dst);
     p.model.forEach((x, y, z, c, f) => m.set(-1 - x, y, z, c, f));
-    this.parts.push({ name: dst, parent: parent ?? p.parent, pivot: [-p.pivot[0], p.pivot[1], p.pivot[2]], rest: p.rest ? [p.rest[0], -p.rest[1], -p.rest[2]] : undefined, model: m });
+    this.parts.push({ name: dst, parent: parent ?? p.parent, pivot: [-p.pivot[0], p.pivot[1], p.pivot[2]], rest: p.rest ? [p.rest[0], -p.rest[1], -p.rest[2]] : undefined, model: m, vs: p.vs });
     return m;
   }
   /** move every voxel matching pred from one part to another (cutting regions out of a sculpted mass) */
@@ -78,7 +81,14 @@ export class CRig {
     return mv.length;
   }
   build(meta: Record<string, any> = {}): RigSpec {
-    const parts: PartSpec[] = this.parts.map((p) => ({ name: p.name, model: p.model, pivot: p.pivot, parent: p.parent, attach: [p.pivot[0], p.pivot[1], p.pivot[2]], rest: p.rest }));
+    const parts: PartSpec[] = this.parts.map((p) => {
+      // attach is in the parent's grid units
+      const pv = p.vs ?? this.vs, par = p.parent ? this.parts.find((q) => q.name === p.parent) : undefined;
+      const k = pv / ((par?.vs ?? this.vs) || pv);
+      const spec: PartSpec = { name: p.name, model: p.model, pivot: p.pivot, parent: p.parent, attach: [p.pivot[0] * k, p.pivot[1] * k, p.pivot[2] * k], rest: p.rest };
+      if (p.vs) spec.vs = p.vs;
+      return spec;
+    });
     for (const p of parts) if (p.model.count === 0) p.model.set(Math.floor(p.pivot[0]), Math.floor(p.pivot[1]), Math.floor(p.pivot[2]), 0x2a1a10);
     return { name: this.name, voxelSize: this.vs, parts, sockets: this.sockets, meta };
   }
@@ -431,18 +441,24 @@ export function memo<A, R>(fn: (a: A) => R): (a?: A) => R {
 }
 
 
+
+// the rain frogs, wig and moth are SDF sculpts on the critter kit
+import { mulRGB } from '../../../engine/voxel/VoxelModel';
+import { CB, R5, type Iris, eyePaint, eyeFlags, boxOf, tubeF } from './critterKit';
+import { Sc } from './real/sculpt';
+import { type F, type V, add, sub, mul, dot, cross, nrm, L3, frac, ellF, capF, grad, rast, carve, boxAround, tone, shd, lit, faceUV, locks, grain, punct } from './sdf';
 // ============================================================== RAIN FROGS
-// Desert rain frogs (Breviceps macrops), as cute as the real thing: a round,
-// squishy body that settles onto the sand, big glossy dark eyes under soft
-// grumpy lids (rigged `lid_l`/`lid_r`: they blink and pull into moods), a wide
-// downturned mouth with a modelled jaw over a real mouth cavity (ridged palate,
-// floor, gullet), tiny stubby legs and soft warm colours.
-// Mama: a BIG mouth and a long sticky tongue: a 12-segment telescoping chain
-// (`tongue1`..`tongue12` + `tongue_tip`, all pivoting at the root on the front
-// of the mouth floor) that lies folded back along the floor at rest and flips out
-// over the lip like a real frog's. She wears pearls, a little purse and a big
-// fabulous lilac curly wig (`wig` + bouncy `ringlet_*` parts), the very wig the
-// hunter can wear afterwards (`frogWigHat()`).
+// Desert rain frogs (Breviceps macrops), an SDF sculpt on the critter kit (enemies/critterKit.ts,
+// enemies/sdf.ts): a round, squishy body that settles onto the sand, big glossy modelled eyes
+// under soft rigged lids (`lid_l`/`lid_r`: they blink and pull into moods), a wide downturned mouth
+// with a modelled jaw over a real mouth cavity (ridged palate, floor, gullet), tiny stubby legs.
+// Texture (CONTRACT.md rule 4): granular skin (a staggered grid of lit tubercles), designed dorsal
+// blotches outlined dark with a pale halo, a pale lateral band, a creamy granular belly, a soft
+// round blush. Mama: a BIG mouth and a long sticky tongue, a 12-segment telescoping chain
+// (`tongue1`..`tongue12` + `tongue_tip`, all pivoting at the root on the front of the mouth floor)
+// that lies folded back along the floor at rest and flips out over the lip like a real frog's. She
+// wears pearls, a little leather purse and a big fabulous lilac curly wig (`wig` + bouncy
+// `ringlet_*` parts), the very wig the hunter can wear afterwards (`frogWigHat()`).
 interface FrogPal {
   skin: number;
   lo: number;
@@ -462,11 +478,21 @@ const MAMA_PAL: FrogPal = { skin: 0xd8aa7a, lo: 0xb98a5c, hi: 0xeecba2, belly: 0
 /** mouth interior */
 const MOUTH = { floor: 0xd8727e, palate: 0xc46474, ridge: 0xac5064, gullet: 0x5a1e28, gum: 0xe69a9c, line: 0x5a2c2a };
 /** the wig: soft lilac "blue rinse" curls and a hot-pink satin bow with a pearl */
-const WIG = { base: 0xb9a2de, shade: 0x9882c4, deep: 0x6c5496, hi: 0xd7c8f1, sheen: 0xf1e8fc, bow: 0xe4558e, bowShade: 0xbb3a6c, bowDeep: 0x8c2450, bowHi: 0xf794bc, pearl: 0xfaf4ec };
+const WIG_R = R5(0xe4daf6, 0xcbbbec, 0xb39cdc, 0x9078c0, 0x664e92);
+const BOW_R = R5(0xfaa4c6, 0xf07aa8, 0xe0528c, 0xb63a6c, 0x84244e);
+const PEARL = R5(0xffffff, 0xfbf6f0, 0xeee4de, 0xd2c6c4, 0xa89c9c);
+const FROG_EYE: Iris = { lt: 0xb88a46, base: 0x6a4420, dk: 0x2a180c, pupil: 0x050302 };
+const BRASS = R5(0xfff0b0, 0xf0d070, 0xd0a440, 0x9a7020, 0x5a3e10);
+const PURSE = R5(0xd8a860, 0xbc8a44, 0x9c6c30, 0x744e22, 0x4a3014);
+/** a five-tone ramp round a base colour */
+const ramp = (c: number, hi?: number) => R5(hi ?? mulRGB(c, 1.16), mulRGB(c, 1.07), c, mulRGB(c, 0.84), mulRGB(c, 0.62));
 
 interface FrogCfg {
   name: string;
   vs: number;
+  evs: number;
+  /** lid grid */
+  lvs: number;
   R: number;
   pal: FrogPal;
   eyeK: number;
@@ -474,148 +500,21 @@ interface FrogCfg {
   seed: number;
 }
 
-// ---------------------------------------------------------------- little vector helpers
-const nrm3 = (v: V3): V3 => {
-  const l = Math.hypot(v[0], v[1], v[2]) || 1;
-  return [v[0] / l, v[1] / l, v[2] / l];
-};
-const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross3 = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const add3 = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
-/** local -> world for euler [pitch X, yaw Y, roll Z] (the inverse of the shape kit's orientation) */
-function rotFwd(p: V3, r: V3): V3 {
-  let [x, y, z] = p;
-  let c = Math.cos(r[2]), s = Math.sin(r[2]);
-  [x, y] = [x * c - y * s, x * s + y * c];
-  c = Math.cos(r[0]);
-  s = Math.sin(r[0]);
-  [y, z] = [y * c - z * s, y * s + z * c];
-  c = Math.cos(r[1]);
-  s = Math.sin(r[1]);
-  [x, z] = [x * c + z * s, -x * s + z * c];
-  return [x, y, z];
-}
-/** world -> local for the same euler */
-function rotInv(p: V3, r: V3): V3 {
-  let [x, y, z] = p;
-  let c = Math.cos(-r[1]), s = Math.sin(-r[1]);
-  [x, z] = [x * c + z * s, -x * s + z * c];
-  c = Math.cos(-r[0]);
-  s = Math.sin(-r[0]);
-  [y, z] = [y * c - z * s, y * s + z * c];
-  c = Math.cos(-r[2]);
-  s = Math.sin(-r[2]);
-  [x, y] = [x * c - y * s, x * s + y * c];
-  return [x, y, z];
-}
-
-/** first filled voxel scanning from the front (+Z) along a row — the face surface */
-function frontZ(m: VoxelModel, xi: number, yi: number, zMax: number, zMin: number) {
-  for (let k = zMax; k >= zMin; k--) if (m.has(xi, yi, k)) return k;
-  return null;
-}
-
-/** recolour one surface voxel near p (tiny catchlights that an ellipsoid would miss) */
-function dabAt(m: VoxelModel, p: V3, back: V3, col: number) {
-  for (let s = 0; s < 4; s++) {
-    const x = Math.floor(p[0] - back[0] * s), y = Math.floor(p[1] - back[1] * s), z = Math.floor(p[2] - back[2] * s);
-    if (m.has(x, y, z)) {
-      m.set(x, y, z, col);
-      return;
-    }
-  }
-}
-
-// ---------------------------------------------------------------- eyes and lids
-/**
- * big glossy anime-cute frog eye: a dark wet globe, a bronze iris ring, a wide
- * oval pupil, a warm light bounce in the lower iris and two catchlights that sit
- * in the same screen corner on both eyes (as real light does)
- */
-function cuteEye(m: VoxelModel, c: V3, r: number, fwd: V3, ring: number, iris: number) {
-  const f = nrm3(fwd);
-  const e1 = nrm3(cross3([0, 1, 0], f));
-  const e2 = cross3(f, e1);
-  ell(m, c, [r, r, r], (x, y, z) => {
-    const p: V3 = [x + 0.5 - c[0], y + 0.5 - c[1], z + 0.5 - c[2]];
-    if (dot3(p, f) / r < 0.12) return 0x22160f;
-    const u = dot3(p, e1) / r, w = dot3(p, e2) / r;
-    const d = Math.hypot(u, w);
-    if (d > 0.86) return 0x2c1d13;
-    if ((u / 0.5) ** 2 + ((w + 0.03) / 0.4) ** 2 < 1) return 0x070403; // pupil (slightly wide, frog-like)
-    if (w < -0.42 && Math.abs(u) < 0.52) return mixc(ring, 0xf6d49a, 0.3); // warm bounce light
-    if (d > 0.68) return ring;
-    return w > 0.32 ? mulc(iris, 0.72) : iris; // the lid shades the top of the iris
-  }, { fl: VF.METAL });
-  const X: V3 = [1, 0, 0];
-  const big = add3(add3(add3(c, f, r * 0.8), e2, r * 0.42), X, r * 0.24);
-  const br = Math.max(0.95, r * 0.24);
-  ell(m, big, [br, br, br], 0xffffff, { keep: (_a, _b, _c, x, y, z) => m.has(x, y, z) && exposed(m, x, y, z) });
-  dabAt(m, big, f, 0xffffff);
-  const small = add3(add3(add3(c, f, r * 0.92), e2, -r * 0.34), X, -r * 0.24);
-  if (r * 0.13 >= 0.9) ell(m, small, [r * 0.13, r * 0.13, r * 0.13], 0xeef4ff, { keep: (_a, _b, _c, x, y, z) => m.has(x, y, z) && exposed(m, x, y, z) });
-  else dabAt(m, small, f, 0xeef4ff);
-}
-
-/** a soft skin eyelid: a spherical cap hugging the globe (pivot = eye centre; +X rotation closes it) */
-function lidCap(m: VoxelModel, c: V3, r: number, axis: V3, half: number, skin: number, rim: number) {
-  const a = nrm3(axis);
-  const r0 = r * 1.03 + 0.15, r1 = r0 + Math.max(1.3, r * 0.22);
-  const ch = Math.cos(half), chr = Math.cos(half - Math.max(0.1, 1.15 / r1));
-  const B = Math.ceil(r1) + 1;
-  for (let i = Math.floor(c[0] - B); i <= Math.ceil(c[0] + B); i++)
-    for (let j = Math.floor(c[1] - B); j <= Math.ceil(c[1] + B); j++)
-      for (let k = Math.floor(c[2] - B); k <= Math.ceil(c[2] + B); k++) {
-        const p: V3 = [i + 0.5 - c[0], j + 0.5 - c[1], k + 0.5 - c[2]];
-        const l = Math.hypot(p[0], p[1], p[2]);
-        if (l < r0 || l > r1) continue;
-        const ca = dot3(p, a) / l;
-        if (ca < ch) continue;
-        m.set(i, j, k, ca < chr ? rim : skin);
-      }
-}
-
-// ---------------------------------------------------------------- the sticky tongue
-/** one telescoping tongue segment: lies from `root` back along -Z for L voxels, flat top with a midline groove */
-function tongueSeg(m: VoxelModel, root: V3, L: number, rx: number, ry: number, seed: number) {
-  const top = 0xe27884, groove = 0xc65a6a, side = 0xd86a78, under = 0xf0a2a8, wet = 0xffd2da;
-  for (let k = Math.floor(root[2] - L - 2); k <= Math.ceil(root[2] + 2); k++) {
-    const u = (root[2] - (k + 0.5)) / L;
-    if (u < -0.06 || u > 1.06) continue;
-    const e = u < 0.1 ? Math.sqrt(Math.max(0, 1 - ((0.1 - u) / 0.16) ** 2)) : u > 0.9 ? Math.sqrt(Math.max(0, 1 - ((u - 0.9) / 0.16) ** 2)) : 1;
-    if (e < 0.2) continue;
-    const ax = rx * e, ay = ry * e;
-    for (let i = Math.floor(root[0] - ax - 1); i <= Math.ceil(root[0] + ax); i++)
-      for (let j = Math.floor(root[1] - ay - 1); j <= Math.ceil(root[1] + ay); j++) {
-        const dx = (i + 0.5 - root[0]) / ax, dy = (j + 0.5 - root[1]) / ay;
-        const q = dx * dx + (dy > 0 ? Math.pow(Math.abs(dy), 2.6) : dy * dy); // flatter on top
-        if (q > 1) continue;
-        let col = dy > 0.3 ? (Math.abs(i + 0.5 - root[0]) < 0.75 ? groove : top) : dy < -0.35 ? under : side;
-        if (dy > 0.3 && hash3(i + seed, j, k) > 0.94) col = wet;
-        m.set(i, j, k, col);
-      }
-  }
-}
-/** the sticky tip: a bulbous, gently cleft, glossy pad */
-function tonguePad(m: VoxelModel, at: V3, R: number) {
-  blob(m, [
-    { c: [at[0] + R * 0.06, at[1], at[2] - R * 0.07], r: [R * 0.12, R * 0.08, R * 0.12] },
-    { c: [at[0] - R * 0.06, at[1], at[2] - R * 0.07], r: [R * 0.12, R * 0.08, R * 0.12] },
-    { c: [at[0], at[1] + R * 0.02, at[2] - R * 0.2], r: [R * 0.035, R * 0.06, R * 0.05], sub: true, k: R * 0.04 },
-  ], (_x, y) => {
-    const dy = y + 0.5 - at[1];
-    return dy > R * 0.04 ? 0xd85a6c : dy < -R * 0.03 ? 0xec8c98 : 0xe06a7a;
-  }, { k: R * 0.06, fl: VF.METAL });
-  paint(m, (x, y, z) => !m.has(x, y + 1, z) && hash3(x * 5, y * 3, z * 7) > 0.86, 0xffe0e6, VF.SOLID);
+/** granular skin: a staggered grid of tubercles, each a lit grain over a shaded one */
+function granule(a: number, b: number, vs: number, p = 4): number {
+  const B = b / vs, row = Math.floor(B / p), fb = B - row * p;
+  const A = a / vs + (row & 1) * p * 0.5, fa = A - Math.floor(A / p) * p;
+  if (fa >= 1) return 0;
+  return fb >= 1 && fb < 2 ? 2 : fb < 1 ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- the fabulous curly wig
-/** how a wig sits on a head (geometric voxel coords of the wearer) */
+/** how a wig sits on a head (in the wearer's units: metres for a rig, voxels for the hat) */
 interface WigFit {
   /** head ellipsoid the wig sits on */
   hc: V3;
   hr: V3;
-  /** curl ball radius */
+  /** curl radius */
   cr: number;
   /** keep the face clear: no hair where z > faceZ, y < browY and |x| < faceX */
   faceZ: number;
@@ -623,7 +522,7 @@ interface WigFit {
   faceX: number;
   /** lowest the hair falls (back and sides) */
   hangY: number;
-  /** ringlet length and ball radius */
+  /** ringlet length and curl radius */
   ringLen: number;
   ringR: number;
   /** where the bow sits (direction from the wig centre), its size and jaunty roll */
@@ -631,18 +530,6 @@ interface WigFit {
   bowS: number;
   bowRoll: number;
   seed: number;
-}
-/** the hair mass: a teased bouffant dome piled high, a back fall, side puffs framing the face, a fringe roll */
-function wigMass(f: WigFit): Prim[] {
-  const [x0, y0, z0] = f.hc, [S, H, D] = f.hr;
-  return [
-    { c: [x0, y0 + H * 0.58, z0 - D * 0.1], r: [S * 1.36, H * 0.8, D * 1.28] },
-    { c: [x0, y0 + H * 1.02, z0 - D * 0.18], r: [S * 0.95, H * 0.5, D * 0.9] },
-    { c: [x0, y0 - H * 0.1, z0 - D * 0.55], r: [S * 1.26, H * 0.92, D * 0.74] },
-    { c: [x0 + S * 1.1, y0 - H * 0.02, z0 - D * 0.04], r: [S * 0.52, H * 0.82, D * 0.74] },
-    { c: [x0 - S * 1.1, y0 - H * 0.02, z0 - D * 0.04], r: [S * 0.52, H * 0.82, D * 0.74] },
-    { c: [x0, y0 + H * 0.66, z0 + D * 0.66], r: [S * 1.0, H * 0.3, D * 0.42] },
-  ];
 }
 const wigCentre = (f: WigFit): V3 => [f.hc[0], f.hc[1] + f.hr[1] * 0.3, f.hc[2] - f.hr[2] * 0.15];
 /** ringlet anchors: [left front, left back, right front, right back] */
@@ -655,117 +542,144 @@ function wigRinglets(f: WigFit): V3[] {
     [x0 - S * 0.96, y0 - H * 0.6, z0 - D * 0.52],
   ];
 }
-/** march from inside the mass along d to its surface */
-function marchOut(prims: Prim[], k: number, from: V3, d: V3, maxT: number): V3 | null {
-  for (let t = 0; t < maxT; t += 0.4) {
-    const p = add3(from, d, t);
-    if (blobSdf(prims, k, p[0], p[1], p[2]) > 0) return p;
-  }
-  return null;
+/** a curl reads as a round, set ringlet: a lit crown with a small catch, a shaded rim ring, dark crevices between */
+function curlPaint(q: V, n: V, r: number, _ph: number, _nUp: number): number {
+  const l = Math.hypot(q[0], q[1], q[2]) || 1e-6;
+  const tn = dot(q, n) / l; // 1 on the curl's crown, 0 on its rim
+  const up = q[1] / l;
+  if (tn > 0.9 && up > -0.1 && l > r * 0.6) return WIG_R.hi;
+  if (tn > 0.62) return up < -0.35 ? WIG_R.base : WIG_R.lt;
+  if (tn > 0.3) return up < -0.2 ? WIG_R.sh : WIG_R.base;
+  return WIG_R.sh;
 }
-function sdfNormal(prims: Prim[], k: number, p: V3): V3 {
-  const e = 0.6;
-  const g = (dx: number, dy: number, dz: number) => blobSdf(prims, k, p[0] + dx, p[1] + dy, p[2] + dz);
-  return nrm3([g(e, 0, 0) - g(-e, 0, 0), g(0, e, 0) - g(0, -e, 0), g(0, 0, e) - g(0, 0, -e)]);
-}
-/** one tight curl: a ball with a spiral groove winding round its outward axis, lit from above */
-function curlBall(m: VoxelModel, q: V3, r: number, n: V3, seed: number, ok: (x: number, y: number, z: number) => boolean) {
-  const up: V3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-  const e1 = nrm3(cross3(up, n)), e2 = cross3(n, e1);
-  const ph = hash3(seed, 3, 9) * Math.PI * 2;
-  const turn = 6.5 + hash3(seed, 7, 1) * 2;
-  ell(m, q, [r, r * 0.94, r], (x, y, z) => {
-    if (!ok(x, y, z)) return null;
-    const a: V3 = [x + 0.5 - q[0], y + 0.5 - q[1], z + 0.5 - q[2]];
-    const along = dot3(a, n) / r;
-    const u = dot3(a, e1) / r, w = dot3(a, e2) / r;
-    const rho = Math.hypot(u, w), phi = Math.atan2(w, u);
-    const lit = along * 0.5 + (a[1] / r) * 0.5;
-    if (Math.sin(phi + rho * turn + ph) > 0.6 && along > -0.25) return along > 0.4 ? WIG.shade : WIG.deep;
-    if (lit > 0.72 && along > 0.45) return WIG.sheen;
-    return lit > 0.3 ? WIG.hi : lit > -0.28 ? WIG.base : WIG.shade;
-  });
-}
-/** a corkscrew ringlet: curls stacked along a tightening helix, ending in a little flick */
-function ringlet(m: VoxelModel, at: V3, f: WigFit, idx: number) {
-  const side = at[0] >= f.hc[0] ? 1 : -1;
-  const K = Math.max(4, Math.round(f.ringLen / (f.ringR * 0.85)) + 1);
-  for (let j = 0; j < K; j++) {
-    const t = j / (K - 1);
-    const a = j * 2.2 + idx * 1.3;
-    const hr = f.ringR * 0.55 * (1 - 0.3 * t);
-    const q: V3 = [at[0] + Math.cos(a) * hr + side * t * f.ringR * 0.35, at[1] - t * f.ringLen, at[2] + Math.sin(a) * hr];
-    curlBall(m, q, f.ringR * (1 - 0.42 * t), nrm3([Math.cos(a) * side, 0.25, Math.sin(a)]), 977 + idx * 13 + j, () => true);
-  }
-}
-/** a satin bow (two loops with folds, a pinched knot with a pearl, two tails) pinned to the curls */
-function wigBow(m: VoxelModel, f: WigFit, mass: Prim[], k: number) {
-  const d = nrm3(f.bowDir);
-  const s = marchOut(mass, k, wigCentre(f), d, f.hr[0] * 5);
-  if (!s) return;
-  const bs = f.bowS;
-  const c = add3(s, d, -bs * 0.12);
-  const rot: V3 = [-Math.asin(d[1]), Math.atan2(d[0], d[2]), f.bowRoll];
-  const prims: Prim[] = [
-    { c: [bs * 0.88, bs * 0.1, 0], r: [bs * 0.9, bs * 0.58, bs * 0.34], rot: [0, 0, 0.2] },
-    { c: [-bs * 0.88, bs * 0.1, 0], r: [bs * 0.9, bs * 0.58, bs * 0.34], rot: [0, 0, -0.2] },
-    { c: [bs * 1.05, bs * 0.12, bs * 0.32], r: [bs * 0.42, bs * 0.22, bs * 0.22], sub: true, k: bs * 0.2 },
-    { c: [-bs * 1.05, bs * 0.12, bs * 0.32], r: [bs * 0.42, bs * 0.22, bs * 0.22], sub: true, k: bs * 0.2 },
-    { c: [0, 0, bs * 0.08], r: [bs * 0.34, bs * 0.4, bs * 0.34] },
-    { c: [bs * 0.42, -bs * 0.78, -bs * 0.04], r: [bs * 0.2, bs * 0.62, bs * 0.12], rot: [0, 0, 0.5] },
-    { c: [-bs * 0.42, -bs * 0.78, -bs * 0.04], r: [bs * 0.2, bs * 0.62, bs * 0.12], rot: [0, 0, -0.5] },
+/**
+ * Sculpt the bouffant into s (units of s.vs): a teased dome piled high, a back fall, side puffs
+ * and a fringe roll, its whole surface built from round curls laid on a golden-angle lattice, each
+ * with a spiral groove; corkscrew ringlets (into `rings[i]` when given) and a satin bow with a pearl.
+ */
+function wigSculpt(s: Sc, f: WigFit, rings?: Sc[]) {
+  const [x0, y0, z0] = f.hc, [S, H, D] = f.hr;
+  const prims = [
+    ellF([x0, y0 + H * 0.58, z0 - D * 0.1], [S * 1.36, H * 0.8, D * 1.28]),
+    ellF([x0, y0 + H * 1.02, z0 - D * 0.18], [S * 0.95, H * 0.5, D * 0.9]),
+    ellF([x0, y0 - H * 0.1, z0 - D * 0.55], [S * 1.26, H * 0.92, D * 0.74]),
+    ellF([x0 + S * 1.1, y0 - H * 0.02, z0 - D * 0.04], [S * 0.52, H * 0.82, D * 0.74]),
+    ellF([x0 - S * 1.1, y0 - H * 0.02, z0 - D * 0.04], [S * 0.52, H * 0.82, D * 0.74]),
+    ellF([x0, y0 + H * 0.66, z0 + D * 0.66], [S * 1.0, H * 0.3, D * 0.42]),
   ];
-  const B = Math.ceil(bs * 2.3) + 1;
-  for (let i = Math.floor(c[0] - B); i <= Math.ceil(c[0] + B); i++)
-    for (let j = Math.floor(c[1] - B); j <= Math.ceil(c[1] + B); j++)
-      for (let kk = Math.floor(c[2] - B); kk <= Math.ceil(c[2] + B); kk++) {
-        const l = rotInv([i + 0.5 - c[0], j + 0.5 - c[1], kk + 0.5 - c[2]], rot);
-        if (blobSdf(prims, bs * 0.16, l[0], l[1], l[2]) > 0) continue;
-        const ax = Math.abs(l[0]);
-        let col = WIG.bow;
-        if (ax < bs * 0.36 && l[1] > -bs * 0.45) col = ax < bs * 0.1 ? WIG.bowDeep : WIG.bowShade; // pinched knot
-        else if (l[1] < -bs * 0.42) col = l[1] < -bs * 1.2 ? WIG.bowShade : WIG.bow; // tails
-        else if (l[2] > bs * 0.12 && Math.hypot(ax - bs * 1.05, l[1] - bs * 0.12) < bs * 0.36) col = WIG.bowDeep; // inside the loop
-        else if (Math.sin(Math.atan2(l[1], ax - bs * 0.15) * 4) > 0.55) col = WIG.bowShade; // satin folds
-        else if (l[1] > bs * 0.3) col = WIG.bowHi;
-        else if (l[1] < -bs * 0.28) col = WIG.bowShade;
-        m.set(i, j, kk, col);
-      }
-  const pearl = add3(c, rotFwd([0, bs * 0.02, bs * 0.44], rot));
-  const pr = Math.max(0.8, bs * 0.17);
-  ell(m, pearl, [pr, pr, pr], WIG.pearl, { fl: VF.METAL });
-  dabAt(m, add3(pearl, d, pr * 0.8), d, 0xffffff);
-}
-/** sculpt the whole wig into `m` (ringlets into `rings[i]` when given, so they can bounce) */
-function curlyWig(m: VoxelModel, f: WigFit, rings?: VoxelModel[]) {
-  const mass = wigMass(f);
-  const [S, H, D] = f.hr;
-  const k = S * 0.32;
-  const ok = (x: number, y: number, z: number) => {
-    const gx = x + 0.5, gy = y + 0.5, gz = z + 0.5;
-    if (gy < f.hangY) return false;
-    if (gz > f.faceZ && gy < f.browY && Math.abs(gx - f.hc[0]) < f.faceX) return false;
-    const ex = (gx - f.hc[0]) / S, ey = (gy - f.hc[1]) / H, ez = (gz - f.hc[2]) / D;
-    return ex * ex + ey * ey + ez * ez > 0.86; // hollow cap: it sits ON the head (and is hollow when lifted off)
+  const clip = (x: number, y: number, z: number) => Math.max(-Math.max(f.faceZ - z, y - f.browY, Math.abs(x) - f.faceX), f.hangY - y);
+  const mass: F = (x, y, z) => {
+    let d = prims[0](x, y, z);
+    for (let i = 1; i < prims.length; i++) d = smin(d, prims[i](x, y, z), f.cr * 1.2);
+    return d;
   };
-  // shadowed core between the curls
-  blob(m, mass, (x, y, z) => (ok(x, y, z) ? WIG.deep : null), { k, disp: () => f.cr * 0.55 });
-  // tight curls over the whole surface (fibonacci-spread, each on the true surface normal)
-  const mc = wigCentre(f);
-  const avg = (S * 1.3 + H * 1.05 + D * 1.15) / 3;
-  const n = Math.round(((4 * avg * avg) / (f.cr * f.cr)) * 1.35);
-  for (let i = 0; i < n; i++) {
-    const yv = 1 - (2 * (i + 0.5)) / n, rr = Math.sqrt(1 - yv * yv), th = i * 2.399963;
-    const d: V3 = [Math.cos(th) * rr, yv, Math.sin(th) * rr];
-    const s = marchOut(mass, k, mc, d, avg * 4);
-    if (!s) continue;
-    const q = add3(s, d, -f.cr * 0.3);
-    if (q[1] < f.hangY + f.cr * 0.2) continue;
-    if (q[2] > f.faceZ && q[1] < f.browY && Math.abs(q[0] - f.hc[0]) < f.faceX) continue;
-    curlBall(m, q, f.cr * (0.86 + hash3(i, f.seed, 5) * 0.3), sdfNormal(mass, k, s), i * 7 + f.seed * 31, ok);
+  // curls on a golden-angle lattice over the mass, marched out from the wig's centre
+  const wc = wigCentre(f);
+  const curls: { c: V; n: V; r: number; ph: number }[] = [];
+  const NC = 120, far = Math.max(S, H, D) * 3;
+  for (let i = 0; i < NC; i++) {
+    const yy = 1 - (2 * (i + 0.5)) / NC, rr = Math.sqrt(1 - yy * yy), th = i * 2.399963;
+    const dir: V = [Math.cos(th) * rr, yy, Math.sin(th) * rr];
+    let p: V | null = null;
+    for (let t = far; t > 0; t -= f.cr * 0.25) {
+      const q = add(wc, mul(dir, t));
+      if (mass(q[0], q[1], q[2]) < 0) {
+        p = q;
+        break;
+      }
+    }
+    if (!p || clip(p[0], p[1], p[2]) > -f.cr * 0.3) continue;
+    const n = grad(mass, p[0], p[1], p[2], f.cr * 0.2);
+    const r = f.cr * (0.92 + 0.22 * frac(i * 0.618));
+    curls.push({ c: add(p, mul(n, -r * 0.3)), n, r, ph: frac(i * 0.37) });
   }
-  wigRinglets(f).forEach((a, i) => ringlet(rings?.[i] ?? m, a, f, i));
-  wigBow(m, f, mass, k);
+  const nearC = (x: number, y: number, z: number) => {
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < curls.length; i++) {
+      const c = curls[i].c;
+      const d = Math.hypot(x - c[0], y - c[1], z - c[2]) - curls[i].r;
+      if (d < bd) (bd = d), (best = i);
+    }
+    return [best, bd] as [number, number];
+  };
+  const hair: F = (x, y, z) => {
+    let d = mass(x, y, z) + f.cr * 0.5;
+    for (const c of curls) {
+      const e = Math.hypot(x - c.c[0], y - c.c[1], z - c.c[2]) - c.r;
+      if (e < f.cr) d = smin(d, e, f.cr * 0.28);
+    }
+    return Math.max(d, clip(x, y, z));
+  };
+  const hairPaint = (x: number, y: number, z: number, n: V, d: number) => {
+    if (d < -s.vs * 2.5) return WIG_R.sh;
+    const [i, bd] = nearC(x, y, z);
+    if (i < 0 || bd > s.vs * 1.2) return WIG_R.dk; // the crevices between curls
+    const C = curls[i];
+    return curlPaint(sub([x, y, z], C.c), C.n, C.r, C.ph, n[1]);
+  };
+  // the bow: two satin loops, a knot with a pearl, two tails
+  let bp: V = add(wc, mul(nrm(f.bowDir), far));
+  for (let t = far; t > 0; t -= f.cr * 0.25) {
+    const q = add(wc, mul(nrm(f.bowDir), t));
+    if (mass(q[0], q[1], q[2]) < 0) {
+      bp = q;
+      break;
+    }
+  }
+  const bn = nrm(f.bowDir);
+  const side0 = nrm(cross([0, 1, 0], bn)), up0 = cross(bn, side0);
+  const cr = Math.cos(f.bowRoll), sr = Math.sin(f.bowRoll);
+  const e1 = add(mul(side0, cr), mul(up0, sr)), e2 = add(mul(up0, cr), mul(side0, -sr));
+  const bc = add(bp, mul(bn, f.bowS * 0.45));
+  const bl = (x: number, y: number, z: number): V => {
+    const q = sub([x, y, z], bc);
+    return [dot(q, e1), dot(q, e2), dot(q, bn)];
+  };
+  const bS = f.bowS;
+  const bow: F = (x, y, z) => {
+    const [u, v, w] = bl(x, y, z);
+    if (Math.abs(u) > bS * 2.4 || Math.abs(v) > bS * 2.4 || Math.abs(w) > bS * 1.4) return bS;
+    let d = Infinity;
+    for (const sg of [1, -1]) {
+      const lu = u - sg * bS * 0.95, lv = v - bS * 0.12;
+      const outer = (Math.hypot(lu / (bS * 0.95), lv / (bS * 0.62), w / (bS * 0.36)) - 1) * bS * 0.36;
+      const hole = (Math.hypot((lu + sg * bS * 0.1) / (bS * 0.42), lv / (bS * 0.24)) - 1) * bS * 0.24;
+      d = Math.min(d, Math.max(outer, -hole));
+      d = Math.min(d, capF([sg * bS * 0.15, -bS * 0.1, 0], [sg * bS * 0.55, -bS * 1.25, -bS * 0.1], bS * 0.2, bS * 0.15)(u, v, w) + Math.max(0, Math.abs(w) - bS * 0.08) * 0.5);
+    }
+    return Math.min(d, (Math.hypot(u / (bS * 0.34), v / (bS * 0.3), w / (bS * 0.3)) - 1) * bS * 0.3);
+  };
+  const pearlC = add(bc, mul(bn, bS * 0.32));
+  const pearl = ellF(pearlC, [bS * 0.17, bS * 0.17, bS * 0.17]);
+  const bowPaint = (x: number, y: number, z: number, n: V) => {
+    if (pearl(x, y, z) < s.vs * 0.6) return tone(PEARL, n, 0.2);
+    const [u, v] = bl(x, y, z);
+    const c = tone(BOW_R, n, 0.1);
+    if (Math.hypot(u / (bS * 0.34), v / (bS * 0.3)) < 1.05) return shd(BOW_R, c); // the knot, pinched
+    return frac(Math.atan2(v, Math.abs(u)) / 0.42) < 0.2 ? shd(BOW_R, c) : c; // satin folds fanning from the knot
+  };
+  const box = (lo: V, hi: V): [V, V] => [lo, hi];
+  const B0 = box([x0 - S * 2.4, f.hangY - s.vs * 2, z0 - D * 2.2], [x0 + S * 2.4, y0 + H * 2.2, z0 + D * 2.0]);
+  rast(s, B0, (x, y, z) => Math.min(hair(x, y, z), bow(x, y, z), pearl(x, y, z)), (x, y, z, n, d) => {
+    if (Math.min(bow(x, y, z), pearl(x, y, z)) < s.vs * 0.6) return bowPaint(x, y, z, n);
+    return hairPaint(x, y, z, n, d);
+  }, (c) => (c === PEARL.hi || c === PEARL.lt || c === PEARL.base ? VF.SOLID | VF.METAL : VF.SOLID | VF.SOFTAO));
+  // corkscrew ringlets: stacked curls with one continuous helical groove
+  wigRinglets(f).forEach((a, i) => {
+    const t = rings?.[i] ?? s;
+    const balls: { c: V; r: number }[] = [];
+    for (let k = 0; k < 4; k++) balls.push({ c: [a[0] + Math.sin(k * 1.9 + i) * f.ringR * 0.3, a[1] - (k * f.ringLen) / 3.3, a[2] + Math.cos(k * 1.9 + i) * f.ringR * 0.3], r: f.ringR * (1 - k * 0.1) });
+    const rf: F = (x, y, z) => {
+      let d = Infinity;
+      for (const b of balls) d = smin(d, Math.hypot(x - b.c[0], y - b.c[1], z - b.c[2]) - b.r, f.ringR * 0.3);
+      return d;
+    };
+    rast(t, [[a[0] - f.ringR * 2, a[1] - f.ringLen * 1.3, a[2] - f.ringR * 2], [a[0] + f.ringR * 2, a[1] + f.ringR * 1.6, a[2] + f.ringR * 2]], rf, (x, y, z, n) => {
+      const ph = Math.atan2(z - a[2], x - a[0]) / (Math.PI * 2);
+      if (frac(ph + (y - a[1]) / (f.ringLen / 3.3)) < 0.26) return WIG_R.sh;
+      return n[1] > 0.3 ? WIG_R.lt : n[1] < -0.4 ? WIG_R.sh : WIG_R.base;
+    }, VF.SOLID | VF.SOFTAO);
+  });
 }
 
 /** the hunter's fit, in Sundown's design units (= classic 1/36 voxels): skull rows 48-63, ~13 wide, brows ~57, face front z 6 */
@@ -794,8 +708,8 @@ export const FROG_WIG_TOP = 69;
 export const frogWigPivot = (vpu = 36): V3 => [FROG_WIG_PIVOT[0] * (vpu / 36), FROG_WIG_PIVOT[1] * (vpu / 36), FROG_WIG_PIVOT[2] * (vpu / 36)];
 const wigHatBase = memo((o: { vpu: number }): VoxelModel => {
   const m = new VoxelModel('hat');
-  curlyWig(m, scaleFit(SUNDOWN_WIG, o.vpu / 36));
-  hollow(m, 2);
+  // sculpted straight in the hat grid's voxel units (a unit-size sculptor): curls stay one style at any grid
+  wigSculpt(new Sc(m, 1), scaleFit(SUNDOWN_WIG, o.vpu / 36));
   return m;
 });
 /**
@@ -812,8 +726,9 @@ export function frogWigHat(vpu = 36): VoxelModel {
 
 // ---------------------------------------------------------------- the frog
 function frog(c: FrogCfg): RigSpec {
-  const { R, pal, seed, mama } = c;
-  const rig = new CRig(c.name, c.vs);
+  const { R, pal, seed, mama, vs } = c;
+  const cb = new CB(c.name, vs);
+  const S = ramp(pal.skin, pal.hi), PATCH = ramp(pal.lo), BEL = ramp(pal.belly), LIP = ramp(pal.lip);
   const C: V3 = [0, R * 0.8, 0];
   const eyeR = R * c.eyeK;
   const eL: V3 = [R * 0.45, R * (mama ? 1.2 : 1.16), R * (mama ? 0.7 : 0.72)]; // bulging out of the face, frog-like
@@ -823,266 +738,333 @@ function frog(c: FrogCfg): RigSpec {
   const droop = R * (mama ? 0.15 : 0.13);
   const mouthY = (x: number) => mouthY0 - droop * Math.min(1, (x / W) ** 2); // grumpy downturned line
   const zH = R * 0.06; // jaw hinge plane
-  const body = rig.part('body', undefined, [0, C[1], 0]);
   // ---------------------------------------------------------- the plump, squishy flesh mass
-  const mound = (s: number): Prim => ({ c: [s * eL[0] * 0.97, eL[1] - eyeR * 0.22, eL[2] - eyeR * 0.4], r: [eyeR * 1.3, eyeR * 1.12, eyeR * 1.2] });
-  const dimple = (s: number): Prim => ({ c: [s * W * 0.93, mouthY(W) + R * 0.01, R * (mama ? 0.6 : 0.68)], r: [R * 0.1, R * 0.08, R * 0.1], sub: true, k: R * 0.08 });
-  const prims: Prim[] = [
-    { c: [0, R * 0.82, -R * 0.04], r: [R, R * 0.8, R * 0.94] }, // round main mass
-    { c: [0, R * 0.42, R * 0.04], r: [R * 1.07, R * 0.42, R * 0.9] }, // belly settling onto the sand
-    { c: [R * 0.5, R * 0.64, R * 0.5], r: [R * 0.44, R * 0.36, R * 0.38] }, // puffy cheeks
-    { c: [-R * 0.5, R * 0.64, R * 0.5], r: [R * 0.44, R * 0.36, R * 0.38] },
-    { c: [0, R * 0.58, -R * 0.6], r: [R * 0.82, R * 0.46, R * 0.42] }, // rump
-    { c: [0, R * 0.9, R * 0.6], r: [R * 0.42, R * 0.3, R * 0.34] }, // short blunt snout
-    mound(1),
-    mound(-1),
-    dimple(1),
-    dimple(-1),
+  const prims: F[] = [
+    ellF([0, R * 0.82, -R * 0.04], [R, R * 0.8, R * 0.94]), // round main mass
+    ellF([0, R * 0.42, R * 0.04], [R * 1.07, R * 0.42, R * 0.9]), // belly settling onto the sand
+    ellF([R * 0.5, R * 0.64, R * 0.5], [R * 0.44, R * 0.36, R * 0.38]), // puffy cheeks
+    ellF([-R * 0.5, R * 0.64, R * 0.5], [R * 0.44, R * 0.36, R * 0.38]),
+    ellF([0, R * 0.58, -R * 0.6], [R * 0.82, R * 0.46, R * 0.42]), // rump
+    ellF([0, R * 0.9, R * 0.6], [R * 0.42, R * 0.3, R * 0.34]), // short blunt snout
   ];
-  const lumpy = lumps(R * 0.012, 1 / (R * 0.5), seed);
+  for (const s of [1, -1]) prims.push(ellF([s * eL[0] * 0.97, eL[1] - eyeR * 0.22, eL[2] - eyeR * 0.4], [eyeR * 1.3, eyeR * 1.12, eyeR * 1.2])); // eye mounds
+  const dimples = [1, -1].map((s) => ellF([s * W * 0.93, mouthY(W) + R * 0.01, R * (mama ? 0.6 : 0.68)], [R * 0.1, R * 0.08, R * 0.1]));
+  /** the chin crease and (mama) granny's soft roll round the sides and back */
   const fold = (x: number, y: number, z: number) => {
     const chin = Math.exp(-(((y - R * 0.38) / (R * 0.045)) ** 2)) * R * (mama ? 0.07 : 0.03) * (z > R * 0.45 && Math.abs(x) < R * 0.7 ? 1 : 0);
     if (!mama) return chin;
-    // granny's fat roll round the sides and back
     const side = Math.min(1, Math.max(0, (Math.abs(x) - R * 0.45) / (R * 0.3))) * (z < R * 0.55 ? 1 : 0.2);
     return chin + Math.exp(-(((y - R * 0.52) / (R * 0.05)) ** 2)) * R * 0.08 * side;
   };
-  // clean soft colour regions: warm base, a few darker dorsal mottles, pale belly, sparse light granules
-  const skin = (x: number, y: number, z: number) => {
-    const gy = y + 0.5;
-    const warp = noise.n3(x * (0.9 / R) + seed, y * (0.9 / R), z * (0.9 / R)) * R * 0.08;
-    if (gy + warp < R * 0.46) return pal.belly;
-    if (gy + warp < R * 0.56) return mixc(pal.belly, pal.skin, 0.5);
-    if (gy > R * 0.62 && hash3(x * 7 + seed, y * 3, z * 5) > (mama ? 0.93 : 0.955)) return pal.hi;
-    if (n01(x, y, z, 1 / (R * 0.5), seed + 4) > 0.67 && gy > R * 0.78) return pal.lo;
-    return pal.skin;
+  const massF: F = (x, y, z) => {
+    let d = prims[0](x, y, z);
+    for (let i = 1; i < prims.length; i++) d = smin(d, prims[i](x, y, z), R * 0.28);
+    for (const p of dimples) d = smax(d, -p(x, y, z), R * 0.08);
+    return Math.max(d + fold(x, y, z), -y);
   };
-  blob(body, prims, skin, { k: R * 0.28, disp: (x, y, z) => lumpy(x, y, z) + fold(x, y, z), keep: (_x, y) => y >= 0 });
-  smoothVox(body, mama ? 1 : 2);
-  // ---------------------------------------------------------- the mouth line, then split head / jaw / throat / belly
-  const seen = new Set<number>();
-  for (let x = -W; x <= W; x += 0.25) {
-    const xi = Math.floor(x), yi = Math.floor(mouthY(x));
-    const key = xi * 4096 + yi;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const z = frontZ(body, xi, yi, Math.ceil(R * 1.4), 0);
-    if (z === null) continue;
-    body.del(xi, yi, z);
-    if (body.has(xi, yi, z - 1)) body.set(xi, yi, z - 1, MOUTH.line);
-  }
-  rig.part('head', 'body', [0, C[1] - R * 0.1, R * 0.04]);
-  rig.part('jaw', 'body', [0, mouthY(W), zH]);
+  // ---------------------------------------------------------- the parts are regions of the one mass
   const thr: V3 = [0, mouthY0 - R * 0.36, R * 0.62];
-  rig.part('throat', 'jaw', [0, thr[1] + R * 0.12, thr[2] - R * 0.04]);
-  rig.part('belly', 'body', [0, R * 0.36, R * 0.1]);
-  rig.move('body', 'jaw', (x, y, z) => {
-    const gx = x + 0.5, gy = y + 0.5;
-    return z + 0.5 > zH && gy < mouthY(gx) && gy > mouthY(gx) - R * 0.3 && Math.abs(gx) < W + R * 0.05;
-  });
-  rig.move('body', 'throat', (x, y, z) => Math.hypot((x + 0.5 - thr[0]) / (R * 0.4), (y + 0.5 - thr[1]) / (R * 0.2), (z + 0.5 - thr[2]) / (R * 0.3)) < 1);
-  rig.move('body', 'head', (x, y, z) => z + 0.5 > -R * 0.04 && y + 0.5 >= mouthY(x + 0.5));
-  rig.move('body', 'belly', (x, y, z) => y + 0.5 < R * 0.44 && z + 0.5 > -R * 0.35 && Math.abs(x + 0.5) < R * 0.95);
-  const head = rig.m('head'), jaw = rig.m('jaw');
-  // ---------------------------------------------------------- the mouth cavity: ridged palate, soft floor, dark gullet
+  const inJaw = (x: number, y: number, z: number) => z > zH && y < mouthY(x) && y > mouthY(x) - R * 0.3 && Math.abs(x) < W + R * 0.05;
+  const inThroat = (x: number, y: number, z: number) => !inJaw(x, y, z) && (x / (R * 0.4)) ** 2 + ((y - thr[1]) / (R * 0.2)) ** 2 + ((z - thr[2]) / (R * 0.3)) ** 2 < 1;
+  const inHead = (x: number, y: number, z: number) => !inJaw(x, y, z) && !inThroat(x, y, z) && z > -R * 0.04 && y >= mouthY(x);
+  const inBelly = (x: number, y: number, z: number) => !inJaw(x, y, z) && !inThroat(x, y, z) && !inHead(x, y, z) && y < R * 0.44 && z > -R * 0.35 && Math.abs(x) < R * 0.95;
+  const inBody = (x: number, y: number, z: number) => !inJaw(x, y, z) && !inThroat(x, y, z) && !inHead(x, y, z) && !inBelly(x, y, z);
+  // the mouth cavity behind the lips
   const cav: V3 = [0, mouthY0 - R * 0.01, R * 0.4];
   const cavR: V3 = [W * 0.8, R * (mama ? 0.15 : 0.11), R * 0.46];
-  const lipT = Math.max(2, R * 0.085);
-  const inCav = (x: number, y: number, z: number, s = 1) => ((x + 0.5 - cav[0]) / (cavR[0] * s)) ** 2 + ((y + 0.5 - cav[1]) / (cavR[1] * s)) ** 2 + ((z + 0.5 - cav[2]) / (cavR[2] * s)) ** 2 <= 1;
-  const carveMouth = (m: VoxelModel) => {
-    const front = new Map<number, number>();
-    m.forEach((x, y, z) => {
-      const kk = x * 4096 + y;
-      const f = front.get(kk);
-      if (f === undefined || z > f) front.set(kk, z);
-    });
-    const del: V3[] = [];
-    m.forEach((x, y, z) => {
-      if (!inCav(x, y, z)) return;
-      const f = front.get(x * 4096 + y);
-      if (f !== undefined && z <= f - lipT) del.push([x, y, z]);
-    });
-    for (const [x, y, z] of del) m.del(x, y, z);
-  };
-  carveMouth(jaw);
-  carveMouth(head);
-  const facesCav = (m: VoxelModel, x: number, y: number, z: number) => {
-    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as V3[]) if (!m.has(x + dx, y + dy, z + dz) && inCav(x + dx, y + dy, z + dz, 1.12)) return true;
-    return false;
-  };
-  const deep = (z: number) => z + 0.5 < cav[2] - cavR[2] * 0.5;
-  paint(jaw, (x, y, z) => facesCav(jaw, x, y, z), (_x, _y, z) => (deep(z) ? MOUTH.gullet : MOUTH.floor));
-  paint(head, (x, y, z) => facesCav(head, x, y, z), (_x, _y, z) => (deep(z) ? MOUTH.gullet : Math.floor(z + 0.5) % 3 === 0 ? MOUTH.ridge : MOUTH.palate));
-  // lips (pale rim along the line) and gums (the flat faces behind them), seen when the jaw drops
-  const lipOrGum = (m: VoxelModel, x: number, y: number, z: number) => (frontZ(m, x, y, Math.ceil(R * 1.4), Math.floor(z)) ?? z) - z < lipT ? pal.lip : MOUTH.gum;
-  paint(jaw, (x, y, z) => !jaw.has(x, y + 1, z) && y + 0.5 > mouthY(x + 0.5) - 2 && !facesCav(jaw, x, y, z), (x, y, z) => lipOrGum(jaw, x, y, z));
-  paint(head, (x, y, z) => !head.has(x, y - 1, z) && y + 0.5 < mouthY(x + 0.5) + 2 && z + 0.5 > zH && !facesCav(head, x, y, z), (x, y, z) => lipOrGum(head, x, y, z));
-  // the back wall of the mouth (body, behind the hinge) is the dark throat
-  paint(body, (x, y, z) => Math.abs(z + 0.5 - zH) < R * 0.12 && Math.abs(y + 0.5 - mouthY0) < R * 0.17 && Math.abs(x + 0.5) < W * 0.75 && !body.has(x, y, z + 1), MOUTH.gullet);
-  // throat: a soft pale pouch that puffs
-  paint(rig.m('throat'), () => true, (x, y, z) => (n01(x, y, z, 1 / (R * 0.2), seed) > 0.7 ? 0xf8e6da : mixc(pal.belly, 0xf4dcd0, 0.4)));
-  // nostrils on the snout
-  for (const sgn of [1, -1]) {
-    const xi = Math.floor(sgn * R * 0.11 + (sgn < 0 ? -0.5 : 0)), yi = Math.floor(R * 0.98);
-    const z = frontZ(head, xi, yi, Math.ceil(R * 1.4), 0);
-    if (z !== null) {
-      head.del(xi, yi, z);
-      head.set(xi, yi, z - 1, 0x3a221a);
+  const lipT = Math.max(vs * 2, R * 0.085);
+  const inCav = (x: number, y: number, z: number, s = 1) => ((x - cav[0]) / (cavR[0] * s)) ** 2 + ((y - cav[1]) / (cavR[1] * s)) ** 2 + ((z - cav[2]) / (cavR[2] * s)) ** 2 <= 1;
+  // ---------------------------------------------------------- skin: blotches, granules, lateral band, belly, blush
+  const BL: [number, number, number, number][] = [[0.36, 0.22, 0.2, 0.16], [0.3, -0.32, 0.22, 0.17], [0.62, -0.06, 0.13, 0.18], [0, -0.62, 0.2, 0.14], [0, 0.18, 0.12, 0.1]];
+  const blotch = (x: number, z: number) => {
+    let best = 9;
+    for (const [bx, bz, rx, rz] of BL) {
+      const w = 1 + 0.1 * Math.sin((z / R - bz) * 14 + bx * 9) + 0.07 * Math.sin(Math.abs(x / R) * 17);
+      best = Math.min(best, (Math.hypot((Math.abs(x) / R - bx) / rx, (z / R - bz) / rz) - w) * Math.min(rx, rz) * R);
     }
+    return best < -vs * 1.1 ? 1 : best < 0 ? 2 : best < vs * 1.1 ? 3 : 0;
+  };
+  const blushC = mixc(pal.blush, pal.skin, 0.45);
+  const skinPaint = (x: number, y: number, z: number, n: V, d: number): number => {
+    if (d < -vs * 2.5) return inCav(x, y, z, 1.3) ? MOUTH.floor : S.base;
+    const bandY = R * 0.47 + R * 0.025 * Math.sin((z / R) * 7 + x / R * 3);
+    const [a, b] = faceUV(x, y, z, n);
+    if (y < bandY) {
+      const cc = tone(BEL, n, 0.35);
+      return granule(a, b, vs, 3) === 2 ? lit(BEL, cc) : cc;
+    }
+    if (y < bandY + R * 0.07) return tone(ramp(mixc(pal.belly, pal.skin, 0.45)), n, 0.2); // pale lateral band
+    const bl = Math.hypot(Math.abs(x) - R * 0.56, y - (mouthY0 + R * 0.1), z - R * 0.72);
+    if (bl < R * 0.17 && n[2] > 0) return bl < R * 0.11 ? pal.blush : blushC;
+    const k = n[1] > -0.2 ? blotch(x, z) : 0;
+    if (k === 2) return PATCH.dk;
+    const Rm = k === 1 ? PATCH : k === 3 ? ramp(pal.hi) : S;
+    const cc = tone(Rm, n, 0.05);
+    const g = granule(a, b, vs, 4);
+    return g === 2 ? lit(Rm, cc) : g === 1 ? shd(Rm, cc) : cc;
+  };
+  /** the head and jaw add the mouth: a dark line at the lips, lips and gums on the seam, the cavity walls */
+  const mouthPaint = (jaw: boolean) => (x: number, y: number, z: number, n: V, d: number): number => {
+    if (inCav(x, y, z, 1.18) && d < -lipT * 0.5) {
+      if (z < cav[2] - cavR[2] * 0.5) return MOUTH.gullet;
+      return jaw ? MOUTH.floor : frac(z / (vs * 3)) < 0.34 ? MOUTH.ridge : MOUTH.palate;
+    }
+    const my = mouthY(x);
+    if (z > zH && Math.abs(x) < W + R * 0.05 && Math.abs(y - my) < vs * 1.6) {
+      if (n[2] > 0.25 && d > -vs * 1.5 && Math.abs(y - my) < vs * 0.9) return MOUTH.line;
+      if (d < -vs * 1.2) return d > -lipT ? LIP.base : MOUTH.gum;
+    }
+    return skinPaint(x, y, z, n, d);
+  };
+  // ---------------------------------------------------------- the parts
+  const box: [V, V] = [[-R * 1.3, -vs, -R * 1.1], [R * 1.3, R * 1.75, R * 1.25]];
+  cb.p('body', undefined, [0, C[1], 0]);
+  cb.p('head', 'body', [0, C[1] - R * 0.1, R * 0.04]);
+  cb.p('jaw', 'body', [0, mouthY(W), zH]);
+  cb.p('throat', 'jaw', [0, thr[1] + R * 0.12, thr[2] - R * 0.04]);
+  cb.p('belly', 'body', [0, R * 0.36, R * 0.1]);
+  rast(cb.get('body').s, box, massF, (x, y, z, n, d) => {
+    if (z > zH - vs * 1.5 && Math.abs(y - mouthY0) < R * 0.17 && Math.abs(x) < W * 0.75 && d < -vs) return MOUTH.gullet; // the back wall of the mouth
+    return skinPaint(x, y, z, n, d);
+  }, 0, inBody);
+  rast(cb.get('head').s, box, massF, mouthPaint(false), 0, inHead);
+  rast(cb.get('jaw').s, box, massF, mouthPaint(true), 0, inJaw);
+  rast(cb.get('throat').s, box, massF, (x, y, z, n) => {
+    const cc = tone(BEL, n, 0.35);
+    return frac(z / (vs * 3)) < 0.25 ? shd(BEL, cc) : cc; // the soft pouch, finely creased
+  }, 0, inThroat);
+  rast(cb.get('belly').s, box, massF, skinPaint, 0, inBelly);
+  for (const nm of ['head', 'jaw']) carve(cb.get(nm).s, [sub(cav, cavR), add(cav, cavR)], (x, y, z) => (inCav(x, y, z) && massF(x, y, z) < -lipT ? -1 : 1));
+  // nostrils on the snout
+  const hd = cb.get('head').s;
+  for (const s of [1, -1]) {
+    const y = R * 0.98;
+    const z = surfZ(massF, s * R * 0.11, y, R * 1.4);
+    if (z !== null) carve(hd, boxAround([s * R * 0.11, y, z], R * 0.06), ellF([s * R * 0.11, y, z], [R * 0.028, R * 0.022, R * 0.03]));
   }
-  // soft blush on the cheeks
-  paint(head, (x, y, z) => {
-    const gx = Math.abs(x + 0.5), gy = y + 0.5, gz = z + 0.5;
-    return Math.hypot(gx - R * 0.56, gy - (mouthY0 + R * 0.1), gz - R * 0.72) < R * 0.17 && exposed(head, x, y, z);
-  }, (x, y, z) => (Math.hypot(Math.abs(x + 0.5) - R * 0.56, y + 0.5 - (mouthY0 + R * 0.1), z + 0.5 - R * 0.72) < R * 0.11 ? pal.blush : mixc(pal.blush, pal.skin, 0.5)));
   // ---------------------------------------------------------- big glossy modelled eyes under soft rigged lids
-  for (const e of [eL, eR]) ell(head, e, [eyeR * 0.98, eyeR * 0.98, eyeR * 0.98], 0, { carve: true });
-  const look = (s: number): V3 => [0.45 * s, 0.24, 0.86];
-  const ring = mama ? 0x9a6630 : 0xa8763a, iris = mama ? 0x4a2c18 : 0x52321c;
-  cuteEye(rig.part('eye_l', 'head', eL), eL, eyeR, look(1), ring, iris);
-  cuteEye(rig.part('eye_r', 'head', eR), eR, eyeR, look(-1), ring, iris);
-  // lids: a little heavier on the inner side (the grumpy-cute frown); babies wider-eyed
-  lidCap(rig.part('lid_l', 'head', eL), eL, eyeR, mama ? [-0.2, 1, -0.45] : [-0.16, 1, -0.6], mama ? 1.15 : 0.98, pal.skin, mixc(pal.skin, 0x5a3426, 0.5));
-  rig.mirror('lid_l', 'lid_r');
+  for (const e of [eL, eR]) carve(hd, boxAround(e, eyeR * 1.2), ellF(e, [eyeR * 0.98, eyeR * 0.98, eyeR * 0.98]));
+  const look = (s: number): V => [0.45 * s, 0.24, 0.86];
+  for (const s of [1, -1]) {
+    const e = s > 0 ? eL : eR;
+    const nm = s > 0 ? 'eye_l' : 'eye_r';
+    cb.p(nm, 'head', e, c.evs);
+    cb.rast(nm, boxAround(e, eyeR * 1.2), ellF(e, [eyeR, eyeR, eyeR]), eyePaint(e, eyeR, look(s), FROG_EYE, { pupil: 0.44, catchSide: -s }), eyeFlags(FROG_EYE));
+    // the lid: a soft skin cap hugging the globe (pivot = eye centre; +X rotation closes it)
+    const ax = nrm(mama ? [-0.2 * s, 1, -0.45] : [-0.16 * s, 1, -0.6]);
+    const half = mama ? 1.15 : 0.98;
+    const r0 = eyeR * 1.03 + c.lvs * 0.3, r1 = r0 + Math.max(c.lvs * 2.2, eyeR * 0.2);
+    const ch = Math.cos(half), chr = Math.cos(half - Math.max(0.1, (c.lvs * 1.6) / r1));
+    const ln = s > 0 ? 'lid_l' : 'lid_r';
+    cb.p(ln, 'head', e, c.lvs);
+    cb.rast(ln, boxAround(e, r1 * 1.1), (x, y, z) => {
+      const q = sub([x, y, z], e), l = Math.hypot(q[0], q[1], q[2]) || 1e-6;
+      return Math.max(Math.abs(l - (r0 + r1) / 2) - (r1 - r0) / 2, (ch - dot(q, ax) / l) * l);
+    }, (x, y, z, n) => {
+      const q = sub([x, y, z], e), l = Math.hypot(q[0], q[1], q[2]) || 1e-6;
+      if (dot(q, ax) / l < chr) return PATCH.sh; // the lid rim
+      const cc = tone(S, n, 0.05);
+      return frac(dot(q, ax) / l / 0.12) < 0.25 ? shd(S, cc) : cc; // soft lid creases
+    });
+  }
   // ---------------------------------------------------------- tiny stubby arms with round-padded fingers
-  const pad = mixc(pal.hi, 0xf8dcd2, 0.5);
-  const sh: V3 = [R * 0.52, R * 0.4, R * 0.5];
-  const el: V3 = [R * 0.62, R * 0.22, R * 0.58];
-  const wr: V3 = [R * 0.58, R * 0.1, R * 0.72];
-  const legFL = rig.part('leg_fl', 'body', sh);
-  tube(legFL, [sh, el, wr], [R * 0.14, R * 0.13, R * 0.1], (_x, y) => (y + 0.5 < R * 0.28 ? mixc(pal.skin, pal.belly, 0.4) : pal.skin));
-  const footFL = rig.part('foot_fl', 'leg_fl', wr);
-  blob(footFL, [{ c: [wr[0], wr[1] - R * 0.05, wr[2] + R * 0.04], r: [R * 0.13, R * 0.06, R * 0.12] }], pal.skin, { k: 1, keep: (_x, y) => y >= 0 });
-  for (let f = 0; f < 4; f++) {
-    const a = -0.6 + f * 0.4;
-    const tip: V3 = [wr[0] + Math.sin(a) * R * 0.17, R * 0.04, wr[2] + Math.cos(a) * R * 0.16];
-    cap(footFL, [wr[0], R * 0.07, wr[2] + R * 0.04], tip, R * 0.045, R * 0.04, pal.skin, { keep: (_a, _b, _c, _x, y) => y >= 0 });
-    ell(footFL, tip, [R * 0.058, R * 0.042, R * 0.058], pad, { keep: (_a, _b, _c, _x, y) => y >= 0 });
+  const pad = ramp(mixc(pal.hi, 0xf8dcd2, 0.5));
+  const limbPaint = (x: number, y: number, z: number, n: V, d: number) => {
+    if (d < -vs * 2.5) return S.base;
+    if (n[1] < -0.3 || y < R * 0.16) return tone(ramp(mixc(pal.skin, pal.belly, 0.45)), n, 0.2);
+    const cc = tone(S, n, 0.05);
+    const [a, b] = faceUV(x, y, z, n);
+    if (frac(Math.hypot(x, z) / (R * 0.16)) < 0.18) return shd(S, cc); // soft barring
+    const g = granule(a, b, vs, 4);
+    return g === 2 ? lit(S, cc) : cc;
+  };
+  for (const s of [1, -1]) {
+    const sd = s > 0 ? 'l' : 'r';
+    const X = (p: V): V => [p[0] * s, p[1], p[2]];
+    const sh = X([R * 0.52, R * 0.4, R * 0.5]), el = X([R * 0.62, R * 0.22, R * 0.58]), wr = X([R * 0.58, R * 0.1, R * 0.72]);
+    cb.p('leg_f' + sd, 'body', sh);
+    cb.rast('leg_f' + sd, boxOf([sh, el, wr], R * 0.2), (x, y, z) => smin(capF(sh, el, R * 0.14, R * 0.13)(x, y, z), capF(el, wr, R * 0.13, R * 0.1)(x, y, z), R * 0.05), limbPaint);
+    cb.p('foot_f' + sd, 'leg_f' + sd, wr);
+    const fing: { f: F; tip: F }[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = -0.6 + i * 0.4;
+      const tip: V = [wr[0] + Math.sin(a) * R * 0.17 * s, R * 0.04, wr[2] + Math.cos(a) * R * 0.16];
+      fing.push({ f: capF([wr[0], R * 0.07, wr[2] + R * 0.04], tip, R * 0.045, R * 0.04), tip: ellF(tip, [R * 0.058, R * 0.042, R * 0.058]) });
+    }
+    cb.rast('foot_f' + sd, boxAround(wr, R * 0.32), (x, y, z) => {
+      let d = ellF([wr[0], wr[1] - R * 0.05, wr[2] + R * 0.04], [R * 0.13, R * 0.06, R * 0.12])(x, y, z);
+      for (const g of fing) d = smin(d, Math.min(g.f(x, y, z), g.tip(x, y, z)), R * 0.03);
+      return Math.max(d, -y);
+    }, (x, y, z, n, d) => {
+      for (const g of fing) if (g.tip(x, y, z) < vs * 0.5) return tone(pad, n, 0.2);
+      return limbPaint(x, y, z, n, d);
+    });
+    // fat folded hind legs + splayed little feet
+    const hip = X([R * 0.62, R * 0.46, -R * 0.42]), ank = X([R * 0.72, R * 0.12, -R * 0.34]);
+    cb.p('leg_b' + sd, 'body', hip);
+    const thigh = ellF(X([R * 0.76, R * 0.3, -R * 0.34]), [R * 0.28, R * 0.24, R * 0.38]), calf = ellF(X([R * 0.84, R * 0.18, -R * 0.12]), [R * 0.18, R * 0.14, R * 0.26]);
+    cb.rast('leg_b' + sd, boxAround(X([R * 0.78, R * 0.3, -R * 0.25]), R * 0.55), (x, y, z) => Math.max(smin(thigh(x, y, z), calf(x, y, z), R * 0.12), -y), limbPaint);
+    cb.p('foot_b' + sd, 'leg_b' + sd, ank);
+    const toes: { f: F; tip: F }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const a = -0.5 + i * 0.27;
+      const tip: V = X([R * 0.74 + Math.sin(a) * R * 0.24, R * 0.035, R * 0.02 + Math.cos(a) * R * 0.23]);
+      toes.push({ f: capF(X([R * 0.74, R * 0.05, R * 0.02]), tip, R * 0.042, R * 0.036), tip: ellF(tip, [R * 0.055, R * 0.038, R * 0.055]) });
+    }
+    cb.rast('foot_b' + sd, boxAround(X([R * 0.76, R * 0.1, -R * 0.02]), R * 0.4), (x, y, z) => {
+      let d = ellF(X([R * 0.74, R * 0.05, -R * 0.04]), [R * 0.15, R * 0.055, R * 0.22])(x, y, z);
+      for (const g of toes) d = smin(d, Math.min(g.f(x, y, z), g.tip(x, y, z)), R * 0.03);
+      return Math.max(d, -y);
+    }, (x, y, z, n, d) => {
+      for (const g of toes) if (g.tip(x, y, z) < vs * 0.5) return tone(pad, n, 0.2);
+      return limbPaint(x, y, z, n, d);
+    });
   }
-  // ---------------------------------------------------------- fat folded hind legs + splayed little feet
-  const hip: V3 = [R * 0.62, R * 0.46, -R * 0.42];
-  const ank: V3 = [R * 0.72, R * 0.12, -R * 0.34];
-  const legBL = rig.part('leg_bl', 'body', hip);
-  blob(legBL, [
-    { c: [R * 0.76, R * 0.3, -R * 0.34], r: [R * 0.28, R * 0.24, R * 0.38] }, // thigh
-    { c: [R * 0.84, R * 0.18, -R * 0.12], r: [R * 0.18, R * 0.14, R * 0.26] }, // folded calf
-  ], (_x, y) => (y + 0.5 < R * 0.18 ? mixc(pal.skin, pal.belly, 0.4) : pal.skin), { k: R * 0.12, disp: lumpy, keep: (_x, y) => y >= 0 });
-  const footBL = rig.part('foot_bl', 'leg_bl', ank);
-  blob(footBL, [{ c: [R * 0.74, R * 0.05, -R * 0.04], r: [R * 0.15, R * 0.055, R * 0.22] }], pal.skin, { k: 1, keep: (_x, y) => y >= 0 });
-  for (let f = 0; f < 5; f++) {
-    const a = -0.5 + f * 0.27;
-    const tip: V3 = [R * 0.74 + Math.sin(a) * R * 0.24, R * 0.035, R * 0.02 + Math.cos(a) * R * 0.23];
-    cap(footBL, [R * 0.74, R * 0.05, R * 0.02], tip, R * 0.042, R * 0.036, pal.skin, { keep: (_a, _b, _c, _x, y) => y >= 0 });
-    ell(footBL, tip, [R * 0.055, R * 0.038, R * 0.055], pad, { keep: (_a, _b, _c, _x, y) => y >= 0 });
-  }
-  rig.mirror('leg_fl', 'leg_fr');
-  rig.mirror('foot_fl', 'foot_fr', 'leg_fr');
-  rig.mirror('leg_bl', 'leg_br');
-  rig.mirror('foot_bl', 'foot_br', 'leg_br');
 
   // ---------------------------------------------------------- mama: tongue, pearls, purse, the wig
   let top = C[1] + R * 0.86;
-  const vs = c.vs;
-  const m3 = (p: V3) => [p[0] * vs, p[1] * vs, p[2] * vs];
+  const m3 = (p: V3) => [p[0], p[1], p[2]];
   const meta: Record<string, unknown> = {};
   if (mama) {
-    // the long sticky tongue, folded back along the mouth floor
-    const N = 12, L = Math.round(R * 0.44);
+    // the long sticky tongue, folded back along the mouth floor: nested telescoping segments
+    const N = 12, L = R * 0.44;
     const tRoot: V3 = [0, mouthY0 - R * 0.075, R * 0.62];
+    const TG = R5(0xfaa8b2, 0xf08896, 0xe27884, 0xc65a6a, 0x9a3c4c);
     for (let i = 1; i <= N; i++) {
       const k = (i - 1) / (N - 1);
-      tongueSeg(rig.part('tongue' + i, i === 1 ? 'jaw' : 'tongue' + (i - 1), tRoot), tRoot, L, R * (0.15 - 0.035 * k), R * (0.068 - 0.014 * k), i * 17);
+      const nm = 'tongue' + i;
+      cb.p(nm, i === 1 ? 'jaw' : 'tongue' + (i - 1), tRoot);
+      const rx = R * (0.15 - 0.035 * k), ry = R * (0.068 - 0.014 * k);
+      const zc = tRoot[2] - L / 2;
+      cb.rast(nm, [[-rx - vs, tRoot[1] - ry - vs, tRoot[2] - L - vs], [rx + vs, tRoot[1] + ry + vs, tRoot[2] + vs]], (x, y, z) => {
+        const dy = (y - tRoot[1]) / ry;
+        const q = Math.hypot(x / rx, dy > 0 ? Math.pow(Math.abs(dy), 1.3) : dy, (z - zc) / (L * 0.52));
+        return (q - 1) * ry;
+      }, (x, y, z, n) => {
+        if (y > tRoot[1] + ry * 0.3) {
+          if (Math.abs(x) < vs * 0.75) return TG.sh; // the midline groove
+          return punct(x, z, vs, 3) ? TG.lt : TG.base; // papillae
+        }
+        return n[1] < -0.3 ? TG.lt : tone(TG, n, 0);
+      });
     }
     const tip: V3 = [tRoot[0], tRoot[1], tRoot[2] - L];
-    tonguePad(rig.part('tongue_tip', 'tongue' + N, tip), tip, R);
-    meta.tongue = { segments: N, segLen: L * vs, root: m3(tRoot), reach: ((N - 1) * 0.95 * L + L + R * 0.12) * vs };
+    cb.p('tongue_tip', 'tongue' + N, tip);
+    const pads = [ellF([R * 0.06, tip[1], tip[2] - R * 0.07], [R * 0.12, R * 0.08, R * 0.12]), ellF([-R * 0.06, tip[1], tip[2] - R * 0.07], [R * 0.12, R * 0.08, R * 0.12])];
+    cb.rast('tongue_tip', boxAround(tip, R * 0.26), (x, y, z) => smin(pads[0](x, y, z), pads[1](x, y, z), R * 0.06), (x, y, z, n) => {
+      if (Math.abs(x) < vs * 0.8 && y > tip[1]) return TG.sh; // the cleft
+      return n[1] > 0.5 ? (punct(x, z, vs, 3) ? TG.hi : TG.lt) : tone(TG, n, 0);
+    }, VF.SOLID | VF.METAL);
+    meta.tongue = { segments: N, segLen: L, root: m3(tRoot), reach: (N - 1) * 0.95 * L + L + R * 0.12 };
     // pearl necklace resting in the fat fold under the chin
-    for (let a = -1.2; a <= 1.201; a += 0.13) {
-      const p: V3 = [Math.sin(a) * R * 0.98, R * 0.36 + Math.abs(Math.sin(a)) * R * 0.2, Math.cos(a) * R * 0.95];
-      ell(rig.m('belly'), p, [R * 0.062, R * 0.062, R * 0.062], (x, y, z) => (hash3(x, y, z) > 0.75 ? 0xffffff : 0xefe4e2), { fl: VF.METAL, under: true });
-    }
-    // purse dangling from her left wrist (soft sagging leather bag, strap, brass clasp)
-    const purse = rig.part('purse', 'foot_fl', [wr[0] + R * 0.04, wr[1] + R * 0.12, wr[2] + R * 0.02]);
-    const pc: V3 = [wr[0] + R * 0.14, wr[1] + R * 0.02, wr[2] + R * 0.12];
-    blob(purse, [
-      { c: pc, r: [R * 0.07, R * 0.12, R * 0.16] },
-      { c: [pc[0], pc[1] - R * 0.07, pc[2]], r: [R * 0.075, R * 0.07, R * 0.17] },
-    ], (_x, y) => (y + 0.5 > pc[1] + R * 0.06 ? 0x9a6e2c : 0xb88a40), { k: R * 0.05 });
-    tube(purse, [[pc[0], pc[1] + R * 0.11, pc[2] - R * 0.09], [pc[0], pc[1] + R * 0.21, pc[2]], [pc[0], pc[1] + R * 0.11, pc[2] + R * 0.09]], [R * 0.022, R * 0.022, R * 0.022], 0x5e3e1c);
-    blob(purse, [{ c: [pc[0] + R * 0.035, pc[1] + R * 0.1, pc[2]], r: [R * 0.05, R * 0.02, R * 0.03] }], 0xe8c860, { k: 1, fl: VF.METAL });
+    const pearls: V[] = [];
+    for (let a = -1.2; a <= 1.201; a += 0.13) pearls.push([Math.sin(a) * R * 0.98, R * 0.36 + Math.abs(Math.sin(a)) * R * 0.2, Math.cos(a) * R * 0.95]);
+    const pr = R * 0.062;
+    cb.rast('belly', boxOf(pearls, pr * 1.5), (x, y, z) => {
+      let d = Infinity;
+      for (const p of pearls) d = Math.min(d, Math.hypot(x - p[0], y - p[1], z - p[2]) - pr);
+      return d;
+    }, (_x, _y, _z, n) => tone(PEARL, n, 0.15), VF.SOLID | VF.METAL);
+    // purse dangling from her left wrist: a soft sagging leather bag, a stitched seam, strap and a brass clasp
+    const wr: V = [R * 0.58, R * 0.1, R * 0.72];
+    cb.p('purse', 'foot_fl', [wr[0] + R * 0.04, wr[1] + R * 0.12, wr[2] + R * 0.02]);
+    const pc: V = [wr[0] + R * 0.14, wr[1] + R * 0.02, wr[2] + R * 0.12];
+    const bag: F = (x, y, z) => smin(ellF(pc, [R * 0.07, R * 0.12, R * 0.16])(x, y, z), ellF([pc[0], pc[1] - R * 0.07, pc[2]], [R * 0.075, R * 0.07, R * 0.17])(x, y, z), R * 0.05);
+    const strap = tubeF([[pc[0], pc[1] + R * 0.11, pc[2] - R * 0.09], [pc[0], pc[1] + R * 0.21, pc[2]], [pc[0], pc[1] + R * 0.11, pc[2] + R * 0.09]], R * 0.022, R * 0.022, 10);
+    const clasp = ellF([pc[0] + R * 0.035, pc[1] + R * 0.1, pc[2]], [R * 0.05, R * 0.02, R * 0.03]);
+    cb.rast('purse', boxAround(pc, R * 0.3), (x, y, z) => Math.min(bag(x, y, z), strap.f(x, y, z), clasp(x, y, z)), (x, y, z, n) => {
+      if (clasp(x, y, z) < vs * 0.5) return tone(BRASS, n, 0.2);
+      if (strap.f(x, y, z) < vs * 0.5) return PURSE.sh;
+      const cc = tone(PURSE, n, 0.05);
+      if (Math.abs(y - (pc[1] + R * 0.05)) < vs * 0.5 && frac(z / (vs * 3)) < 0.62) return PURSE.hi; // the stitched seam
+      const [a, b] = faceUV(x, y, z, n);
+      return grain(a, b, vs, 5, 7) === 1 ? shd(PURSE, cc) : cc;
+    }, (col) => (col === BRASS.hi || col === BRASS.lt || col === BRASS.base || col === BRASS.sh ? VF.SOLID | VF.METAL : 0));
     // the big fabulous curly wig, with corkscrew ringlets that bounce
     const wf: WigFit = { hc: [0, R * 1.08, -R * 0.15], hr: [R * 0.7, R * 0.56, R * 0.78], cr: R * 0.12, faceZ: R * 0.1, browY: eL[1] + eyeR + R * 0.05, faceX: R * 0.86, hangY: R * 0.9, ringLen: R * 0.36, ringR: R * 0.105, bowDir: [0.55, 0.72, 0.42], bowS: R * 0.14, bowRoll: -0.45, seed: 5 };
-    const wig = rig.part('wig', 'head', [0, R * 1.55, -R * 0.16]);
+    cb.p('wig', 'head', [0, R * 1.55, -R * 0.16]);
     const rnames = ['ringlet_l1', 'ringlet_l2', 'ringlet_r1', 'ringlet_r2'];
-    const rings = wigRinglets(wf).map((a, i) => rig.part(rnames[i], 'wig', a));
-    curlyWig(wig, wf, rings);
-    hollow(wig, 2);
-    const b = wig.bounds();
-    top = b.maxY + 1;
-    rig.socket('wig_top', 'wig', [0, top - R * 0.06, wf.hc[2] - wf.hr[2] * 0.18]);
-    meta.wig = { top: top * vs, width: (b.maxX - b.minX + 1) * vs };
+    const rings = wigRinglets(wf).map((a, i) => cb.p(rnames[i], 'wig', a));
+    wigSculpt(cb.get('wig').s, wf, rings);
+    const wm = cb.get('wig').model, b = wm.bounds();
+    top = (b.maxY + 1) * vs;
+    cb.sock('wig_top', 'wig', [0, top - R * 0.06, wf.hc[2] - wf.hr[2] * 0.18]);
+    meta.wig = { top, width: (b.maxX - b.minX + 1) * vs };
   } else {
     top = Math.max(top, eL[1] + eyeR * 1.3);
   }
-  hollow(body, 3);
-  hollow(rig.m('belly'), 3);
-  hollow(head, 3);
-  rig.socket('head_top', 'head', [0, top, 0]);
-  rig.socket('mouth', 'jaw', [0, mouthY0, R * 0.95]);
-  rig.socket('back', 'body', [0, C[1] + R * 0.3, -R * 0.95]);
-  return rig.build({
+  cb.sock('head_top', 'head', [0, top, 0]);
+  cb.sock('mouth', 'jaw', [0, mouthY0, R * 0.95]);
+  cb.sock('back', 'body', [0, C[1] + R * 0.3, -R * 0.95]);
+  return cb.build({
     kind: 'frog',
-    height: top * vs,
-    radius: R * 1.12 * vs,
-    length: R * 2 * vs,
+    height: top,
+    radius: R * 1.12,
+    length: R * 2,
     bodyCenter: m3(C),
-    eyes: { l: m3(eL), r: m3(eR), radius: eyeR * vs },
+    eyes: { l: m3(eL), r: m3(eR), radius: eyeR },
     throatCenter: m3(thr),
     /** puff: scale the `throat` part up to ~1.6x; jiggle: scale `belly`; blink: rotate `lid_l`/`lid_r` +X ~1.9 rad */
     puffMax: 1.6,
+    headFrac: 0.5,
+    hit: [{ node: 'body', offset: [0, 0, 0], r: R * 1.05, part: 'torso' }],
     ...meta,
     expressions: jawExpressions(mama ? { neutral: 0, happy: 0.1, surprised: 0.42, scared: 0.26, laugh: 0.46, sing: 0.5, hurt: 0.18, sleepy: 0.02 } : { neutral: 0, happy: 0.1, surprised: 0.36, scared: 0.26, laugh: 0.34, sing: 0.42, hurt: 0.15, sleepy: 0.02 }),
     defaultExpression: 'neutral',
   });
 }
+/** the front-most point of f along +Z at (x, y), searching back from z1 */
+function surfZ(f: F, x: number, y: number, z1: number): number | null {
+  for (let z = z1; z > -z1; z -= z1 / 200) if (f(x, y, z) <= 0) return z;
+  return null;
+}
 
 /** the mama rain frog (big mouth, sticky tongue, big fabulous curly lilac wig, pearls, purse) ~0.9 m with the wig */
-export const rainFrogMamaRig = memo((_: void): RigSpec => frog({ name: 'rain_frog_mama', vs: 1 / 70, R: 30, pal: MAMA_PAL, eyeK: 0.28, mama: true, seed: 7 }));
+export const rainFrogMamaRig = memo((_: void): RigSpec => frog({ name: 'rain_frog_mama', vs: 1 / 52, evs: 1 / 80, lvs: 1 / 52, R: 30 / 70, pal: MAMA_PAL, eyeK: 0.28, mama: true, seed: 7 }));
 /** a tiny rain froglet, ~0.19 m; variant 0-4 = colour morph */
 export const rainFrogBabyRig = memo((o: { variant?: number } = {}): RigSpec => {
   const v = (((o?.variant ?? 0) % BABY_PALS.length) + BABY_PALS.length) % BABY_PALS.length;
-  return frog({ name: 'rain_frog_baby_' + v, vs: 1 / 116, R: 13, pal: BABY_PALS[v], eyeK: 0.38, mama: false, seed: 11 + v * 3 });
+  return frog({ name: 'rain_frog_baby_' + v, vs: 1 / 104, evs: 1 / 180, lvs: 1 / 150, R: 13 / 116, pal: BABY_PALS[v], eyeK: 0.38, mama: false, seed: 11 + v * 3 });
 });
 
 // ---------------------------------------------------------------- the moths she snaps out of the air
-/** a fluffy little desert moth, ~7 cm wingspan (parts `body`, `wing_l`, `wing_r`; flap = rotate the wings about Z) */
+/** a fluffy little desert moth, ~7 cm wingspan (parts `body`, `wing_l`, `wing_r`; flap = rotate the wings about Z).
+ *  Sculpted in its own 1/300 voxel units: a furred thorax in layered locks, a banded abdomen, glossy
+ *  modelled eyes, feathery antennae, six bent legs; patterned, scalloped wings. */
 export const desertMothRig = memo((_: void): RigSpec => {
   const rig = new CRig('desert_moth', 1 / 300);
   const body = rig.part('body', undefined, [0, 0, 0]);
-  const fur = 0xeadfc6, furD = 0xcbb894, band = 0x8c6c48, leg = 0x7e6044;
-  blob(body, [
-    { c: [0, 0, 1.4], r: [2.1, 2.0, 2.4] }, // fuzzy thorax
-    { c: [0, -0.4, -3.0], r: [1.6, 1.5, 3.4] }, // abdomen
-    { c: [0, 0.3, 4.2], r: [1.5, 1.4, 1.3] }, // head
-  ], (_x, y, z) => {
-    const gz = z + 0.5;
-    if (gz < -0.8) return Math.floor(gz * 0.8) & 1 ? band : furD;
-    return y + 0.5 > 0.4 ? fur : furD;
-  }, { k: 1.1 });
-  bumps(body, [0, 0, 0.6], 0.45, (_x, _y, _z, c) => mulc(c, 1.07), 3, (_x, _y, z) => z + 0.5 > -1); // the fluff
-  for (const s of [1, -1]) {
-    ell(body, [s * 1.2, 0.6, 4.7], [1.0, 1.0, 1.0], 0x161010, { fl: VF.METAL }); // little glossy bead eyes
-    dabAt(body, [s * 1.2 + 0.3, 1.2, 5.6], [0, 0, 1], 0xffffff);
-    // feathery antennae
-    const pts: V3[] = [[s * 0.6, 1.2, 4.9], [s * 1.9, 3.3, 6.5], [s * 3.4, 4.5, 7.6]];
-    tube(body, pts, [0.55, 0.45, 0.4], 0x9c7c54);
-    for (let t = 1; t < 6; t++) {
-      const p = add3(pts[1], add3(pts[2], pts[1], -1), (t - 1) / 5);
-      body.set(Math.floor(p[0] + s * 0.9), Math.floor(p[1] - 0.6), Math.floor(p[2]), 0xbca078);
-    }
-    // three pairs of thin bent legs tucked under the thorax
-    for (let i = 0; i < 3; i++) tube(body, [[s * 0.9, -1.2, 2.4 - i * 1.2], [s * 2.1, -2.0, 2.7 - i * 1.5], [s * 2.5, -3.2, 3.0 - i * 1.8]], [0.45, 0.4, 0.35], leg);
+  const FUR = R5(0xfaf2dc, 0xeadfc6, 0xd8c8a4, 0xbca47c, 0x8c7450), BAND = R5(0xb89670, 0x9c7a56, 0x8c6c48, 0x6c5034, 0x4a3420);
+  const thorax = ellF([0, 0, 1.4], [2.1, 2.0, 2.4]), abdomen = ellF([0, -0.4, -3.0], [1.6, 1.5, 3.4]), headM = ellF([0, 0.3, 4.2], [1.5, 1.4, 1.3]);
+  const eyes = [1, -1].map((s) => ellF([s * 1.2, 0.6, 4.7], [1.0, 1.0, 1.0]));
+  const ants = [1, -1].map((s) => tubeF([[s * 0.6, 1.2, 4.9], [s * 1.9, 3.3, 6.5], [s * 3.4, 4.5, 7.6]], 0.5, 0.4, 10));
+  const barbs: F[] = [];
+  for (const s of [1, -1]) for (let t = 1; t < 6; t++) {
+    const p = L3([s * 1.9, 3.3, 6.5], [s * 3.4, 4.5, 7.6], (t - 1) / 5);
+    barbs.push(capF(p, add(p, [s * 0.9, -0.7, 0.1]), 0.4, 0.3));
   }
+  const legs: F[] = [];
+  for (const s of [1, -1]) for (let i = 0; i < 3; i++) legs.push((x, y, z) => smin(capF([s * 0.9, -1.2, 2.4 - i * 1.2], [s * 2.1, -2.0, 2.7 - i * 1.5], 0.45, 0.4)(x, y, z), capF([s * 2.1, -2.0, 2.7 - i * 1.5], [s * 2.5, -3.2, 3.0 - i * 1.8], 0.4, 0.35)(x, y, z), 0.2));
+  const fur: F = (x, y, z) => smin(smin(thorax(x, y, z), abdomen(x, y, z), 1.1), headM(x, y, z), 1.1);
+  const s1 = new Sc(body, 1);
+  rast(s1, [[-5, -4.5, -7], [5, 6, 9]], (x, y, z) => {
+    let d = fur(x, y, z);
+    for (const e of eyes) d = Math.min(d, e(x, y, z));
+    for (const a of ants) d = Math.min(d, a.f(x, y, z));
+    for (const b of barbs) d = Math.min(d, b(x, y, z));
+    for (const l of legs) d = Math.min(d, l(x, y, z));
+    return d;
+  }, (x, y, z, n) => {
+    for (const e of eyes) if (e(x, y, z) < 0.4) return n[1] > 0.5 && n[2] > 0.2 ? 0xfff8ee : 0x161010;
+    for (const a of ants) if (a.f(x, y, z) < 0.4) return 0x9c7c54;
+    for (const b of barbs) if (b(x, y, z) < 0.4) return 0xbca078;
+    for (const l of legs) if (l(x, y, z) < 0.4) return 0x7e6044;
+    if (z < -0.8) return frac(z / 1.6) < 0.5 ? tone(BAND, n, 0.05) : tone(FUR, n, -0.1); // banded abdomen
+    const c = tone(FUR, n, 0.05);
+    const [a, b] = faceUV(x, y, z, n);
+    const k = locks(a, b, 1, 3, 4); // the thorax's layered fur locks
+    return k === 1 ? shd(FUR, c) : k === 2 ? lit(FUR, c) : c;
+  }, (col) => (col === 0x161010 || col === 0xfff8ee ? VF.SOLID | VF.METAL : VF.SOLID | VF.SOFTAO));
   // wings: cambered scalloped membranes in a shallow V, a thick costa, transverse band, eyespot, veins; rosy hindwings beneath
   const wl = rig.part('wing_l', 'body', [1.2, 0.9, 1.8]);
   const base: V3 = [1.2, 0.9, 1.8];

@@ -72,7 +72,7 @@ export const OASIS_CROC: EnemyDef = {
 };
 export const OASIS_CATFISH: EnemyDef = {
   id: 'oasisCatfish', name: 'Land Catfish', title: 'Walks Like a Fish, Eats Like a Grave', rig: 'oasis_catfish', rigAlpha: 'oasis_catfish_alpha',
-  hp: 120, armor: 16, physRes: 0.05, magicRes: 0.05, statusRes: { poison: 0.3 }, speed: 4.6, radius: 0.75, height: 1.05,
+  hp: 120, armor: 16, physRes: 0.05, magicRes: 0.05, statusRes: { poison: 0.3 }, speed: 4.6, radius: 0.75, height: 1.25,
   ai: 'constrictor',
   attacks: [
     { kind: 'leap', range: 8, minRange: 2.2, cooldown: 6, windup: 1.0, dmg: 10, qte: true, title: 'Hello, Goodbye' },
@@ -86,7 +86,7 @@ export const OASIS_CATFISH: EnemyDef = {
 };
 export const OASIS_FLYTRAP: EnemyDef = {
   id: 'oasisFlytrap', name: 'Walking Flytrap', title: 'Rooted in Malice', rig: 'oasis_flytrap', rigAlpha: 'oasis_flytrap_alpha',
-  hp: 110, armor: 10, physRes: 0, magicRes: 0.1, statusRes: { poison: 1, burn: -0.8 }, speed: 3.4, radius: 0.75, height: 2.4,
+  hp: 110, armor: 10, physRes: 0, magicRes: 0.1, statusRes: { poison: 1, burn: -0.8 }, speed: 3.4, radius: 0.75, height: 2.66,
   ai: 'constrictor',
   attacks: [
     { kind: 'leap', range: 7.5, minRange: 2.2, cooldown: 6, windup: 1.05, dmg: 12, qte: true, title: 'Sweet Child o\' Mine' },
