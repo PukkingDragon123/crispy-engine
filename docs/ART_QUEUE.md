@@ -34,6 +34,7 @@ Sandworms are frozen: ask the user before touching them.
 - Undead: mummy, bandage whipper, husks, curse priest (later: finer head grid, priest eye glow)
 - Jackals + Nile soldiers (later: baboon muzzle, hippo grid, busy usekh stripes)
 - Skeleton outlaws, 10 types (later: poncho reads as a shield from the front, airy tumbleweed)
+- Critters: dune worm, thorny devil, ruin spider (later: devil spines stepped, worm eye bloom, spider palps crowd face)
 
 ## Next (in order)
 
@@ -57,10 +58,14 @@ Sandworms are frozen: ask the user before touching them.
 - Brick skulls and mannequin poses.
 - The tumbleweed is a rope mess, and the flies are floating cubes.
 
-**E. Critters**
+**E. [done] Critters**
 - Dune worm (real/worm.ts): a ribbed burrito; give it a petal maw.
 - Thorny lizard: a pale pancake.
 - Ruin spider: a fuzz cloud; give it jointed legs.
+
+**E2. Remaining critters**
+- Rain frogs (mama, baby, moth, wig), oasis croc, catfish, flytrap: review and rebuild if lazy.
+- Sand wolf (74k, alpha 121k) and bell snake (108k, alpha 112k) are well textured but over budget: bring to 40k/55k.
 
 **F. People and the hero**
 - Myth folk: Bes (lion face, plume crown), Taweret (a hippo head modelled as a head) and the terrier (scruffy, with a patch, upright ears and a fringe).

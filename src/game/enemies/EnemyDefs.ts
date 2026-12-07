@@ -238,7 +238,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   thornyLizard: {
     id: 'thornyLizard', name: 'Thorny Devil', title: 'Cries Blood, Sheds No Tears', rig: 'thorny_lizard', rigAlpha: 'thorny_lizard_alpha',
-    hp: 32, armor: 22, physRes: 0.1, magicRes: 0, statusRes: { bleed: 1 }, speed: 7.5, radius: 0.5, height: 0.5,
+    hp: 32, armor: 22, physRes: 0.1, magicRes: 0, statusRes: { bleed: 1 }, speed: 7.5, radius: 0.5, height: 0.4,
     ai: 'skitter', attacks: [{ kind: 'stream', range: 13, minRange: 3, cooldown: 4.2, windup: 0.95, dmg: 4, count: 10, speed: 11, proj: 'blood', status: [{ id: 'bleed', stacks: 1, dur: 3 }] }, { kind: 'melee', range: 1.5, cooldown: 1.2, windup: 0.32, dmg: 6 }],
     contact: 6, bounty: 4, gold: [0, 2], hitKind: 'chitin', weakness: 'The push-ups mean it is about to squirt blood from its eyes. Sidestep the stream.', thorns: 3,
     firstWave: 7, weight: 2.5, group: [2, 4], variants: ['thorny_lizard', 'thorny_lizard_v1', 'thorny_lizard_v2'],

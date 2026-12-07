@@ -58,7 +58,7 @@ export const RUIN_SPIDER: EnemyDef = {
   statusRes: { poison: 0.7 },
   speed: 6.4,
   radius: 0.55,
-  height: 0.62,
+  height: 0.58,
   ai: 'pack',
   attacks: [
     { kind: 'melee', range: 1.9, cooldown: 1.25, windup: 0.36, dmg: 8, status: [{ id: 'poison', stacks: 2, dur: 4 }], title: 'The Spider and the Fly' },

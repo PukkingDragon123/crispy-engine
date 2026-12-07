@@ -1,2 +1,2 @@
-// Dune worm (+ alpha) — STYLE v3 realistic segmented worm with a four-petal maw (see real/worm.ts).
+// Dune worm (+ alpha): an annulated SDF sculpt with a six-flap petal maw (see real/worm.ts).
 export { duneWormRig } from './real/worm';

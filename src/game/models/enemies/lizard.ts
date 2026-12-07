@@ -1,323 +1,428 @@
-// Thorny (horned) lizards: flat, wide, armoured pancakes with a crown of horns,
-// a fringe of spiky scales and desert-camouflage blotches — and they squirt
-// blood from their eyes. Normal / alpha here; "Old Thornback" (the miniboss) is its own
-// SDF sculpt in enemies/thornback.ts.
+// Thorny devils (Moloch horridus, scaled up to a 1.35 m desert enemy) and the "Old Thornback" miniboss.
+// The devils are an SDF sculpt on the critter kit (enemies/critterKit.ts, the kit in enemies/sdf.ts);
+// Old Thornback is its own sculpt in enemies/thornback.ts.
+//  - Anatomy: a broad, low, rounded body with shoulder and hip masses and a flat belly; the
+//    false-head knob on the nape with its two big spines; a short wide head with a downturned mouth
+//    line, nostrils, a jaw, modelled golden eyes under a spiked brow, an occipital horn pair and a
+//    temporal row; sprawled legs (upper arm or thigh, elbow or knee, forearm or shank) with five
+//    splayed toes and dark claws (the hind toes point back); a ringed, tapering tail.
+//  - Every spine is a cone on a rugose dark collar, horn-coloured to a pale tip; spines stand in
+//    structured rows (two big dorsolateral rows, a fringe along each flank, rings round the tail).
+//  - Texture (CONTRACT.md rule 4): the banded camouflage is the big shape: rust saddles outlined in
+//    dark brown with a pale halo, ochre ground, a cream vertebral stripe from the knob to the tail,
+//    a banded tail and legs, an eye bar on the head; overlapping scallop scales on every skin area.
+// Variants 0-2 are colour morphs (ochre, grey-olive, red desert); the alpha is a dark-saddled
+// old male with longer spines and an extra pair of crown spines.
 //
-// Rig (all authored in one shared grid, faces +Z):
-//   body (root) ─ head ─ jaw, eye_l, eye_r, horn_l, horn_r (occipital pair), crown_l, crown_r (temporal rows)
-//              ├ frill_l, frill_r (lateral fringe — rotate to flare)
+// Rig (faces +Z):
+//   body (root) ─ head ─ jaw, eye_l, eye_r, horn_l, horn_r (occipital pair), crown_l, crown_r (brow + temporal row)
+//              ├ frill_l, frill_r (lateral fringe — rotate about Z to flare)
 //              ├ leg_fl ─ foot_fl (… fr, bl, br)
 //              └ tail1 ─ tail2 ─ tail3
-import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
-import { CRig, VoxelModel, VF, blob, smoothVox, lumps, ell, cap, tube, paint, exposed, wetEye, mixc, mulc, n01, jawExpressions, memo, hollow, Prim } from './frog';
-import { hash3, noise } from '../../../engine/math/rand';
+import type { RigSpec } from '../../../engine/voxel/Rig';
+import { VF } from './real/sculpt';
+import { jawExpressions, memo } from './frog';
 import { thornbackSculpt } from './thornback';
+import { CB, R5, eyePaint, eyeFlags, boxOf, type Iris } from './critterKit';
+import { scallop } from './birdkit';
+import { type F, type V, type Ramp, capF, ellF, smin, smax, clamp, frac, tone, shd, lit, add, sub, mul, nrm, dot, grad, carve, boxAround, faceUV, L3 } from './sdf';
 
 export interface LizardOpts {
   alpha?: boolean;
   variant?: number;
 }
 
-interface LPal {
-  base: number;
-  pale: number;
-  blotch: number;
-  rim: number;
-  belly: number;
-  horn: number;
-  hornBase: number;
-  head: number;
-  claw: number;
-  iris: number;
-}
+const VS = 1 / 80, HVS = 1 / 120;
+
+interface LPal { base: Ramp; patch: Ramp; cream: Ramp; horn: Ramp; belly: Ramp; line: number; mouth: number; gum: number; iris: Iris }
+const CREAM = R5(0xfff6dc, 0xf8e6c0, 0xe6cc9c, 0xbaa074, 0x7c684a);
+const HORN = R5(0xfff6e0, 0xf2e0b8, 0xdcc08c, 0xae905e, 0x6e5838);
+const BELLY = R5(0xfff2d6, 0xf4e2be, 0xe0c89c, 0xb69c74, 0x7a664a);
+const GOLD: Iris = { lt: 0xf8d878, base: 0xd09a30, dk: 0x5a3a0e, pupil: 0x080503 };
 const PALS: LPal[] = [
-  { base: 0xc2a77f, pale: 0xd8c4a0, blotch: 0x5e4330, rim: 0xecdcb8, belly: 0xefe2c4, horn: 0xeadfc4, hornBase: 0xb89c70, head: 0xcdb48c, claw: 0x3a2a1e, iris: 0xc89a3a },
-  { base: 0xb4a48c, pale: 0xcfc2aa, blotch: 0x4e4236, rim: 0xe6dcc6, belly: 0xeee6d2, horn: 0xe6dcc8, hornBase: 0xa8987c, head: 0xc0b098, claw: 0x342a22, iris: 0xbe9440 },
-  { base: 0xc8a070, pale: 0xdcbc8c, blotch: 0x6a3e26, rim: 0xf0d6a8, belly: 0xf2e2c2, horn: 0xeedcb8, hornBase: 0xbc9060, head: 0xd2ac7c, claw: 0x3e2a1a, iris: 0xd0a040 },
+  { base: R5(0xf6d690, 0xe8be70, 0xcea052, 0x9e763a, 0x604624), patch: R5(0xe09460, 0xc87446, 0xa65632, 0x7a3a20, 0x4a2210), cream: CREAM, horn: HORN, belly: BELLY, line: 0x3a2214, mouth: 0x3a1a16, gum: 0xc87a70, iris: GOLD },
+  { base: R5(0xe6dcbc, 0xcec29e, 0xb0a480, 0x847a5e, 0x524a3a), patch: R5(0xa8987a, 0x8a7a5e, 0x6c5e46, 0x4c4232, 0x2c261e), cream: CREAM, horn: R5(0xfaf2e2, 0xe6dac2, 0xccbc9c, 0x9e8e70, 0x625842), belly: BELLY, line: 0x2a2018, mouth: 0x341a18, gum: 0xbc7a72, iris: GOLD },
+  { base: R5(0xf8c48a, 0xeca464, 0xd08446, 0xa05c2c, 0x62361a), patch: R5(0xc06a46, 0xa24c32, 0x7e3622, 0x582416, 0x34140a), cream: CREAM, horn: HORN, belly: BELLY, line: 0x341408, mouth: 0x3a1614, gum: 0xd07a6c, iris: GOLD },
 ];
-const ALPHA_PAL: LPal = { base: 0xc48a62, pale: 0xd8a87c, blotch: 0x6a2e1e, rim: 0xf0d0a0, belly: 0xf0dcc0, horn: 0xf0e2c4, hornBase: 0xa86a42, head: 0xcc946a, claw: 0x2e1e14, iris: 0xe0a028 };
+const ALPHA: LPal = { base: R5(0xf0b878, 0xdc9856, 0xbc783a, 0x8c5424, 0x522e12), patch: R5(0x7a4a3a, 0x5c3428, 0x44241c, 0x2e1812, 0x180c08), cream: CREAM, horn: R5(0xfffaec, 0xf6e8c8, 0xe2cca0, 0xb49c72, 0x76644a), belly: BELLY, line: 0x1c0e08, mouth: 0x2e1210, gum: 0xc06a60, iris: { lt: 0xffc060, base: 0xd86a1c, dk: 0x6a2408, pupil: 0x080302 } };
 
-interface LCfg {
-  name: string;
-  vs: number;
-  S: number;
-  pal: LPal;
-  alpha: boolean;
-  boss: boolean;
-  seed: number;
+interface Spine { a: V; b: V; r: number; f: F; c: V; R: number }
+const spine = (a: V, dir: V, len: number, r: number): Spine => {
+  const b = add(a, mul(nrm(dir), len));
+  r *= 1.45;
+  return { a, b, r, f: capF(a, b, r, Math.max(0.003, r * 0.1)), c: L3(a, b, 0.5), R: len * 0.5 + r };
+};
+const near = (s: Spine, x: number, y: number, z: number, m: number) => Math.hypot(x - s.c[0], y - s.c[1], z - s.c[2]) < s.R + m;
+/** the highest point of f's surface over (x, z), searching down from y1 */
+function surfY(f: F, x: number, z: number, y1: number, y0: number): number | null {
+  let y = y1;
+  for (; y > y0; y -= 0.006) if (f(x, y, z) <= 0) break;
+  if (y <= y0) return null;
+  let lo = y, hi = y + 0.006;
+  for (let i = 0; i < 8; i++) {
+    const m = (lo + hi) / 2;
+    if (f(x, m, z) <= 0) lo = m;
+    else hi = m;
+  }
+  return lo;
 }
 
-function lizard(c: LCfg): RigSpec {
-  const { S, pal, seed } = c;
-  const P = (x: number, y: number, z: number): V3 => [x * S, y * S, z * S];
-  const rig = new CRig(c.name, c.vs);
-  const body = rig.part('body', undefined, P(0, 5.6, 0));
-  const hornK = c.boss ? 1.25 : c.alpha ? 1.4 : 1;
-  // ---------------------------------------------------------- camouflage pattern (clean regions)
-  const blotches: { c: V3; r: number }[] = [
-    { c: P(4.6, 9, 10.5), r: 3.4 * S },
-    { c: P(-4.6, 9, 10.5), r: 3.4 * S },
-    { c: P(5.4, 9, 4), r: 2.9 * S },
-    { c: P(-5.4, 9, 4), r: 2.9 * S },
-    { c: P(5.6, 9, -2.5), r: 3.1 * S },
-    { c: P(-5.6, 9, -2.5), r: 3.1 * S },
-    { c: P(4.8, 8.6, -9), r: 2.7 * S },
-    { c: P(-4.8, 8.6, -9), r: 2.7 * S },
-    { c: P(2.6, 6.5, -17), r: 1.9 * S },
-    { c: P(-2.6, 6.5, -17), r: 1.9 * S },
-    { c: P(0, 5.4, -22), r: 1.7 * S },
+function devil(name: string, pal: LPal, alpha: boolean): RigSpec {
+  const K = alpha ? 1.1 : 1;
+  const sK = alpha ? 1.4 : 1; // spine length
+  const cb = new CB(name, VS);
+  const metalHorn = (c: number) => (c === pal.horn.hi || c === pal.horn.lt ? VF.SOLID | VF.METAL : 0);
+
+  // ------------------------------------------------------------ the camouflage
+  // rust saddles (one per side at the shoulder, mid-back and hip, one on the nape), outlined dark with a pale halo
+  const SAD: [number, number, number, number][] = [
+    [0.115, 0.13, 0.075, 0.055], [0.13, -0.03, 0.085, 0.06], [0.11, -0.19, 0.075, 0.055], [0.06, 0.26, 0.05, 0.04],
   ];
-  const pattern = (x: number, y: number, z: number) => {
-    const gx = x + 0.5, gy = y + 0.5, gz = z + 0.5;
-    if (gy < 4.2 * S) return pal.belly;
-    let best = 1e9;
-    for (const b of blotches) {
-      const w = noise.n3(gx * 0.25 / S + seed, gy * 0.25 / S, gz * 0.25 / S) * 0.7 * S;
-      best = Math.min(best, Math.hypot(gx - b.c[0], (gy - b.c[1]) * 0.4, gz - b.c[2]) - b.r + w);
+  /** 0 ground, 1 saddle, 2 outline, 3 halo, 4 vertebral stripe */
+  const camo = (x: number, z: number): number => {
+    const ax = Math.abs(x);
+    if (ax < 0.011 && z < 0.3 && z > -0.36) return 4;
+    let best = 9;
+    for (const [sx, sz, rx, rz] of SAD) {
+      const w = 1 + 0.12 * Math.sin((z - sz) * 60 + sx * 40) + 0.08 * Math.sin(ax * 70);
+      best = Math.min(best, (Math.hypot((ax - sx) / rx, (z - sz) / rz) - w) * Math.min(rx, rz));
     }
-    if (best < 0) return pal.blotch;
-    if (best < 0.9 * S) return pal.rim;
-    if (Math.abs(gx) < 1.3 * S && gy > 7.6 * S) return pal.pale; // mid-dorsal stripe
-    return pal.base;
+    if (best < -VS * 1.1) return 1;
+    if (best < 0) return 2;
+    if (best < VS * 1.2) return 3;
+    return 0;
   };
-  // ---------------------------------------------------------- the armoured pancake body
-  const bodyPrims: Prim[] = [
-    { c: P(0, 5.8, 0), r: P(13.2, 3.7, 14) },
-    { c: P(0, 6.2, 8.5), r: P(11, 3.6, 6.5) }, // shoulders
-    { c: P(0, 6.0, -9), r: P(11.8, 3.5, 6.4) }, // hips
-    { c: P(0, 4.6, 0), r: P(14.6, 2.2, 13) }, // flat belly flare
-    { c: P(0, 7.6, 0), r: P(6.2, 2.0, 12.5) }, // gentle dorsal ridge
-  ];
-  const lumpy = lumps(0.35 * S, 0.12 / S, seed);
-  blob(body, bodyPrims, pattern, { k: 2.4 * S, disp: lumpy, keep: (_x, y) => y >= Math.floor(2.2 * S) });
-  smoothVox(body, 2);
-  // granular scale texture: tiny raised tubercles in tidy rows (fewer, larger at alpha/boss)
-  const tub: V3[] = [];
-  for (let z = -11; z <= 11; z += 3.4)
-    for (let x = -9.5; x <= 9.5; x += 3.4) {
-      const jx = (hash3(x * 3 + seed, z * 5, 1) - 0.5) * 1.4, jz = (hash3(x * 7, z * 3 + seed, 2) - 0.5) * 1.4;
-      if ((x / 12) ** 2 + (z / 13) ** 2 > 1) continue;
-      tub.push(P(x + jx, 0, z + jz));
+  const skin = (x: number, y: number, z: number, n: V, belly = 0.06, scl = 1): number => {
+    if (y < belly && n[1] < 0.2) {
+      const c = tone(pal.belly, n, 0.2);
+      return frac(z / (VS * 3.5)) < 0.25 ? shd(pal.belly, c) : c;
     }
-  for (const t of tub) {
-    let top = -1;
-    const xi = Math.floor(t[0]), zi = Math.floor(t[2]);
-    for (let y = Math.ceil(16 * S); y >= 0; y--) if (body.has(xi, y, zi)) {
-      top = y;
-      break;
-    }
-    if (top < 0) continue;
-    const h = (c.alpha || c.boss ? 1.5 : 1.1) * S;
-    const base0 = body.get(xi, top, zi)! & 0xffffff;
-    cap(body, [xi + 0.5, top + 0.5, zi + 0.5], [xi + 0.5 + (hash3(xi, zi, 3) - 0.5) * 0.6, top + 0.5 + h, zi + 0.5 - 0.5 * S], 0.7 * S, 0.15, (_x, y) => (y > top + h * 0.6 ? pal.rim : base0), { under: true });
-  }
-  // ---------------------------------------------------------- frill: fringe of pointed scales along each flank (rigged)
-  const frillL = rig.part('frill_l', 'body', P(12.5, 5, 0));
-  for (let z = -11; z <= 11.5; z += 1.9) {
-    const t = z / 13;
-    const ex = Math.sqrt(Math.max(0, 1 - t * t)) * 14.4 * S;
-    const len = (2.4 + Math.cos(t * 1.4) * 1.3) * S * (c.alpha ? 1.3 : 1);
-    for (const row of [0, 1]) {
-      const y0 = (4.4 + row * 1.6) * S;
-      const base: V3 = [ex - 0.9 * S - row * 0.8 * S, y0, z * S];
-      const tip: V3 = [ex + len - row * 0.9 * S, y0 - (row ? 0.2 : 0.8) * S, z * S - 1.1 * S];
-      cap(frillL, base, tip, 0.85 * S, 0.15, (_x, _y, _z) => pal.rim, {});
-      ell(frillL, base, [0.9 * S, 0.7 * S, 0.9 * S], pal.base, { under: true });
-    }
-  }
-  rig.mirror('frill_l', 'frill_r');
-  // ---------------------------------------------------------- head: wide, flat, triangular, with a jaw
-  const head = rig.part('head', 'body', P(0, 6.0, 13.5));
-  const headPrims: Prim[] = [
-    { c: P(0, 6.6, 17.6), r: P(8.6, 3.4, 5.0) }, // cranium (flat-topped)
-    { c: P(0, 6.0, 22.3), r: P(5.4, 2.6, 3.6) }, // blunt snout
-    { c: P(5.4, 5.4, 18.8), r: P(3.4, 2.2, 4.0) }, // jowls
-    { c: P(-5.4, 5.4, 18.8), r: P(3.4, 2.2, 4.0) },
-    { c: P(0, 6.2, 14.4), r: P(7.8, 3.2, 3.0) }, // neck merge
-  ];
-  blob(head, headPrims, (x, y, z) => {
-    const gy = y + 0.5, gx = x + 0.5, gz = z + 0.5;
-    if (gy < 4.8 * S) return pal.belly;
-    // dark bar from the eye back to the temporal horns
-    if (Math.abs(Math.abs(gx) - 5.6 * S) < 0.9 * S && gz < 19.5 * S && gz > 15.5 * S && gy > 7.4 * S) return pal.blotch;
-    return pal.head;
-  }, { k: 1.8 * S, disp: lumps(0.25 * S, 0.15 / S, seed + 3) });
-  smoothVox(head, 1);
-  // mouth line + jaw split
-  const mouthY = (z: number) => 5.2 * S + (z - 18 * S) * 0.04;
-  rig.part('jaw', 'head', P(0, 5.2, 16.5));
-  rig.move('head', 'jaw', (x, y, z) => y + 0.5 < mouthY(z + 0.5) && z + 0.5 > 15.2 * S);
-  const jaw = rig.m('jaw');
-  paint(jaw, (x, y, z) => !jaw.has(x, y + 1, z) && jaw.has(x, y, z + 1) && jaw.has(x + 1, y, z) && jaw.has(x - 1, y, z), 0xc8706a);
-  paint(head, (x, y, z) => {
-    if (head.has(x, y, z + 1) || !head.has(x, y, z - 1)) return false;
-    return Math.abs(y + 0.5 - mouthY(z + 0.5)) < 0.8 && z + 0.5 > 17 * S;
-  }, 0x3a2620); // dark lip line where visible at the front
-  // nostrils
-  for (const s of [1, -1]) {
-    const xi = Math.floor(s * 1.6 * S + (s < 0 ? -0.5 : 0)), yi = Math.floor(7.0 * S);
-    for (let z = Math.ceil(26 * S); z > 0; z--)
-      if (head.has(xi, yi, z)) {
-        head.set(xi, yi, z, 0x2a1c14);
-        break;
+    const k = camo(x, z);
+    const R = k === 1 || k === 2 ? pal.patch : k === 3 || k === 4 ? pal.cream : pal.base;
+    let c = tone(R, n, 0.04);
+    if (k === 2) return shd(R, shd(R, c));
+    const [a, b] = faceUV(x, y, z, n);
+    if (scallop(a, -b, VS * scl, 5, 4) === 1) c = shd(R, c);
+    return c;
+  };
+  /** a spine wears the colour of the patch it grows from, darkens in a collar at its base and pales to a horn tip */
+  const spinePaint = (s: Spine, x: number, y: number, z: number, n: V) => {
+    const ab = sub(s.b, s.a);
+    const t = dot(sub([x, y, z], s.a), ab) / dot(ab, ab);
+    const k = camo(s.a[0], s.a[2]);
+    const R = k === 1 || k === 2 ? pal.patch : k === 3 || k === 4 ? pal.cream : pal.base;
+    if (t < 0.14) return R.dk;
+    if (t < 0.55) return tone(R, n, 0.05);
+    if (t < 0.8) return tone(pal.horn, n, -0.25);
+    return tone(pal.horn, n, 0.1);
+  };
+
+  // ------------------------------------------------------------ body: broad low torso, nape knob, tail root
+  const BY = 0.14;
+  cb.p('body', undefined, [0, BY, 0]);
+  const torso: F = (x, y, z) => {
+    let d = ellF([0, BY, -0.02], [0.225, 0.092, 0.3])(x, y, z);
+    d = smin(d, ellF([0, BY + 0.01, 0.16], [0.18, 0.088, 0.13])(x, y, z), 0.06);
+    d = smin(d, ellF([0, BY, -0.21], [0.17, 0.082, 0.12])(x, y, z), 0.06);
+    d = smin(d, ellF([0, BY + 0.025, 0.25], [0.1, 0.075, 0.09])(x, y, z), 0.05); // neck
+    d = smin(d, ellF([0, BY + 0.105, 0.255], [0.065, 0.055, 0.06])(x, y, z), 0.04); // the false head
+    d = smin(d, capF([0, BY - 0.01, -0.28], [0, 0.12, -0.42], 0.08, 0.066)(x, y, z), 0.05);
+    return smax(d, 0.045 - y, 0.03);
+  };
+  // dorsal spines in rows (bigger on the two dorsolateral rows), sized by the bands
+  const bodySp: Spine[] = [];
+  for (let zi = 0; zi < 9; zi++) {
+    const z = 0.2 - zi * 0.058;
+    for (let xi = 0; xi < 4; xi++) {
+      const x = 0.028 + xi * 0.058 + (zi & 1 ? 0.026 : 0);
+      if ((x / 0.215) ** 2 + ((z + 0.02) / 0.29) ** 2 > 0.92) continue;
+      for (const s of [1, -1]) {
+        const y = surfY(torso, s * x, z, 0.4, 0.05);
+        if (y === null) continue;
+        const p: V = [s * x, y - 0.006, z];
+        const n = grad(torso, p[0], p[1] + 0.006, p[2], 0.004);
+        const big = xi === 1 || (xi === 2 && zi % 2 === 0);
+        const len = (big ? 0.062 : 0.038) * sK * (1 - Math.abs(z) * 0.5);
+        bodySp.push(spine(p, [n[0] * 0.7, n[1] + 0.35, n[2] * 0.6 - 0.22], len, big ? 0.019 : 0.013));
       }
+    }
   }
-  // ---------------------------------------------------------- eyes (golden iris, round pupil) under spiky brow ridges
-  const er = 1.7 * S;
-  const eL: V3 = P(5.6, 8.0, 19.6);
-  ell(head, eL, [er * 1.02, er * 1.02, er * 1.02], 0, { carve: true });
-  ell(head, [-eL[0], eL[1], eL[2]], [er * 1.02, er * 1.02, er * 1.02], 0, { carve: true });
-  const eyeL = rig.part('eye_l', 'head', eL);
-  wetEye(eyeL, eL, er, [0.75, 0.25, 0.6], { sclera: 0x2a1c12, iris: pal.iris, pupil: 0x080604, irisR: 0.92, pupilR: 0.42, cloudy: c.boss ? 0.45 : 0 });
-  rig.mirror('eye_l', 'eye_r');
-  // brow ridge + supraocular spikes (static, part of the head)
+  // the false head carries two big spines
+  for (const s of [1, -1]) bodySp.push(spine([s * 0.03, BY + 0.145, 0.255], [s * 0.35, 1, -0.15], 0.085 * sK, 0.022));
+  const bodyF: F = (x, y, z) => {
+    let d = torso(x, y, z);
+    for (const s of bodySp) if (near(s, x, y, z, 0.02)) d = Math.min(d, s.f(x, y, z));
+    return d;
+  };
+  cb.rast('body', [[-0.3, 0.02, -0.46], [0.3, 0.46, 0.38]], bodyF, (x, y, z, n) => {
+    for (const s of bodySp) if (near(s, x, y, z, 0.004) && s.f(x, y, z) < 0.003) return spinePaint(s, x, y, z, n);
+    if (Math.hypot(x, y - BY - 0.105, z - 0.255) < 0.075) {
+      // the knob: cream-ringed, rust centre
+      const c = tone(pal.patch, n, 0.05);
+      return Math.abs(Math.hypot(x, z - 0.255) - 0.05) < VS * 0.8 ? lit(pal.cream, pal.cream.base) : c;
+    }
+    if (z < -0.3) {
+      const c = tone(frac(-z / 0.07) < 0.5 ? pal.patch : pal.base, n, 0.05);
+      return y < 0.07 ? tone(pal.belly, n, 0.2) : c;
+    }
+    return skin(x, y, z, n);
+  }, metalHorn);
+
+  // ------------------------------------------------------------ lateral fringe (rotates about Z to flare)
   for (const s of [1, -1]) {
-    const e: V3 = [s * eL[0], eL[1], eL[2]];
-    blob(head, [{ c: [e[0] * 0.97, e[1] + er * 0.9, e[2] - er * 0.3], r: [er * 1.25, er * 0.5, er * 1.2] }], pal.head, { k: 1, under: true });
-    cap(head, [e[0], e[1] + er * 1.1, e[2] - er * 0.4], [e[0] + s * er * 0.9, e[1] + er * 2.1, e[2] - er * 1.0], er * 0.42, 0.2, pal.horn, { under: true });
-  }
-  // ---------------------------------------------------------- the crown of horns (rigged: occipital pair + temporal rows)
-  const hornCol = (base: V3, tip: V3) => (x: number, y: number, z: number) => {
-    const d = Math.hypot(x + 0.5 - base[0], y + 0.5 - base[1], z + 0.5 - base[2]);
-    const L = Math.hypot(tip[0] - base[0], tip[1] - base[1], tip[2] - base[2]);
-    const t = d / L;
-    // growth rings near the base, ivory tip
-    if (t < 0.45 && Math.floor(d / (0.9 * S)) % 2 === 0) return mixc(pal.hornBase, pal.horn, 0.3);
-    return mixc(pal.hornBase, pal.horn, Math.min(1, t * 1.6));
-  };
-  const occBase: V3 = P(2.8, 8.8, 14.6);
-  const occTip: V3 = [occBase[0] + 2.2 * S * hornK, occBase[1] + 6.2 * S * hornK, occBase[2] - 4.4 * S * hornK];
-  const hornL = rig.part('horn_l', 'head', occBase);
-  // slightly curved: two-segment taper
-  const occMid: V3 = [(occBase[0] + occTip[0]) / 2 + 0.3 * S, (occBase[1] + occTip[1]) / 2 + 0.5 * S, (occBase[2] + occTip[2]) / 2];
-  tube(hornL, [occBase, occMid, occTip], [1.7 * S * Math.sqrt(hornK), 1.05 * S * Math.sqrt(hornK), 0.2], hornCol(occBase, occTip));
-  if (!c.boss) rig.mirror('horn_l', 'horn_r');
-  else {
-    // the old one's right horn snapped off long ago: a jagged stub
-    const hornR = rig.part('horn_r', 'head', [-occBase[0], occBase[1], occBase[2]]);
-    const stubTip: V3 = [-(occBase[0] + 0.8 * S), occBase[1] + 2.4 * S, occBase[2] - 1.8 * S];
-    tube(hornR, [[-occBase[0], occBase[1], occBase[2]], stubTip], [1.5 * S * Math.sqrt(hornK), 1.2 * S], hornCol([-occBase[0], occBase[1], occBase[2]], [-occTip[0], occTip[1], occTip[2]]));
-    paint(hornR, (x, y, z) => !hornR.has(x, y + 1, z) && hash3(x, y, z) > 0.5, 0xc8bca4);
-  }
-  const crownL = rig.part('crown_l', 'head', P(6.2, 8.0, 15.6));
-  const temporal: [V3, V3][] = [
-    [P(4.8, 8.6, 14.8), P(7.0, 12.0, 11.4)],
-    [P(6.6, 8.0, 15.6), P(10.2, 10.0, 12.8)],
-    [P(7.8, 7.2, 17.0), P(11.8, 8.0, 15.2)],
-    [P(8.4, 6.4, 18.6), P(12.0, 6.6, 17.6)],
-  ];
-  if (c.alpha || c.boss) temporal.push([P(3.6, 9.0, 14.2), P(4.6, 13.4, 10.8)], [P(8.6, 5.6, 20.0), P(11.6, 5.2, 19.8)]);
-  for (const [b, t] of temporal) {
-    const tip: V3 = [b[0] + (t[0] - b[0]) * hornK, b[1] + (t[1] - b[1]) * hornK, b[2] + (t[2] - b[2]) * hornK];
-    cap(crownL, b, tip, 0.95 * S, 0.15, hornCol(b, tip));
-  }
-  rig.mirror('crown_l', 'crown_r');
-  // ---------------------------------------------------------- splayed legs + clawed feet
-  const limb = (side: 'f' | 'b') => {
-    const zS = side === 'f' ? 8.5 : -8.2;
-    const sh: V3 = P(9.6, 4.6, zS);
-    const kn: V3 = P(14.6, 6.0, zS + (side === 'f' ? 1.4 : -0.8));
-    const an: V3 = P(16.4, 1.6, zS + (side === 'f' ? 2.6 : 0.4));
-    const leg = rig.part('leg_' + side + 'l', 'body', sh);
-    tube(leg, [sh, kn, an], [2.2 * S, 1.7 * S, 1.2 * S], (_x, y) => (y + 0.5 < 3.0 * S ? pal.belly : pal.base));
-    // scaled knee spike
-    cap(leg, kn, [kn[0] + 0.6 * S, kn[1] + 1.8 * S, kn[2] - 0.6 * S], 0.7 * S, 0.15, pal.horn, { under: true });
-    const foot = rig.part('foot_' + side + 'l', 'leg_' + side + 'l', an);
-    blob(foot, [{ c: [an[0], 1.0 * S, an[2] + 0.8 * S], r: [1.8 * S, 0.9 * S, 2.2 * S] }], pal.base, { k: 1, keep: (_x, y) => y >= 0 });
-    for (let t = 0; t < 5; t++) {
-      const a = (side === 'f' ? -0.4 : -0.9) + t * 0.42;
-      const len = (t === 3 ? 3.6 : t === 4 ? 2.4 : 3.0) * S;
-      const tip: V3 = [an[0] + Math.sin(a) * len, 0.6, an[2] + 0.8 * S + Math.cos(a) * len];
-      cap(foot, [an[0], 0.9 * S, an[2] + 0.8 * S], tip, 0.55 * S, 0.4 * S, pal.base, { keep: (_a, _b, _c, _x, y) => y >= 0 });
-      cap(foot, tip, [tip[0] + Math.sin(a) * 0.9 * S, 0.5, tip[2] + Math.cos(a) * 0.9 * S], 0.35 * S, 0.12, pal.claw, { keep: (_a, _b, _c, _x, y) => y >= 0 });
-    }
-  };
-  limb('f');
-  limb('b');
-  rig.mirror('leg_fl', 'leg_fr');
-  rig.mirror('foot_fl', 'foot_fr', 'leg_fr');
-  rig.mirror('leg_bl', 'leg_br');
-  rig.mirror('foot_bl', 'foot_br', 'leg_br');
-  // ---------------------------------------------------------- short, wide, flattened tail (3 links)
-  const tp: V3[] = [P(0, 5.2, -12.5), P(0, 4.4, -18.6), P(0, 3.6, -23.4), P(0, 2.8, -27.4)];
-  const tr = [4.6 * S, 3.2 * S, 2.0 * S, 0.7 * S];
-  let parent = 'body';
-  for (let i = 0; i < 3; i++) {
-    const t = rig.part('tail' + (i + 1), parent, tp[i]);
-    // flattened cross-section: build as a chain of squashed blobs
-    const prims: Prim[] = [];
-    for (let k = 0; k <= 4; k++) {
-      const u = k / 4;
-      const p: V3 = [tp[i][0], tp[i][1] + (tp[i + 1][1] - tp[i][1]) * u, tp[i][2] + (tp[i + 1][2] - tp[i][2]) * u];
-      const r = tr[i] + (tr[i + 1] - tr[i]) * u;
-      prims.push({ c: p, r: [r * 1.25, r * 0.62, Math.max(1.2, r * 0.9)] });
-    }
-    blob(t, prims, pattern, { k: 1.2 * S, keep: (_x, y) => y >= 0 });
-    // tail fringe spikes at the base
-    if (i < 2)
-      for (let k = 0; k < 3; k++) {
-        const u = (k + 0.5) / 3;
-        const z = tp[i][2] + (tp[i + 1][2] - tp[i][2]) * u;
-        const r = (tr[i] + (tr[i + 1] - tr[i]) * u) * 1.2;
-        for (const s of [1, -1]) cap(t, [s * r * 0.85, tp[i][1] - 0.4 * S, z], [s * (r + 1.2 * S), tp[i][1] - 0.2 * S, z - 0.8 * S], 0.6 * S, 0.12, pal.rim, { under: true });
+    const nm = s > 0 ? 'frill_l' : 'frill_r';
+    const piv: V = [s * 0.17, 0.1, 0];
+    cb.p(nm, 'body', piv);
+    const sp: Spine[] = [];
+    for (let i = 0; i < 12; i++) {
+      const z = 0.19 - i * 0.04;
+      const t = (z + 0.02) / 0.3;
+      const xe = 0.225 * Math.sqrt(Math.max(0, 1 - t * t * 0.95)) - 0.012;
+      for (const row of [0, 1]) {
+        if (row === 1 && i % 2 === 1) continue;
+        const a: V = [s * (xe - row * 0.012), 0.098 + row * 0.04, z + row * 0.02];
+        const len = (row ? 0.04 : 0.058) * sK * (0.75 + 0.25 * Math.cos(t * 1.4));
+        sp.push(spine(a, [s, row ? 0.55 : -0.12, -0.35], len, row ? 0.013 : 0.016));
       }
-    parent = 'tail' + (i + 1);
+    }
+    cb.rast(nm, [[s > 0 ? 0.12 : -0.36, 0.0, -0.36], [s > 0 ? 0.36 : -0.12, 0.25, 0.3]], (x, y, z) => {
+      let d = 1;
+      for (const q of sp) if (near(q, x, y, z, 0.02)) d = Math.min(d, q.f(x, y, z));
+      return d;
+    }, (x, y, z, n) => {
+      for (const q of sp) if (near(q, x, y, z, 0.006)) return spinePaint(q, x, y, z, n);
+      return tone(pal.horn, n);
+    }, metalHorn);
   }
-  // ---------------------------------------------------------- alpha & boss extras
-  if (c.alpha || c.boss) {
-    // battle scars: pale raked lines across the back
-    const scars: [V3, V3][] = [[P(-6, 9, 6), P(3, 9, -3)], [P(2, 9, 9), P(9, 8, 2)], [P(-9, 8, -4), P(-2, 9, -11)]];
-    for (const [a, b] of scars) {
-      const steps = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]));
-      for (let k = 0; k <= steps; k++) {
-        const u = k / steps;
-        const xi = Math.floor(a[0] + (b[0] - a[0]) * u), zi = Math.floor(a[2] + (b[2] - a[2]) * u);
-        for (let y = Math.ceil(16 * S); y > 0; y--) if (body.has(xi, y, zi)) {
-          body.set(xi, y, zi, 0xd8b4a8);
-          break;
+
+  // ------------------------------------------------------------ head (fine grid): short and wide, a jaw, eyes, horns
+  const HP: V = [0, 0.15, 0.31];
+  cb.p('head', 'body', HP, HVS);
+  const mouthY = (z: number) => 0.112 + (z - 0.4) * 0.06 - Math.max(0, 0.38 - z) * 0.25;
+  const skull: F = (x, y, z) => {
+    let d = ellF([0, 0.155, 0.375], [0.098, 0.062, 0.095])(x, y, z);
+    d = smin(d, ellF([0, 0.135, 0.448], [0.06, 0.045, 0.05])(x, y, z), 0.04); // snout
+    for (const s of [1, -1]) {
+      d = smin(d, ellF([s * 0.07, 0.125, 0.39], [0.04, 0.038, 0.055])(x, y, z), 0.03); // jowls
+      d = smin(d, ellF([s * 0.06, 0.19, 0.39], [0.04, 0.025, 0.045])(x, y, z), 0.03); // brow shelf
+    }
+    d = smin(d, ellF([0, 0.15, 0.31], [0.08, 0.065, 0.06])(x, y, z), 0.04); // neck
+    return smax(d, 0.085 - y, 0.02);
+  };
+  const jawReg: F = (x, y, z) => Math.max(y - mouthY(z), 0.335 - z);
+  const nostril = (s: number) => ellF([s * 0.022, 0.155, 0.49], [0.007, 0.006, 0.01]);
+  const EYE: V = [0.07, 0.188, 0.398], ER = 0.024;
+  const hBox: [V, V] = [[-0.15, 0.06, 0.24], [0.15, 0.26, 0.52]];
+  cb.rast('head', hBox, (x, y, z) => smax(skull(x, y, z), -jawReg(x, y, z), 0.002), (x, y, z, n) => {
+    const dm = y - mouthY(z);
+    if (dm < 0.006 && n[1] < -0.3) return pal.mouth; // roof of the mouth
+    if (Math.abs(dm) < HVS * 1.2 && z > 0.36) return pal.line; // lip line
+    const ax = Math.abs(x);
+    // the eye bar: a dark stripe from the eye down to the jaw corner, and a pale crown
+    if (Math.hypot(ax - EYE[0], y - EYE[1], z - EYE[2]) < ER * 1.45) return pal.patch.dk; // eyelid ring
+    if (Math.abs((z - 0.398) * 0.9 + (y - 0.188) * 0.8) < 0.014 && y < 0.19 && ax > 0.055) return pal.patch.sh; // eye bar
+    if (y > 0.2 && ax < 0.03) return tone(pal.cream, n, 0.1);
+    const R = y < 0.11 ? pal.belly : ax > 0.075 && y < 0.15 ? pal.cream : pal.base;
+    let c = tone(R, n, 0.05);
+    const [a, b] = faceUV(x, y, z, n);
+    if (scallop(a, -b, HVS, 4, 3) === 1) c = shd(R, c);
+    return c;
+  });
+  const hd = cb.get('head').s;
+  for (const s of [1, -1]) {
+    carve(hd, boxAround([s * 0.022, 0.155, 0.49], 0.015), nostril(s));
+    carve(hd, boxAround([s * EYE[0], EYE[1], EYE[2]], 0.03), ellF([s * EYE[0], EYE[1], EYE[2]], [ER * 1.12, ER * 1.12, ER * 1.12]));
+  }
+  // jaw
+  cb.p('jaw', 'head', [0, 0.125, 0.345], HVS);
+  cb.rast('jaw', hBox, (x, y, z) => Math.max(skull(x, y, z), jawReg(x, y, z)), (x, y, z, n) => {
+    const dm = y - mouthY(z);
+    if (dm > -0.006 && n[1] > 0.3) return Math.abs(x) < 0.03 ? 0xd88c86 : pal.gum; // tongue and gum, seen when it gapes
+    if (dm > -HVS * 1.2) return pal.line;
+    const c = tone(pal.belly, n, 0.2);
+    return frac(z / (HVS * 4)) < 0.25 ? shd(pal.belly, c) : c;
+  });
+  // modelled eyes
+  const tipM: V[] = [];
+  for (const s of [1, -1]) {
+    const c: V = [s * EYE[0], EYE[1], EYE[2]];
+    const nm = s > 0 ? 'eye_l' : 'eye_r';
+    cb.p(nm, 'head', c, HVS);
+    cb.rast(nm, boxAround(c, ER * 1.3), ellF(c, [ER, ER, ER]), eyePaint(c, ER, [s * 0.75, 0.3, 0.6], pal.iris, { catchSide: -s, pupil: 0.36 }), eyeFlags(pal.iris));
+    const tip: V = [s * (EYE[0] - ER * 0.2), EYE[1] + ER * 0.05, EYE[2] + ER * 0.95];
+    tipM.push(tip);
+    cb.sock(s > 0 ? 'eye_tip_l' : 'eye_tip_r', nm, tip);
+  }
+  // occipital horn pair
+  for (const s of [1, -1]) {
+    const nm = s > 0 ? 'horn_l' : 'horn_r';
+    const a: V = [s * 0.038, 0.205, 0.335];
+    cb.p(nm, 'head', a, HVS);
+    const h = [spine(a, [s * 0.4, 0.85, -0.55], 0.085 * sK, 0.019)];
+    cb.rast(nm, boxAround(L3(h[0].a, h[0].b, 0.5), 0.08), (x, y, z) => h[0].f(x, y, z), (x, y, z, n) => spinePaint(h[0], x, y, z, n), metalHorn);
+  }
+  // crown: the supraocular spine over each eye and the temporal row behind it
+  for (const s of [1, -1]) {
+    const nm = s > 0 ? 'crown_l' : 'crown_r';
+    cb.p(nm, 'head', [s * 0.075, 0.18, 0.36], HVS);
+    const sp: Spine[] = [
+      spine([s * 0.07, 0.205, 0.39], [s * 0.6, 0.85, -0.25], 0.07 * sK, 0.017),
+      spine([s * 0.088, 0.175, 0.355], [s * 0.9, 0.5, -0.35], 0.05 * sK, 0.014),
+      spine([s * 0.095, 0.15, 0.335], [s * 1, 0.25, -0.4], 0.045 * sK, 0.013),
+      spine([s * 0.092, 0.125, 0.36], [s * 1, -0.1, -0.2], 0.035 * sK, 0.011),
+    ];
+    if (alpha) sp.push(spine([s * 0.05, 0.21, 0.36], [s * 0.2, 1, -0.4], 0.075, 0.016), spine([s * 0.09, 0.12, 0.42], [s * 1, -0.05, 0.2], 0.04, 0.012));
+    cb.rast(nm, [[s > 0 ? 0.02 : -0.25, 0.08, 0.22], [s > 0 ? 0.25 : -0.02, 0.36, 0.5]], (x, y, z) => {
+      let d = 1;
+      for (const q of sp) d = Math.min(d, q.f(x, y, z));
+      return d;
+    }, (x, y, z, n) => {
+      let best = sp[0], bd = 9;
+      for (const q of sp) {
+        const d = q.f(x, y, z);
+        if (d < bd) {
+          bd = d;
+          best = q;
         }
       }
-    }
+      return spinePaint(best, x, y, z, n);
+    }, metalHorn);
   }
-  hollow(body, 3);
-  // sockets + meta (blood squirts from the front corner of each eye)
-  const tipL: V3 = [eL[0] - er * 0.15, eL[1] + er * 0.1, eL[2] + er * 0.95];
-  const tipR: V3 = [-tipL[0], tipL[1], tipL[2]];
-  rig.socket('eye_tip_l', 'eye_l', tipL);
-  rig.socket('eye_tip_r', 'eye_r', tipR);
-  rig.socket('mouth', 'jaw', P(0, 5.2, 25.4));
-  rig.socket('head_top', 'head', P(0, 10, 17));
-  rig.socket('back', 'body', P(0, 9.2, -2));
-  const vs = c.vs;
-  const m3 = (p: V3) => [p[0] * vs, p[1] * vs, p[2] * vs];
-  return rig.build({
+
+  // ------------------------------------------------------------ sprawled legs with five splayed toes
+  const LEGS: { k: string; S: V; E: V; W: V; toes: number; back: boolean }[] = [
+    { k: 'fl', S: [0.16, 0.13, 0.17], E: [0.28, 0.14, 0.21], W: [0.33, 0.035, 0.235], toes: 0.6, back: false },
+    { k: 'bl', S: [0.14, 0.12, -0.2], E: [0.27, 0.14, -0.24], W: [0.32, 0.035, -0.3], toes: 0.4, back: true },
+  ];
+  for (const L of LEGS) for (const s of [1, -1]) {
+    const side = s > 0 ? 'l' : 'r';
+    const S = [s * L.S[0], L.S[1], L.S[2]] as V, E = [s * L.E[0], L.E[1], L.E[2]] as V, W = [s * L.W[0], L.W[1], L.W[2]] as V;
+    const leg = `leg_${L.k[0]}${side}`, foot = `foot_${L.k[0]}${side}`;
+    cb.p(leg, 'body', S);
+    const sp: Spine[] = [
+      spine(L3(S, E, 0.55), [s * 0.2, 1, L.back ? -0.4 : 0.1], 0.035 * sK, 0.013),
+      spine(L3(E, W, 0.3), [s * 1, 0.4, L.back ? -0.4 : 0.2], 0.03 * sK, 0.011),
+    ];
+    const limb: F = (x, y, z) => {
+      let d = smin(capF(S, E, 0.045, 0.034)(x, y, z), capF(E, W, 0.032, 0.022)(x, y, z), 0.02);
+      for (const q of sp) d = Math.min(d, q.f(x, y, z));
+      return d;
+    };
+    cb.rast(leg, boxOf([S, E, W], 0.1), limb, (x, y, z, n) => {
+      for (const q of sp) if (q.f(x, y, z) < 0.003) return spinePaint(q, x, y, z, n);
+      const along = Math.hypot(x - S[0], z - S[2]);
+      const R = frac(along / 0.06) < 0.45 ? pal.patch : pal.base;
+      let c = tone(y < 0.08 && n[1] < 0 ? pal.belly : R, n, 0.05);
+      const [a, b] = faceUV(x, y, z, n);
+      if (scallop(a, -b, VS, 3, 3) === 1) c = shd(R, c);
+      return c;
+    });
+    // the foot (fine grid): a padded palm and five toes fanned out, claws dark
+    cb.p(foot, leg, W, HVS);
+    const out = s, fw = L.back ? -1 : 1;
+    const toes: { f: F; claw: V }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const phi = L.toes + (i - 2) * 0.4;
+      const dir: V = [out * Math.cos(phi), 0, fw * Math.sin(phi)];
+      const len = [0.04, 0.055, 0.068, 0.06, 0.045][i] * (L.back ? 1.15 : 1);
+      const a0: V = add(W, [0, -0.01, 0]);
+      const m: V = add(a0, add(mul(dir, len * 0.55), [0, 0.006, 0]));
+      const t: V = add(a0, add(mul(dir, len), [0, -0.018, 0]));
+      const cl: V = add(t, add(mul(dir, 0.016), [0, -0.008, 0]));
+      toes.push({ f: (x, y, z) => smin(capF(a0, m, 0.011, 0.009)(x, y, z), capF(m, t, 0.009, 0.007)(x, y, z), 0.006), claw: cl });
+      toes.push({ f: capF(t, cl, 0.0065, 0.002), claw: [9, 9, 9] });
+    }
+    const palm = ellF(add(W, [0, -0.012, 0]), [0.03, 0.017, 0.03]);
+    cb.rast(foot, boxAround(W, 0.11), (x, y, z) => {
+      let d = Math.max(palm(x, y, z), -y);
+      for (const t of toes) d = smin(d, Math.max(t.f(x, y, z), -y - 0.002), 0.005);
+      return d;
+    }, (x, y, z, n) => {
+      for (let i = 1; i < toes.length; i += 2) if (toes[i].f(x, y, z) < 0.002) return 0x2a1a10;
+      const c = tone(n[1] < -0.2 ? pal.belly : pal.base, n, 0.05);
+      return frac(Math.hypot(x - W[0], z - W[2]) / (HVS * 3)) < 0.3 ? shd(pal.base, c) : c;
+    });
+  }
+
+  // ------------------------------------------------------------ ringed tail in three links
+  const TP: V[] = [[0, 0.118, -0.38], [0, 0.098, -0.535], [0, 0.078, -0.69], [0, 0.05, -0.93]];
+  const TR = [0.068, 0.05, 0.034, 0.009];
+  let parent = 'body';
+  for (let i = 0; i < 3; i++) {
+    const nm = `tail${i + 1}`;
+    const a = TP[i], b = TP[i + 1];
+    cb.p(nm, parent, a);
+    const sp: Spine[] = [];
+    for (const rt of [0.3, 0.75]) {
+      const c = L3(a, b, rt), r = TR[i] + (TR[i + 1] - TR[i]) * rt;
+      const nS = i === 2 ? 4 : 6;
+      for (let k = 0; k < nS; k++) {
+        const g = -Math.PI * 0.62 + (k / (nS - 1)) * Math.PI * 1.24 + (rt > 0.5 ? 0.2 : 0);
+        const dir: V = [Math.sin(g), Math.cos(g) * 0.9 + 0.2, -0.45];
+        sp.push(spine(add(c, [Math.sin(g) * r * 0.9, Math.cos(g) * r * 0.9, 0]), dir, (0.042 - i * 0.008) * sK, 0.013 - i * 0.002));
+      }
+    }
+    const last = i === 2;
+    const tf: F = (x, y, z) => {
+      let d = capF(a, b, TR[i], TR[i + 1])(x, y, z);
+      if (!last) d = smax(d, b[2] - z, 0);
+      d = smax(d, 0.004 - y, 0.01);
+      for (const q of sp) if (near(q, x, y, z, 0.02)) d = Math.min(d, q.f(x, y, z));
+      return d;
+    };
+    cb.rast(nm, boxOf([a, b], 0.13), tf, (x, y, z, n) => {
+      for (const q of sp) if (near(q, x, y, z, 0.004) && q.f(x, y, z) < 0.003) return spinePaint(q, x, y, z, n);
+      if (y < TP[i][1] * 0.55 && n[1] < -0.2) return tone(pal.belly, n, 0.2);
+      const band = frac(-z / 0.075);
+      const R = band < 0.42 ? pal.patch : band < 0.5 ? pal.cream : pal.base;
+      let c = tone(R, n, 0.05);
+      if (band > 0.38 && band < 0.42) c = shd(R, c);
+      const [u, v] = faceUV(x, y, z, n);
+      if (scallop(u, -v, VS, 3, 3) === 1) c = shd(R, c);
+      return c;
+    }, metalHorn);
+    parent = nm;
+  }
+
+  // ------------------------------------------------------------ sockets + meta
+  cb.sock('mouth', 'jaw', [0, 0.115, 0.49]);
+  cb.sock('head_top', 'head', [0, 0.26, 0.37]);
+  cb.sock('back', 'body', [0, 0.27, -0.02]);
+  const spec = cb.build({});
+  const top = cb.topY();
+  spec.voxelSize *= K;
+  for (const p of spec.parts) if (p.vs) p.vs *= K;
+  const m3 = (p: V) => [p[0] * K, p[1] * K, p[2] * K];
+  spec.meta = {
     kind: 'lizard',
-    height: (c.boss ? 19 : 11.5) * S * vs,
-    radius: 13 * S * vs,
-    length: (25.9 + 27.4) * S * vs,
-    /** blood squirt origin: voxel coords in the eye part's (shared) space, plus metres in rest pose */
-    eyeTip_l: tipL,
-    eyeTip_r: tipR,
+    height: top * K,
+    radius: 0.38 * K,
+    length: 1.43 * K,
+    /** blood squirt origin: voxel coords in the eye part's grid, plus metres in rest pose */
+    eyeTip_l: [tipM[0][0] / HVS, tipM[0][1] / HVS, tipM[0][2] / HVS],
+    eyeTip_r: [tipM[1][0] / HVS, tipM[1][1] / HVS, tipM[1][2] / HVS],
     eyeTipPart_l: 'eye_l',
     eyeTipPart_r: 'eye_r',
-    eyeTipM_l: m3(tipL),
-    eyeTipM_r: m3(tipR),
+    eyeTipM_l: m3(tipM[0]),
+    eyeTipM_r: m3(tipM[1]),
     /** frill flare: rotate frill_l about Z by -angle (frill_r +angle); horns can be raised about X */
     frillFlare: 0.5,
+    headFrac: 0.45,
+    hit: [
+      { node: 'head', offset: [0, 0.02 * K, 0.07 * K], r: 0.11 * K, part: 'head', weak: 1.5 },
+      { node: 'body', offset: [0, 0, 0], r: 0.27 * K, part: 'torso' },
+      { node: 'tail1', offset: [0, 0, -0.1 * K], r: 0.08 * K, part: 'tail' },
+    ],
     expressions: jawExpressions({ neutral: 0, angry: 0.18, snarl: 0.3, hurt: 0.15, stunned: 0.22, enraged: 0.35, defeated: 0.3, laugh: 0.2, smug: 0.05 }),
-  });
+  };
+  return spec;
 }
 
-/** thorny lizard enemy (~1.3 m). variant 0-2 = camouflage morphs */
+/** thorny devil enemy (~1.35 m long, 0.42 m to the spine tips). variant 0-2 = camouflage morphs */
 export const thornyLizardRig = memo((o: LizardOpts = {}): RigSpec => {
-  if (o?.alpha) return lizard({ name: 'thorny_lizard_alpha', vs: 1 / 64, S: 1.35 * 1.6, pal: ALPHA_PAL, alpha: true, boss: false, seed: 41 });
+  if (o?.alpha) return devil('thorny_lizard_alpha', ALPHA, true);
   const v = (((o?.variant ?? 0) % PALS.length) + PALS.length) % PALS.length;
-  return lizard({ name: 'thorny_lizard_' + v, vs: 1 / 64, S: 1.6, pal: PALS[v], alpha: false, boss: false, seed: 13 + v * 7 });
+  return devil('thorny_lizard_' + v, PALS[v], false);
 });
 /** "Old Thornback": the 6 m horned-lizard patriarch with an old saguaro on its back (enemies/thornback.ts) */
 export const thornbackRig = (): RigSpec => thornbackSculpt();
-
-void VF;
-void mulc;
-void exposed;
-void VoxelModel;
