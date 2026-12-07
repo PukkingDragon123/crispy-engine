@@ -41,6 +41,7 @@ Sandworms are frozen: ask the user before touching them.
 - Nile fauna: tigerfish, piranha, perch, catfish, puffer, crocs (lurker, roller, war croc), hatchling, nest
 - Cleopatra set: lion, lioness, shadow guard, veiled Cleopatra, royal barge
 - Creatures: meerkats and Beatle meerkats, warren, jerboa and pup, toads, camel, sand hippos, heal cacti (later: colony scene not run in game)
+- Polish: Mark linen seams, Serket avatar eyes, scorpion girl eye depth
 
 ## Next (in order)
 
@@ -83,7 +84,8 @@ Sandworms are frozen: ask the user before touching them.
 - G2. [done] Nile fauna (registryNileFauna): tigerfish, piranha, perch, catfish, puffer, crocs (roller, war croc), hatchling, croc nest.
 - G3. [done] Cleopatra set (registryCleopatra): lion, lioness, guard (shadow figure rules for humans), Cleopatra, barge.
 - G4. [done] Creatures and NPCs (registryCreatures): meerkats and stall/warren, jerboas, toads, camel, sand hippo, heal cactus. Tortoise shopkeeper and turtle house are frozen; Thoth is per the user's latest note, do not touch.
-- G5. Mark polish; Serket and the scorpion girl review.
+- G6. Serket Codex avatar (characters/serket.ts): still a rounded-box toy scorpion; rebuild as a real sculpt.
+- G5. [done] Mark polish; Serket and the scorpion girl review.
 
 **H.** Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
 

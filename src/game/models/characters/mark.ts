@@ -110,6 +110,8 @@ interface Wrap {
   gap: boolean;
   th: number;
   t: number;
+  /** pitch (cm per turn) */
+  p: number;
 }
 function wrapOn(x: number, y: number, z: number, a: V3, b: V3, pitch: number, seed: number, gapK = 0.1): Wrap {
   const q = axial(x, y, z, a, b);
@@ -117,7 +119,7 @@ function wrapOn(x: number, y: number, z: number, a: V3, b: V3, pitch: number, se
   const u = s / pitch;
   const band = Math.floor(u);
   const seg = Math.floor(((q.th + Math.PI) / TAU) * 5);
-  return { band, f: u - band, gap: h3(band, seg, seed, 11) < Math.max(0, gapK - 0.12) * 0.6, th: q.th, t: q.t };
+  return { band, f: u - band, gap: h3(band, seg, seed, 11) < Math.max(0, gapK - 0.12) * 0.6, th: q.th, t: q.t, p: pitch };
 }
 /** extra thickness of the wrap layer (raised overlapping edge) */
 const wrapThick = (w: Wrap) => (w.gap ? 0 : 0.78);
@@ -125,9 +127,13 @@ const wrapThick = (w: Wrap) => (w.gap ? 0 : 0.78);
 /** linen colour of a band */
 function linen(w: Wrap, x: number, y: number, z: number, s: Surf): number {
   const tone = h3(w.band, 3, 1, 5);
-  // one tone per band (most fresh, some older), a lit raised edge, the tucked seam in shadow
+  // one tone per band (most fresh, some older), the tucked seam in shadow, a lit raised lip on the next turn.
+  // Both edge lines are a touch over one voxel wide (in band units), so they run unbroken round the limb
+  // instead of breaking into per-voxel dashes.
+  const px = 1.05 / (K * w.p);
   let c = tone < 0.68 ? L.base : tone < 0.9 ? L.alt : L.old;
-  if (w.f > 0.86) c = L.shade; // the seam where the next turn overlaps
+  if (w.f > 1 - px) c = L.shade; // the seam where the next turn overlaps
+  else if (w.f < px && s.ny > -0.35) c = L.hi; // the overlapping lip catches the light
   else if (fbm3(x * 0.045 + 3, y * 0.035, z * 0.045) > 0.62) c = L.stain; // a few broad tea stains
   if (s.exp < 0.06) c = L.dark;
   return c;

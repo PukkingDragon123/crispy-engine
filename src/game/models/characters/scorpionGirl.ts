@@ -349,9 +349,14 @@ function buildHead() {
     const [x, y] = k.split(',').map(Number);
     const z = Z(x, y);
     head.del(x, y, z).del(-x, y, z);
-    eye_l.set(x, y, z, c, f);
+    // modelled, not painted: the whites sit one voxel back in a socket, the iris and pupil stay forward
+    // as the domed cornea, so the eye has real depth under the overhanging lash line
+    const white = c === E.sclera || c === E.scleraShade;
+    const ez = white ? z - 1 : z;
+    if (white) head.del(x, y, ez).del(-x, y, ez);
+    eye_l.set(x, y, ez, c, f);
     const src = y === 91 && (x === 3 || x === 5) ? EYE_L[`${8 - x},91`] : [c, f];
-    eye_r.set(-x, y, z, src[0], src[1]);
+    eye_r.set(-x, y, ez, src[0], src[1]);
     // lids (shown while blinking): skin over the eye, the lash line along its lower edge
     const low = !EYE_L[`${x},${y - 1}`];
     lid_l.set(x, y, z + 1, low ? E.kohl : SKIN.base);
