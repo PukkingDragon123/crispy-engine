@@ -126,25 +126,61 @@ export function sandstoneLedge(v: number): SM {
   const m = new VoxelModel('ledge' + v);
   const L = rng.range(16, 24), W = rng.range(7, 10);
   const layers = 4 + (v % 3);
-  let y0 = 0, cx = 0;
+  let y0 = 0, cx = 0, cz = 0, foot = 0;
   for (let k = 0; k < layers; k++) {
-    const th = Math.round(rng.range(2, 3.5));
+    const th = Math.round(rng.range(2, 3.5)) + (rng.chance(0.3) ? 1 : 0);
     const l = L * (1 - k * 0.14), w = W * (1 - k * 0.12);
     cx += rng.range(-1.6, 2.4);
+    cz += rng.range(-0.7, 0.7);
+    if (k === 0) foot = cx;
     const col0 = STRATA[(k * 3 + v) % STRATA.length];
+    const lam = mix(col0, STRATA[(k * 3 + v + 2) % STRATA.length], 0.3);
+    // joints: vertical cracks splitting the slab into blocks (open at the face, sealed deeper in)
+    const joints: number[] = [];
+    for (let n = 1 + rng.int(0, 2); n > 0; n--) joints.push(cx + rng.range(-l * 0.7, l * 0.7));
     for (let y = 0; y < th; y++) {
       // each slab's lip juts out a little at the top: undercut below, overhang above
       const lip = y === th - 1 ? 0.8 : y === 0 ? -0.6 : 0;
-      for (let x = -Math.ceil(l + 2); x <= Math.ceil(l + 2); x++)
-        for (let z = -Math.ceil(w + 2); z <= Math.ceil(w + 2); z++) {
-          const e = Math.pow(Math.abs((x - cx) / (l + lip)), 3) + Math.pow(Math.abs(z / (w + lip)), 3);
-          if (e > 1 + 0.25 * nz.n2(x * 0.2 + k, z * 0.2)) continue;
-          let col = y === th - 1 ? mix(col0, BLEACH, 0.2) : y === 0 ? mulRGB(col0, 0.78) : col0;
+      for (let x = -Math.ceil(l + 3); x <= Math.ceil(l + 3) + 6; x++)
+        for (let z = -Math.ceil(w + 3); z <= Math.ceil(w + 3); z++) {
+          const e = Math.pow(Math.abs((x - cx) / (l + lip)), 3) + Math.pow(Math.abs((z - cz) / (w + lip)), 3);
+          // a ragged, bitten rim (broad lobes plus crumbled edges)
+          const rag = 0.25 * nz.n2(x * 0.2 + k, z * 0.2) + 0.1 * nz.n2(x * 0.6 + k * 7, z * 0.6 + y * 1.3);
+          if (e > 1 + rag) continue;
+          const edge = 1 + rag - e;
+          // joint cracks wander a little as they cut down through the slab
+          let crack = false;
+          for (const jx of joints) if (Math.abs(x - (jx + nz.n2(z * 0.25 + jx, y * 0.4 + k) * 1.3)) < 0.6 && (edge < 0.4 || y === th - 1)) crack = true;
+          if (crack) continue;
+          // tafoni: honeycomb weathering pits bitten into the faces
+          if (edge < 0.1 && y > 0 && y < th - 1 && hash3(x >> 1, y + k * 13, z >> 1) < 0.24) continue;
+          let col = y === th - 1 ? mix(col0, BLEACH, 0.2) : y === 0 ? mulRGB(col0, 0.78) : (y + ((x + z) >> 3)) % 2 ? lam : col0;
           if (k === 0 && y === 0) col = mix(col, SAND, 0.4);
+          // desert varnish streaks running down the faces from the lips
+          if (edge < 0.16 && y < th - 1 && hash3(x, 7 + k, z) < 0.16) col = mix(col, VARNISH, 0.45 + 0.1 * (y / th));
+          // drift sand caught in the hollows of each exposed top
+          if (y === th - 1 && nz.n2(x * 0.28 + 3, z * 0.28 + k * 5) > 0.42) col = mix(col, SAND, 0.65);
           m.set(x, y0 + y, z, mulRGB(col, 1 + (hash3(x, y0 + y, z) - 0.5) * 0.07));
         }
     }
     y0 += th;
+  }
+  // talus: blocks broken off the ledges and weathered boulders lying round the foot
+  for (let t = 6 + rng.int(0, 5); t > 0; t--) {
+    const a = rng.range(0, Math.PI * 2);
+    const bx = foot + Math.cos(a) * (L + rng.range(1, 4)), bz = Math.sin(a) * (W + rng.range(1, 3.5));
+    const r = rng.range(1.2, 2.8), sq = rng.range(0.55, 0.85);
+    const col = STRATA[rng.int(0, STRATA.length - 1)];
+    const C = Math.ceil(r + 1);
+    for (let x = -C; x <= C; x++)
+      for (let y = 0; y <= C; y++)
+        for (let z = -C; z <= C; z++) {
+          const d = Math.hypot(x / r, (y - r * sq * 0.4) / (r * sq), z / (r * 0.85)) + 0.22 * nz.n3(bx + x * 0.5, y * 0.5, bz + z * 0.5);
+          if (d > 1) continue;
+          const X = Math.round(bx) + x, Z = Math.round(bz) + z;
+          const c = y === 0 ? mix(col, SAND, 0.5) : d > 0.8 && hash3(X, y, Z) < 0.3 ? mix(col, VARNISH, 0.35) : col;
+          m.set(X, y, Z, mulRGB(c, 1 + (hash3(X, y, Z) - 0.5) * 0.08));
+        }
   }
   return { model: m, voxelSize: 0.33 };
 }

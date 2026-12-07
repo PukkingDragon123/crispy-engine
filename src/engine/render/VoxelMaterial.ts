@@ -21,6 +21,8 @@ export const globalUniforms = {
   uSunCol: { value: new THREE.Color(1, 0.9, 0.75) },
   /** warm light thrown up by the sunlit sand (linear radiance) */
   uBounceCol: { value: new THREE.Color(0.4, 0.28, 0.16) },
+  /** the hour's soft sky fill for big translucent volumes (storm walls, sand curtains): linear, a little desaturated */
+  uSkyAmb: { value: new THREE.Color(0.3, 0.32, 0.38) },
 };
 
 /**

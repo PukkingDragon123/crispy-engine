@@ -188,7 +188,17 @@ void main(){
   vec3 V = normalize(cameraPosition - vW);
   vec3 R = reflect(-V, N);
   float fr = pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 4.0);
-  float frB = fr > 0.42 ? 0.6 : fr > 0.13 ? 0.34 : 0.12;
+  float frB = fr > 0.42 ? 0.5 : fr > 0.13 ? 0.3 : 0.1;
+  // living surface: capillary ripples drifting with the current break the sky's reflection into
+  // painted streaks (crests catch the sky, troughs show the water's own colour), pixel snapped
+  {
+    float sp0 = length(vFlow.xy);
+    vec2 T0 = sp0 > 0.05 ? vFlow.xy / sp0 : vec2(1.0, 0.0);
+    float al = dot(px, T0), ac = dot(px, vec2(-T0.y, T0.x));
+    float cap = vn(vec2(al * 2.1 - uTime * (0.9 + sp0 * 0.35), ac * 0.38)) * 0.62 + vn(vec2(al * 0.7 + ac * 0.2 - uTime * 0.5, ac * 1.3 + 7.0)) * 0.38;
+    frB *= cap > 0.6 ? 1.4 : cap < 0.36 ? 0.55 : 1.0;
+    col *= cap < 0.3 ? 0.9 : 1.0;
+  }
   vec3 sky = mix(uHorizon, uSky, smoothstep(0.02, 0.45, R.y));
   col = mix(col, sky, frB);
   float spk = pow(max(dot(R, uSunDirW), 0.0), 70.0);
@@ -366,7 +376,7 @@ export interface WaterLook {
   horizon: number;
 }
 export const NILE_LOOKS: Record<string, WaterLook> = {
-  nileDay: { deep: 0x15627c, mid: 0x2b9ea6, shallow: 0x79d6c0, foam: 0xf6fbf4, ink: 0x2a4f66, sky: 0x4a8ed8, horizon: 0xdcecf0 },
+  nileDay: { deep: 0x105670, mid: 0x23909e, shallow: 0x5cc4ae, foam: 0xf6fbf4, ink: 0x2a4f66, sky: 0x4a8ed8, horizon: 0xaed4de },
   nileDusk: { deep: 0x1a4a68, mid: 0x2f8394, shallow: 0x8bc8aa, foam: 0xfff2e0, ink: 0x2c3e5a, sky: 0x6a72b8, horizon: 0xffc89a },
   nileBurn: { deep: 0x3a1a14, mid: 0x5a2a18, shallow: 0x7a4a2a, foam: 0xffd8a0, ink: 0x2a1008, sky: 0x8a2a20, horizon: 0xff8a40 },
 };

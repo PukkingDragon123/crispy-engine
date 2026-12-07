@@ -207,6 +207,7 @@ export class AirSand {
 
 const _nightS = new THREE.Color(0.9, 0.98, 1.12);
 const _nightH = new THREE.Color(0.97, 1.0, 1.06);
+const _skyGrey = new THREE.Color();
 
 export class Env {
   sky: THREE.Mesh;
@@ -360,6 +361,12 @@ export class Env {
     gu.uSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     const sunOnGround = this.sun.intensity * Math.max(0, this.sunDir.y);
     gu.uBounceCol.value.setHex(p.hemiGround).multiplyScalar(0.3 * sunOnGround);
+    // the storm walls' sky fill follows the hour (cool lavender bellies by day, a dim moonlit blue at night)
+    {
+      const a = gu.uSkyAmb.value.setHex(p.hemiSky);
+      const l = a.r * 0.2126 + a.g * 0.7152 + a.b * 0.0722;
+      a.lerp(_skyGrey.setRGB(l, l, l), 0.5).multiplyScalar(p.hemiIntensity * dn(0.6, 0.45));
+    }
     // rim: a warm sun rim on characters (stronger, golden at low sun), a cool sky rim that keeps night silhouettes readable
     gu.uLook.value.set(gu.uLook.value.x, dn(0.42 + gold * 0.16, 0.26), 1, dn(0.26, 0.5));
     this.air?.setLight(gu.uSunCol.value, 0.36, dn(0.3, 0.12));

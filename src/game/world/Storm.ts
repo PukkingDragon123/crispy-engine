@@ -97,7 +97,7 @@ const wallFrag = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uNoise;
 uniform float uTime, uOpacity, uDensity, uScale, uRise, uSeed;
-uniform vec3 uSunDirW, uSunCol, uLit, uDeep, uHigh;
+uniform vec3 uSunDirW, uSunCol, uLit, uDeep, uHigh, uSkyAmb;
 uniform vec2 uWind;
 uniform vec4 uFlash[4];
 uniform vec3 uFlashCol;
@@ -109,7 +109,8 @@ float fbm2(vec3 p){ return (n3(p) * 0.5 + n3(p * 2.03 + 0.17) * 0.25) / 0.75; }
 void main(){
   vec3 w = vWP;
   float t = uTime;
-  float crown = 0.8 + 0.2 * n3(vec3(w.x, 0.0, w.z) * uScale * 0.8 + vec3(uSeed, t * 0.006, 0.0));
+  // the crest breaks into towering billow heads with clear sky between them
+  float crown = 0.64 + 0.36 * smoothstep(0.28, 0.72, n3(vec3(w.x, 0.0, w.z) * uScale * 1.7 + vec3(uSeed, t * 0.006, 0.0)));
   if (vV > crown) discard;
   // billows roll up the wall and race along it with the wind (domain-warped)
   vec3 q = w * uScale + vec3(uSeed);
@@ -118,19 +119,22 @@ void main(){
   vec2 wp = vec2(n3(q * 0.5 + vec3(0.0, t * 0.004, 0.0)), n3(q.zxy * 0.5 + 3.3)) - 0.5;
   q += vec3(wp.x, wp.y, wp.x - wp.y) * 0.55;
   float lo = n3(q) * 0.5 + n3(q * 2.03 + 0.17) * 0.25;
-  float n = (lo + n3(q * 4.07 + 0.41) * 0.125 + n3(q * 8.11 + 0.73) * 0.0625) / 0.9375;
-  // thick and dark at the foot, breaking into towering crowns up high
-  float body = mix(1.28, 0.46, pow(vV, 0.75)) * uDensity;
-  float dens = smoothstep(0.34, 0.74, n * body + (1.0 - vV) * 0.18);
-  dens *= smoothstep(crown, crown - 0.2, vV);
+  float det = n3(q * 4.07 + 0.41) * 0.6 + n3(q * 8.11 + 0.73) * 0.3 + n3(q * 16.3 + 0.29) * 0.1;
+  float n = (lo + det * 0.25) / 1.0;
+  // thick and dark at the foot, breaking into towering crowns up high: cauliflower billows with
+  // defined edges (the fine octaves bite into them) instead of a translucent smear
+  float body = mix(1.28, 0.5, pow(vV, 0.75)) * uDensity;
+  float dens = smoothstep(0.38, 0.6, n * body + (1.0 - vV) * 0.18 - (1.0 - det) * 0.05);
+  dens *= smoothstep(crown, crown - 0.16, vV);
   float a = dens * uOpacity * smoothstep(2.0, 22.0, vFogDepth);
   if (a < 0.004) discard;
   // one step toward the sun through the volume: lit crowns, shadowed bellies (cel ramp)
   float n2 = fbm2(q + uSunDirW * 0.07);
   float lit = clamp(0.55 + (lo / 0.75 - n2) * 7.0, 0.0, 1.0);
-  float band = lit < 0.36 ? 0.12 : lit < 0.68 ? 0.52 : 0.95;
-  lit = mix(lit, band, 0.7);
-  vec3 sky = vec3(0.30, 0.32, 0.38);
+  // anime-painted: a soft light ramp with only a gentle cel step
+  float band = 0.12 + 0.4 * smoothstep(0.3, 0.42, lit) + 0.43 * smoothstep(0.62, 0.74, lit);
+  lit = mix(lit, band, 0.35);
+  vec3 sky = uSkyAmb;
   vec3 sun = uSunCol * 0.28;
   vec3 alb = mix(uDeep, uLit, smoothstep(0.1, 0.9, lit));
   alb = mix(alb, uHigh, smoothstep(0.3, 1.0, vV) * 0.55);
@@ -140,6 +144,13 @@ void main(){
   vec3 vd = normalize(w - cameraPosition);
   float back = pow(max(dot(vd, uSunDirW), 0.0), 5.0);
   col += uSunCol * vec3(1.0, 0.78, 0.5) * back * (1.0 - dens) * 0.45;
+  // a thin sunlit rim on every billow edge (silver lining), strongest toward the sun
+  float rim = smoothstep(0.05, 0.4, dens) * (1.0 - smoothstep(0.4, 0.85, dens));
+  col += uSunCol * vec3(1.0, 0.86, 0.66) * rim * (0.05 + back * 0.5) * (0.4 + 0.6 * lit);
+  // aerial perspective: the tall crowns melt into the hour's haze instead of a flat brown ceiling
+  #ifdef USE_FOG
+  col = mix(col, fogColor, smoothstep(0.3, 1.0, vV) * 0.32);
+  #endif
   // lightning inside the storm lights the clouds from within
   vec3 fl = vec3(0.0);
   for (int i = 0; i < 4; i++) {
@@ -183,7 +194,7 @@ void main(){
 }`;
 const curtainFrag = /* glsl */ `
 uniform float uTime, uOpacity;
-uniform vec3 uColor, uDark, uSunDirW, uSunCol;
+uniform vec3 uColor, uDark, uSunDirW, uSunCol, uSkyAmb;
 varying vec2 vUv; varying vec2 vM; varying float vSeed; varying vec3 vWP;
 #include <fog_pars_fragment>
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -196,7 +207,7 @@ void main(){
   float edge = smoothstep(0.0, 0.24, uv.x) * smoothstep(1.0, 0.76, uv.x);
   vec3 vd = normalize(vWP - cameraPosition);
   float back = pow(max(dot(vd, uSunDirW), 0.0), 3.0);
-  vec3 light = uSunCol * 0.3 + vec3(0.32, 0.34, 0.4);
+  vec3 light = uSunCol * 0.3 + uSkyAmb * 1.05;
   vec2 pm = floor(vM * 6.0) / 6.0;
   float sx = pm.x + vSeed * 53.0;
   float streak = fbm(vec2(sx * 0.16 - t * 2.6, pm.y * 1.9 + vSeed * 7.0));
@@ -284,6 +295,7 @@ export class Storm {
     uTime: globalUniforms.uTime,
     uSunDirW: globalUniforms.uSunDirW,
     uSunCol: globalUniforms.uSunCol,
+    uSkyAmb: globalUniforms.uSkyAmb,
     uColor: { value: new THREE.Color(0xf6dcb0) },
     uDark: { value: new THREE.Color(0xb0784a) },
     uOpacity: { value: 0.9 },
@@ -313,6 +325,7 @@ export class Storm {
         uTime: globalUniforms.uTime,
         uSunDirW: globalUniforms.uSunDirW,
         uSunCol: globalUniforms.uSunCol,
+        uSkyAmb: globalUniforms.uSkyAmb,
         uNoise: { value: tex },
         uOpacity: { value: L.opacity },
         uDensity: { value: L.density },

@@ -219,9 +219,10 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               float rf = fract(ph);
               float dh = rf < 0.72 ? 1.0 / 0.72 : -1.0 / 0.28;
               float fade = smoothstep(48.0, 8.0, camD) * (1.0 - lee);
-              vec2 g = wd * dh * 2.6 * 0.012 * fade;
+              vec2 g = wd * dh * 2.6 * 0.019 * fade;
               sandBump = vec3(-g.x, 0.0, -g.y);
-              jit += (rf > 0.72 ? -0.05 : (rf < 0.12 ? 0.03 : 0.0)) * fade;
+              // crisp pixel ripple marks: a shaded lee step and a lit crest line
+              jit += (rf > 0.72 ? -0.085 : (rf < 0.12 ? 0.055 : 0.0)) * fade;
               // mega-ripples: long sand waves that keep the far dunes detailed
               float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
               float rf2 = fract(ph2);

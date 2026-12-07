@@ -299,7 +299,9 @@ export function generateCave(seed = 1): CaveLayout {
 // ============================================================================ runtime
 const CAVE_PRESET: EnvPreset = {
   zenith: 0x5b8ad6, horizon: 0x24384a, ground: 0x0c0a10, sunColor: 0xffe0b0, sunIntensity: 2.4, sunElev: SUN_ELEV, sunAzim: SUN_AZIM,
-  hemiSky: 0x4a6aa8, hemiGround: 0x2a1e2c, hemiIntensity: 1.5, fog: 0x091219, fogNear: 8, fogFar: 135, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
+  // a cool sky fill from the cracks, warm light thrown back up off the sunlit sand pools (walls and
+  // columns read as modelled rock in the dark, not black cut-outs)
+  hemiSky: 0x52709a, hemiGround: 0x60422e, hemiIntensity: 1.7, fog: 0x091219, fogNear: 8, fogFar: 135, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
 };
 
 const lakeVert = /* glsl */ `

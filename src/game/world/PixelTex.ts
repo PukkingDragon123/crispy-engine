@@ -553,6 +553,24 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   tiles[PX.CLOTH] = fromMul(cloth);
   tiles[PX.BARK] = fromMul(bark);
   tiles[PX.CACTUS] = fromMul(cactus);
+  // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
+  // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
+  const GAIN: Record<number, number> = {
+    [PX.SAND]: 1.75, [PX.SAND_SIDE]: 1.6, [PX.PACKED]: 1.55, [PX.ROCK_TOP]: 1.45, [PX.ROCK_SIDE]: 1.45,
+    [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
+    [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
+    [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1,
+  };
+  for (let l = 0; l < PX_LAYERS; l++) {
+    const t = tiles[l], g = GAIN[l] ?? 1;
+    if (g === 1) continue;
+    for (let c = 0; c < 3; c++) {
+      let m = 0;
+      for (let i = c; i < t.length; i += 3) m += Math.log(Math.max(t[i], 1e-3));
+      m = Math.exp(m / (S * S));
+      for (let i = c; i < t.length; i += 3) t[i] = Math.min(3.98, m * Math.pow(Math.max(t[i], 1e-3) / m, g));
+    }
+  }
   const data = new Uint8Array(S * S * 4 * PX_LAYERS);
   for (let l = 0; l < PX_LAYERS; l++) {
     const t = tiles[l];
