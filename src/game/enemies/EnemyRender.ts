@@ -56,7 +56,7 @@ export class RigBatch {
         else {
           const f = lod === 1 ? 2 : 4;
           const ds = downsampleModel(p.model, f, lod === 2 ? 0.2 : 0.3);
-          g = ds.count > 0 ? buildVoxelGeometry(ds, { voxelSize: spec.voxelSize * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] }) : p.geo.clone();
+          g = ds.count > 0 ? buildVoxelGeometry(ds, { voxelSize: (p.vs ?? spec.voxelSize) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] }) : p.geo.clone();
         }
         const m = new THREE.InstancedMesh(g, material, cap);
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

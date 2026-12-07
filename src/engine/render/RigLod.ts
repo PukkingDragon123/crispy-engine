@@ -106,7 +106,7 @@ function request(geo: RigGeo): PartLod {
       L!.pending--;
       L!.geos[i] = g ? unpackGeo(g) : null;
     });
-    w.postMessage({ id, keys, vals, voxelSize: vs, pivot: p.pivot }, [keys.buffer, vals.buffer]);
+    w.postMessage({ id, keys, vals, voxelSize: p.vs ?? vs, pivot: p.pivot }, [keys.buffer, vals.buffer]);
   });
   return L;
 }

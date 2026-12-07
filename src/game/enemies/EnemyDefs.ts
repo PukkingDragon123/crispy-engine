@@ -101,7 +101,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   jackal: {
     id: 'jackal', name: 'Jackal Warrior', title: 'Fangs of the Weighing', rig: 'jackal', rigAlpha: 'jackal_alpha',
-    hp: 60, armor: 20, physRes: 0.1, magicRes: 0.1, statusRes: {}, speed: 7.2, radius: 0.48, height: 2.05,
+    hp: 60, armor: 20, physRes: 0.1, magicRes: 0.1, statusRes: {}, speed: 7.2, radius: 0.48, height: 1.93,
     ai: 'leaper', attacks: [{ kind: 'melee', range: 2.4, cooldown: 1.3, windup: 0.4, dmg: 12, status: [{ id: 'bleed', stacks: 1, dur: 3 }] }, { kind: 'leap', range: 12, minRange: 5, cooldown: 4.5, windup: 0.6, dmg: 16 }],
     contact: 6, bounty: 10, gold: [1, 4], hitKind: 'flesh', weakness: 'Round shield blocks frontal gunfire (−65%). Flank them, use scorpions or explosions.',
     firstWave: 9, weight: 4, frontGuard: 0.35, lore: 'Anubis\'s temple guard, bribed by Set with stolen gold. Their kohl never smudges.',
@@ -208,7 +208,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   },
   jackalArcher: {
     id: 'jackalArcher', name: 'Jackal Archer', title: 'Arrows of Judgement', rig: 'jackal_archer', rigAlpha: 'jackal_archer_alpha',
-    hp: 40, armor: 10, physRes: 0, magicRes: 0.1, statusRes: {}, speed: 6, radius: 0.45, height: 2.0,
+    hp: 40, armor: 10, physRes: 0, magicRes: 0.1, statusRes: {}, speed: 6, radius: 0.45, height: 1.91,
     ai: 'ranged', attacks: [{ kind: 'volley', range: 32, minRange: 10, cooldown: 3.2, windup: 0.7, dmg: 7, count: 5, spread: 0.35, speed: 16, proj: 'arrow' }],
     contact: 5, bounty: 8, gold: [1, 4], hitKind: 'flesh', weakness: 'Arrows arc — keep moving laterally.',
     firstWave: 20, weight: 2, lore: 'They aim at the heart, then weigh it.',

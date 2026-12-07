@@ -24,6 +24,9 @@ export interface PartSpec {
   attach: V3;
   /** default rest rotation (radians) */
   rest?: V3;
+  /** this part's own voxel size (metres) when it is finer or coarser than the rig's (a fine head
+   *  on a coarser body): its model, pivot and sockets use it; `attach` stays in the parent's units */
+  vs?: number;
 }
 
 export interface SocketSpec {
@@ -52,7 +55,12 @@ export interface RigPartGeo {
   rest: THREE.Euler;
   model: VoxelModel;
   pivot: V3;
+  /** the part's own voxel size when it differs from the rig's (PartSpec.vs) */
+  vs?: number;
 }
+
+/** a part's voxel size: its own (PartSpec.vs) or the rig's */
+export const partVs = (spec: { voxelSize: number; parts: { vs?: number }[] }, i: number) => spec.parts[i]?.vs ?? spec.voxelSize;
 
 /**
  * Facial expressions: spec.meta.expressions = {
@@ -86,14 +94,16 @@ export function buildRigGeo(spec: RigSpec, cacheKey?: string): RigGeo {
   const index: Record<string, number> = {};
   spec.parts.forEach((p, i) => (index[p.name] = i));
   const parts: RigPartGeo[] = spec.parts.map((p) => {
-    const geo = buildVoxelGeometry(p.model, { voxelSize: vs, pivot: p.pivot });
+    const pv = p.vs ?? vs;
+    const geo = buildVoxelGeometry(p.model, { voxelSize: pv, pivot: p.pivot });
     const parentIdx = p.parent ? index[p.parent] : -1;
     let offset: THREE.Vector3;
     if (parentIdx >= 0) {
       const pp = spec.parts[parentIdx];
-      offset = new THREE.Vector3((p.attach[0] - pp.pivot[0]) * vs, (p.attach[1] - pp.pivot[1]) * vs, (p.attach[2] - pp.pivot[2]) * vs);
+      const qv = pp.vs ?? vs;
+      offset = new THREE.Vector3((p.attach[0] - pp.pivot[0]) * qv, (p.attach[1] - pp.pivot[1]) * qv, (p.attach[2] - pp.pivot[2]) * qv);
     } else {
-      offset = new THREE.Vector3(p.attach[0] * vs, p.attach[1] * vs, p.attach[2] * vs);
+      offset = new THREE.Vector3(p.attach[0] * pv, p.attach[1] * pv, p.attach[2] * pv);
     }
     return {
       name: p.name,
@@ -103,6 +113,7 @@ export function buildRigGeo(spec: RigSpec, cacheKey?: string): RigGeo {
       rest: new THREE.Euler(...(p.rest ?? [0, 0, 0])),
       model: p.model,
       pivot: p.pivot,
+      vs: p.vs,
     };
   });
   const sockets: RigGeo['sockets'] = {};
@@ -110,9 +121,10 @@ export function buildRigGeo(spec: RigSpec, cacheKey?: string): RigGeo {
     const pi = index[s.part];
     if (pi === undefined) continue;
     const pp = spec.parts[pi];
+    const sv = pp.vs ?? vs;
     sockets[k] = {
       part: pi,
-      offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * vs, (s.at[1] - pp.pivot[1]) * vs, (s.at[2] - pp.pivot[2]) * vs),
+      offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * sv, (s.at[1] - pp.pivot[1]) * sv, (s.at[2] - pp.pivot[2]) * sv),
       rot: new THREE.Euler(...(s.rot ?? [0, 0, 0])),
     };
   }
@@ -123,7 +135,7 @@ export function buildRigGeo(spec: RigSpec, cacheKey?: string): RigGeo {
     for (const [pname, model] of Object.entries(e.parts ?? {})) {
       const pi = index[pname];
       if (pi === undefined) continue;
-      exprGeos[ename][pi] = buildVoxelGeometry(model, { voxelSize: vs, pivot: spec.parts[pi].pivot });
+      exprGeos[ename][pi] = buildVoxelGeometry(model, { voxelSize: spec.parts[pi].vs ?? vs, pivot: spec.parts[pi].pivot });
     }
   }
   const rg: RigGeo = { spec, parts, index, sockets, exprGeos };

@@ -15,7 +15,7 @@ export interface GeoPack {
 export interface RigPack {
   name: string;
   voxelSize: number;
-  parts: { name: string; parent?: string; pivot: V3; attach: V3; rest?: V3; geo: GeoPack }[];
+  parts: { name: string; parent?: string; pivot: V3; attach: V3; rest?: V3; vs?: number; geo: GeoPack }[];
   sockets: RigSpec['sockets'];
   /** meta without expression part models (those are packed as geometry below) */
   meta: RigSpec['meta'];
@@ -42,8 +42,8 @@ export function packRig(spec: RigSpec, transfer: Transferable[]): RigPack {
   const index: Record<string, number> = {};
   spec.parts.forEach((p, i) => (index[p.name] = i));
   const parts = spec.parts.map((p) => ({
-    name: p.name, parent: p.parent, pivot: p.pivot, attach: p.attach, rest: p.rest,
-    geo: packGeo(buildVoxelGeometry(p.model, { voxelSize: vs, pivot: p.pivot }), transfer),
+    name: p.name, parent: p.parent, pivot: p.pivot, attach: p.attach, rest: p.rest, vs: p.vs,
+    geo: packGeo(buildVoxelGeometry(p.model, { voxelSize: p.vs ?? vs, pivot: p.pivot }), transfer),
   }));
   const expr: RigPack['expr'] = {};
   const meta = { ...(spec.meta ?? {}) };
@@ -53,7 +53,7 @@ export function packRig(spec: RigSpec, transfer: Transferable[]): RigPack {
     expr[en] = {};
     for (const [pn, model] of Object.entries(e.parts ?? {})) {
       const pi = index[pn];
-      if (pi !== undefined) expr[en][pi] = packGeo(buildVoxelGeometry(model, { voxelSize: vs, pivot: spec.parts[pi].pivot }), transfer);
+      if (pi !== undefined) expr[en][pi] = packGeo(buildVoxelGeometry(model, { voxelSize: spec.parts[pi].vs ?? vs, pivot: spec.parts[pi].pivot }), transfer);
     }
     const { parts: _drop, ...rest } = e;
     plain[en] = rest;
@@ -81,24 +81,26 @@ export function unpackRig(m: RigPack): RigGeo {
   const spec: RigSpec = {
     name: m.name,
     voxelSize: vs,
-    parts: m.parts.map((p) => ({ name: p.name, model: new VoxelModel(p.name), pivot: p.pivot, parent: p.parent, attach: p.attach, rest: p.rest })),
+    parts: m.parts.map((p) => ({ name: p.name, model: new VoxelModel(p.name), pivot: p.pivot, parent: p.parent, attach: p.attach, rest: p.rest, vs: p.vs })),
     sockets: m.sockets,
     meta: m.meta,
   };
   const parts: RigPartGeo[] = m.parts.map((p, i) => {
     const pi = p.parent ? index[p.parent] : -1;
     const pp = pi >= 0 ? m.parts[pi] : null;
+    const qv = pp ? pp.vs ?? vs : p.vs ?? vs;
     const offset = pp
-      ? new THREE.Vector3((p.attach[0] - pp.pivot[0]) * vs, (p.attach[1] - pp.pivot[1]) * vs, (p.attach[2] - pp.pivot[2]) * vs)
-      : new THREE.Vector3(p.attach[0] * vs, p.attach[1] * vs, p.attach[2] * vs);
-    return { name: p.name, geo: unpackGeo(p.geo), parent: pi, offset, rest: new THREE.Euler(...(p.rest ?? [0, 0, 0])), model: spec.parts[i].model, pivot: p.pivot };
+      ? new THREE.Vector3((p.attach[0] - pp.pivot[0]) * qv, (p.attach[1] - pp.pivot[1]) * qv, (p.attach[2] - pp.pivot[2]) * qv)
+      : new THREE.Vector3(p.attach[0] * qv, p.attach[1] * qv, p.attach[2] * qv);
+    return { name: p.name, geo: unpackGeo(p.geo), parent: pi, offset, rest: new THREE.Euler(...(p.rest ?? [0, 0, 0])), model: spec.parts[i].model, pivot: p.pivot, vs: p.vs };
   });
   const sockets: RigGeo['sockets'] = {};
   for (const [k, s] of Object.entries(m.sockets ?? {})) {
     const pi = index[s.part];
     if (pi === undefined) continue;
     const pp = m.parts[pi];
-    sockets[k] = { part: pi, offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * vs, (s.at[1] - pp.pivot[1]) * vs, (s.at[2] - pp.pivot[2]) * vs), rot: new THREE.Euler(...(s.rot ?? [0, 0, 0])) };
+    const sv = pp.vs ?? vs;
+    sockets[k] = { part: pi, offset: new THREE.Vector3((s.at[0] - pp.pivot[0]) * sv, (s.at[1] - pp.pivot[1]) * sv, (s.at[2] - pp.pivot[2]) * sv), rot: new THREE.Euler(...(s.rot ?? [0, 0, 0])) };
   }
   const exprGeos: RigGeo['exprGeos'] = {};
   for (const [en, byPart] of Object.entries(m.expr)) {

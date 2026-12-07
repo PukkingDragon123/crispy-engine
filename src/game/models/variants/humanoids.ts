@@ -16,7 +16,7 @@ import {
 } from '../enemies/figure/gear';
 import { driedBody, driedHead, driedEyes } from '../enemies/figure/flesh';
 import { ropeBelt } from '../enemies/real/husk';
-import { jackalBody } from '../enemies/jackal';
+import { jackalArcherRigHD } from '../enemies/beastkin';
 import { bandageWhipperRigHD } from '../enemies/undead';
 import { liftSpec } from '../enemies/human';
 
@@ -658,37 +658,9 @@ export function lassoRiderRig(o: VariantOpts = {}): RigSpec {
 }
 
 // ============================================================================ JACKAL ARCHER
+// The sculpted archer lives in beastkin.ts: composite recurved bow on fore_l (string on +Y), quiver on the back.
 export function jackalArcherRig(o: VariantOpts = {}): RigSpec {
-  const a = !!o.alpha;
-  const F = new Fig();
-  const { top } = jackalBody(F, { alpha: a, variant: 0 });
-  const G = METAL.gold;
-  // quiver on the back, strap across the chest
-  const tr = F.s('torso');
-  const L = leatherC(0x7a4a26, 7);
-  limbG(tr, [-4, 30, -8.5], [-6.5, 43, -8.0], () => 1.8, L);
-  for (const y of [32, 40]) for (let x = -8; x <= -3; x++) for (let z = -11; z <= -6; z++) if (tr.m.has(x, y, z) && isSurf(tr.m, x, y, z)) tr.m.set(x, y, z, G[0], VF.METAL);
-  for (const [dx, dz] of [[0, 0], [1, -1], [-1, 1], [1, 1]] as [number, number][]) {
-    const x = -7 + dx, z = -8 + dz;
-    for (let y = 44; y <= 46; y++) tr.m.set(x, y, z, 0x8a5a30);
-    tr.m.set(x, 47, z, 0xf0e6d0).set(x, 48, z, a ? 0x8a1e16 : 0xf0e6d0);
-  }
-  for (let y = 31; y <= 43; y++) {
-    const x = Math.round(5 - (y - 31) * 0.8);
-    tr.m.set(x, y, frontZ(tr.m, x, y) + 1, 0x5a3a22);
-  }
-  // recurve bow in the left fist, laid along rest Z so it stands upright when the arm raises to aim
-  // (rest +Y = toward the archer when aiming: the tips and the string sit on that side)
-  const bw = F.part('bow', 'fore_l', F.J.hand);
-  const BW = a ? G[0] : 0x5a3a22;
-  for (let z = -18; z <= 17; z++) {
-    const t = (z + 0.5) / 18;
-    const y = Math.round(21 + t * t * 4.2 - (Math.abs(t) > 0.9 ? 1 : 0));
-    const c = Math.abs(t) < 0.12 ? 0xb8322a : Math.abs(t) > 0.88 ? G[2] : BW;
-    for (const x of [8, 9]) bw.m.set(x, y, z, c, Math.abs(t) > 0.88 || a ? VF.METAL : VF.SOLID);
-  }
-  for (let z = -16; z <= 15; z++) bw.m.set(9, 25, z, 0xf0e8d8); // string
-  return done(F, a ? 'jackal_archer_alpha' : 'jackal_archer', 'jackal_archer', { alpha: a, top, radius: 0.3 });
+  return jackalArcherRigHD({ alpha: !!o.alpha });
 }
 
 // ============================================================================ BANDAGE WHIPPER (mummy)

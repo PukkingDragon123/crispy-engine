@@ -32,6 +32,7 @@ Sandworms are frozen: ask the user before touching them.
 - Big Bertha
 - Ra, fire falcon and vulture
 - Undead: mummy, bandage whipper, husks, curse priest (later: finer head grid, priest eye glow)
+- Jackals + Nile soldiers (later: baboon muzzle, hippo grid, busy usekh stripes)
 
 ## Next (in order)
 
@@ -46,7 +47,7 @@ Sandworms are frozen: ask the user before touching them.
 - husk and husk_alpha (enemies/husk.ts and real/husk.ts): brick skull, and a muddy monochrome that vanishes on sand.
 - curse_priest (enemies/cursePriest.ts): generic toon skeleton with a box head.
 
-**C. Jackals and the Nile soldiers**
+**C. [done] Jackals and the Nile soldiers**
 - jackal and jackal_archer: muddy purple-black, box snout, stiff.
 - nile/soldiers.ts: wolf, jackal spear, baboon, ram, hippo, falcon. The hippo and falcon heads need rebuilding.
 

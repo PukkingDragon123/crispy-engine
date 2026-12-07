@@ -11,7 +11,7 @@ const nile = (d: Omit<EnemyDef, 'stage'>): EnemyDef => ({ ...d, stage: 'nile' })
 export const NILE_ARMY: Record<string, EnemyDef> = {
   nileWolf: nile({
     id: 'nileWolf', name: 'Wolf Legionary', title: 'The Shield Wall Howls', rig: 'nile_wolf', rigAlpha: 'nile_wolf_alpha', variants: ['nile_wolf', 'nile_wolf_v1', 'nile_wolf_v2'],
-    hp: 70, armor: 22, physRes: 0.08, magicRes: 0.05, statusRes: {}, speed: 6.4, radius: 0.5, height: 1.9,
+    hp: 70, armor: 22, physRes: 0.08, magicRes: 0.05, statusRes: {}, speed: 6.4, radius: 0.5, height: 1.86,
     ai: 'leaper', attacks: [
       { kind: 'melee', range: 2.5, cooldown: 1.4, windup: 0.45, dmg: 13, status: [{ id: 'bleed', stacks: 1, dur: 3 }] },
       { kind: 'leap', range: 11, minRange: 4.5, cooldown: 5, windup: 0.65, dmg: 15 },
@@ -23,7 +23,7 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
   }),
   nileJackalSpear: nile({
     id: 'nileJackalSpear', name: 'Jackal Spearman', title: 'Two Metres of Bad News', rig: 'nile_jackal_spear', rigAlpha: 'nile_jackal_spear_alpha', variants: ['nile_jackal_spear', 'nile_jackal_spear_v1'],
-    hp: 55, armor: 14, physRes: 0.05, magicRes: 0.05, statusRes: {}, speed: 6.0, radius: 0.45, height: 2.08,
+    hp: 55, armor: 14, physRes: 0.05, magicRes: 0.05, statusRes: {}, speed: 6.0, radius: 0.45, height: 1.95,
     ai: 'chaser', attacks: [
       { kind: 'melee', range: 3.6, cooldown: 1.6, windup: 0.5, dmg: 12 },
       { kind: 'charge', range: 16, minRange: 6, cooldown: 7, windup: 0.85, dmg: 20, qte: true },
@@ -36,7 +36,7 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
   }),
   nileHippo: nile({
     id: 'nileHippo', name: 'Hippo Shieldbearer', title: 'The River Wall', rig: 'nile_hippo', rigAlpha: 'nile_hippo_alpha', variants: ['nile_hippo', 'nile_hippo_v1'],
-    hp: 210, armor: 45, physRes: 0.15, magicRes: 0.1, statusRes: { bleed: 0.3 }, speed: 3.0, radius: 0.78, height: 2.45,
+    hp: 210, armor: 45, physRes: 0.15, magicRes: 0.1, statusRes: { bleed: 0.3 }, speed: 3.0, radius: 0.78, height: 2.34,
     ai: 'tank', attacks: [
       { kind: 'melee', range: 2.8, cooldown: 2.2, windup: 0.8, dmg: 22 },
       { kind: 'charge', range: 18, minRange: 5, cooldown: 8, windup: 1.0, dmg: 26, qte: true },
@@ -49,7 +49,7 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
   }),
   nileFalcon: nile({
     id: 'nileFalcon', name: 'Falcon Archer', title: 'Eyes of the Upper River', rig: 'nile_falcon', rigAlpha: 'nile_falcon_alpha', variants: ['nile_falcon', 'nile_falcon_v1'],
-    hp: 36, armor: 6, physRes: 0, magicRes: 0.05, statusRes: {}, speed: 6.2, radius: 0.42, height: 1.72,
+    hp: 36, armor: 6, physRes: 0, magicRes: 0.05, statusRes: {}, speed: 6.2, radius: 0.42, height: 1.67,
     ai: 'ranged', attacks: [
       { kind: 'volley', range: 34, minRange: 10, cooldown: 3.4, windup: 0.75, dmg: 7, count: 5, spread: 0.4, speed: 17, proj: 'arrow' },
       { kind: 'snipe', range: 50, minRange: 16, cooldown: 6, windup: 1.3, dmg: 22, speed: 80, proj: 'arrow', alphaOnly: true },
@@ -61,7 +61,7 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
   }),
   nileBaboon: nile({
     id: 'nileBaboon', name: 'Baboon Cannoneer', title: "Lights the Queen's Fuses", rig: 'nile_baboon', rigAlpha: 'nile_baboon_alpha', variants: ['nile_baboon', 'nile_baboon_v1'],
-    hp: 60, armor: 10, physRes: 0, magicRes: 0, statusRes: { burn: 0.4 }, speed: 4.6, radius: 0.48, height: 1.72,
+    hp: 60, armor: 10, physRes: 0, magicRes: 0, statusRes: { burn: 0.4 }, speed: 4.6, radius: 0.48, height: 1.55,
     ai: 'lobber', attacks: [
       { kind: 'lob', range: 24, minRange: 5, cooldown: 3.6, windup: 0.8, dmg: 14, count: 1, speed: 13, proj: 'dynamite' },
     ],
@@ -72,7 +72,7 @@ export const NILE_ARMY: Record<string, EnemyDef> = {
   }),
   nileRam: nile({
     id: 'nileRam', name: 'Ram War-Drummer', title: 'Sets the Pace of Pain', rig: 'nile_ram', rigAlpha: 'nile_ram_alpha', variants: ['nile_ram', 'nile_ram_v1'],
-    hp: 80, armor: 12, physRes: 0.05, magicRes: 0.1, statusRes: {}, speed: 4.0, radius: 0.48, height: 1.85,
+    hp: 80, armor: 12, physRes: 0.05, magicRes: 0.1, statusRes: {}, speed: 4.0, radius: 0.48, height: 1.76,
     ai: 'support', attacks: [
       { kind: 'music', range: 12, cooldown: 4, windup: 0.3, dmg: 0, radius: 12 },
       { kind: 'charge', range: 14, minRange: 4, cooldown: 7, windup: 0.8, dmg: 16 },

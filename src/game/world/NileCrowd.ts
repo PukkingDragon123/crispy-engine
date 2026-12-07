@@ -127,7 +127,7 @@ export class InstRig {
         let g: THREE.BufferGeometry = p.geo;
         if (f > 1) {
           const ds = downsampleModel(p.model, f, 0.3);
-          if (ds.count > 0) this.own.push((g = buildVoxelGeometry(ds, { voxelSize: vs * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] })));
+          if (ds.count > 0) this.own.push((g = buildVoxelGeometry(ds, { voxelSize: (p.vs ?? vs) * f, pivot: [p.pivot[0] / f, p.pivot[1] / f, p.pivot[2] / f] })));
         }
         const im = new THREE.InstancedMesh(g, mat, cap);
         im.count = 0;
