@@ -148,7 +148,7 @@ const ENV: Record<string, [number, number]> = {
   throw: [0.12, 0.74],
   summon: [0.14, 0.84],
   lob: [0.12, 0.72],
-  kick: [0.1, 0.74],
+  claw: [0.06, 0.66],
   twirl: [0.12, 0.86],
   grapple: [0.1, 0.62],
   drink: [0.16, 0.84],
@@ -294,11 +294,14 @@ export class PlayerAnim {
   private strikeAmp = 0;
   private flickT = 4;
   private tailShot = false;
-  /** lower pincer arms (meta.claws: per side [shoulder, elbow, wrist, movable finger]) and their springs */
-  private claws: { s: number; n: THREE.Object3D[]; spread: SpringF; pitch: SpringF; wrist: SpringF; open: SpringF }[] = [];
-  private clawStrikeT = 9;
+  /** the scorpion claw arm (meta.claws.l: [shoulder, elbow, wrist, movable finger]): the shoulder and elbow are the
+   *  free arm (its IK); here the wrist and the finger (opens on +rotation.z), with their springs */
+  claw: { wrist: THREE.Object3D; finger: THREE.Object3D; wr: SpringF; open: SpringF } | null = null;
   private clawSnapT = 9;
   private clickT = 2;
+  /** the melee lunge: the strike's side (+1 the claw's own, toward the nose) and whether the finger has snapped */
+  private clawSide = 0;
+  private clawSnapped = false;
 
   // blend weights
   aimW = 0;
@@ -346,7 +349,6 @@ export class PlayerAnim {
   glanceHold = 0;
   glance: GlanceTarget | null = null;
   lastAction: object | null = null;
-  kickSide = 0;
   lastPhase = 'none';
   lastInserted = 0;
   twirl = 0;
@@ -420,13 +422,9 @@ export class PlayerAnim {
     this.tailNodes = tp.map((n) => rig.nodes[n]).filter((o): o is THREE.Group => !!o);
     this.tailP = this.tailNodes.map((_, i) => new SpringF(0, 3.2 - i * 0.25, 0.32));
     this.tailY = this.tailNodes.map((_, i) => new SpringF(0, 2.6 - i * 0.2, 0.36));
-    const cl = (meta as { claws?: Record<'l' | 'r', string[]> } | undefined)?.claws;
-    this.claws = [];
-    if (cl)
-      for (const [k, s] of [['l', 1], ['r', -1]] as ['l' | 'r', number][]) {
-        const n = (cl[k] ?? []).map((nm) => rig.nodes[nm]);
-        if (n.length === 4 && n.every(Boolean)) this.claws.push({ s, n, spread: new SpringF(0, 3.0, 0.4), pitch: new SpringF(0, 3.4, 0.38), wrist: new SpringF(0, 4.0, 0.35), open: new SpringF(0, 7, 0.4) });
-      }
+    const cl = (meta as { claws?: Record<string, string[]> } | undefined)?.claws?.l ?? [];
+    const cw = rig.nodes[cl[2]], cf = rig.nodes[cl[3]];
+    this.claw = cl.length === 4 && cw && cf ? { wrist: cw, finger: cf, wr: new SpringF(0, 4.0, 0.38), open: new SpringF(0.06, 7, 0.4) } : null;
     this.hatGrip = Array.isArray(meta?.hatGrip) && meta.hatGrip.length === 3 ? new THREE.Vector3().fromArray(meta.hatGrip) : null;
     // a cartoon rider stands wider on the deck
     this.stanceHalf = Math.abs(this.hipL.x) + (0.13 + (meta?.stanceWide ?? 0.055) * this.toon) * this.scale;
@@ -451,12 +449,11 @@ export class PlayerAnim {
   /** the scorpion tail strikes forward over the shoulder (melee, counters); no-op without a tail */
   tailJab() {
     if (this.tailNodes.length && this.strikeT > 0.3) (this.strikeT = 0), (this.strikeAmp = 1);
-    if (this.claws.length && this.clawStrikeT > 0.4) this.clawStrikeT = 0; // the pincers strike with it
   }
-  /** a quick tail snap (kills); the pincers snap open */
+  /** a quick tail snap (kills); the claw clacks open and shut */
   tailSnap() {
     if (this.tailNodes.length && this.strikeT > 0.3) (this.strikeT = 0), (this.strikeAmp = 0.5);
-    if (this.claws.length) this.clawSnapT = 0;
+    if (this.claw) this.clawSnapT = 0;
   }
 
   /** snap the iron trap jaw shut (kills, the reload close); no-op on other jaws */
@@ -826,43 +823,30 @@ export class PlayerAnim {
     this.clawAnim(I, takeoff, landed);
   }
 
-  /** the lower pincer arms: idle flexing and claw clicks, flaring out for balance when carving, in the air and on
-   *  landing, snapping open on the jump and on kills, and a big pincer strike (melee, counters) */
+  /** the claw's wrist and finger (the arm itself is the free arm): a breathing wrist and idle clicks, the claw a
+   *  touch open in the air and on drifts, a clack open and shut on the jump and on kills (the melee lunge and snap is
+   *  the 'claw' action) */
   private clawAnim(I: PlayerAnimIn, takeoff: boolean, landed: boolean) {
-    if (!this.claws.length) return;
+    const c = this.claw;
+    if (!c) return;
     const dt = I.dt, t = I.time;
-    this.clawStrikeT += dt;
     this.clawSnapT += dt;
     if (takeoff) this.clawSnapT = 0;
-    const st = this.clawStrikeT, sn = this.clawSnapT;
-    // strike: wind back, swing forward and up, clamp, recover
-    let sp = 0, so = 0;
-    if (st < 0.1) (sp = 0.35 * smooth(st / 0.1)), (so = 0.7 * smooth(st / 0.1));
-    else if (st < 0.22) (sp = lerp(0.35, -1.25, easeOutCubic((st - 0.1) / 0.12))), (so = 0.8);
-    else if (st < 0.6) (sp = lerp(-1.25, 0, smooth((st - 0.22) / 0.38))), (so = st < 0.3 ? lerp(0.8, -0.05, (st - 0.22) / 0.08) : 0);
-    const snapOpen = sn < 0.12 ? 0.85 * smooth(sn / 0.12) : sn < 0.3 ? lerp(0.85, -0.05, easeInCubic((sn - 0.12) / 0.18)) : 0;
+    const sn = this.clawSnapT;
+    const snapOpen = sn < 0.12 ? 0.8 * smooth(sn / 0.12) : sn < 0.3 ? lerp(0.8, -0.06, easeInCubic((sn - 0.12) / 0.18)) : 0;
     if (this.idleW > 0.5) {
       this.clickT -= dt;
       if (this.clickT <= 0) {
-        this.clickT = 1.2 + Math.random() * 2.5;
-        for (const c of this.claws) if (Math.random() < 0.7) c.open.kick(6 + Math.random() * 3);
+        this.clickT = 1.4 + Math.random() * 2.6;
+        if (Math.random() < 0.75) c.open.kick(5 + Math.random() * 3);
       }
     }
-    if (landed) for (const c of this.claws) (c.spread.kick(2.4), c.pitch.kick(1.2));
-    for (const c of this.claws) {
-      const s = c.s;
-      const carve = Math.max(0, s > 0 ? this.lean.x : -this.lean.x);
-      const flare = 0.08 + Math.abs(this.lean.x) * 0.35 + carve * 0.2 + this.airW * 0.5 + this.driftW * 0.25 + this.stunW * 0.2;
-      const breathe = Math.sin(t * 0.9 + s * 1.3) * 0.06 * (0.4 + this.idleW);
-      c.spread.step(flare + breathe * 0.5, dt);
-      c.pitch.step(-0.32 + sp + breathe - this.airW * 0.2 + this.deadW * 0.8, dt); // held up and ready
-      c.wrist.step(Math.sin(t * 1.3 + s * 1.7) * 0.18 * (0.3 + this.idleW) - sp * 0.3, dt);
-      c.open.step(Math.max(so, snapOpen, 0.05 + this.airW * 0.25), dt);
-      c.n[0].rotation.set(c.pitch.x, -s * c.spread.x * 0.3, s * c.spread.x);
-      c.n[1].rotation.set(c.pitch.x * 0.45 - 0.28, 0, 0);
-      c.n[2].rotation.set(c.wrist.x, 0, 0);
-      c.n[3].rotation.set(clamp(c.open.x, -0.1, 1.0), 0, 0);
-    }
+    if (landed) (c.open.kick(3), c.wr.kick(2));
+    const breathe = Math.sin(t * 1.3 + 1.7) * 0.1 * (0.3 + this.idleW);
+    c.wr.step(breathe - this.airW * 0.22 + this.deadW * 0.5 + this.stunW * 0.3, dt);
+    c.open.step(Math.max(snapOpen, 0.06 + this.airW * 0.28 + this.driftW * 0.12 + this.deadW * 0.35), dt);
+    c.wrist.rotation.set(c.wr.x, 0, Math.sin(t * 0.8) * 0.05 * this.idleW);
+    c.finger.rotation.set(0, 0, clamp(c.open.x, -0.1, 1.05));
   }
 
   /** the scorpion tail: a slow curl breath and idle flicks, lag behind the ride's accelerations, a whip on the jump
@@ -1263,11 +1247,12 @@ export class PlayerAnim {
 
   // ================================================================ actions
   private onActionStart(name: string, I: PlayerAnimIn) {
-    if (name === 'kick') {
-      // kick toward where the camera looks: the nose (front leg), the tail (back leg) or ahead (back leg front kick)
+    if (name === 'claw') {
+      // the claw lunges where the camera looks: toward the nose (its own side), the tail (across the body) or ahead
       this.v6.copy(I.camForward).transformDirection(this.mRig);
       const y = Math.atan2(this.v6.x, this.v6.z);
-      this.kickSide = y > 0.7 ? 1 : y < -0.7 ? -1 : 0;
+      this.clawSide = y > 0.7 ? 1 : y < -0.7 ? -1 : 0;
+      this.clawSnapped = false;
     } else if (name === 'grapple') {
       this.recWrist.kick(-20);
       this.recFore.kick(-8);
@@ -1304,11 +1289,16 @@ export class PlayerAnim {
         o.ty = -0.2 * back + 0.2 * smooth((k - 0.4) / 0.2);
         break;
       }
-      case 'kick': {
-        o.crouch = 0.12;
-        if (this.kickSide === 0) o.tx = -0.3;
-        else o.tz = 0.35 * this.kickSide; // lean away from the kicking side
-        o.hipX = -0.04 * this.kickSide;
+      case 'claw': {
+        // coil (the claw shoulder drawn back), then the torso drives the claw shoulder into the strike and leans in
+        const lunge = k < 0.2 ? -0.4 * smooth(k / 0.2) : k < 0.34 ? lerp(-0.4, 1, easeOutCubic((k - 0.2) / 0.14)) : 1;
+        const fw = Math.max(0, lunge);
+        o.ty = -0.42 * lunge; // side-on: the claw shoulder leads
+        o.tx = 0.16 * fw + (this.clawSide === 0 ? 0.08 * fw : 0);
+        o.tz = -0.14 * this.clawSide * fw;
+        o.hipX = 0.035 * this.clawSide * fw;
+        o.crouch = 0.08 + 0.1 * fw;
+        o.jaw = 0.2 * Math.max(0, -lunge); // a snarl through the coil; the trap clacks shut with the claw
         break;
       }
       case 'twirl':
@@ -1400,29 +1390,36 @@ export class PlayerAnim {
         this.blendArm(armL, foreL, SL, T, this.pL.set(0.6, -0.6, -0.4), w);
         break;
       }
-      case 'kick': {
-        const side = this.kickSide;
-        const thigh = n[side === 1 ? 'thigh_l' : 'thigh_r'], shin = n[side === 1 ? 'shin_l' : 'shin_r'];
-        // chamber → snap → hold → retract
-        const ch = easeOutCubic(k / 0.28);
-        const snap = easeOutBack(clamp01((k - 0.28) / 0.14), 2);
-        const ret = smooth((k - 0.62) / 0.2);
-        const fold = lerp(lerp(0, 1.85, ch), 0.12, snap);
-        const knee = lerp(fold, 1.5, ret);
-        let tx: number, tz: number;
-        if (side === 0) {
-          tx = lerp(lerp(0, -1.55, ch), -1.45, snap);
-          tx = lerp(tx, -0.9, ret);
-          tz = -0.05;
-        } else {
-          const lift = lerp(lerp(0, 1.0, ch), 1.45, snap);
-          tz = lerp(lift, 0.8, ret) * side;
-          tx = lerp(-0.4 * ch, -0.15, snap);
+      case 'claw': {
+        // the lunge and snap along the camera's line: the claw cocks back by the hip with the finger thrown wide,
+        // shoots out to full reach as the torso drives the shoulder in, snaps shut at the end of it, holds, recovers
+        const dir = this.v1.copy(I.camForward).transformDirection(this.mT);
+        dir.y = clamp(dir.y, -0.35, 0.22);
+        dir.normalize();
+        const reach = (this.l1Arm + this.l2Arm) * 0.98;
+        const cock = this.v2.set(SL.x + 0.15 * sc, SL.y - 0.33 * sc, SL.z - 0.07 * sc).addScaledVector(dir, 0.05 * sc);
+        const hit = this.v3.copy(SL).addScaledVector(dir, reach);
+        hit.y += 0.03 * sc;
+        const T = this.tL;
+        if (k < 0.2) T.copy(cock);
+        else if (k < 0.34) T.lerpVectors(cock, hit, easeOutBack(clamp01((k - 0.2) / 0.14), 1.3));
+        else if (k < 0.6) T.copy(hit);
+        else T.lerpVectors(hit, cock, smooth((k - 0.6) / 0.4));
+        this.blendArm(armL, foreL, SL, T, this.pL.set(0.75, -0.7, -0.3), w);
+        const c = this.claw;
+        if (c) {
+          // the wrist cocks back and whips through; the finger flies open, then snaps shut on the reach
+          const wr = k < 0.2 ? -0.6 * smooth(k / 0.2) : k < 0.34 ? lerp(-0.6, 0.14, easeOutCubic((k - 0.2) / 0.14)) : lerp(0.14, 0, smooth((k - 0.34) / 0.3));
+          const open = k < 0.3 ? 1.0 * smooth(k / 0.13) : k < 0.36 ? lerp(1.0, -0.1, easeInCubic((k - 0.3) / 0.06)) : lerp(-0.1, 0.06, smooth((k - 0.62) / 0.38));
+          this.blendRot(c.wrist, wr, 0, 0, w);
+          c.finger.rotation.z = lerp(c.finger.rotation.z, open, w);
+          if (k >= 0.33 && !this.clawSnapped) {
+            this.clawSnapped = true;
+            this.snapJaw();
+            c.open.x = -0.1;
+          }
         }
-        this.blendRot(thigh, tx, 0, tz, w);
-        this.blendRot(shin, knee, 0, 0, w);
-        // the free arm swings out for balance
-        this.blendArm(armL, foreL, SL, this.tL.set(SL.x + 0.38 * sc, SL.y - 0.08 * sc, SL.z - 0.12 * sc), this.pL.set(0.3, -1, -0.2), w * 0.8);
+        if (head) head.rotateY(0.18 * this.clawSide * w);
         break;
       }
       case 'twirl': {

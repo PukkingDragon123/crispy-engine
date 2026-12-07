@@ -1,6 +1,7 @@
-// The first-time touch tutorial: Sundown's own left forearm and open bony hand
-// (the `fore_l` part of the player's rig, studded wrist band and all), turned
-// into a jade spectre in the 3D HUD overlay, shows each gesture on the glass:
+// The first-time touch tutorial: Sundown's own scorpion claw (the `fore_l`,
+// `chela_l` and `chelaf_l` parts of the player's rig, the patella, the hand and
+// the movable finger), turned into a jade spectre in the 3D HUD overlay, its
+// claw tips on the glass, shows each gesture:
 // it presses, sways, drags, taps on the beat and flicks, trailing soul motes,
 // while an Alagard caption names it. Each step waits for the player to do it
 // (or moves on after a while); the last one marks the tutorial as seen.
@@ -144,28 +145,46 @@ export class TouchTutor {
     this.mat.emissive = new THREE.Color(0x2fdc8a);
     this.mat.emissiveIntensity = 0.5;
     (this.mat.userData as any).tint.value.setRGB(0.86, 1.12, 1.0);
-    const pi = geo?.index?.['fore_l'];
-    const part = pi !== undefined ? geo.parts[pi] : null;
-    if (part) {
-      const g = part.geo as THREE.BufferGeometry;
-      g.computeBoundingBox();
-      const bb = g.boundingBox!;
+    // the hanging forearm and whatever hangs below it (the claw's hand and finger), each at its rest offset from the
+    // forearm's pivot
+    const chain: { geo: THREE.BufferGeometry; off: THREE.Vector3 }[] = [];
+    let off = new THREE.Vector3();
+    for (const name of ['fore_l', 'chela_l', 'chelaf_l']) {
+      const pi = geo?.index?.[name];
+      const part = pi !== undefined ? geo.parts[pi] : null;
+      if (!part) break;
+      if (chain.length) off = off.clone().add(part.offset);
+      chain.push({ geo: part.geo as THREE.BufferGeometry, off });
+    }
+    if (chain.length) {
+      const bb = new THREE.Box3();
+      for (const c of chain) {
+        c.geo.computeBoundingBox();
+        bb.union(c.geo.boundingBox!.clone().translate(c.off));
+      }
       this.len = Math.max(0.1, bb.max.y - bb.min.y);
-      // the fingertips: the lowest vertices of the hanging hand
-      const pos = g.attributes.position as THREE.BufferAttribute;
+      // the claw tips (or fingertips): the lowest vertices of the hanging hand
       let sx = 0, sz = 0, n = 0;
-      for (let i = 0; i < pos.count; i++)
-        if (pos.getY(i) < bb.min.y + this.len * 0.06) {
-          sx += pos.getX(i);
-          sz += pos.getZ(i);
-          n++;
-        }
-      const m = new THREE.Mesh(g, this.mat);
-      m.position.set(-(n ? sx / n : 0), -bb.min.y, -(n ? sz / n : 0));
-      m.renderOrder = 90;
-      m.frustumCulled = false;
-      this.mesh = m;
-      this.body.add(m);
+      for (const c of chain) {
+        const pos = c.geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++)
+          if (pos.getY(i) + c.off.y < bb.min.y + this.len * 0.06) {
+            sx += pos.getX(i) + c.off.x;
+            sz += pos.getZ(i) + c.off.z;
+            n++;
+          }
+      }
+      const hand = new THREE.Group();
+      for (const c of chain) {
+        const m = new THREE.Mesh(c.geo, this.mat);
+        m.position.copy(c.off);
+        m.renderOrder = 90;
+        m.frustumCulled = false;
+        hand.add(m);
+        this.mesh ??= m;
+      }
+      hand.position.set(-(n ? sx / n : 0), -bb.min.y, -(n ? sz / n : 0));
+      this.body.add(hand);
     }
     // hanging hand -> fingers up, back of the hand to the viewer; fingertips lean into the glass
     this.body.rotation.x = Math.PI;

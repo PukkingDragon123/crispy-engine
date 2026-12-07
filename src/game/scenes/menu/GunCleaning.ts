@@ -1,14 +1,15 @@
 // The main menu's hero loop: Sundown stands at the camp and cleans his revolver. A procedural cycle on
-// his own rig (the four-armed scorpion-man, characters/sundown), every joint eased, nothing keyed:
-//  WIPE     the gun hand holds the revolver up at the chest, the cloth hand works a rag (engine cloth,
-//           pinned in the fist) along the barrel and round the frame, his head down over the work
-//  SPIN     the cloth hand flicks the cylinder: it whirs (the gun rig's own `cylinder` part), clicks
-//           and settles; the lower pincer arms twitch at the sound
+// his own rig (the scorpion-man, characters/sundown: a bony gun arm and a scorpion claw arm), every joint
+// eased, nothing keyed:
+//  WIPE     the gun hand holds the revolver up at the chest, the claw works a rag (engine cloth, pinched
+//           between its fingers) along the barrel and round the frame, his head down over the work
+//  SPIN     the claw flicks the cylinder: it whirs (the gun rig's own `cylinder` part), clicks and
+//           settles; the claw clacks at the sound
 //  BLOW     he lifts the gun to his jaw and blows the grit out of the chambers: a soft puff of dust
 //  INSPECT  he holds it out and turns it to the light, then a glance up (at the camera, the corpse or a
 //           sign under the cursor) before the next pass
-// Weight sits on one leg, the hips sway with the breath, the tail curls and flicks, the pincers rest
-// half open. MenuScene feeds the head-look target and the wind.
+// Weight sits on one leg, the hips sway with the breath, the tail curls and flicks, the claw keeps the rag
+// pinched. MenuScene feeds the head-look target and the wind.
 import * as THREE from 'three';
 import type { RigInstance } from '../../../engine/voxel/Rig';
 import { Cloth, type ClothRenderer } from '../../../engine/physics/Cloth';
@@ -33,7 +34,8 @@ export class GunCleaning {
   private cyl = { a: 0, v: 0 };
   private rag: Cloth | null = null;
   private tail: THREE.Object3D[] = [];
-  private claws: THREE.Object3D[][] = [];
+  /** the claw arm's wrist and movable finger (meta.claws.l: shoulder, elbow, wrist, finger; opens on +z) */
+  private claw: THREE.Object3D[] | null = null;
   private flick = { t: 2, k: 0 };
   /** smoothed joint targets (so the phases blend) */
   private s: Record<string, number> = {};
@@ -49,12 +51,10 @@ export class GunCleaning {
     private audio: AudioEngine,
     cloth: ClothRenderer | null
   ) {
-    const meta = hero.geo.spec.meta as { tail?: { parts: string[] }; claws?: Record<'l' | 'r', string[]> } | undefined;
+    const meta = hero.geo.spec.meta as { tail?: { parts: string[] }; claws?: Record<string, string[]> } | undefined;
     this.tail = (meta?.tail?.parts ?? []).map((k) => hero.nodes[k]).filter(Boolean);
-    for (const s of ['l', 'r'] as const) {
-      const n = (meta?.claws?.[s] ?? []).map((k) => hero.nodes[k]);
-      if (n.length === 4 && n.every(Boolean)) this.claws.push(n);
-    }
+    const cl = (meta?.claws?.l ?? []).map((k) => hero.nodes[k]);
+    if (cl.length === 4 && cl.every(Boolean)) this.claw = cl;
     for (const k of ['torso', 'head', 'pelvis']) if (hero.nodes[k]) hero.nodes[k].rotation.order = 'YXZ';
     // the rag: a square of old linen hanging from the cloth fist
     if (cloth) {
@@ -104,7 +104,7 @@ export class GunCleaning {
     // the gun hand: forearm up, the revolver at the chest; lifted to the jaw for the blow; out to the light
     set('arm_r', -0.42 - blow * 0.22 - insp * 0.18, 0.1, 0.32 + blow * 0.08 - insp * 0.12);
     set('fore_r', -1.55 - blow * 0.45 + insp * 0.15 + twist * 0.06, 0.35 + insp * 0.5 * Math.sin(k * 1.4), 0);
-    // the cloth hand: rubbing along the barrel, flicking the cylinder, then down to the hip
+    // the claw: rubbing along the barrel, flicking the cylinder, then down to the hip
     set('arm_l', -0.5 + stroke * 0.12 - spin * 0.1 + insp * 0.38, -0.12, -0.42 + stroke * 0.06 + insp * 0.3);
     set('fore_l', -1.5 + stroke * 0.32 - spin * 0.35 * Math.max(0, Math.sin((k - 5.2) * 9)) + insp * 1.0, 0.2, 0);
     // the revolver turns in the fist while it is worked on and looked over
@@ -114,7 +114,7 @@ export class GunCleaning {
       this.flag = 1;
       this.cyl.v = 34;
       this.audio.play('rev_spin', { volume: 0.4 });
-      for (const c of this.claws) this.s[c[3].uuid] = 0.9;
+      if (this.claw) this.s.clawOpen = 0.9;
     }
     this.cyl.v *= Math.exp(-dt * 1.6);
     if (this.cyl.v < 1.2 && this.cyl.v > 0) {
@@ -156,17 +156,15 @@ export class GunCleaning {
       const curl = Math.sin(time * 0.7 - i * 0.5) * 0.05 + (spin > 0.5 ? 0.06 : 0) + this.flick.k * Math.sin(this.flick.k * 9 - i) * 0.25 * f;
       node.rotation.set(curl * (i ? 0.55 : 0.35), Math.sin(time * 0.9 + 0.6 - i * 0.4) * 0.07 * 0.4, 0);
     });
-    // ---- the lower pincer arms: held half up, breathing, clicking now and then
-    this.claws.forEach((c, i) => {
-      const s = i === 0 ? 1 : -1;
-      const b = Math.sin(time * 0.9 + s * 1.3) * 0.05;
-      c[0].rotation.set(-0.28 + b, -s * 0.03, s * (0.1 + b * 0.5));
-      c[1].rotation.set(-0.42 + b * 0.5, 0, 0);
-      c[2].rotation.set(Math.sin(time * 1.3 + s * 1.7) * 0.12, 0, 0);
-      const open = (this.s[c[3].uuid] = damp(this.s[c[3].uuid] ?? 0.1, 0.1 + Math.max(0, Math.sin(time * 0.37 + i * 2)) * 0.15, 3, dt));
-      c[3].rotation.set(open, 0, 0);
-    });
-    // ---- the rag in the cloth fist
+    // ---- the claw: the wrist works with the strokes, the finger keeps the rag pinched (a clack when it flicks the
+    // cylinder, eased wider while he looks the gun over)
+    if (this.claw) {
+      const [, , wrist, finger] = this.claw;
+      wrist.rotation.set(this.ease('cwx', stroke * 0.16 - spin * 0.25 + insp * 0.1, dt), 0, this.ease('cwz', twist * 0.08, dt));
+      const open = (this.s.clawOpen = damp(this.s.clawOpen ?? 0.1, 0.08 + insp * 0.14 + Math.max(0, Math.sin(time * 0.37)) * 0.05, 3, dt));
+      finger.rotation.set(0, 0, open);
+    }
+    // ---- the rag pinched in the claw
     const rag = this.rag;
     const hand = h.sockets['hand_l'] ?? n['fore_l'];
     if (rag && hand) {

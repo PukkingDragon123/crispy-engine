@@ -14,7 +14,7 @@
 //   - drag: aim. The gun fires itself while the assisted reticle is on a body
 //   - touch and hold still: aim down the sights (snaps onto the nearest target)
 //   - tap open sand: kick-push. Between two auto kicks is ON the beat: PERFECT
-//   - swipe up: throw the grapple. Swipe down: kick
+//   - swipe up: throw the grapple. Swipe down: the claw strike
 //  TAP THE WORLD / THE HUD
 //   - tarot cards: cast (Death: the ultimate); the heart: the
 //     ultimate; Pinch on Sundown's shoulder: his
@@ -23,7 +23,7 @@
 //   - the tin star or the tally board: the ledger; the wave plaque or a
 //     two-finger tap: pause; the stopwatch in a break: hold it to ring the bell
 //   - the thing you rode up to (chest, NPC, dig spot): touch it (hold to dig);
-//     an enemy close by: kick it; any tap while a jump is charging: FIRE
+//     an enemy close by: claw it; any tap while a jump is charging: FIRE
 //  QTEs: tap / swipe / hold a side, as the Alagard line under the prompt says.
 // A short first-time tutorial (TouchTutor) shows each gesture with Sundown's
 // own spectral hand. Gameplay never sees any of this: everything lands in the
@@ -329,7 +329,7 @@ export class TouchControls {
     return p.visible && Math.hypot(x - p.x, y - (p.y - 6)) < 30;
   }
 
-  /** a live enemy within a kick of Sundown, under the finger */
+  /** a live enemy within a claw's reach of Sundown, under the finger */
   private enemyHit(x: number, y: number) {
     const hud = this.d?.hud, en = this.d?.enemies, pl = this.d?.player as any;
     if (!hud?.project || !en || !pl?.pos) return false;

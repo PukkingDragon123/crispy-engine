@@ -1128,25 +1128,6 @@ function upperArmFlesh(m: Sc, s: number, K: number) {
   m.ell([s * 7.9, 37.8, -0.65], [1.1, 2.3, 1.0], K);
   m.ell([s * 8.0, 33.85, -0.05], [1.2, 0.8, 1.05], K);
 }
-/** his living left upper arm: whole, but sewn round the biceps where it was once half torn off */
-function livingUpperArm(m: Sc, s: number) {
-  upperArmFlesh(m, s, SKIN.base);
-  const seam = (x: number, z: number) => 36.3 + 0.35 * Math.sin(Math.atan2(z, x - s * 8.05) * 2 + 0.6);
-  m.region([s * 8.05 - 2.2, 34.5, -2.2], [s * 8.05 + 2.2, 38.4, 2.2], () => true, (x, y, z) => {
-    const d = Math.abs(y - seam(x, z));
-    if (d < 0.26) return MEAT.dark;
-    if (d < 0.62) return ROT.dark;
-    if (d < 1.05) return y < seam(x, z) ? ROT.base : BRUISE;
-    if (d < 1.5 && y < seam(x, z)) return ROT.hi;
-    return null;
-  }, { mode: 'paint' });
-  for (let a = -2.6; a <= 2.61; a += 0.62) {
-    const dx = Math.cos(a), dz = Math.sin(a);
-    const r = 1.62;
-    const y = seam(s * 8.05 + dx * r, dz * r);
-    stitch(m, [s * 8.05 + s * dx * r * 1.02, y + 0.55, dz * r * 1.02], [s * 8.05 + s * dx * r * 1.02, y - 0.55, dz * r * 1.02]);
-  }
-}
 /** his dead right upper arm: necrotic skin torn open on the outside down to the humerus */
 function deadUpperArm(m: Sc, s: number) {
   const f = sc('dead_arm');
@@ -1165,44 +1146,6 @@ function deadUpperArm(m: Sc, s: number) {
   humerus(m, s);
   strand(m, [[s * 8.75, 39.1, 0.7], [s * 9.2, 37.1, 0.9], [s * 8.85, 35.1, 0.55]], 0.42, 0.38, SINEW.base, SINEW.shade, 0.3);
   strand(m, [[s * 8.8, 38.9, -0.2], [s * 9.3, 36.8, -0.35], [s * 8.9, 35.3, -0.15]], 0.4, 0.38, SINEW.shade, SINEW.base, 0.3);
-}
-/** a fleshed forearm to the wrist */
-function forearmFlesh(m: Sc, s: number, K: number) {
-  m.ell([s * 8.2, 32.55, -0.45], [1.25, 1.0, 1.15], K); // elbow
-  m.ell([s * 8.55, 30.9, 0.15], [1.3, 1.85, 1.2], K); // the meaty top of the forearm
-  m.cap([s * 8.35, 32.2, -0.1], [s * 8.65, 26.7, -0.05], 1.25, 0.98, K);
-  m.ell([s * 8.65, 26.3, -0.05], [1.05, 0.7, 0.92], K); // wrist
-}
-/** his living left forearm: weathered skin, a necrotic gash on the outside sewn over the ulna */
-function livingForearm(m: Sc, s: number) {
-  forearmFlesh(m, s, SKIN.base);
-  const gash = (x: number, y: number, z: number) => distPoly([x, y, z], [[s * 9.75, 31.1, -0.55], [s * 9.85, 29.3, -0.75], [s * 9.6, 27.9, -0.6]]);
-  m.region([s * 8.6 - 2.2, 26.5, -2.2], [s * 8.6 + 2.2, 32.4, 2.2], (x, y, z) => s * x > 8.9 && gash(x, y, z) < 0.42, CAVITY, { mode: 'carve' });
-  m.region([s * 8.6 - 2.2, 26.5, -2.2], [s * 8.6 + 2.2, 32.4, 2.2], () => true, (x, y, z) => {
-    if (s * x < 8.7) return null;
-    const d = gash(x, y, z);
-    return d < 0.75 ? MEAT.shade : d < 1.15 ? ROT.dark : d < 1.6 ? ROT.base : d < 2.0 ? BRUISE : null;
-  }, { mode: 'paint' });
-  m.cap([s * 9.15, 31.0, -0.6], [s * 9.2, 27.9, -0.65], 0.36, 0.32, BN.base); // the ulna in the wound
-  for (const y of [30.6, 29.5, 28.4]) stitch(m, [s * 10.15, y + 0.3, -0.05], [s * 10.0, y - 0.3, -1.25]);
-}
-/** his living left hand: a big, weathered hand hanging loose; scabbed knuckles, nails */
-function livingHand(m: Sc, s: number) {
-  const K = SKIN.base;
-  m.ell([s * 8.55, 23.75, 0.15], [2.15, 1.75, 0.95], K, { p: 2.6 }); // palm and back of the hand
-  m.ell([s * 7.1, 23.55, 0.7], [0.95, 1.35, 0.8], K); // the thumb's pad
-  const LEN = [0.92, 1.0, 0.95, 0.8];
-  [6.33, 7.67, 9.0, 10.33].forEach((fx, i) => {
-    const x = s * fx, L = LEN[i], spread = s * (i - 1.5) * 0.18;
-    const p0: V3 = [x, 22.4, 0.3];
-    const p1: V3 = [x + spread * 0.5, 22.3 - 1.9 * L, 0.85];
-    const p2: V3 = [x + spread, p1[1] - 1.3 * L, 1.1];
-    const tip: V3 = [x + spread * 1.15, p2[1] - 1.0 * L, 0.95];
-    m.sweep([p0, p1, p2, tip], (t) => [0.36, 0.5, lerp(0.62, 0.5, t)], K, 0.2);
-    m.ell(tip, [0.36, 0.42, 0.5], (xx, yy, zz) => (zz > tip[2] + 0.15 && yy < tip[1] + 0.2 ? NAIL : K)); // nail
-
-  });
-  m.path([[s * 7.5, 24.4, 0.6], [s * 6.4, 22.9, 1.05], [s * 6.0, 21.45, 1.5], [s * 6.1, 20.45, 1.75]], (t) => 0.56 - 0.14 * t, K); // thumb
 }
 /** his dead right forearm: bare radius and ulna, a ragged sleeve of rotted skin round the elbow torn
  *  into strips, sinew still running down the bones to the skeletal hand */
@@ -1662,7 +1605,6 @@ function punkArmR(m: Sc) {
 }
 
 function punkArmL(m: Sc) {
-  upperArmFlesh(m, 1, SKIN.base);
   const ax = 8.0;
   // the torn-off sleeve: a short ragged stump on the shoulder
   const teeth = [0.0, 0.95, 0.3, 1.25, 0.45, 0.0, 0.85, 0.2, 1.05, 0.4];
@@ -1693,13 +1635,6 @@ function punkForeR(m: Sc) {
   hand(m, -1, true);
   gauntlet(m, -1);
   shadeRamps(m.m, [LEA, BN, ROT, CHI], true);
-}
-
-function punkForeL(m: Sc) {
-  forearmFlesh(m, 1, SKIN.base);
-  livingHand(m, 1);
-  gauntlet(m, 1);
-  shadeRamps(m.m, [LEA, BN, SKIN, CHI], true);
 }
 
 function punkPelvis(m: Sc) {
@@ -2548,45 +2483,235 @@ function chelicerae(hs: Sc) {
   }
 }
 
-// ================================================================== THE LOWER ARMS (scorpion pedipalps with big chelae)
-/** the lower arms' rest pose (output units, rig space): shoulder on the ribcage side, elbow, wrist, the claw's
- *  forward direction */
-function palpPose(s: number) {
-  const S0 = W_BODY.fwd([s * 6.0, 37.5, 0.8]);
-  const E: V3 = vadd(S0, [s * 5.6, -6.0, 6.5]);
-  const Wr: V3 = vadd(E, [s * 0.6, -1.4, 7.5]);
-  return { S0, E, Wr, dir: vnorm([-s * 0.06, -0.06, 1]) };
+// ================================================================== THE CLAW ARM (Serket took his left arm: a scorpion pedipalp)
+// It hangs from the old left shoulder on the same joints (shoulder, elbow, wrist), so every arm pose, the free-arm
+// IK and the support grip on the long guns drive it unchanged. Sculpted in rig space (output units) in the tail's
+// bone-and-chitin: the trochanter knuckle and the femur on `arm_l`, the bowed patella on `fore_l`, the swollen chela
+// (manus and fixed finger) on `chela_l` at the wrist, the movable finger on `chelaf_l`. At rest the chela hangs
+// dorsal face forward (+Z): the fixed finger on the inside (-X), the movable finger on the outside (+X), hinged so
+// that rotation.z > 0 opens it. `hand_l` sits in the gap at the root of the fingers, where it grips.
+const CL = (() => {
+  const Sh = WA_L.fwd(J.shoulder), El = WA_L.fwd(J.elbow), Wr = WA_L.fwd([8.6, 27.3, 0]);
+  const d = vnorm(vadd(vnorm(vsub(Wr, El)), [0, 0, 0.05]));
+  const dors = vnorm(vsub([0, 0, 1], vmul(d, d[2])));
+  const side = vnorm(vcross(dors, d));
+  const Mc = vadd(Wr, vmul(d, 5.6)); // the manus centre
+  const F0 = vadd(Mc, vadd(vmul(d, 4.1), vmul(side, -2.05))); // the fixed finger's root
+  const H = vadd(Mc, vadd(vmul(d, 4.35), vadd(vmul(side, 2.2), vmul(dors, 0.14)))); // the movable finger's hinge
+  const G = vadd(Mc, vadd(vmul(d, 7.0), vmul(dors, 0.05))); // the grip: in the gap at the root of the fingers
+  return { Sh, El, Wr, d, dors, side, Mc, F0, H, G };
+})();
+/** a point in the chela's frame: a along the claw, s to the outside, v dorsal */
+const clp = (o: V3, a: number, s: number, v: number): V3 => vadd(o, vadd(vmul(CL.d, a), vadd(vmul(CL.side, s), vmul(CL.dors, v))));
+
+/** closest point on a polyline (cumulative lengths `cum`): arc fraction, the point and the tangent there */
+function onPoly(pts: V3[], cum: number[], p: V3): { t: number; q: V3; tan: V3 } {
+  let bd = 1e9, bt = 0, bq: V3 = pts[0], btan: V3 = [0, -1, 0];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], ab = vsub(pts[i], a), L2 = vdot(ab, ab) || 1e-9;
+    const u = clamp(vdot(vsub(p, a), ab) / L2, 0, 1);
+    const q = vadd(a, vmul(ab, u)), dd = vlen(vsub(p, q));
+    if (dd < bd) (bd = dd), (bt = cum[i - 1] + (cum[i] - cum[i - 1]) * u), (bq = q), (btan = ab);
+  }
+  return { t: bt / (cum[cum.length - 1] || 1), q: bq, tan: vnorm(btan) };
 }
-/** the chela: a bulbous bone-and-chitin hand with granular keels and the fixed (upper) finger, serrated */
-function chelaHand(s: number, w: V3, dir: V3) {
-  const m = sc(s > 0 ? 'chela_l' : 'chela_r');
-  const d = vnorm(dir), up = vnorm(vsub([0, 1, 0], vmul(d, d[1]))), side = vnorm(vcross(d, up));
-  const mc = vadd(w, vmul(d, 4.2));
-  m.oell(mc, [d, up, side], [4.8, 3.1, 2.8], (x, y, z) => {
-    const q = vsub([x, y, z], mc);
-    return vdot(q, up) > 0.9 ? CHI.base : vdot(q, up) > 0.2 ? BN.hi : BN.base;
+
+/**
+ * One pedipalp segment in the tail's bone-and-chitin, along a gently curved axis: a ball knuckle at its root, a
+ * waisted bone core showing underneath, dorsal chitin plates banded like the tail's (each plate flares over the
+ * next, a bone rim at the far end), four bone carinae on the corners of a softly squared section with granules
+ * along the dorsal pair, and a few setae spines. `dors`: the dorsal direction.
+ */
+function palpSeg(m: Sc, axis: V3[], r0: number, r1: number, dors: V3, o: { bands?: number; spines?: [number, number, number][]; granules?: boolean } = {}) {
+  const pts = spline(axis, 7);
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + vlen(vsub(pts[i], pts[i - 1])));
+  const L = cum[cum.length - 1];
+  const nb = o.bands ?? Math.max(3, Math.round(vlen(vsub(axis[axis.length - 1], axis[0])) / 2.6));
+  const R = (t: number) => lerp(r0, r1, clamp(t, 0, 1)) * (1 + 0.07 * Math.sin(Math.PI * clamp(t, 0, 1)));
+  const frame = (tan: V3) => {
+    const up = vnorm(vsub(dors, vmul(tan, vdot(dors, tan))));
+    return { up, sd: vnorm(vcross(tan, up)) };
+  };
+  const loc = (x: number, y: number, z: number) => {
+    const p: V3 = [x, y, z];
+    const { t, q, tan } = onPoly(pts, cum, p);
+    const { up, sd } = frame(tan);
+    const rad = vsub(p, q);
+    return { t, a: vdot(rad, up), b: vdot(rad, sd), along: vdot(vsub(p, pts[0]), vnorm(vsub(pts[pts.length - 1], pts[0]))) / L };
+  };
+  const sect = (a: number, b: number) => Math.pow(Math.pow(Math.abs(a), 2.6) + Math.pow(Math.abs(b), 2.6), 1 / 2.6);
+  const Rm = Math.max(r0, r1) * 1.25 + 0.6;
+  const lo: V3 = [Math.min(...pts.map((p) => p[0])) - Rm, Math.min(...pts.map((p) => p[1])) - Rm, Math.min(...pts.map((p) => p[2])) - Rm];
+  const hi: V3 = [Math.max(...pts.map((p) => p[0])) + Rm, Math.max(...pts.map((p) => p[1])) + Rm, Math.max(...pts.map((p) => p[2])) + Rm];
+  const plateR = (t: number, a: number) => {
+    const f = (t * nb) % 1; // each plate flares toward its far edge, over the root of the next
+    return a > 0.15 * R(t) ? R(t) * (1.0 + 0.07 * f + 0.05 * (a / R(t))) : 0;
+  };
+  const core = (t: number) => R(t) * (0.8 + 0.1 * Math.sin(Math.PI * clamp(t, 0, 1)));
+  m.region(lo, hi, (x, y, z) => {
+    const { t, a, b, along } = loc(x, y, z);
+    if (along < -0.02 || along > 1.0 || t < 0.04) return false;
+    return sect(a, b) < Math.max(core(t), t > 0.1 ? plateR(t, a) : 0);
+  }, (x, y, z) => {
+    // the tail's palette, kept clean: banded chitin on the dorsal plates, the bone core beneath, a bone rim at the end
+    const { t, a, b } = loc(x, y, z);
+    if (t > 0.9) return BN.hi;
+    if (a > 0.15 * R(t) && sect(a, b) > core(t) * 0.98) return a > 0.82 * R(t) && Math.abs(b) < 0.32 ? CHI.hi : Math.floor(t * nb) & 1 ? CHI.base : CHI.shade;
+    return t < 0.12 ? BN.shade : BN.base;
   });
-  for (const k of [-1.4, 1.4]) m.path([vadd(mc, vadd(vmul(d, -3.7), vadd(vmul(up, 2.7), vmul(side, k)))), vadd(mc, vadd(vmul(d, 3.6), vadd(vmul(up, 2.4), vmul(side, k * 0.8))))], () => 0.42, BN.hi);
-  m.ell(w, [1.75, 1.75, 1.75], BN.shade); // the wrist knuckle
-  const f0 = vadd(mc, vadd(vmul(d, 4.2), vmul(up, 1.15)));
-  const pts = spline([f0, vadd(f0, vadd(vmul(d, 4.0), vmul(up, 0.15))), vadd(f0, vadd(vmul(d, 7.2), vmul(up, -1.15)))], 6);
-  m.path(pts, (t) => lerp(1.6, 0.26, t), (x, y, z) => (vdot(vsub([x, y, z], f0), d) > 5.8 ? BN.hi : BN.base));
-  for (let t = 0.2; t < 0.86; t += 0.13) {
-    const p = pts[Math.round(t * (pts.length - 1))];
-    m.cap(vadd(p, vmul(up, -0.85)), vadd(p, vmul(up, -1.6)), 0.32, 0.08, BN.hi);
+  m.ell(pts[0], [r0 * 0.86, r0 * 0.86, r0 * 0.86], BN.shade); // the knuckle it turns on
+  // carinae: bone keels on the corners of the section, granules on the dorsal pair
+  for (const [ca, cb, dorsal] of [[0.72, 0.72, true], [0.72, -0.72, true], [-0.62, 0.74, false], [-0.62, -0.74, false]] as [number, number, boolean][]) {
+    const line: V3[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = 0.12 + (0.78 * i) / 10;
+      const k = Math.min(pts.length - 1, Math.round(t * (pts.length - 1)));
+      const tan = vnorm(vsub(pts[Math.min(pts.length - 1, k + 1)], pts[Math.max(0, k - 1)]));
+      const { up, sd } = frame(tan);
+      const rr = (dorsal ? plateR(t, 1) : core(t)) * 0.93;
+      line.push(vadd(pts[k], vadd(vmul(up, ca * rr), vmul(sd, cb * rr))));
+    }
+    m.path(line, () => 0.3, dorsal ? CHI.hi : BN.hi);
+    if (dorsal && o.granules !== false)
+      for (let i = 1; i < line.length - 1; i += 2) {
+        const out = vnorm(vsub(line[i], pts[Math.round((0.12 + (0.78 * i) / 10) * (pts.length - 1))]));
+        m.cap(line[i], vadd(line[i], vmul(out, 0.42)), 0.27, 0.1, BN.hi);
+      }
   }
-  return { m, hinge: vadd(mc, vadd(vmul(d, 3.9), vmul(up, -1.15))), d, up };
+  // setae spines: [t, angle round the section from dorsal (+ to the outside), length]
+  for (const [t, ang, len] of o.spines ?? []) {
+    const k = Math.round(t * (pts.length - 1));
+    const tan = vnorm(vsub(pts[Math.min(pts.length - 1, k + 1)], pts[Math.max(0, k - 1)]));
+    const { up, sd } = frame(tan);
+    const n = vnorm(vadd(vmul(up, Math.cos(ang)), vmul(sd, Math.sin(ang))));
+    const base = vadd(pts[k], vmul(n, R(t) * 0.95));
+    m.cap(base, vadd(base, vadd(vmul(n, len), vmul(tan, len * 0.45))), 0.36, 0.08, BN.hi);
+  }
+  return { pts, R };
 }
-/** the movable (lower) finger of the chela, hinged under the fixed one, serrated on its upper edge */
-function chelaFinger(s: number, h: V3, d: V3, up: V3) {
-  const m = sc(s > 0 ? 'chelaf_l' : 'chelaf_r');
-  const pts = spline([h, vadd(h, vadd(vmul(d, 3.7), vmul(up, -0.45))), vadd(h, vadd(vmul(d, 6.8), vmul(up, 0.55)))], 6);
-  m.path(pts, (t) => lerp(1.45, 0.26, t), (x, y, z) => (vdot(vsub([x, y, z], h), d) > 5.5 ? BN.hi : BN.base));
-  for (let t = 0.2; t < 0.86; t += 0.13) {
-    const p = pts[Math.round(t * (pts.length - 1))];
-    m.cap(vadd(p, vmul(up, 0.75)), vadd(p, vmul(up, 1.45)), 0.3, 0.08, BN.hi);
+
+/** the femur (shoulder to elbow) on `arm_l`: the trochanter knuckle and its chitin collar, then the long segment.
+ *  `sleeve`: a coat sleeve hides it (no spines to poke through) */
+function clawFemur(m: Sc, sleeve: boolean) {
+  const { Sh, El } = CL;
+  m.ell(Sh, [2.35, 2.35, 2.35], BN.shade); // the ball of the shoulder
+  // the trochanter: a short chitin collar round the root, bone-rimmed
+  const a = vadd(Sh, [0.1, -1.2, 0]), b = vadd(Sh, [0.15, -3.4, 0.05]);
+  m.region([Sh[0] - 3.2, b[1] - 0.5, Sh[2] - 3.2], [Sh[0] + 3.2, a[1] + 0.5, Sh[2] + 3.2], (x, y, z) => {
+    const r = Math.hypot(x - Sh[0], z - Sh[2]);
+    return y < a[1] && y > b[1] && r < 2.75 - 0.18 * (a[1] - y) && r > 1.5;
+  }, (x, y) => (y < b[1] + 0.55 ? BN.hi : CHI.base));
+  palpSeg(m, [vadd(Sh, [0, -2.6, 0]), vadd(lerpV(Sh, El, 0.55), [0.35, 0, 0.25]), vadd(El, [0, 1.1, 0])], 2.5, 2.1, [0.15, 0, 1], {
+    spines: sleeve ? [] : [[0.45, 1.25, 0.9], [0.7, 1.3, 1.0], [0.62, -1.4, 0.7]],
+    granules: !sleeve,
+  });
+}
+const lerpV = (a: V3, b: V3, t: number): V3 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
+/** the patella (elbow to wrist) on `fore_l`: bowed out like a real pedipalp's, a spur on its inner face */
+function clawPatella(m: Sc) {
+  const { El, Wr } = CL;
+  const mid = vadd(lerpV(El, Wr, 0.5), [0.75, 0, 0.55]);
+  const { pts } = palpSeg(m, [El, mid, vadd(Wr, vmul(CL.d, -0.9))], 2.35, 1.9, [0.1, 0, 1], {
+    spines: [[0.35, 1.2, 1.05], [0.62, 1.25, 1.15], [0.5, -0.5, 0.6]],
+  });
+  // the patellar spur: a hooked bone thorn on the inner face, raked toward the hand
+  const p = pts[Math.round(0.68 * (pts.length - 1))];
+  const sp = spline([vadd(p, [-1.5, 0, 0.35]), vadd(p, [-2.55, -0.7, 0.5]), vadd(p, [-2.85, -1.75, 0.35])], 4);
+  m.path(sp, (t) => lerp(0.62, 0.14, t), (x, y) => (y < p[1] - 1.2 ? BN.hi : BN.base));
+}
+
+/** the chela on `chela_l`: the wrist knuckle, the swollen manus (chitin plates over bone, carinae and granule
+ *  rows) and the fixed finger with its denticle row; returns the model */
+function clawChela() {
+  const m = sc('chela_l');
+  const { Wr, d, side, dors, Mc, F0 } = CL;
+  m.ell(Wr, [2.2, 2.2, 2.2], BN.shade); // the wrist knuckle
+  // the condyle collar between the knuckle and the hand
+  const c0 = vadd(Wr, vmul(d, 0.7));
+  m.region(vsub(c0, [3, 3, 3]), vadd(c0, [3, 3, 3]), (x, y, z) => {
+    const q = vsub([x, y, z], c0), u = vdot(q, d), rr = vlen(vsub(q, vmul(d, u)));
+    return Math.abs(u) < 0.65 && rr < 2.65 + 0.3 * u && rr > 1.3;
+  }, (x, y, z) => (vdot(vsub([x, y, z], c0), d) > 0.3 ? BN.hi : CHI.shade));
+  // the manus: an ovoid swollen toward the outside and tapering into the wrist
+  const loc = (x: number, y: number, z: number): V3 => {
+    const q = vsub([x, y, z], Mc);
+    return [vdot(q, d), vdot(q, side), vdot(q, dors)];
+  };
+  const LA = 5.4;
+  const ws = (u: number, s: number) => (s > 0 ? 5.1 : 4.3) * (u < 0 ? 1 - 0.45 * (u / LA) * (u / LA) : 1 - 0.07 * (u / LA));
+  const vs = (u: number) => 3.8 * (u < 0 ? 1 - 0.42 * (u / LA) * (u / LA) : 1 - 0.05 * (u / LA));
+  const inMan = (u: number, s: number, v: number) => (u / LA) ** 2 + (s / ws(u, s)) ** 2 + Math.pow(Math.abs(v / vs(u)), 2.3) <= 1;
+  // dorsal plates stand a touch proud of the core (like the tail's), each flaring over the next
+  const plate = (u: number, s: number, v: number) => v > 0.3 * vs(u) && inMan(u, s / (1.05 + 0.04 * (((u + LA) / 2.1) % 1)), v / 1.07);
+  const norm = (u: number, s: number, v: number) => Math.sqrt((u / LA) ** 2 + (s / ws(u, s)) ** 2 + Math.pow(Math.abs(v / vs(u)), 2.3));
+  m.region(vsub(Mc, [7, 7, 7]), vadd(Mc, [7, 7, 7]), (x, y, z) => {
+    const [u, s, v] = loc(x, y, z);
+    return inMan(u, s, v) || plate(u, s, v);
+  }, (x, y, z) => {
+    // the tail's palette again: a banded chitin saddle over the back of the hand, bone beneath, a bone rim at the fingers
+    const [u, s, v] = loc(x, y, z);
+    if (u > LA * 0.84) return BN.hi;
+    if (v < 0.3 * vs(u) || (inMan(u, s, v) && norm(u, s, v) < 0.985 && v < 0.5 * vs(u))) return u < -LA * 0.6 ? BN.shade : BN.base;
+    if (v > 0.6 * vs(u) && Math.abs(s) < 0.45) return CHI.hi; // the median keel
+    return Math.floor((u + LA) / 2.1) & 1 ? CHI.base : CHI.shade;
+  });
+  // carinae down the dorsal face (inner edge, outer edge) and along the outer flank, in bone
+  for (const [c, cv] of [[-0.74, 0.55], [0.8, 0.5], [0.98, -0.1]] as [number, number][]) {
+    const line: V3[] = [];
+    for (let u = -LA * 0.62; u <= LA * 0.8; u += 0.7) line.push(clp(Mc, u, c * ws(u, c) * 0.92, cv * vs(u) * 0.95));
+    m.path(line, () => 0.32, BN.hi);
   }
-  m.ell(h, [1.2, 1.2, 1.2], BN.shade);
+  // granule rows along the dorsal carinae
+  for (const c of [-0.45, 0.4])
+    for (let u = -3.4; u <= 3.9; u += 1.8) {
+      const s = c * ws(u, c);
+      let v = vs(u);
+      while (v > 0 && !inMan(u, s, v)) v -= 0.1;
+      const p = clp(Mc, u, s, v);
+      m.cap(p, vadd(p, vmul(dors, 0.45)), 0.3, 0.1, BN.hi);
+    }
+  // the fixed finger: out of the inner distal corner, curving in so its hooked tip meets the movable one
+  const fpts = spline([clp(F0, 0, 0, 0), clp(F0, 3.6, 0.12, 0.1), clp(F0, 6.7, 0.62, 0.06), clp(F0, 8.7, 1.6, -0.06), clp(F0, 9.6, 1.98, -0.12)], 6);
+  const fr = (t: number) => lerp(2.15, 0.26, Math.pow(t, 0.78));
+  fingerBody(m, fpts, fr, 1);
+  return m;
+}
+
+/** a chela finger along `pts`: a bone finger with a chitin stripe down its dorsal outer edge and a polished hooked
+ *  tip, the denticles in a row along the cutting edge (toward `toward` across the gap: +1 the outside) */
+function fingerBody(m: Sc, pts: V3[], r: (t: number) => number, toward: number) {
+  const n = pts.length;
+  for (let i = 1; i < n; i++) {
+    const t0 = (i - 1) / (n - 1), t1 = i / (n - 1);
+    m.cap(pts[i - 1], pts[i], r(t0), r(t1), (x, y, z) => {
+      const q = vsub([x, y, z], pts[i - 1]);
+      const t = t0 + (t1 - t0) * clamp(vdot(q, vsub(pts[i], pts[i - 1])) / (vlen(vsub(pts[i], pts[i - 1])) ** 2 || 1), 0, 1);
+      if (t > 0.76) return BN.hi; // the polished hooked tip
+      const v = vdot(q, CL.dors), s = vdot(q, CL.side) * -toward;
+      if (v > r(t) * 0.55 && s > r(t) * 0.05 && t < 0.6) return Math.floor(t * 6) & 1 ? CHI.base : CHI.shade; // a chitin keel on the back
+      return BN.base;
+    });
+  }
+  // denticles: a row of small teeth on the cutting edge, a bigger one every third
+  for (let k = 1; k < 9; k++) {
+    const t = 0.1 + k * 0.078;
+    const f = t * (n - 1), i = Math.min(n - 2, Math.floor(f)), u = f - i;
+    const p = lerpV(pts[i], pts[i + 1], u);
+    const big = k % 3 === 1;
+    const e = vadd(p, vmul(CL.side, toward * r(t) * 0.86));
+    m.cap(e, vadd(e, vadd(vmul(CL.side, toward * (big ? 0.8 : 0.52)), vmul(CL.d, big ? 0.14 : 0.07))), big ? 0.4 : 0.3, 0.1, ENAMEL);
+  }
+}
+
+/** the movable finger on `chelaf_l`, hinged at the outer distal corner of the manus */
+function clawFinger() {
+  const m = sc('chelaf_l');
+  const { H } = CL;
+  const pts = spline([clp(H, 0, 0, 0), clp(H, 3.5, -0.16, 0.07), clp(H, 6.5, -0.68, 0.05), clp(H, 8.4, -1.72, -0.03), clp(H, 9.25, -2.08, -0.1)], 6);
+  m.ell(H, [1.7, 1.7, 1.7], BN.shade); // the hinge knuckle
+  fingerBody(m, pts, (t) => lerp(2.0, 0.25, Math.pow(t, 0.78)), -1);
   return m;
 }
 
@@ -2926,19 +3051,22 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
     shadeRamps(pelvis.m, [BN, SKIN, LK.belt, ...(TR ? [TR] : [])], true);
   }
 
-  // ---- arms: the living left, the dead right (each through its own arm warp)
+  // ---- arms: the dead right gun arm (through its arm warp) and, on the left shoulder, the scorpion claw arm
+  // (sculpted in rig space on the same joints; the left sleeve stump and pauldron still ride over its root)
   WARP = WA_L;
   const armL = sc('arm_l'), foreL = sc('fore_l');
   WARP = WA_R;
   const armR = sc('arm_r'), foreR = sc('fore_r');
+  WARP = null;
+  const rawL = (m: Sc) => Object.assign(sc(m.m.name), { m: m.m });
+  clawFemur(rawL(armL), coatish);
+  clawPatella(rawL(foreL));
+  for (const m of [armL, foreL]) shadeRamps(m.m, [BN, CHI], true);
   if (punk) {
-    warped(WA_L, () => (punkArmL(armL), punkForeL(foreL)));
+    warped(WA_L, () => punkArmL(armL));
     warped(WA_R, () => (punkArmR(armR), punkForeR(foreR)));
   } else {
     warped(WA_L, () => {
-      livingUpperArm(armL, 1);
-      livingForearm(foreL, 1);
-      livingHand(foreL, 1);
       if (coatish) upperSleeve(armL, 1, LK.coat, LK.trim);
     });
     warped(WA_R, () => {
@@ -3020,6 +3148,10 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
     dedupe(a.m, torso.m);
     dedupe(a.m, f.m);
   }
+  const chela = clawChela().m, chelaF = clawFinger().m;
+  for (const mm of [chela, chelaF]) shadeRamps(mm, [BN, CHI], true);
+  dedupe(foreL.m, chela);
+  dedupe(chelaF, chela);
 
   // ---- expressions: jaw / brow angles + modelled eye variants (the living eye's lids close over it)
   const expressions = defaultExpressions([...SUNDOWN_EXPRESSIONS]) as Record<string, { jaw?: number; brow?: [number, number]; parts?: Record<string, VoxelModel> }>;
@@ -3062,6 +3194,9 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
   if (mask) P('mask', mask.head, J.neck, 'head');
   P('arm_l', armL.m, J.shoulder, 'torso');
   P('fore_l', foreL.m, J.elbow, 'arm_l');
+  // the claw arm's chela on the wrist and its movable finger (sculpted in rig space)
+  parts.push({ name: 'chela_l', model: chela, pivot: vx(CL.Wr), attach: vx(CL.Wr), parent: 'fore_l' });
+  parts.push({ name: 'chelaf_l', model: chelaF, pivot: vx(CL.H), attach: vx(CL.H), parent: 'chela_l' });
   P('arm_r', armR.m, mg(J.shoulder), 'torso');
   P('fore_r', foreR.m, mg(J.elbow), 'arm_r');
   P('thigh_l', thighL.m, J.hip, 'pelvis');
@@ -3078,20 +3213,6 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
   shadeRamps(sting.m.m, [BN], true);
   parts.push({ name: 'stinger', model: sting.m.m, pivot: vx(TAIL_P[5]), attach: vx(TAIL_P[5]), parent: 'tail5' });
   P('shin_r', shinR.m, mg(J.knee), 'thigh_r');
-  // the lower arms: pedipalps from the ribcage sides with big chelae (sculpted in rig space)
-  const claws: Record<'l' | 'r', string[]> = { l: [], r: [] };
-  for (const s of [1, -1]) {
-    const k = s > 0 ? 'l' : 'r', pp = palpPose(s);
-    const up: V3 = [s * 0.5, 1, 0];
-    const femur = tailSeg('arm2_' + k, pp.S0, pp.E, 2.0, up), patella = tailSeg('fore2_' + k, pp.E, pp.Wr, 1.85, up);
-    const hand = chelaHand(s, pp.Wr, pp.dir), finger = chelaFinger(s, hand.hinge, hand.d, hand.up);
-    for (const mm of [femur.m, patella.m, hand.m.m, finger.m]) shadeRamps(mm, [BN, CHI], true);
-    parts.push({ name: 'arm2_' + k, model: femur.m, pivot: vx(pp.S0), attach: vx(pp.S0), parent: 'torso' });
-    parts.push({ name: 'fore2_' + k, model: patella.m, pivot: vx(pp.E), attach: vx(pp.E), parent: 'arm2_' + k });
-    parts.push({ name: 'chela_' + k, model: hand.m.m, pivot: vx(pp.Wr), attach: vx(pp.Wr), parent: 'fore2_' + k });
-    parts.push({ name: 'chelaf_' + k, model: finger.m, pivot: vx(hand.hinge), attach: vx(hand.hinge), parent: 'chela_' + k });
-    claws[k] = ['arm2_' + k, 'fore2_' + k, 'chela_' + k, 'chelaf_' + k];
-  }
   let skirt: ReturnType<typeof dusterSkirt> | null = null;
   if (coatish) {
     skirt = warped(W_BODY, () => dusterSkirt(LK.coat, LK.trim));
@@ -3105,7 +3226,8 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
   const backZu = punk ? backZ(PUNK_ENV, 0, 39, PUNK_T) : backZ(senv, 0, 39, soff - 0.5);
   const sockets: Record<string, SocketSpec> = {
     hand_r: sock('fore_r', mg(J.hand)),
-    hand_l: sock('fore_l', J.hand),
+    // the claw's grip: in the gap at the root of its fingers (on the forearm, so the arm IK reaches it exactly)
+    hand_l: { part: 'fore_l', at: vx(CL.G) },
     head_top: sock('head', [0, SKULL_TOP + 0.5, -1]),
     back: sock('torso', [0, 37, backZu - 0.3]),
     // Pinch perches on the left shoulder, on top of the torn sleeve stump
@@ -3173,8 +3295,10 @@ export function skeletonCowboyRig(look: CowboyLook = { hat: 'stetson', outfit: '
       trapJaw: true,
       // the scorpion tail chain (root first): PlayerAnim curls, flicks, jabs and whips it
       tail: { parts: [...tailNames, 'stinger'] },
-      // the lower pincer arms per side (shoulder, elbow, wrist, the movable finger): PlayerAnim flexes, flares and strikes
-      claws,
+      // the claw arm (shoulder, elbow, wrist, the movable finger; the finger opens on +rotation.z): the arm is the free
+      // arm (its IK, poses and the long-gun support grip); PlayerAnim works the wrist and the finger, and the melee
+      // is its lunge and snap
+      claws: { l: ['arm_l', 'fore_l', 'chela_l', 'chelaf_l'] },
       // third-person camera fitted to his height (CameraRig.fitHero)
       cam: { height: 1.08, shoulder: 0.95, dist: 2.55 },
       // where the free hand takes the hat brim (head-local metres): the front of the brim, a touch to his left

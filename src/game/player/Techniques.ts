@@ -49,7 +49,7 @@ export const TECHNIQUES: Technique[] = [
     art: '',
   },
   { id: 'grapple', name: "The Hanged Man's Rope", how: 'Q — lasso a post, a beast or a bounty and swing.', unlockHint: '', base: true, art: 'Q' },
-  { id: 'kick', name: 'Strength', how: 'F — a spur kick that knocks the dust out of anything close.', unlockHint: '', base: true, art: 'F' },
+  { id: 'kick', name: 'Strength', how: 'F — the scorpion claw lunges and snaps shut on anything close.', unlockHint: '', base: true, art: 'F' },
   {
     id: 'neck_slicer',
     name: 'The Neck Slicer',

@@ -1,5 +1,5 @@
 // The tarot cards (Rider–Waite compositions) as real 3D dioramas — the bar's
-// three skills + ultimate, and the two plain moves (grapple, kick):
+// three skills + ultimate, and the two plain moves (grapple, the claw):
 // the player's own Sundown rig posed for each card, the game's models as set
 // dressing, sculpted set pieces from props/tarot.ts, then photographed by the
 // CardStudio (painted sky, cel light, ink, bloom, grade).
@@ -7,7 +7,7 @@
 //   E scorpions I    THE MAGICIAN   — revolver to the sky, the four suits on the table
 //   C swarm     XVI  THE TOWER      — the struck watchtower, falling headfirst
 //   G dung      XIX  THE SUN        — the dung-sun held overhead like Khepri
-//   F kick      VIII STRENGTH       — a roundhouse kick before Sekhmet
+//   F claw      VIII STRENGTH       — the scorpion claw's lunge and snap before Sekhmet
 //   X roses     VI   THE LOVERS     — Guns N' Roses: back to back with the thorned rose
 //   Z ult       XIII DEATH          — Stairway to Serket (the card of transformation): riding the pale camel with the black banner
 import * as THREE from 'three';
@@ -489,17 +489,19 @@ function* strength(k: Kit): Generator<void, Shot, void> {
   if (h) {
     const { rig, pose } = h;
     root.add(rig.root);
-    // a roundhouse: lean away, the kicking leg straight out at chest height
-    pose.rot('torso', -0.3, -0.35, -0.12).rot('head', 0.12, 0.25, 0.05);
-    pose.aim('thigh_r', [-0.12, 0.24, 0.96]).aim('shin_r', [-0.08, 0.3, 0.95]);
-    pose.aim('thigh_l', [0.06, -0.96, -0.26]).aim('shin_l', [0.0, -0.97, 0.24]);
-    pose.aim('arm_l', [0.62, 0.22, 0.75]).aim('fore_l', [0.42, 0.42, 0.8]);
+    // the claw's lunge: a deep stride, the torso driving the claw shoulder in, the claw thrust out at chest height
+    // and snapped shut, the gun hand flung back for balance
+    pose.rot('torso', 0.2, -0.42, -0.06).rot('head', 0.0, 0.32, 0.04);
+    pose.aim('thigh_l', [0.1, -0.62, 0.78]).aim('shin_l', [0.04, -0.98, 0.18]);
+    pose.aim('thigh_r', [-0.08, -0.8, -0.6]).aim('shin_r', [-0.02, -0.62, -0.78]);
+    pose.aim('arm_l', [0.08, 0.02, 1]).aim('fore_l', [-0.02, 0.06, 1]);
+    pose.rot('chela_l', -0.1, 0, 0).rot('chelaf_l', 0, 0, 0.12);
     pose.aim('arm_r', [-0.62, -0.25, -0.74], 0.6).aim('fore_r', [-0.5, 0.15, -0.85]);
     rig.root.rotation.set(0, yaw, 0);
     rig.root.position.set(-0.85, 0, 0.35);
     rig.root.position.y = bed.heightAt(-0.85, 0.35) - lowestY(rig.root);
-    // the husk takes the boot in the chest and is launched
-    const foot = pose.at('shin_r', [0, -0.36, 0.06]);
+    // the husk takes the claw in the chest and is launched
+    const claw = pose.socket('hand_l');
     const hk = k.rig('husk', 0.78);
     if (hk) {
       const hp = new Poser(hk);
@@ -513,7 +515,7 @@ function* strength(k: Kit): Generator<void, Shot, void> {
       hk.root.position.set(0, 0, 0);
       const chest = hp.at('torso', [0, 0.28, 0.1]);
       const fx = Math.sin(yaw), fz = Math.cos(yaw);
-      hk.root.position.set(foot.x + fx * 0.22 - chest.x, foot.y + 0.05 - chest.y, foot.z + fz * 0.22 - chest.z);
+      hk.root.position.set(claw.x + fx * 0.16 - chest.x, claw.y - 0.02 - chest.y, claw.z + fz * 0.16 - chest.z);
     }
     const top = pose.at('head', [0, 0.66, 0]);
     place(k.mesh(TP.lemniscate('gold'), 1.3, k.glowMat(2.6)), root, [top.x + 0.05, top.y + 0.24, top.z + 0.1], -0.3);
@@ -786,5 +788,5 @@ export const TAROT: TarotDef[] = [
 const byKey = (k: string) => TAROT.find((d) => d.key === k)!;
 /** the HUD ability bar: the four active skills (Magician, Tower, Sun, Lovers), then the big Death ultimate (Stairway to Serket, player/Ultimate ULT_CARD) */
 export const TAROT_BAR: TarotDef[] = ['E', 'C', 'G', 'X', 'Z'].map(byKey);
-/** plain moves (grapple XII, kick VIII, the Neck Slicer): their cards live on the hideout skills book's Moves page */
+/** plain moves (grapple XII, the claw VIII, the Neck Slicer): their cards live on the hideout skills book's Moves page */
 export const TAROT_MOVES: TarotDef[] = ['Q', 'F', 'neck_slicer'].map(byKey);

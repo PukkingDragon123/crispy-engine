@@ -9,7 +9,7 @@
 //   4. a trick in the air (SHIFT + W A S D), landed
 //   5. aim (RMB) and shoot (LMB) three skull targets she raises: go for heads
 //   6. reload (R) with Pinch's timing ring (R again) for venom rounds
-//   7. kick (F)
+//   7. claw (F)
 //   8. grapple (Q) the scorpion totem she raises
 //   9. the 30 s break between waves and ringing the bell (told)
 //  10. the trail ledger and the shop compass; TAB opens the full ledger
@@ -388,10 +388,10 @@ export class Tutorial {
     this.clearGoals();
     yield* this.line(this.perfect ? 'Venom rounds. My own recipe. Mind the aftertaste.' : 'Close enough. Practice makes poison.', 'smug', 'idle');
 
-    // 5. kick
+    // 5. claw
     this.melee = 0;
-    this.setGoals([say('KICK   F', 'KICK   swipe your right thumb down')]);
-    yield* this.line(say('Something too close for lead? Kick it. F.', 'Something too close for lead? Kick it. Swipe your right thumb down.'), 'stern', 'beckon');
+    this.setGoals([say('CLAW   F', 'CLAW   swipe your right thumb down')]);
+    yield* this.line(say('Something too close for lead? Snap it with the claw. F.', 'Something too close for lead? Snap it with the claw. Swipe your right thumb down.'), 'stern', 'beckon');
     yield this.until(() => {
       this.check(0, this.melee > 0);
       return this.melee > 0;

@@ -1463,7 +1463,7 @@ export class Enemies implements EnemyApi {
       ctx.engine.hitStop(0.06);
     }
     const targets = [...this.list, ...this.externals] as EnemyLike[];
-    // a wrapped hunter kicks and claws at the coils: enough struggling breaks the hold
+    // a wrapped hunter claws at the coils: enough struggling breaks the hold
     if (this.wrapping && this.wrapping.state === 'wrap') {
       this.wrapStruggle++;
       this.wrapping.squash.kick(-3);
@@ -1504,7 +1504,7 @@ export class Enemies implements EnemyApi {
         if (en.alive && en.state !== 'down') this.stagger(en, 1.05);
         this.counterFx(at, dx / (d || 1), dz / (d || 1));
       } else {
-        // a boot connecting: dust off the body, a little smear of grit
+        // the claw connecting: dust off the body, a little smear of grit
         ctx.particles.emit({ pos: at, count: 6, vel: { x: (dx / (d || 1)) * 4, y: 1.2, z: (dz / (d || 1)) * 4 }, spread: 2.5, life: [0.25, 0.5], size: [0.2, 0.5], sprite: ['puff0', 'puff1'], color: [0xe6cf9f, 0xd8b98a], alpha: 0.6, drag: 3, rot: 6 });
       }
       hits++;
@@ -1512,7 +1512,7 @@ export class Enemies implements EnemyApi {
     if (countered) {
       ctx.toast('COUNTER!', '#ffd040');
       ctx.sfx('counter_clang', origin, 1);
-      ctx.sfx('kick', origin, 1, 0.85);
+      ctx.sfx('hit_bone', origin, 1, 0.85);
       ctx.sfx('qte_perfect', null, 0.5);
       ctx.sfx('time_slow', null, 0.45);
       ctx.engine.hitStop(0.09, 0.02);
@@ -1522,14 +1522,14 @@ export class Enemies implements EnemyApi {
       ctx.shake(0.45);
       ctx.events.emit('counter');
     } else if (hits > 0) {
-      ctx.sfx('kick', origin, 0.9);
+      ctx.sfx('hit_bone', origin, 0.9);
       ctx.sfx('punch', origin, 0.45, 1.1);
       ctx.engine.hitStop(0.06);
       ctx.shake(0.22);
     } else ctx.sfx('melee_whoosh', origin, 0.6);
   }
 
-  /** the counter's impact: a ring of gold sparks blown out along the kick, grit and a flash */
+  /** the counter's impact: a ring of gold sparks blown out along the claw's strike, grit and a flash */
   private counterFx(at: THREE.Vector3, dx: number, dz: number) {
     const P = this.ctx.particles;
     P.emit({ pos: at, count: 26, vel: { x: dx * 7, y: 1.5, z: dz * 7 }, spread: 9, life: [0.16, 0.4], size: [0.07, 0.015], sprite: 'spark', additive: true, color: [0xffe080, 0xfff6c0, 0xffb040], stretch: 0.035, gravity: 5 });
@@ -1543,8 +1543,8 @@ export class Enemies implements EnemyApi {
     const pl = this.player;
     const dir = new THREE.Vector3(e.pos.x - pl.pos.x, 0, e.pos.z - pl.pos.z).normalize();
     this.damage(e, { base: 40, kind: 'phys', source: 'grapple', knock: 14, forceCrit: true, dirX: dir.x, dirZ: dir.z, status: [{ id: 'stun', stacks: 1, dur: 0.8 }] }, undefined, dir);
-    this.ctx.toast('GRAPPLE KICK', '#ffd040');
-    this.ctx.sfx('kick', e.pos, 1);
+    this.ctx.toast('GRAPPLE SNAP', '#ffd040');
+    this.ctx.sfx('hit_bone', e.pos, 1);
     this.ctx.engine.hitStop(0.08);
     this.ctx.shake(0.35);
   }

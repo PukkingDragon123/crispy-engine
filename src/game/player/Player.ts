@@ -293,7 +293,7 @@ export class Player {
     // a landed counter: safe for a beat, the view punches in on the impact
     // a kill: the iron trap jaw snaps shut with a clack (no-op on other jaws)
     ctx.events.on('enemyKilled', () => (this.pa.snapJaw(), this.pa.tailSnap()));
-    // melee and counters: the scorpion tail strikes (no-op without a tail)
+    // melee and counters: the scorpion tail strikes with the claw (no-op without a tail)
     ctx.events.on('melee', () => this.pa.tailJab());
     ctx.events.on('counter', () => this.pa.tailJab());
     ctx.events.on('counter', () => {
@@ -1203,9 +1203,11 @@ export class Player {
     if (inp.hit('melee') && this.meleeCd <= 0) {
       this.meleeCd = 0.55;
       this.meleeAnim = 1;
-      this.playAction('kick', 0.42);
+      // the scorpion claw: a lunge and snap (PlayerAnim 'claw'); the smear rides the reach, the clack the snap
+      this.playAction('claw', 0.42);
       const f = this.ctx.camera.getWorldDirection(new THREE.Vector3());
-      this.ctx.engine.tweens.after(0.08, () => this.smear(this.center(new THREE.Vector3()).addScaledVector(f.setY(0).normalize(), 1.1), 1.4));
+      this.ctx.engine.tweens.after(0.09, () => this.smear(this.center(new THREE.Vector3()).addScaledVector(f.setY(0).normalize(), 1.1), 1.4));
+      this.ctx.engine.tweens.after(0.14, () => this.ctx.sfx('scorpion_chitter', this.pos, 0.45, 1.7));
       this.ctx.events.emit('melee', this);
     }
   }
@@ -1337,6 +1339,7 @@ export class Player {
           if (_v.set(g.x - this.pos.x, g.y - this.pos.y - 1, g.z - this.pos.z).length() < 2.6) {
             this.ctx.events.emit('grappleKick', e);
             this.releaseGrapple();
+            this.playAction('claw', 0.42); // the claw snaps it on arrival
             this.board.vel.y = Math.max(this.board.vel.y, 6);
           }
         }

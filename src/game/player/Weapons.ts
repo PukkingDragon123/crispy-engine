@@ -1338,7 +1338,17 @@ export class Weapons {
 
     // ---------------------------------------------------------------- the support hand
     const lwt = Math.max(this.lw, this.digW) * leftW;
-    if (leftT && lwt > 0.001) this.solveArm(armL, foreL, S_L, leftT, poleL, this.upT, l1, l2, lwt);
+    if (leftT && lwt > 0.001) {
+      this.solveArm(armL, foreL, S_L, leftT, poleL, this.upT, l1, l2, lwt);
+      // the scorpion claw braces the barrel: the wrist straight, the movable finger clamped round the foregrip
+      // (or the shovel's shaft), a little wider round a shell or a drum
+      const wr = n['chela_l'], fg = n['chelaf_l'];
+      if (wr && fg) {
+        wr.quaternion.slerp(_q.identity(), lwt);
+        const grip = this.handShell.visible || this.handDrum.visible ? 0.55 : this.digW > 0.5 ? 0.2 : 0.32;
+        fg.rotation.z += (grip - fg.rotation.z) * lwt;
+      }
+    }
     this.updateMuzzle();
     this.updateLaser();
   }
