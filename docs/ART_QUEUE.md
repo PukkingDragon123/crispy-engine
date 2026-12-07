@@ -30,10 +30,11 @@ Sandworms are frozen: ask the user before touching them.
 - Ironclad
 - Rolling Stone
 - Big Bertha
+- Ra, fire falcon and vulture
 
 ## Next (in order)
 
-**A. Ra, fire falcon and vulture** (src/game/models/enemies/ra.ts, `fireFalconRig`, enemies/vulture.ts)
+**A. [done] Ra, fire falcon and vulture** (src/game/models/enemies/ra.ts, `fireFalconRig`, enemies/vulture.ts)
 - Ra: the head is a small owl face lost under the sun disc; the plumage and armour are uniform noise; the lower body is weak.
 - Fire falcon: the wings are flat planks and the body is a lump.
 - Vulture: the wings are planks and the body is a white ball.
