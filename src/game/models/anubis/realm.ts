@@ -13,7 +13,9 @@
 // the 42 assessors with Ma'at feathers, columns of the Negative Confession)
 // and an end wall with a glowing false door. Bronze jackal-pawed braziers hold
 // cold spirit fire. The SCALES OF MA'AT (rig: beam, pans, beating heart, plumb
-// bob, Thoth's baboon on the post). ANUBIS'S SOUL AVATAR (1/24 m, ~9 m, 10.2 m
+// bob, Thoth's baboon on the post; the pans on their own 1/72 grid: hammered
+// bronze dishes with a rolled gold rope lip, a lapis band and a lotus-bud drop,
+// hung on three chains of real interlocking links). ANUBIS'S SOUL AVATAR (1/24 m, ~9 m, 10.2 m
 // to the ear tips): a realistic jackal god, obsidian core under a luminous
 // spirit shell, gold regalia, separate ears, jaw, lappets, kilt apron, open
 // left hand with index / fingers / thumb, a fist around the was-sceptre; his
@@ -31,6 +33,8 @@ import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
 import { anubisGodRig, ANUBIS_TRIAL_SCALE } from '../characters/anubis';
 import type { Ramp } from '../style';
 import { TRig, ell, seg, chain, rbox, carveEll, toonShade } from '../enemies/tk';
+import { Sc } from '../enemies/real/sculpt';
+import { rast, tone as rTone, hammer, lit as rLit, shd as rShd, ellF, type F, type Ramp as SRamp } from '../enemies/sdf';
 
 type M = VoxelModel;
 export type StaticModel = { model: VoxelModel; voxelSize: number; meta?: Record<string, any> };
@@ -1058,41 +1062,18 @@ export function scalesRig(): RigSpec {
   const Pl = rig.part('plumb', 'beam', [0.5, 84, 2.5]);
   seg(Pl, [0, 83, 2.5], [0, 71, 2.5], 0.4, GOLD_S, MET);
   ell(Pl, 0, 69, 2.5, 1.3, 2, 1.3, GOLD, MET);
-  // the pans on three beaded chains
+  // the pans: hammered bronze dishes on three chains of real links, sculpted on their own fine grid
+  const PVS = 1 / 72, FVS = 1 / 128;
   for (const s of [1, -1]) {
     const name = s > 0 ? 'pan_l' : 'pan_r';
     const px = s * 36;
-    const P = rig.part(name, 'beam', [s > 0 ? 36.5 : -35.5, 81.5, 0.5]);
-    for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * Math.PI * 2 + Math.PI / 2;
-      const end: V3 = [px + Math.cos(a) * 8, 52, Math.sin(a) * 8];
-      for (let i = 0; i <= 30; i++) {
-        const t = i / 30;
-        P.set(px + (end[0] - px) * t, 81 + (52 - 81) * t, end[2] * t, i % 3 === 0 ? GOLD_H : GOLD_S, MET);
-      }
-    }
-    for (let y = 45; y <= 52; y++) {
-      const r = 2.5 + (y - 45) * 0.95;
-      for (let x = -10; x <= 10; x++)
-        for (let z = -10; z <= 10; z++) {
-          const d = Math.hypot(x, z);
-          if (d > r || (y > 46 && d < r - 1.4)) continue;
-          P.set(px + x, y, z, y === 52 ? GOLD_H : y === 49 ? LAPIS : GOLD, y === 49 ? VF.SOLID : MET);
-        }
-    }
-    ell(P, px, 44, 0, 1.4, 1.4, 1.4, GOLD_H, MET);
+    const cx = (px + 0.5) / 24, cz = 0.5 / 24;
+    rig.part(name, 'beam', [cx / PVS, 81.5 / 24 / PVS, cz / PVS]);
+    panSculpt(new Sc(rig.m(name), PVS), cx, cz, s);
     if (s < 0) {
-      // Ma'at's ostrich feather: rachis and barbs, the tip curling over
-      for (let i = 0; i <= 26; i++) {
-        const t = i / 26;
-        const cx = px - 0.5 - t * t * 3.5, cy = 47 + i;
-        const w = 3.4 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05)), 0.6) + 0.4;
-        for (let x = Math.floor(cx - w); x <= Math.ceil(cx + w * 0.8); x++) {
-          const barb = (x + i) % 3 === 0;
-          P.set(x, cy, 0, Math.abs(x - cx) < 0.6 ? 0xc9c2b2 : barb ? 0xd8d2c4 : 0xf4f1e8);
-          if (Math.abs(x - cx) < 1.2) P.set(x, cy, -1, 0xe8e3d6).set(x, cy, 1, 0xe8e3d6);
-        }
-      }
+      // Ma'at's ostrich feather stands in the dish: its own part on a fine grid (same pivot as ever)
+      rig.part('feather', name, [cx / FVS, 47 / 24 / FVS, cz / FVS]);
+      featherSculpt(new Sc(rig.m('feather'), FVS), cx - 0.02, 1.962, cz);
     }
   }
   // the heart, its own part so it can beat
@@ -1106,7 +1087,216 @@ export function scalesRig(): RigSpec {
   seg(Ht, [hx - 1.2, 60, 1.2], [hx - 2.4, 63, 1.8], 1, 0x7a2a5a, EMI);
   seg(Ht, [hx + 2.6, 59, -1.4], [hx + 3, 63, -1.8], 0.8, 0x4a2a6a, EMI);
   for (let i = 0; i < 9; i++) Ht.set(hx - 2 + i * 0.4, 58 - i, 3.4 - Math.abs(i - 4) * 0.2, 0xe0a050, EMI);
-  return rig.build({ height: 105 / 24, beamY: 85.5 / 24, panDrop: 30 / 24 });
+  const spec = rig.build({ height: 105 / 24, beamY: 85.5 / 24, panDrop: 30 / 24 });
+  // the pans on their fine grid: every pivot hangs in its parent's units
+  const pvOf = (n?: string) => (n === 'pan_l' || n === 'pan_r' ? PVS : n === 'feather' ? FVS : 1 / 24);
+  for (const p of spec.parts) {
+    if (pvOf(p.name) !== 1 / 24) p.vs = pvOf(p.name);
+    const k = pvOf(p.name) / pvOf(p.parent);
+    p.attach = [p.pivot[0] * k, p.pivot[1] * k, p.pivot[2] * k];
+  }
+  return spec;
+}
+
+/**
+ * Ma'at's ostrich feather, in metres from the foot of its quill (bx, by, bz), in the x-y plane: a bare
+ * calamus standing in the dish, a rachis with a slight S that bends over at the top into the drooping
+ * curl of the hieroglyph; soft vanes either side (the outer one fuller), their edges wavy and parted into
+ * clumps of barbs, the barbs raking toward the tip as fine cream-ivory striations, a faint gold edge,
+ * the whole plume a little cupped and rippled.
+ */
+function featherSculpt(S: Sc, bx: number, by: number, bz: number) {
+  const vs = S.vs;
+  // the rachis: a Catmull-Rom line through the control points, sampled evenly
+  const K: [number, number][] = [[0, -0.012], [0.006, 0.12], [0.012, 0.26], [0.004, 0.42], [-0.018, 0.58], [-0.055, 0.72], [-0.105, 0.815], [-0.16, 0.85], [-0.205, 0.83], [-0.232, 0.78], [-0.237, 0.735]];
+  const N = 120, Cx: number[] = [], Cy: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const u = (i / (N - 1)) * (K.length - 1), k = Math.min(K.length - 2, Math.floor(u)), t = u - k;
+    const g = (j: number) => K[Math.max(0, Math.min(K.length - 1, j))];
+    const [p0, p1, p2, p3] = [g(k - 1), g(k), g(k + 1), g(k + 2)];
+    const cr = (j: 0 | 1) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t * t * t);
+    Cx.push(cr(0));
+    Cy.push(cr(1));
+  }
+  const Sl = [0];
+  for (let i = 1; i < N; i++) Sl.push(Sl[i - 1] + Math.hypot(Cx[i] - Cx[i - 1], Cy[i] - Cy[i - 1]));
+  const LEN = Sl[N - 1];
+  /** the nearest point on the rachis: [arc length, signed offset (negative: the outer vane), distance] */
+  const near = (px: number, py: number): [number, number, number] => {
+    let bd = 1e9, bs = 0, bl = 0;
+    for (let i = 0; i < N - 1; i++) {
+      const ex = Cx[i + 1] - Cx[i], ey = Cy[i + 1] - Cy[i], L2 = ex * ex + ey * ey;
+      const dx = px - Cx[i], dy = py - Cy[i];
+      const t = Math.max(0, Math.min(1, (dx * ex + dy * ey) / L2));
+      const qx = dx - ex * t, qy = dy - ey * t, d = qx * qx + qy * qy;
+      if (d < bd) {
+        bd = d;
+        bs = Sl[i] + t * (Sl[i + 1] - Sl[i]);
+        bl = (ex * qy - ey * qx) / Math.sqrt(L2);
+      }
+    }
+    return [bs, bl, Math.sqrt(bd)];
+  };
+  const sst = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  // a vane's half-width at arc length s on one side: a quick swell past the quill, full through the middle,
+  // narrowing into the curl and rounding off at the tip; wavy, and notched between clumps of barbs
+  const W = (s: number, side: number, lat: number) => {
+    const t = s / LEN;
+    let w = (side < 0 ? 0.108 : 0.09) * sst(0.06, 0.2, t) * (1 - 0.42 * sst(0.6, 0.92, t));
+    if (t > 0.9) w *= Math.sqrt(Math.max(0, 1 - ((t - 0.9) / 0.1) ** 2));
+    w *= 1 + 0.07 * Math.sin(s * 31 + side * 1.7) + 0.04 * Math.sin(s * 73 + side * 0.6);
+    const g = Math.abs(2 * (((((s - Math.abs(lat) * 0.62) / 0.03 + (side < 0 ? 0.37 : 0)) % 1) + 1) % 1) - 1);
+    return w * (1 - 0.13 * g ** 6);
+  };
+  const rach = (s: number) => (s / LEN < 0.06 ? 0.0125 : 0.0135 - 0.008 * Math.pow(s / LEN, 0.8));
+  const zMid = (s: number, lat: number) => bz + 0.011 * (lat / 0.1) ** 2 + 0.0032 * Math.sin(s * 23 + Math.abs(lat) * 34);
+  const f: F = (x, y, z) => {
+    const [s, lat, d] = near(x - bx, y - by);
+    const rq = Math.hypot(d, z - bz) - rach(s);
+    const w = W(s, lat < 0 ? -1 : 1, lat);
+    if (w <= 0) return rq;
+    const th = 0.0058 + 0.0026 * Math.max(0, 1 - Math.abs(lat) / w);
+    const vane = Math.max(Math.abs(lat) - w, Math.abs(z - zMid(s, lat)) - th);
+    return Math.min(rq, vane);
+  };
+  const VAN: SRamp = { hi: 0xfffcf4, lt: 0xfaf2e2, base: 0xf0e5cd, sh: 0xdacbab, dk: 0xbcaa86 };
+  const QUILL: SRamp = { hi: 0xfff6e2, lt: 0xf2e6c8, base: 0xe2cfa6, sh: 0xc4ad80, dk: 0x8f7a54 };
+  rast(S, [[bx - 0.34, by - 0.03, bz - 0.03], [bx + 0.15, by + 0.93, bz + 0.045]], f, (x, y, z, n) => {
+    const [s, lat, d] = near(x - bx, y - by);
+    const t = s / LEN;
+    if (Math.hypot(d, z - bz) < rach(s) + vs * 0.6 || d < rach(s) * 0.75) {
+      // the quill: amber-ivory and horn-like where bare, a paler shaft up the vane with a groove down it
+      const c = rTone(QUILL, n, t < 0.06 ? 0 : 0.2);
+      return t < 0.06 ? (Math.floor((s + 0.004) / 0.018) % 2 ? rShd(QUILL, c) : c) : d < vs * 0.35 && z > bz ? rShd(QUILL, c) : c;
+    }
+    const side = lat < 0 ? -1 : 1, w = W(s, side, lat);
+    if (w > 0 && Math.abs(lat) > w - vs * 1.3) return mixc(rTone(VAN, n, 0.15), 0xe6c370, 0.62); // the faint gold edge
+    let c = rTone(VAN, n, t < 0.13 ? 0.02 : 0.16);
+    // clumps of barbs each a hair warmer or cooler; the barbs themselves as fine raking striations
+    const b = (s - Math.abs(lat) * 0.62) / 0.03 + (side < 0 ? 0.37 : 0);
+    const h = ((Math.floor(b + 100) * 2654435761) >>> 0) / 4294967296;
+    if (h < 0.28) c = mixc(c, VAN.sh, 0.3);
+    else if (h > 0.78) c = rLit(VAN, c);
+    if (((((s - Math.abs(lat) * 0.62) / (vs * 3)) % 1) + 1) % 1 < 0.3) c = mixc(c, VAN.sh, 0.36);
+    // the downy afterfeather at the foot of the vanes, a shade greyer
+    return t < 0.13 ? mixc(c, 0xd8ccb6, 0.35) : c;
+  }, VF.SOLID | VF.SOFTAO);
+}
+
+// the pans' metal (five-tone ramps of the SDF kit)
+const P_BRZ: SRamp = { hi: 0xe6b47a, lt: 0xbc8a52, base: 0x8e6034, sh: 0x5e3e20, dk: 0x33200f };
+const P_GLD: SRamp = { hi: 0xffe08a, lt: GOLD_H, base: GOLD, sh: GOLD_S, dk: 0x6a4a12 };
+const P_LAP: SRamp = { hi: 0x6a90dc, lt: 0x416cc0, base: LAPIS, sh: 0x1f3e80, dk: 0x13285a };
+const P_VERD = 0x4f8a76;
+/** a chain link: a stadium of round wire, half-length L along u, bend radius rho in the u-w plane */
+function linkF(c: number[], u: number[], w: number[], L: number, rho: number, r: number): F {
+  const v = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+  return (x, y, z) => {
+    const d = [x - c[0], y - c[1], z - c[2]];
+    const a = d[0] * u[0] + d[1] * u[1] + d[2] * u[2], b = d[0] * w[0] + d[1] * w[1] + d[2] * w[2], e = d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+    return Math.hypot(Math.hypot(Math.max(Math.abs(a) - L, 0), b) - rho, e) - r;
+  };
+}
+/** a ring of round wire: centre c, axis n (unit), radius R, wire r */
+function ringF(c: number[], n: number[], R: number, r: number): F {
+  return (x, y, z) => {
+    const d = [x - c[0], y - c[1], z - c[2]];
+    const h = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+    return Math.hypot(Math.hypot(d[0] - h * n[0], d[1] - h * n[1], d[2] - h * n[2]) - R, h) - r;
+  };
+}
+const box3 = (c: number[], h: number): [[number, number, number], [number, number, number]] => [[c[0] - h, c[1] - h, c[2] - h], [c[0] + h, c[1] + h, c[2] + h]];
+/**
+ * One pan of the scales, in metres round its axis (cx, cz): a hammered bronze dish (a slightly uneven
+ * spherical bowl, dented all over, the underside dents gone to verdigris), a lapis band inlaid under the
+ * rim between gold fillets and set with gold studs, a rolled gold rope lip, a gold collar and lotus-bud
+ * drop beneath; three gold eyes on the lip, three chains of interlocking links up to a gathering ring,
+ * and a long hanger link pinned through the beam's hook.
+ */
+function panSculpt(S: Sc, cx: number, cz: number, side: number) {
+  const vs = S.vs;
+  const yRim = 2.19, yBot = 1.94, Rim = 0.385;
+  const Ro = (Rim * Rim + (yRim - yBot) ** 2) / (2 * (yRim - yBot)), Cy = yBot + Ro, T = 0.03;
+  // a hand-raised bowl is never quite round: a soft lobe or two in the wall
+  const wob = (x: number, z: number) => 0.004 * Math.sin(Math.atan2(z - cz, x - cx) * 3 + side) + 0.003 * Math.sin(Math.atan2(z - cz, x - cx) * 5 + 1.3);
+  const bowl: F = (x, y, z) => {
+    const rho = Math.hypot(x - cx, y - Cy, z - cz) - wob(x, z);
+    return Math.max(Math.abs(rho - (Ro - T / 2)) - T / 2, y - yRim);
+  };
+  const rimR = Math.sqrt(Ro * Ro - (yRim - Cy) ** 2) - T / 2;
+  const lip = ringF([cx, yRim + 0.004, cz], [0, 1, 0], rimR, 0.021);
+  const collar = ringF([cx, yBot + 0.004, cz], [0, 1, 0], 0.05, 0.014);
+  const bud: F = (() => {
+    const a = ellF([cx, yBot - 0.045, cz], [0.034, 0.05, 0.034]), b = ellF([cx, yBot - 0.105, cz], [0.012, 0.016, 0.012]);
+    return (x, y, z) => Math.min(a(x, y, z), b(x, y, z));
+  })();
+  const ang = (x: number, z: number) => Math.atan2(z - cz, x - cx);
+  const PI2 = Math.PI * 2;
+  const metal = (c: number) => (c === P_LAP.base || c === P_LAP.lt || c === P_LAP.sh || c === P_LAP.hi || c === P_LAP.dk ? VF.SOLID : MET);
+  // ---- the dish
+  rast(S, [[cx - Rim - 0.05, yBot - 0.13, cz - Rim - 0.05], [cx + Rim + 0.05, yRim + 0.03, cz + Rim + 0.05]], (x, y, z) => Math.min(bowl(x, y, z), lip(x, y, z), collar(x, y, z), bud(x, y, z)), (x, y, z, n) => {
+    const th = ang(x, z);
+    if (lip(x, y, z) < vs * 0.6) {
+      // the rope lip: strands twisting round the rim, a groove between each
+      const dr = Math.hypot(x - cx, z - cz) - rimR, dy = y - yRim - 0.004;
+      const tw = (((th / PI2) * 56 + Math.atan2(dy, dr) / PI2) % 1 + 1) % 1;
+      const c = rTone(P_GLD, n, 0.12);
+      return tw < 0.22 ? rShd(P_GLD, c) : tw > 0.8 ? rLit(P_GLD, c) : c;
+    }
+    if (collar(x, y, z) < vs * 0.6) return (((th / PI2) * 24) % 1 + 1) % 1 < 0.3 ? rShd(P_GLD, rTone(P_GLD, n, 0.1)) : rTone(P_GLD, n, 0.1);
+    if (bud(x, y, z) < vs * 0.6) {
+      // the lotus-bud drop: six petals with dark seams, a bead at the tip
+      if (y < yBot - 0.09) return rTone(P_GLD, n, 0.2);
+      const f = (((th / PI2) * 6) % 1 + 1) % 1;
+      const c = rTone(P_GLD, n, 0.1);
+      return f < 0.14 ? rShd(P_GLD, c) : f > 0.5 && f < 0.62 ? rLit(P_GLD, c) : c;
+    }
+    const inner = Math.hypot(x - cx, y - Cy, z - cz) - wob(x, z) < Ro - T / 2;
+    const below = yRim - y;
+    if (!inner && below > 0.045 && below < 0.085) {
+      // the lapis band between gold fillets, a gold stud every twelfth of the way round
+      if (below < 0.052 || below > 0.078) return rTone(P_GLD, n, 0.1);
+      const f = (((th / PI2) * 12) % 1 + 1) % 1;
+      if (Math.abs(f - 0.5) * (PI2 / 12) * rimR < 0.011 && Math.abs(below - 0.065) < 0.011) return rTone(P_GLD, n, 0.25);
+      return rTone(P_LAP, n, 0.05);
+    }
+    // hammered bronze: a dent every few centimetres; the underside's deepest dents gone to verdigris
+    const c = rTone(P_BRZ, n, inner ? 0.18 : 0.02);
+    const h = hammer(P_BRZ, c, x - cx, y, z - cz, n, vs * 5);
+    if (!inner && n[1] < -0.5 && h === rShd(P_BRZ, c) && (Math.floor((x - cx) / (vs * 5)) + Math.floor((z - cz) / (vs * 5))) % 3 === 0) return P_VERD;
+    return h;
+  }, (c) => (c === P_VERD ? VF.SOLID : metal(c)));
+  // ---- three eyes on the lip, three chains up to the gathering ring, the hanger through the beam's hook
+  const yG = 3.335, RG = 0.03, yH = 3.4;
+  const link = (F0: F, c: number[], h: number) => rast(S, box3(c, h), F0, (_x, _y, _z, n) => rTone(P_GLD, n, 0.1), MET);
+  link(ringF([cx, yG, cz], [0, 1, 0], RG, 0.0095), [cx, yG, cz], 0.06);
+  link(linkF([cx, yH, cz], [0, 1, 0], [1, 0, 0], 0.022, 0.02, 0.009), [cx, yH, cz], 0.08);
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * PI2 + Math.PI / 2;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    // the eye: a gold loop standing on the lip, welded on with a little boss
+    const eyeC = [cx + dx * (rimR - 0.004), yRim + 0.044, cz + dz * (rimR - 0.004)];
+    link(ringF(eyeC, [-dz, 0, dx], 0.017, 0.0075), eyeC, 0.04);
+    const boss = ellF([eyeC[0], yRim + 0.022, eyeC[2]], [0.016, 0.014, 0.016]);
+    link(boss, [eyeC[0], yRim + 0.022, eyeC[2]], 0.03);
+    // the chain: links of round wire, each one turned a quarter to the last, a hair off true
+    const P0 = [cx + dx * RG, yG, cz + dz * RG], P1 = [eyeC[0], eyeC[1] + 0.012, eyeC[2]];
+    const D = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]], len = Math.hypot(D[0], D[1], D[2]);
+    const u = D.map((q) => q / len);
+    const e1n = Math.hypot(u[2], u[0]), e1 = [u[2] / e1n, 0, -u[0] / e1n];
+    const e2 = [u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0]];
+    const n = Math.max(3, Math.round(len / 0.05)), pitch = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = [P0[0] + u[0] * pitch * (i + 0.5), P0[1] + u[1] * pitch * (i + 0.5), P0[2] + u[2] * pitch * (i + 0.5)];
+      const tw = (i & 1 ? Math.PI / 2 : 0) + 0.12 * Math.sin(i * 2.3 + k * 1.7 + side);
+      const w = [e1[0] * Math.cos(tw) + e2[0] * Math.sin(tw), e1[1] * Math.cos(tw) + e2[1] * Math.sin(tw), e1[2] * Math.cos(tw) + e2[2] * Math.sin(tw)];
+      const L = pitch / 2 - 0.0105;
+      link(linkF(c, u, w, L, 0.0195, 0.0085), c, pitch / 2 + 0.03);
+    }
+  }
 }
 
 // ============================================================================= ANUBIS'S SOUL AVATAR (1/24 m)

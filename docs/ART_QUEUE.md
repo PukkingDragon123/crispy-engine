@@ -102,3 +102,5 @@ Known bug for the fix pass: rank-up FX logs a NaN geometry error in SerketSpirit
 **Perf pass [next]:** Nile and cave draw calls and triangles (LOD, instancing, crowd merging), terrain meshing time; then the in-run cave round trip and a hand-played shop.
 **Perf pass [done]:** Nile w99 draws 1575 -> 466; frame about -16% Nile, -15% desert, -25% cave. Tris still about 12.6M at Nile w99 (about 100 near foes at full detail, kept on purpose).
 **Playtest pass 2 [done]:** no perf regressions; unpicked rank-up cards now survive the cave trip; the card picker waits for the shop and its modals. Open: shop price tags cluster at low resolution; `enemies.spawn` accepts non-finite positions.
+**Leftovers [done]:** shop tags never overlap; spawn guard; Anubis pans hammered bronze with chains and a sculpted Ma'at feather; serpent postiche beard; Beetles band 214k.
+**Env pass 3 [next]:** day sand surface detail, cave brightness and readability.

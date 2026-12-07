@@ -1329,14 +1329,129 @@ export function serpentRig(): RigSpec {
       { f: browF, p: (x, y, z, n) => { const c = tone(LAPR, n, 0.1); return frac((x * 0.5 + z) / (hvs * 3)) < 0.34 ? lit(LAPR, c) : c; }, b: -0.004 },
     ]);
     cb.p('jaw', 'head', h([0, -0.1, -0.15]), hvs);
-    const beard = Un(0.02, [capF(h([0, -0.16, 0.22]), h([0, -0.5, 0.24]), 0.07, 0.06), capF(h([0, -0.5, 0.24]), h([0, -0.78, 0.2]), 0.06, 0.045), ellF(h([0, -0.84, 0.26]), [0.05, 0.045, 0.06])]);
-    lay(cb, 'jaw', bx(h([-0.3, -0.95, -0.35]), h([0.3, 0.0, 0.42])), [
-      { f: jawF, p: (x, y, z, n, d) => (n[1] > 0.5 && skull(x, y, z) < 0 ? GUM : headScale(x, y, z, n, d)) },
-      { f: beard, p: (x, y, z, n) => { const c = tone(LAPR, n, 0.1), q = (y - hc[1]) / hvs + Math.abs(x - hc[0]) / hvs * 0.9; return frac(q / 4) < 0.25 ? shd(LAPR, c) : frac(q / 4) > 0.75 ? lit(LAPR, c) : c; }, b: -0.004 },
-    ]);
+    lay(cb, 'jaw', bx(h([-0.3, -0.3, -0.35]), h([0.3, 0.0, 0.42])), [{ f: jawF, p: (x, y, z, n, d) => (n[1] > 0.5 && skull(x, y, z) < 0 ? GUM : headScale(x, y, z, n, d)) }]);
+    serpentBeard(cb, h, jawF);
     eyesOf(cb, 'head', eye);
     return cb.build({ height: cb.topY(), radius: 1.9, segs: SERPENT_SEGS, segLen: L, eye: hc, talk: 'jaw' });
   });
+}
+
+/**
+ * The serpent's divine false beard (its own part under the jaw, on a fine 1/128 grid): a stiff postiche
+ * about a cubit's span below the chin, broad and flat where it meets the jaw and tapering a little, squared
+ * in section and in profile, bound in horizontal plait bands of lapis between thin gold bands (each lapis
+ * band plaited in three lobes, staggered band to band), a broad gold clasp at the top held by a gold chin
+ * strap round the lower jaw, and the forward divine curl at the foot, tight and compact, capped in gold.
+ */
+function serpentBeard(cb: CB, h: (v: V) => V, jawF: F) {
+  const bvs = 1 / 128;
+  cb.p('beard', 'jaw', h([0, -0.165, 0.24]), bvs);
+  // the centre line in the y-z plane: down from inside the chin, leaning a touch forward, then the curl
+  const C: V[] = [];
+  const y0 = -0.152, z0 = 0.232, y1 = -0.47, z1 = 0.268, NM = 64;
+  for (let i = 0; i < NM; i++) {
+    const t = i / NM;
+    // a quadratic Bezier whose end runs straight down into the curl
+    C.push(h([0, (1 - t) ** 2 * y0 + 2 * t * (1 - t) * -0.36 + t * t * y1, (1 - t) ** 2 * z0 + 2 * t * (1 - t) * z1 + t * t * z1]));
+  }
+  const RC = 0.036, NC = 34, TH = Math.PI * 1.22;
+  for (let i = 0; i <= NC; i++) {
+    const th = (i / NC) * TH;
+    C.push(h([0, y1 - RC * Math.sin(th), z1 + RC - RC * Math.cos(th)]));
+  }
+  const n = C.length;
+  const S = [0];
+  for (let i = 1; i < n; i++) S.push(S[i - 1] + Math.hypot(...sub(C[i], C[i - 1])));
+  const BL = S[n - 1], LM = S[NM - 1];
+  const X: V = [1, 0, 0];
+  const T = C.map((_, i) => nrm(sub(C[Math.min(n - 1, i + 1)], C[Math.max(0, i - 1)])));
+  const N = T.map((t): V => [t[1] * X[2] - t[2] * X[1], t[2] * X[0] - t[0] * X[2], t[0] * X[1] - t[1] * X[0]]);
+  // the bands down the arc length: a broad gold clasp, then lapis plait bands between thin gold bands
+  const CL = 0.024, P = 0.039, GB = 0.0115;
+  const bandAt = (s: number): [number, number, number] => {
+    if (s < CL) return [-1, s / CL, CL];
+    const k = Math.floor((s - CL) / P), r = s - CL - k * P;
+    return r < P - GB ? [k * 2, r / (P - GB), P - GB] : [k * 2 + 1, (r - P + GB) / GB, GB];
+  };
+  // the section: broad and flat at the chin, narrowing slightly down the beard and into the curl; each
+  // band swells a little between grooves
+  const half = (s: number): [number, number] => {
+    const u = Math.min(1, s / LM), c = Math.max(0, (s - LM) / (BL - LM));
+    const a = lerp(0.066, 0.05, u) + 0.016 * (1 - sstep(0, 0.1, s)) - 0.008 * c, b = lerp(0.028, 0.026, u) - 0.003 * c;
+    const [, f] = bandAt(s), sw = 0.9 + 0.1 * Math.pow(Math.sin(Math.PI * clamp(f, 0, 1)), 0.5);
+    return [a * sw, b * (0.94 + 0.06 * sw)];
+  };
+  const ds = BL / (n - 1);
+  const near = (x: number, y: number, z: number) => {
+    let bd = 1e9, bi = 0;
+    for (let i = 0; i < n; i++) {
+      const d = (x - C[i][0]) ** 2 + (y - C[i][1]) ** 2 + (z - C[i][2]) ** 2;
+      if (d < bd) {
+        bd = d;
+        bi = i;
+      }
+    }
+    return bi;
+  };
+  // the swept squared section (a superellipse), slab by slab along the line
+  const body: F = (x, y, z) => {
+    const i0 = near(x, y, z);
+    let best = 1e9;
+    for (let i = Math.max(0, i0 - 3); i <= Math.min(n - 1, i0 + 3); i++) {
+      const d = sub([x, y, z], C[i]), al = dot(d, T[i]);
+      const s = clamp(S[i] + al, 0, BL);
+      const [a, b] = half(s);
+      const k = Math.pow(Math.pow(Math.abs(dot(d, X)) / a, 4) + Math.pow(Math.abs(dot(d, N[i])) / b, 4), 0.25);
+      best = Math.min(best, Math.max(Math.abs(al) - ds * 0.8, (k - 1) * Math.min(a, b)));
+    }
+    return best;
+  };
+  // a gold knob closes the curl
+  const e = C[n - 1], te = T[n - 1];
+  const knob = Un(0.006, [ellF(e, [0.036, 0.02, 0.02]), ellF(add(e, mul(te, 0.012)), [0.026, 0.016, 0.016])]);
+  // the chin strap: a gold band on the lower jaw, from under the chin back and up its sides
+  const c0 = h([0, -0.18, 0.24]), ns = nrm([0, 0.9, 0.42]), yJ = h([0, -0.118, 0])[1];
+  const strap: F = (x, y, z) => Math.max(Math.abs(jawF(x, y, z) - 0.005) - 0.0055, Math.abs(dot(sub([x, y, z], c0), ns)) - 0.012, y - yJ);
+  const goldP: Paint = (x, y, z, nn) => {
+    const c = tone(SGOLD, nn, 0.1);
+    if (strap(x, y, z) < bvs) {
+      // an engraved line down the strap's middle, its edges catching the light
+      const a = Math.abs(dot(sub([x, y, z], c0), ns));
+      return a < bvs * 0.6 ? shd(SGOLD, c) : a > 0.012 - bvs ? lit(SGOLD, c) : c;
+    }
+    return c;
+  };
+  const beardP: Paint = (x, y, z, nn) => {
+    const i = near(x, y, z), d = sub([x, y, z], C[i]), s = clamp(S[i] + dot(d, T[i]), 0, BL);
+    const [k, f, bh] = bandAt(s);
+    const edge = Math.min(f, 1 - f) * bh;
+    if (k < 0 || k % 2) {
+      // gold: the clasp ribbed in three, the bands bright with a dark seam either side
+      const c = tone(SGOLD, nn, 0.12);
+      if (edge < bvs * 0.7) return shd(SGOLD, c);
+      if (k < 0 && Math.abs(f - 0.5) < 0.12) return shd(SGOLD, c);
+      return edge > bvs * 1.4 ? lit(SGOLD, c) : c;
+    }
+    // lapis: three plaited lobes across the band, staggered from band to band, each rounded into its seams
+    const c = tone(LAPR, nn, 0.06);
+    if (edge < bvs * 0.8) return shd(LAPR, c);
+    const [a] = half(s), q = dot(d, X) / a + (k % 4 === 2 ? 1 / 3 : 0);
+    const lobe = Math.abs(((q * 1.5 + 0.5) % 1 + 1) % 1 - 0.5);
+    if (lobe > 0.42) return shd(LAPR, c);
+    return lobe < 0.12 && f > 0.3 && f < 0.7 ? lit(LAPR, c) : c;
+  };
+  const lo: V = [-0.24, Infinity, Infinity], hi: V = [0.24, -Infinity, -Infinity];
+  for (const p of [...C, c0])
+    for (let k = 1; k < 3; k++) {
+      lo[k] = Math.min(lo[k], p[k] - 0.08);
+      hi[k] = Math.max(hi[k], p[k] + 0.08);
+    }
+  hi[1] = Math.max(hi[1], yJ + 0.01);
+  lo[2] = Math.min(lo[2], h([0, 0, 0.02])[2]);
+  lay(cb, 'beard', [lo, hi], [
+    { f: body, p: beardP },
+    { f: U([knob, strap]), p: goldP, b: -0.002 },
+  ]);
 }
 
 // ====================================================================== Mojo, the Fool's dog
