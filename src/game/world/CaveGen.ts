@@ -301,7 +301,7 @@ const CAVE_PRESET: EnvPreset = {
   zenith: 0x5b8ad6, horizon: 0x24384a, ground: 0x0c0a10, sunColor: 0xffe0b0, sunIntensity: 2.4, sunElev: SUN_ELEV, sunAzim: SUN_AZIM,
   // a cool sky fill from the cracks, warm light thrown back up off the sunlit sand pools (walls and
   // columns read as modelled rock in the dark, not black cut-outs)
-  hemiSky: 0x52709a, hemiGround: 0x60422e, hemiIntensity: 1.7, fog: 0x091219, fogNear: 8, fogFar: 135, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
+  hemiSky: 0x52709a, hemiGround: 0x60422e, hemiIntensity: 2.3, fog: 0x0d1922, fogNear: 8, fogFar: 135, exposure: 1, stars: 0, clouds: 0, cloudColor: 0x203040,
 };
 
 const lakeVert = /* glsl */ `
@@ -456,6 +456,12 @@ export class CaveWorld {
     // ---- the sky light, ambient and atmosphere
     this.env = new Env(scene, 'underworld', seed);
     this.env.apply({ ...CAVE_PRESET });
+    // dark but readable: a gentle lift keeps the rock's mid-tones, a cool rim cuts the hunter and his
+    // foes off the walls, a moonlike sun rim where the shafts catch them
+    ATMO.grade.p.x = 1.2;
+    ATMO.grade.p.y = 0.045;
+    globalUniforms.uLook.value.y = 0.55;
+    globalUniforms.uLook.value.w = 0.7;
     this.env.shadowExtent = 100;
     this.env.sun.shadow.camera.far = 320;
     (this.env.sun.shadow as any).radius = 2.4;
@@ -712,7 +718,7 @@ export class CaveWorld {
       const geo = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
       const M = new THREE.Matrix4().makeBasis(U.clone().multiplyScalar(2), V.clone().multiplyScalar(2), Ld).setPosition(O.clone().sub(U).sub(V));
       geo.applyMatrix4(M);
-      const mesh = new THREE.Mesh(geo, shaftMaterial(O, U, V, Ld, col.clone(), k.exit ? 0.024 : 0.017));
+      const mesh = new THREE.Mesh(geo, shaftMaterial(O, U, V, Ld, col.clone(), k.exit ? 0.032 : 0.024));
       mesh.renderOrder = 10;
       mesh.frustumCulled = false;
       this.group.add(mesh);
@@ -729,13 +735,14 @@ export class CaveWorld {
     const lit = L.crystals.filter((c) => c.key?.endsWith('_l')).slice(0, 4);
     for (const c of lit) {
       const big = c.key!.endsWith('_l');
-      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 60 : 26, big ? 30 : 18, 1.7);
+      // glow pools: the clusters throw their colour well out over the nearby rock and sand
+      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 110 : 40, big ? 42 : 24, 1.6);
       light.position.set(c.x, (c.y ?? 0) + (big ? 2.4 : 1.2) * (c.scale ?? 1), c.z);
       this.group.add(light);
       this.crystalLights.push({ light, base: light.intensity, phase: Math.random() * 6.28 });
     }
     for (const a of [0.6]) {
-      const light = new THREE.PointLight(0x40d8e8, 70, 42, 1.5);
+      const light = new THREE.PointLight(0x40d8e8, 95, 48, 1.5);
       light.position.set(L.lake.x + Math.cos(a) * L.lake.r * 0.2, CAVE_WATER + 2.2, L.lake.z + Math.sin(a) * L.lake.r * 0.2);
       this.group.add(light);
       this.lights.push(light);

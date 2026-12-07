@@ -319,11 +319,12 @@ export class Env {
     this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
     // a strong warm sun, cool sky fill from the hemisphere + IBL (cel shade tone stays bluish)
     this.sun.color.setHex(p.sunColor).lerp(new THREE.Color(0xffffff), 0.22);
-    this.sun.intensity = p.sunIntensity * dn(1.35, 1);
+    // the moon is a real key light at night (form survives), with less flat fill under it
+    this.sun.intensity = p.sunIntensity * dn(1.35, 1.38);
     this.hemi.color.setHex(p.hemiSky);
     this.hemi.groundColor.setHex(p.hemiGround);
     // soft sky fill (a little more than before so the shade side is open, never muddy; moonlit nights stay readable)
-    this.hemi.intensity = p.hemiIntensity * dn(0.4, 0.98);
+    this.hemi.intensity = p.hemiIntensity * dn(0.4, 0.8);
     this.fog.color.setHex(p.fog);
     this.fog.near = p.fogNear;
     this.fog.far = p.fogFar;
@@ -353,7 +354,7 @@ export class Env {
       const G = ATMO.grade;
       G.s.setRGB(0.93 - gold * 0.03, 0.965 - gold * 0.04, 1.08 + gold * 0.03).lerp(_nightS, nk);
       G.h.setRGB(1.045 + gold * 0.045, 1.0 - gold * 0.005, 0.935 - gold * 0.07).lerp(_nightH, nk);
-      G.p.set(1.06 + gold * 0.02 + nk * 0.2, 0.022 + nk * 0.055, 0.26 + gold * 0.06 - nk * 0.12, gold);
+      G.p.set(1.06 + gold * 0.02 + nk * 0.14, 0.022 + nk * 0.055, 0.26 + gold * 0.06 - nk * 0.12, gold);
     }
     // look uniforms for every voxel model
     const gu = globalUniforms;
@@ -368,7 +369,7 @@ export class Env {
       a.lerp(_skyGrey.setRGB(l, l, l), 0.5).multiplyScalar(p.hemiIntensity * dn(0.6, 0.45));
     }
     // rim: a warm sun rim on characters (stronger, golden at low sun), a cool sky rim that keeps night silhouettes readable
-    gu.uLook.value.set(gu.uLook.value.x, dn(0.42 + gold * 0.16, 0.26), 1, dn(0.26, 0.5));
+    gu.uLook.value.set(gu.uLook.value.x, dn(0.42 + gold * 0.16, 0.46), 1, dn(0.26, 0.66));
     this.air?.setLight(gu.uSunCol.value, 0.36, dn(0.3, 0.12));
     void day;
     this.clouds.visible = p.clouds > 0.01;

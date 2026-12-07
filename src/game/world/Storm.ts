@@ -96,7 +96,7 @@ void main(){
 const wallFrag = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uNoise;
-uniform float uTime, uOpacity, uDensity, uScale, uRise, uSeed;
+uniform float uTime, uOpacity, uDensity, uScale, uRise, uSeed, uLayer;
 uniform vec3 uSunDirW, uSunCol, uLit, uDeep, uHigh, uSkyAmb;
 uniform vec2 uWind;
 uniform vec4 uFlash[4];
@@ -127,6 +127,8 @@ void main(){
   float dens = smoothstep(0.38, 0.6, n * body + (1.0 - vV) * 0.18 - (1.0 - det) * 0.05);
   dens *= smoothstep(crown, crown - 0.16, vV);
   float a = dens * uOpacity * smoothstep(2.0, 22.0, vFogDepth);
+  // the far walls thin out toward their crowns so the layers read one behind another
+  a *= 1.0 - uLayer * 0.3 * smoothstep(0.35, 1.0, vV);
   if (a < 0.004) discard;
   // one step toward the sun through the volume: lit crowns, shadowed bellies (cel ramp)
   float n2 = fbm2(q + uSunDirW * 0.07);
@@ -134,12 +136,19 @@ void main(){
   // anime-painted: a soft light ramp with only a gentle cel step
   float band = 0.12 + 0.4 * smoothstep(0.3, 0.42, lit) + 0.43 * smoothstep(0.62, 0.74, lit);
   lit = mix(lit, band, 0.35);
-  vec3 sky = uSkyAmb;
   vec3 sun = uSunCol * 0.28;
-  vec3 alb = mix(uDeep, uLit, smoothstep(0.1, 0.9, lit));
-  alb = mix(alb, uHigh, smoothstep(0.3, 1.0, vV) * 0.55);
-  vec3 col = alb * (sky * 1.05 + sun * lit * mix(0.55, 1.0, vV));
+  // painted dust: warm sunlit crowns against cool lavender bellies (the shade takes the sky's
+  // colour instead of sinking into brown mud)
+  vec3 shade = mix(uDeep, vec3(0.42, 0.36, 0.5), 0.45);
+  vec3 alb = mix(shade, uLit, smoothstep(0.1, 0.9, lit));
+  alb = mix(alb, uHigh, smoothstep(0.3, 1.0, vV) * 0.45 * lit);
+  // wind-combed streaks low on the wall: a dry-brush texture racing along the foot
+  float stk = n3(vec3(q.x * 2.6, q.y * 0.22, q.z * 2.6) + 5.1);
+  alb *= 1.0 + (stk - 0.5) * 0.24 * (1.0 - smoothstep(0.2, 0.6, vV));
+  vec3 col = alb * (uSkyAmb * 1.1 + sun * lit * mix(0.55, 1.0, vV));
   col *= mix(0.62, 1.0, smoothstep(0.0, 0.35, vV));
+  // the sunlit tops of the billows catch a clean painted highlight
+  col += uSunCol * uLit * 0.05 * smoothstep(0.78, 0.95, lit) * smoothstep(0.25, 0.7, vV);
   // sun behind the wall: a gold lining where the billows thin out
   vec3 vd = normalize(w - cameraPosition);
   float back = pow(max(dot(vd, uSunDirW), 0.0), 5.0);
@@ -147,9 +156,10 @@ void main(){
   // a thin sunlit rim on every billow edge (silver lining), strongest toward the sun
   float rim = smoothstep(0.05, 0.4, dens) * (1.0 - smoothstep(0.4, 0.85, dens));
   col += uSunCol * vec3(1.0, 0.86, 0.66) * rim * (0.05 + back * 0.5) * (0.4 + 0.6 * lit);
-  // aerial perspective: the tall crowns melt into the hour's haze instead of a flat brown ceiling
+  // layered depth: each wall further out sinks deeper into the hour's haze (gold toward the sun,
+  // cool away from it) and the tall crowns melt into it, so the storm recedes in painted planes
   #ifdef USE_FOG
-  col = mix(col, fogColor, smoothstep(0.3, 1.0, vV) * 0.32);
+  col = mix(col, atmoHaze(vd, fogColor), clamp(uLayer * 0.45 + smoothstep(0.3, 1.0, vV) * (0.2 + uLayer * 0.25), 0.0, 0.85));
   #endif
   // lightning inside the storm lights the clouds from within
   vec3 fl = vec3(0.0);
@@ -333,6 +343,8 @@ export class Storm {
         uRise: { value: L.rise },
         uBillow: { value: L.billow },
         uSeed: { value: i * 0.37 },
+        // 1 the outermost wall .. 0 the innermost (haze and thinning by depth)
+        uLayer: { value: 1 - i / Math.max(1, this.walls.length - 1) },
         uWind: { value: new THREE.Vector2(1, 0) },
         uLit: { value: new THREE.Color(0xe2aa6a) },
         uDeep: { value: new THREE.Color(0x8a4e2a) },

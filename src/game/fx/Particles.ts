@@ -130,7 +130,7 @@ export class Particles {
       },
       vertexShader: /* glsl */ `
         attribute vec3 iPos; attribute vec4 iCol; attribute vec4 iUV; attribute vec4 iSRS; attribute vec3 iVel; attribute vec2 iOff;
-        varying vec2 vUv; varying vec4 vCol; varying float vFogDepth;
+        varying vec2 vUv; varying vec4 vCol; varying float vFogDepth; varying float vNear; varying vec2 vQ;
         void main(){
           vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
           vec2 c = position.xy;
@@ -150,13 +150,17 @@ export class Particles {
             mv.xy += r * sz + iOff * screenK;
           }
           vUv = mix(iUV.xy, iUV.zw, c + 0.5);
+          vQ = c;
+          // a particle about to swallow the lens dissolves (never a flat card across the screen)
+          float big = max(sz.x, sz.y);
+          vNear = iSRS.w > 1.5 ? 1.0 : smoothstep(big * 0.45, big * 1.5 + 0.4, -mv.z);
           vCol = iCol;
           vFogDepth = -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D map; uniform vec3 fogColor, uSun, uAmb; uniform float fogNear, fogFar;
-        varying vec2 vUv; varying vec4 vCol; varying float vFogDepth;
+        varying vec2 vUv; varying vec4 vCol; varying float vFogDepth; varying float vNear; varying vec2 vQ;
         float bayer(vec2 p){ ivec2 q = ivec2(mod(p, 4.0)); int i = q.x + q.y * 4;
           float m[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); return (m[i] + 0.5) / 16.0; }
         void main(){
@@ -165,17 +169,21 @@ export class Particles {
           vec4 c;
           ${
             mode === 1 || mode === 3
-              ? `c = t * vCol; if (c.a < 0.004) discard; c.rgb *= c.a * (1.0 - f);`
+              ? `c = t * vCol; c.a *= vNear; if (c.a < 0.004) discard; c.rgb *= c.a * (1.0 - f);`
               : mode === 2
-                ? `float d = t.a * vCol.a * smoothstep(0.35, 1.8, vFogDepth); if (d < 0.004) discard;
+                ? `float d = t.a * vCol.a * smoothstep(0.35, 1.8, vFogDepth) * vNear;
+                   // the card's border always fades out: no straight edge ever shows
+                   d *= 1.0 - smoothstep(0.38, 0.5, max(abs(vQ.x), abs(vQ.y)));
+                   if (d < 0.004) discard;
                    // self-shadowed volume: sun-lit tops, cool sky-lit undersides, a bright rim against the light
                    vec3 lit = vCol.rgb * (uAmb + uSun * (t.g * 0.95 + t.b * 0.35));
                    c = vec4(mix(lit, fogColor, f * 0.92), d);`
                 : mode === 4
                   ? `if (t.a < 0.5) discard; vec3 lit = vCol.rgb * t.rgb * (uAmb * 0.7 + uSun * 0.62);
-                     if (vCol.a < 0.999 && vCol.a < bayer(gl_FragCoord.xy)) discard;
+                     float aa = vCol.a * vNear;
+                     if (aa < 0.999 && aa < bayer(gl_FragCoord.xy)) discard;
                      c = vec4(mix(lit, fogColor, f), 1.0);`
-                  : `c = t * vCol; if (c.a < bayer(gl_FragCoord.xy)) discard; c.a = 1.0; c.rgb = mix(c.rgb, fogColor, f);`
+                  : `c = t * vCol; c.a *= vNear; if (c.a < bayer(gl_FragCoord.xy)) discard; c.a = 1.0; c.rgb = mix(c.rgb, fogColor, f);`
           }
           gl_FragColor = c;
           #include <colorspace_fragment>

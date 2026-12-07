@@ -157,20 +157,47 @@ function pebble(x: number, y: number, c: number, seed: number, rMin: number, rMa
 const SAND_T = [0xd4a76c, 0xdfb478, 0xe8c086, 0xf0cc95, 0xf8dcab];
 const PEB_SAND = [[0x8f7356, 0xa88a68, 0xc8ad8a], [0x9a5c3e, 0xb4724c, 0xcf9268], [0xc8bca8, 0xe0d6c4, 0xf6efe2], [0x6e6458, 0x887c6c, 0xa69a88]];
 
+/** tiny cockle shells (an old sea floor): a ribbed fan, lit rim up-left, a shadow lip down-right; -1 elsewhere */
+const SHELL = [0xfff6ea, 0xf0dcc8, 0xd2ae98, 0xbe8e66];
+function shell(x: number, y: number): number {
+  const w = cell(x, y, 22, 37);
+  if (ih(w.id, 1, 37) > 0.1) return -1;
+  const u = ih(w.id, 2, 37) < 0.5 ? -w.dx : w.dx, v = w.dy;
+  const R = 1.5 + ih(w.id, 3, 37) * 0.9;
+  const e = (u * u) / (R * R) + (v * v) / (R * R * 0.6);
+  if (e <= 1 && v <= 0.7) {
+    if (u + v < -R * 0.75) return SHELL[0];
+    const rib = Math.floor((Math.atan2(u, R * 0.7 - v) + 2) * 2.6) % 2;
+    return rib ? SHELL[2] : SHELL[1];
+  }
+  if (e <= 1.9 && u + v > 0.3 && v > -0.4) return SHELL[3];
+  return -1;
+}
+const PEB_GRIT = [[0x8a6a4c, 0xa0805e, 0xbc9c78], [0xb88a5a, 0xcda070, 0xe2bc8c], [0x6a5a4c, 0x7e6c5c, 0x9a8874]];
+
 function sandTop(x: number, y: number) {
-  // wind-sorted sand: broad tonal drifts, clusters of light quartz and darker grains, a few pebbles
+  // wind-sorted sand: broad tonal drifts, mottled clusters of light quartz and darker grains,
+  // scattered grit and pebbles, now and then a little shell
   const n = fbm(x, y, 11, 32, 3);
   let i = n < 0.4 ? 1 : n < 0.62 ? 2 : 3;
   const g = cell(x, y, 4, 17);
   const gk = ih(g.id, 1, 17);
-  if (g.f1 < 1.05) i += gk < 0.34 ? 1 : gk < 0.58 ? -1 : 0;
+  if (g.f1 < 1.45) i += gk < 0.34 ? 1 : gk < 0.62 ? -1 : 0;
+  // a second, offset layer of grain clumps (mottling at a quarter metre, never single-texel noise)
+  const g2 = cell(x, y, 6, 19);
+  const gk2 = ih(g2.id, 1, 19);
+  if (g2.f1 < 1.2 && gk2 < 0.45) i += gk2 < 0.2 ? 1 : -1;
   const h = ih(x, y, 21);
   i = Math.max(0, Math.min(4, i));
   let c = SAND_T[i];
-  if (h > 0.997) c = 0xfff4dc; // quartz glint
-  else if (h < 0.005) c = 0x9a7a58; // heavy mineral
-  const p = pebble(x, y, 16, 31, 0.6, 1.3, PEB_SAND, 0xc89c62, 0.28);
-  return p >= 0 ? p : c;
+  if (h > 0.994) c = 0xfff4dc; // quartz glint
+  else if (h < 0.007) c = 0x9a7a58; // heavy mineral
+  const sh = shell(x, y);
+  if (sh >= 0) return sh;
+  const p = pebble(x, y, 16, 31, 0.6, 1.3, PEB_SAND, 0xc49860, 0.42);
+  if (p >= 0) return p;
+  const q = pebble(x, y, 7, 33, 0.45, 0.8, PEB_GRIT, -1, 0.18);
+  return q >= 0 ? q : c;
 }
 function sandSide(x: number, y: number) {
   // horizontal laminae, gently undulating, with grains

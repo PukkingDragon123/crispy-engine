@@ -374,9 +374,11 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
             float side = sl > 1e-3 ? dot(normalize(normal.xy + vec2(1e-5)), sv.xy / sl) : 0.0;
             float back = clamp(0.5 - sv.z * 0.5, 0.0, 1.0);
             float band = smoothstep(0.42, 0.78, fres) * smoothstep(-0.1, 0.45, side);
-            totalEmissiveRadiance += diffuseColor.rgb * uSunCol * band * (0.18 + 0.82 * back * back) * uLook.y;
+            // the rims keep a little light of their own so near-black bodies (beetles, shadow figures) still get an edge
+            vec3 rimAlb = max(diffuseColor.rgb, vec3(0.14));
+            totalEmissiveRadiance += rimAlb * uSunCol * band * (0.18 + 0.82 * back * back) * uLook.y;
             // cool sky rim on the shade side keeps dark silhouettes readable
-            totalEmissiveRadiance += diffuseColor.rgb * vec3(0.42, 0.55, 0.85) * smoothstep(0.5, 0.86, fres) * (1.0 - smoothstep(-0.35, 0.15, side)) * uLook.w;
+            totalEmissiveRadiance += rimAlb * vec3(0.42, 0.55, 0.85) * smoothstep(0.5, 0.86, fres) * (1.0 - smoothstep(-0.35, 0.15, side)) * uLook.w;
             // warm bounce from the sunlit sand onto undersides (chins, hat brims, bellies)
             vec3 nW = (vec4(normal, 0.0) * viewMatrix).xyz;
             float under = clamp(0.42 - nW.y * 0.58, 0.0, 1.0);

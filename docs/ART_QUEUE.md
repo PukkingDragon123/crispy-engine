@@ -42,6 +42,7 @@ Sandworms are frozen: ask the user before touching them.
 - Cleopatra set: lion, lioness, shadow guard, veiled Cleopatra, royal barge
 - Creatures: meerkats and Beatle meerkats, warren, jerboa and pup, toads, camel, sand hippos, heal cacti (later: colony scene not run in game)
 - Polish: Mark linen seams, Serket avatar eyes, scorpion girl eye depth
+- Environment passes 1-2: storm walls, night sky and moonlight, sand grain and ripples, cracked rock ledges, Nile water ripples, cave light pools (later: day sand still plain; player sometimes renders as a translucent white ghost in play; unidentified pale boxes seen once on the Nile; cave still dark)
 
 ## Next (in order)
 
@@ -87,7 +88,7 @@ Sandworms are frozen: ask the user before touching them.
 - G6. [done] Serket Codex avatar (characters/serket.ts): still a rounded-box toy scorpion; rebuild as a real sculpt.
 - G5. [done] Mark polish; Serket and the scorpion girl review.
 
-**H.** Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
+**H.** [env done; UI next] Review the environment (terrain, buildings, ruins, rocks, props, water, sky and lighting) and every UI screen, then fix.
 
 **I.** Cinematic sets: tomb, domain, backstory camp, menu ruin and Anubis hall.
 

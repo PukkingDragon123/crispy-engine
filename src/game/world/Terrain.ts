@@ -214,15 +214,19 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               vec2 wd = normalize(uWind + vec2(1e-4));
               // slipfaces (steep lee faces) are smooth avalanche sand: no ripples, grain-flow streaks instead
               float lee = smoothstep(0.1, 0.32, dot(vWN.xz, wd)) * smoothstep(0.12, 0.34, 1.0 - vWN.y);
-              vec2 pw = vec2(dot(vWP.xz, wd), dot(vWP.xz, vec2(-wd.y, wd.x)));
-              float ph = pw.x * 2.6 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
+              // ripples snapped to the texel grid (crisp pixel lines), bending with the dune's height so
+              // they wrap round the slopes instead of running dead straight
+              vec2 qr = (floor(vWP.xz * 16.0) + 0.5) / 16.0;
+              vec2 pw = vec2(dot(qr, wd), dot(qr, vec2(-wd.y, wd.x)));
+              float hR = uHFInfo.w > 0.5 ? hfAt(qr) : 0.0;
+              float ph = pw.x * 2.6 + hR * 1.6 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
               float rf = fract(ph);
               float dh = rf < 0.72 ? 1.0 / 0.72 : -1.0 / 0.28;
               float fade = smoothstep(48.0, 8.0, camD) * (1.0 - lee);
-              vec2 g = wd * dh * 2.6 * 0.019 * fade;
+              vec2 g = wd * dh * 2.6 * 0.026 * fade;
               sandBump = vec3(-g.x, 0.0, -g.y);
-              // crisp pixel ripple marks: a shaded lee step and a lit crest line
-              jit += (rf > 0.72 ? -0.085 : (rf < 0.12 ? 0.055 : 0.0)) * fade;
+              // pixel ripple marks: a dark trough, a half-tone lee step, a lit crest line
+              jit += (rf > 0.8 ? -0.12 : rf > 0.72 ? -0.06 : (rf < 0.12 ? 0.07 : 0.0)) * fade;
               // mega-ripples: long sand waves that keep the far dunes detailed
               float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
               float rf2 = fract(ph2);
@@ -315,6 +319,8 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             }
           }
           diffuseColor.rgb *= 1.0 + jit;
+          // sand sits a touch lower on the tone curve so its grain and ripples survive the sun
+          if (m <= 2.0) diffuseColor.rgb *= 0.9;
           // Ra's fire (the Nile): charred ground, glowing crack nets, the racing fire front
           {
             float bk = burnMask(vWP.xz);
