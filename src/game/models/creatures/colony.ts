@@ -14,6 +14,9 @@
 // meerkatStallModel(): 1/96 m, pivot 'bottom' ≈ origin (stall centre on the
 //   ground), counter along X, customers on +Z. meta.counterTop / meta.trader.
 import { VoxelModel, VF, V3, ell, cap, tube, line, blob, Prim, vessel, sheet, mixc, mulc, n01, h01, sstep, memoBy } from './ckit';
+import { R5 } from '../enemies/critterKit';
+import { tone, tex, shd, frac, nrm } from '../enemies/sdf';
+import { bumps } from './faunaKit';
 import { noise, RNG } from '../../../engine/math/rand';
 
 // ================================================================ layout (metres, colony-local, +Z = front)
@@ -93,6 +96,13 @@ export function warrenHeight(x: number, z: number) {
 const WVS = 1 / 32;
 const SKIRT = 6; // voxels below ground so the mound sits into slopes
 const SAND = { packed: 0xd2a66c, fresh: 0xc58f58, damp: 0xa87a50, edge: 0xd6a466, deep: 0xa88050, grainD: 0xb48450, grainL: 0xe2c08a };
+/** designed sand ramps (lit to shadow) for the mound's ground types */
+const SR = {
+  packed: R5(0xeccb94, 0xdfb67e, 0xd2a66c, 0xbc9058, 0xa07848),
+  edge: R5(0xf0d29c, 0xe3be88, 0xd6a870, 0xc0925c, 0xa47c4c),
+  fresh: R5(0xe0aa70, 0xd29c62, 0xc58f58, 0xac7a48, 0x8e623a),
+  damp: R5(0xc8966a, 0xb8885c, 0xa87a50, 0x906844, 0x765436),
+};
 const STONES = [0x9b8b78, 0x7d6b5a, 0xb9a688, 0x6b5444, 0xc8b49a, 0xa08c70];
 
 function buildWarren() {
@@ -117,20 +127,23 @@ function buildWarren() {
       const dh = holeNear(x, z);
       const fresh = sstep(0.55, 0.18, dh);
       const edge = sstep(0.07, 0.015, H);
+      // the surface: plane-grouped light from the mound's slope, then a designed pattern per ground type
+      const e = vs * 1.5;
+      const n = nrm([-(warrenHeight(x + e, z) - warrenHeight(x - e, z)) / (2 * e), 1, -(warrenHeight(x, z + e) - warrenHeight(x, z - e)) / (2 * e)]);
+      const R = dh < 0.2 ? SR.damp : fresh > 0.45 ? SR.fresh : edge > 0.5 ? SR.edge : SR.packed;
+      let cTop = tone(R, n, -0.05);
+      if (R === SR.packed || R === SR.edge) {
+        // wind ripples: wavy crests with a lit windward slope and a shadowed lee
+        const ph = frac((x * 0.6 + z * 0.8) / 0.12 + 0.28 * Math.sin(z * 4.3 - x * 2.9));
+        cTop = ph < 0.16 ? tex(R, cTop, 1) : ph < 0.3 ? tex(R, cTop, 2) : cTop;
+      } else {
+        // freshly kicked spoil: clods with lit tops and a shadow ring, in streaks thrown along the fan
+        const [bh] = bumps(x, 0, z, 0.075, 0.034, 5);
+        cTop = bh > 0.62 ? tex(R, cTop, 2) : bh > 0.2 && bh < 0.36 ? tex(R, cTop, 1) : cTop;
+      }
       for (let j = -SKIRT; j <= jTop; j++) {
         const depth = jTop - j;
-        let c: number;
-        if (depth > 2) c = SAND.deep;
-        else {
-          c = mixc(SAND.packed, SAND.fresh, fresh * 0.85);
-          if (dh < 0.24) c = mixc(c, SAND.damp, sstep(0.24, 0.12, dh) * 0.6);
-          c = mixc(c, SAND.edge, edge);
-          const g = h01(i, j, k, 7);
-          if (g < 0.014) c = mixc(c, SAND.grainD, 0.7);
-          else if (g > 0.988) c = mixc(c, SAND.grainL, 0.7);
-          else c = mulc(c, 0.97 + n01(i, j, k, 0.35, 2) * 0.06 - depth * 0.03);
-        }
-        m.set(i, j, k, c);
+        m.set(i, j, k, depth > 2 ? SAND.deep : depth === 0 ? cTop : depth === 1 ? shd(R, cTop) : R.dk);
       }
     }
   const surfaceY = (x: number, z: number) => {
@@ -170,7 +183,7 @@ function buildWarren() {
             const t = sstep(0.0, 0.26, dep);
             let c = mixc(mixc(SAND.damp, 0x8a6440, sstep(0, 0.06, dep)), 0x140d08, t);
             if (y <= q.plug) c = 0x0e0906; // the floor plug, swallowed by shadow
-            else if (h01(i, j, k, 13) < 0.08 && dep < 0.12) c = mulc(c, 0.82); // root fibres / crumbs
+            else if (frac(dep / 0.047) < 0.24 && dep < 0.16) c = mulc(c, 0.8); // the dug strata rings
             m.set(i, j, k, c);
           }
         }
@@ -195,10 +208,11 @@ function buildWarren() {
     const strata = [0xd9a46a, 0xc68c56, 0xe3b47c, 0xb47c4c, 0xdcaa72, 0xcb945e];
     blob(m, prims, (i, j, k) => {
       const y = (j + 0.5) * vs + 0.025 * noise.n2(i * 0.12, k * 0.12);
-      let c = strata[Math.floor(y / 0.105) % strata.length];
+      let c = strata[((Math.floor(y / 0.105) % strata.length) + strata.length) % strata.length];
       if (Math.abs(noise.n3(i * 0.18, j * 0.05, k * 0.18)) < 0.035) c = 0x8c5c38; // vertical cracks
       if (y > 1.02) c = mixc(c, 0xf0d0a0, 0.35); // sun-bleached top
-      return mulc(c, 0.97 + h01(i, j, k, 3) * 0.06);
+      const fy = frac(y / 0.105);
+      return fy > 0.84 ? mixc(c, 0xfff0d0, 0.16) : fy < 0.13 ? mulc(c, 0.82) : c; // lit ledge lips, shadowed undercuts
     }, {
       k: 0.12 * f,
       disp: (x, y, z) => {
@@ -232,7 +246,7 @@ function buildWarren() {
     const r = 0.03 + rng.next() * 0.035;
     const y = surfaceY(x, z);
     const col = STONES[Math.floor(rng.next() * STONES.length)];
-    ell(m, [x * f, y * f + r * f * 0.25, z * f], [r * f, r * f * 0.72, r * f * (0.8 + rng.next() * 0.4)], (i, j, k) => (h01(i, j, k, 8) < 0.2 ? mulc(col, 0.86) : j * vs > y + r * 0.3 ? mixc(col, 0xffffff, 0.12) : col), { rot: [0, rng.next() * 3, 0] });
+    ell(m, [x * f, y * f + r * f * 0.25, z * f], [r * f, r * f * 0.72, r * f * (0.8 + rng.next() * 0.4)], (i, j, k) => (j * vs > y + r * 0.42 ? mixc(col, 0xffffff, 0.16) : Math.abs(frac((i + k * 0.6) * vs * 9) - 0.5) < 0.07 ? mulc(col, 0.8) : j * vs < y + r * 0.05 ? mulc(col, 0.86) : col), { rot: [0, rng.next() * 3, 0] });
   }
   const tuftSpots: [number, number][] = [[-2.3, 0.1], [-2.0, 0.75], [-1.5, 1.45], [1.25, -0.2], [1.45, 0.3], [0.25, -1.75], [-1.1, -1.65], [-2.55, -0.65], [-1.45, -1.95], [1.25, -1.15], [-2.45, -1.75], [0.55, 1.95], [-0.2, 1.9], [1.05, 1.85]];
   for (const [tx, tz] of tuftSpots) {
@@ -247,7 +261,7 @@ function buildWarren() {
         [(bx + Math.cos(a) * lean) * f, (y0 + hgt) * f, (bz + Math.sin(a) * lean) * f],
       ];
       const straw = [0xc9b46e, 0xb09a58, 0xd8c88a][b % 3];
-      line(m, pts, (_i, j) => ((j + 0.5) * vs < y0 + 0.04 ? 0x8a9450 : straw));
+      line(m, pts, (_i, j) => ((j + 0.5) * vs < y0 + 0.04 ? 0x7e8a48 : (j + 0.5) * vs > y0 + hgt * 0.75 ? 0xeadcaa : straw)); // green base, straw, sun-bleached tip
     }
   }
 

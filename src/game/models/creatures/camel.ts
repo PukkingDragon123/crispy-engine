@@ -1,4 +1,4 @@
-// The dromedary (1/40 m, realistic proportions): a deep chest and tucked belly
+// The dromedary (1/32 m, eyes 1/110, lids 1/80; realistic proportions): a deep chest and tucked belly
 // under one tall hump crowned with shaggy fur tufts, long slender legs with
 // knobbly calloused knees and broad two-toed padded feet, a long U-curved neck,
 // and an expressive face: heavy hooded upper lids with long curled lashes over
@@ -18,12 +18,16 @@
 import * as THREE from 'three';
 import type { RigSpec, V3 } from '../../../engine/voxel/Rig';
 import type { RigInstance } from '../../../engine/voxel/Rig';
-import { RBm, Sc, M3, VF, mix, mulRGB, hash3, noise, ell, cap, tube, paint, hollow, lumpy } from '../enemies/real/rk';
+import { RBm, Sc, M3, VF, mix, mulRGB, hash3, noise, ell, cap, tube, paint, hollow } from '../enemies/real/rk';
 import { VoxelModel } from '../../../engine/voxel/VoxelModel';
-import { Prim, splitInto, wetEye, thicken, smoothVox, fur as cfur, norm3 } from './ckit';
+import { Prim, splitInto, wetEye, thicken, smoothVox, norm3, line as cline } from './ckit';
+import { R5 } from '../enemies/critterKit';
+import { tone, tex, faceUV, locks } from '../enemies/sdf';
 import { plate, castIn, normalAt, type Pal } from './mkit';
 
-const VS = 1 / 40;
+const VS = 1 / 32;
+/** the eyes and the lids (with their lashes) are finer than the body */
+const EVS = 1 / 110, LVS = 1 / 80, AVS = 1 / 72;
 export const CAMEL_EXPRESSIONS = ['neutral', 'bored', 'smug', 'spit'];
 
 const HIDE = { base: 0xc49a64, light: 0xdcbc8a, dark: 0x9a7248, belly: 0xdcc39a, shag: 0x8a623c, muzzle: 0xd2b896, callus: 0x6e5844, pad: 0x4e3e32, nail: 0x2a201a };
@@ -41,22 +45,49 @@ const C = (a: M3, b: M3, r0: number, r1: number): Prim => ({ a: V(a), b: V(b), r
 /** voxel index -> metres (voxel centre) */
 const M = (i: number) => (i + 0.5) * VS;
 
-/** the camel's coat: soft fur streaks, lighter belly / legs / muzzle, darker shaggy hump and withers */
-const coatFur = cfur(HIDE.base, HIDE.light, HIDE.dark, 2.6, 4, [1, 2.4, 1.3]);
+/** the coat's regions as designed ramps (lit to shadow); every surface voxel is shaded by its own
+ *  normal (plane-grouped tone) and carries short layered hair locks (models/CONTRACT.md rule 4) */
+const FUR = {
+  coat: R5(0xe6c896, 0xd6b482, 0xc49a65, 0xa47c4c, 0x82603a),
+  belly: R5(0xf2e0be, 0xe6d0aa, 0xd8c19b, 0xbca27c, 0x9a8260),
+  shag: R5(0xb89064, 0x9e764b, 0x8a623d, 0x6c4a2e, 0x503622),
+  muzzle: R5(0xeedcbc, 0xe0caa6, 0xd2b897, 0xb69c7a, 0x94795c),
+  throat: R5(0xeed6a8, 0xe0c494, 0xd2b07f, 0xb4905e, 0x927046),
+  dust: R5(0xf0e2c2, 0xe4d2ae, 0xd6c19f, 0xbaa47e, 0x98825e),
+};
+const FUR_OF = new Map(Object.values(FUR).map((r) => [r.base, r] as const));
+/** the coat region at a voxel (a gently waving boundary between regions, never a noisy blend) */
 function coat(x: number, y: number, z: number) {
-  const Y = M(y), Z = M(z);
-  let c = coatFur(x, y, z);
-  if (Y < 1.32 && Z < 1.0) c = mix(c, HIDE.belly, Math.min(0.75, (1.32 - Y) * 3));
-  if (Y > 1.9 && Z < 0.3 && Z > -0.5) c = mix(c, HIDE.shag, Math.min(0.6, (Y - 1.9) * 3.5));
-  if (Z > 1.58) c = mix(c, HIDE.muzzle, Math.min(0.7, (Z - 1.58) * 4));
-  if (Z > 0.9 && Z < 1.3 && Y < 1.55) c = mix(c, HIDE.light, 0.25); // pale throat
-  return c;
+  const X = M(x), Y = M(y), Z = M(z);
+  const w = 0.025 * Math.sin(Z * 13 + X * 7) + 0.012 * Math.sin(Y * 21);
+  if (Z > 1.6 + w) return FUR.muzzle.base;
+  if (Y > 1.9 + w && Z < 0.3 && Z > -0.5) return FUR.shag.base;
+  if (Z > 0.9 && Z < 1.3 && Y < 1.55 + w) return FUR.throat.base; // pale throat
+  if (Y < 1.3 + w && Z < 1.0) return FUR.belly.base;
+  return FUR.coat.base;
 }
-/** legs: coat fading to a paler, dustier lower leg */
+/** legs: coat over a paler, dustier lower leg */
 function legCoat(x: number, y: number, z: number) {
-  const Y = M(y);
-  const c = coatFur(x, y, z);
-  return Y < 0.7 ? mix(c, 0xd8c4a0, Math.min(0.5, (0.7 - Y) * 1.2)) : c;
+  return M(y) < 0.66 + 0.02 * Math.sin(M(z) * 30) ? FUR.dust.base : coat(x, y, z);
+}
+/** shade the coat regions of a part: normal from the voxel occupancy, then tone + hair locks */
+function furPass(m: VoxelModel) {
+  const todo: [number, number, number, number, number][] = [];
+  m.forEach((x, y, z, c, f) => {
+    const r = FUR_OF.get(c);
+    if (!r) return;
+    let open = false;
+    for (const [dx, dy, dz] of N6) if (!m.has(x + dx, y + dy, z + dz)) open = true;
+    if (!open) return void todo.push([x, y, z, r.sh, f]);
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) if (!m.has(x + i, y + j, z + k)) (nx += i), (ny += j), (nz += k);
+    const n = norm3([nx, ny, nz]) as V3;
+    const shaggy = r === FUR.shag;
+    const col = tone(r, n, 0);
+    const [a, b] = faceUV(M(x), M(y), M(z), n);
+    todo.push([x, y, z, tex(r, col, locks(a, b, VS, shaggy ? 3 : 4, shaggy ? 6 : 9)), f]);
+  });
+  for (const [x, y, z, c, f] of todo) m.set(x, y, z, c, f);
 }
 
 /**
@@ -210,7 +241,7 @@ function buildCamel(): RigSpec {
     E([0.03, 1.958, 1.815], [0.036, 0.034, 0.034]),
     E([-0.03, 1.958, 1.815], [0.036, 0.034, 0.034]),
   ];
-  fastBlob(mass, prims, coat, 3.2, (x, y, z) => noise.n3(x * 0.12, y * 0.12, z * 0.12) * 0.35);
+  fastBlob(mass, prims, coat, 3.2, () => 0);
   smoothVox(mass, 1, 13);
   // the cleft upper lip and slit nostrils
   const del: V3[] = [];
@@ -224,7 +255,7 @@ function buildCamel(): RigSpec {
     for (const sx of [-1, 1]) if (Math.abs(X - sx * 0.033) < VS * 0.7 && Math.abs(Y - 2.003 - (Z - 1.79) * 0.6) < VS * 0.6 && Z > 1.775 && Z < 1.83) mass.set(x, y, z, 0x3a2a1e);
   });
   // sternal callus (the chest pad it kneels on) + knee-like elbow pads
-  ell(new Sc(mass, VS), [0, 1.13, 0.48], [0.11, 0.05, 0.13], (x, y, z) => mix(HIDE.callus, HIDE.pad, hash3(x, y, z) * 0.5));
+  ell(new Sc(mass, VS), [0, 1.13, 0.48], [0.11, 0.05, 0.13], HIDE.callus);
   // eye sockets
   for (const sx of [-1, 1]) ell(new Sc(mass, VS), [sx * 0.09, 2.115, 1.485], [0.042, 0.042, 0.042], 0, { carve: true });
 
@@ -294,7 +325,7 @@ function buildCamel(): RigSpec {
   for (const sx of [-1, 1]) {
     const top: M3 = [sx * 0.075, 1.96, 1.64];
     hs.line(top, [sx * 0.085, 1.88, 1.62], 0x2c3a6c);
-    ell(hs, [sx * 0.086, 1.865, 1.62], [0.02, 0.022, 0.02], (x, y, z) => (hash3(x, y, z) < 0.5 ? KILIM.red : KILIM.ochre));
+    ell(hs, [sx * 0.086, 1.865, 1.62], [0.02, 0.022, 0.02], (_x, y) => (y & 1 ? KILIM.red : KILIM.ochre)); // wound wool, banded
     for (let f = 0; f < 4; f++) hs.line([sx * 0.086 + (f - 1.5) * VS * 0.5, 1.85, 1.62], [sx * 0.088 + (f - 1.5) * VS * 0.7, 1.81, 1.62 + (f % 2) * VS], f % 2 ? KILIM.red : KILIM.cream);
   }
   // nose ring + lead rope falling along the throat
@@ -303,40 +334,52 @@ function buildCamel(): RigSpec {
   // ================================================================ eyes (modelled) + heavy hooded lids with long lashes
   const EYE: M3 = [0.088, 2.115, 1.487];
   const fwd: M3 = [0.85, 0.1, 0.52];
-  const eyeL = rb.pm('eye_l', 'head', EYE);
-  wetEye(eyeL.m, V(EYE), 0.04 / VS, fwd, { sclera: 0x1c120c, iris: 0x3e2614, irisEdge: 0x1a0e08, pupil: 0x080504, irisR: 0.9, pupilR: 0.42, bigGlint: 2, smallGlint: true });
-  const lid = rb.pm('lid_l', 'head', EYE);
+  // the eyes and lids are sculpted finer than the body (their own voxel size; see `fine` below)
+  rb.pm('eye_l', 'head', EYE);
+  const eyeM = new VoxelModel('eye_l');
+  wetEye(eyeM, [EYE[0] / EVS, EYE[1] / EVS, EYE[2] / EVS], 0.04 / EVS, fwd, { sclera: 0x1c120c, iris: 0x3e2614, irisEdge: 0x1a0e08, pupil: 0x080504, irisR: 0.9, pupilR: 0.42, bigGlint: 2, smallGlint: true });
+  rb.parts.find((p) => p.name === 'eye_l')!.model = eyeM;
+  rb.pm('lid_l', 'head', EYE);
+  const lidM = new VoxelModel('lid_l');
+  rb.parts.find((p) => p.name === 'lid_l')!.model = lidM;
+  const Ml = (i: number) => (i + 0.5) * LVS;
   const fl = Math.hypot(fwd[0], fwd[2]);
   const fx = fwd[0] / fl, fz = fwd[2] / fl;
-  for (let i = Math.floor((EYE[0] - 0.06) / VS); i <= Math.ceil((EYE[0] + 0.06) / VS); i++)
-    for (let j = Math.floor((EYE[1] - 0.06) / VS); j <= Math.ceil((EYE[1] + 0.06) / VS); j++)
-      for (let k = Math.floor((EYE[2] - 0.06) / VS); k <= Math.ceil((EYE[2] + 0.06) / VS); k++) {
-        const px = M(i) - EYE[0], py = M(j) - EYE[1], pz = M(k) - EYE[2];
+  for (let i = Math.floor((EYE[0] - 0.06) / LVS); i <= Math.ceil((EYE[0] + 0.06) / LVS); i++)
+    for (let j = Math.floor((EYE[1] - 0.06) / LVS); j <= Math.ceil((EYE[1] + 0.06) / LVS); j++)
+      for (let k = Math.floor((EYE[2] - 0.06) / LVS); k <= Math.ceil((EYE[2] + 0.06) / LVS); k++) {
+        const px = Ml(i) - EYE[0], py = Ml(j) - EYE[1], pz = Ml(k) - EYE[2];
         const d = Math.hypot(px, py, pz);
         if (d < 0.043 || d > 0.056) continue;
         const out = (px * fx + pz * fz) / d;
         if (out < -0.15) continue;
         if (py / d < 0.18 - out * 0.05) continue; // covers the upper part of the eye (heavy, sleepy)
-        const rim = py / d < 0.26;
-        lid.m.set(i, j, k, rim ? mix(coat(i, j, k), HIDE.dark, 0.45) : coat(i, j, k));
+        // a dark lid rim, a lit fold above it, then the coat
+        const ry = py / d;
+        lidM.set(i, j, k, ry < 0.25 ? HIDE.dark : ry < 0.33 ? FUR.coat.lt : coat(Math.floor(Ml(i) / VS), Math.floor(Ml(j) / VS), Math.floor(Ml(k) / VS)));
       }
   // lashes: long, dark, curling up at the tips, from the lid rim outward and down
-  for (let a = -0.5; a <= 0.51; a += 0.2) {
+  const Lv = (p: M3): V3 => [p[0] / LVS, p[1] / LVS, p[2] / LVS];
+  for (let a = -0.5; a <= 0.51; a += 0.125) {
     const dirx = fx * Math.cos(a) - fz * Math.sin(a), dirz = fz * Math.cos(a) + fx * Math.sin(a);
     const r0: M3 = [EYE[0] + dirx * 0.05, EYE[1] + 0.01, EYE[2] + dirz * 0.05];
     const L = 0.03 + Math.cos(a) * 0.012;
     const mid: M3 = [r0[0] + dirx * L * 0.6, r0[1] - 0.006, r0[2] + dirz * L * 0.6];
     const tip: M3 = [r0[0] + dirx * L, r0[1] + 0.004, r0[2] + dirz * L];
-    lid.line(r0, mid, 0x4a3020);
-    lid.line(mid, tip, 0x5a3c26);
+    cline(lidM, [Lv(r0), Lv(mid)], 0x3a2418);
+    cline(lidM, [Lv(mid), Lv(tip)], 0x5a3c26);
   }
   // ears: small, rounded, cupped forward-out, with pale inner fluff
   const earP: M3 = [0.066, 2.19, 1.335];
-  const ear = rb.pm('ear_l', 'head', earP);
-  ell(ear, [0.085, 2.235, 1.315], [0.024, 0.046, 0.034], coat, { rot: [0.25, 0, -0.45] });
+  rb.pm('ear_l', 'head', earP);
+  const earM = new VoxelModel('ear_l');
+  rb.parts.find((p) => p.name === 'ear_l')!.model = earM;
+  const ear = new Sc(earM, AVS);
+  const earCoat = (x: number, y: number, z: number) => coat(Math.floor(((x + 0.5) * AVS) / VS), Math.floor(((y + 0.5) * AVS) / VS), Math.floor(((z + 0.5) * AVS) / VS));
+  ell(ear, [0.085, 2.235, 1.315], [0.024, 0.046, 0.034], earCoat, { rot: [0.25, 0, -0.45] });
   ell(ear, [0.092, 2.238, 1.33], [0.012, 0.03, 0.018], 0, { rot: [0.25, 0, -0.45], carve: true });
-  paint(ear, (x, y, z) => y > 2.2 && z > 1.32 && x > 0.08, 0x8a6a52);
-  tufts(ear.m, (X, Y, Z) => Z > 1.32 && Y > 2.21, (src) => mix(src, 0xf0e0c4, 0.6), 0.7, 2, 9);
+  // the cupped inner ear: dark skin deep inside, pale fluff in combed rows toward the rim
+  paint(ear, (x, y, z) => y > 2.2 && z > 1.32 && x > 0.08, (_x, y) => (y % 3 === 0 ? 0xe8d6b8 : y % 3 === 1 ? 0xf4e6cc : 0x8a6a52));
 
   // ================================================================ jaw: mandible + droopy lower lip + chin whiskers
   const jaw = rb.pm('jaw', 'head', [0, 2.0, 1.45]);
@@ -351,10 +394,10 @@ function buildCamel(): RigSpec {
   const legF = rb.pm('leg_fl', 'body', S);
   cap(legF, S, EL, 0.11, 0.085, coat);
   ell(legF, [0.2, 1.12, 0.33], [0.06, 0.06, 0.06], coat); // point of the elbow
-  ell(legF, [0.21, 1.07, 0.4], [0.05, 0.04, 0.05], (x, y, z) => mix(HIDE.callus, HIDE.pad, hash3(x, y, z) * 0.6)); // elbow callus
+  ell(legF, [0.21, 1.07, 0.4], [0.05, 0.04, 0.05], HIDE.callus); // elbow callus
   tube(legF, [EL, [0.2, 0.88, 0.42], KN], (t) => 0.078 - t * 0.026, legCoat);
   ell(legF, KN, [0.06, 0.07, 0.06], legCoat); // knobbly carpal knee
-  ell(legF, [0.195, 0.64, 0.493], [0.046, 0.058, 0.024], (x, y, z) => mix(HIDE.callus, 0x8a7460, hash3(x, y, z) * 0.5)); // knee callus
+  ell(legF, [0.195, 0.64, 0.493], [0.046, 0.058, 0.024], HIDE.callus); // knee callus
   const shinF = rb.pm('shin_fl', 'leg_fl', KN);
   ell(shinF, KN, [0.05, 0.05, 0.05], legCoat);
   cap(shinF, KN, FT, 0.045, 0.039, legCoat);
@@ -366,7 +409,7 @@ function buildCamel(): RigSpec {
   const legB = rb.pm('leg_bl', 'body', H);
   cap(legB, H, ST, 0.14, 0.088, coat);
   ell(legB, [0.2, 1.25, -0.6], [0.11, 0.18, 0.16], coat); // ham
-  ell(legB, [0.24, 1.02, -0.44], [0.04, 0.045, 0.035], (x, y, z) => mix(HIDE.callus, HIDE.pad, hash3(x, y, z) * 0.5)); // stifle callus
+  ell(legB, [0.24, 1.02, -0.44], [0.04, 0.045, 0.035], HIDE.callus); // stifle callus
   tube(legB, [ST, [0.21, 0.84, -0.6], HK], (t) => 0.08 - t * 0.03, legCoat);
   ell(legB, HK, [0.055, 0.07, 0.06], legCoat);
   ell(legB, [0.2, 0.71, -0.795], [0.035, 0.04, 0.03], legCoat); // point of the hock
@@ -376,7 +419,6 @@ function buildCamel(): RigSpec {
   ell(shinB, FB, [0.048, 0.05, 0.052], legCoat);
   cap(shinB, FB, [0.2, 0.08, -0.62], 0.042, 0.048, legCoat);
   foot(shinB, PB, 0.08, 0.105);
-  for (const s of [legF, legB, shinF, shinB]) lumpy(s.m, 4, 1, 12, 0.5);
   // the third segment: fetlock, pastern and the broad padded foot flex on their own
   const footSplit = (shin: Sc, name: string, parent: string, at: M3) => {
     const ft = rb.pm(name, parent, at);
@@ -439,19 +481,20 @@ function buildCamel(): RigSpec {
   mirror('foot_fl', 'foot_fr', 'shin_fr');
   mirror('foot_bl', 'foot_br', 'shin_br');
 
-  for (const p of rb.parts) if (p.model.count > 4000) hollow(p.model, 3);
-  // gentle sky-light on top, darker undersides
+  // the dressings keep a gentle sky-light on top and darker undersides; the coat is shaded by its normals
   for (const p of rb.parts) {
     const m = p.model;
     const todo: [number, number, number, number, number][] = [];
     m.forEach((x, y, z, c, f) => {
-      if (f & VF.METAL) return;
+      if (f & VF.METAL || FUR_OF.has(c)) return;
       const up = !m.has(x, y + 1, z), dn = !m.has(x, y - 1, z);
       if (up && !dn) todo.push([x, y, z, mulRGB(c, 1.05), f]);
       else if (dn && !up) todo.push([x, y, z, mulRGB(c, 0.88), f]);
     });
     for (const [x, y, z, c, f] of todo) m.set(x, y, z, c, f);
+    furPass(m);
   }
+  for (const p of rb.parts) if (p.model.count > 4000) hollow(p.model, 3);
 
   rb.sockM('mouth', 'jaw', [0, 1.92, 1.82]);
   rb.sockM('saddle', 'body', [0, 2.2, -0.06]);
@@ -459,7 +502,7 @@ function buildCamel(): RigSpec {
   const expressions: Record<string, { jaw?: number }> = {};
   for (const e of CAMEL_EXPRESSIONS) expressions[e] = { jaw: e === 'spit' ? 0.35 : e === 'smug' ? 0.05 : e === 'bored' ? 0.02 : 0 };
   const a = Math.hypot(fwd[0], fwd[2]);
-  return rb.build({
+  const spec = rb.build({
     height: 2.28,
     length: 2.9,
     radius: 0.7,
@@ -468,6 +511,14 @@ function buildCamel(): RigSpec {
     lidAxis: { l: [-fwd[2] / a, 0, fwd[0] / a], r: [-fwd[2] / a, 0, -fwd[0] / a] },
     kneelDrop: 1.02,
   });
+  // the fine parts: pivot and model in their own units, attach stays in the head's
+  for (const p of spec.parts) {
+    const fv = p.name.startsWith('eye_') ? EVS : p.name.startsWith('lid_') ? LVS : p.name.startsWith('ear_') ? AVS : 0;
+    if (!fv) continue;
+    p.pivot = [(p.pivot[0] * VS) / fv, (p.pivot[1] * VS) / fv, (p.pivot[2] * VS) / fv];
+    p.vs = fv;
+  }
+  return spec;
 }
 
 /** broad two-toed padded foot with a cleft and two small dark nails */
@@ -526,7 +577,7 @@ function dressPack(body: Sc) {
       pts.push([X, Y, Z]);
     }
     arches.push(pts);
-    tube(sc, pts, () => 0.03, (x, y, z) => (hash3(x, y, z) < 0.2 ? WOOD.dark : noise.n3(x * 0.3, y * 0.3, z * 0.3) > 0.3 ? WOOD.hi : WOOD.base));
+    tube(sc, pts, () => 0.03, (x, y, z) => ((x + y + z) % 7 === 0 ? WOOD.dark : (x + y + z) % 7 === 3 ? WOOD.hi : WOOD.base)); // bent-wood grain rings
     // horn knobs at the top of each arch
     const top = pts[Math.floor(pts.length / 2)];
     ell(sc, [top[0], top[1] + 0.04, top[2]], [0.035, 0.05, 0.035], WOOD.dark);
@@ -550,11 +601,11 @@ function dressPack(body: Sc) {
   const bed = (X: number, Y: number, Z: number) => (Math.floor((Z + 2) / 0.05) % 3 === 0 ? 0x8a2a20 : Math.floor((Z + 2) / 0.05) % 3 === 1 ? 0xd8ccb0 : 0x6a6a6a) as number;
   cap(sc, [0.37, 1.74, 0.16], [0.37, 1.74, -0.34], 0.075, 0.075, (x, y, z) => bed(M(x), M(y), M(z)));
   for (const z of [0.06, -0.24]) ell(sc, [0.37, 1.74, z], [0.082, 0.082, 0.012], ROPE[1]);
-  ell(sc, [0.39, 1.48, -0.06], [0.07, 0.16, 0.16], (x, y, z) => (noise.n3(x * 0.3, y * 0.3, z * 0.3) > 0.35 ? LEATHER.hi : LEATHER.base));
+  ell(sc, [0.39, 1.48, -0.06], [0.07, 0.16, 0.16], (_x, y, z) => (y % 6 === 0 ? LEATHER.dark : (z & 3) === 1 && y % 6 === 3 ? LEATHER.hi : LEATHER.base)); // stitched panels
   ell(sc, [0.44, 1.55, -0.06], [0.03, 0.1, 0.15], LEATHER.dark); // flap
   for (const z of [-0.14, 0.02]) ell(sc, [0.47, 1.47, z], [0.012, 0.018, 0.014], BRASS, { fl: VF.METAL });
   // RIGHT: goatskin water bag (bulging, legs tied) + a clay jug hanging on a rope + a coil of rope
-  ell(sc, [-0.4, 1.5, 0.14], [0.08, 0.13, 0.11], (x, y, z) => (hash3(x, y, z) < 0.1 ? LEATHER.dark : 0x5a3a24));
+  ell(sc, [-0.4, 1.5, 0.14], [0.08, 0.13, 0.11], (x, y) => (Math.abs(x) % 5 === 0 || y % 7 === 0 ? LEATHER.dark : 0x5a3a24)); // goatskin seams
   ell(sc, [-0.42, 1.62, 0.2], [0.04, 0.05, 0.04], 0x5a3a24);
   ell(sc, [-0.42, 1.665, 0.215], [0.024, 0.02, 0.024], ROPE[1]);
   const jug = [0.06, 0.085, 0.1, 0.105, 0.1, 0.085, 0.06, 0.04, 0.035, 0.045];

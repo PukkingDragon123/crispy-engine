@@ -10,14 +10,17 @@
 // fringes and moustaches, and each carries a tiny instrument. A loving homage:
 // no logos, no likenesses — just meerkats.
 //
-// RIG (faces +Z, LEFT = +X, origin on the ground between the feet, 1/200 m):
+// RIG (faces +Z, LEFT = +X, origin on the ground between the feet; body 1/200 m, head 1/340, eyes 1/500):
 //   hips (root) → chest → neck → head → jaw, ear_l/ear_r, eye_l/eye_r
 //   chest → arm_l → paw_l, arm_r → paw_r (+ `instrument` on chest for the band)
 //   hips → thigh_l → shin_l → foot_l (and _r); hips → tail1 → tail2 → tail3
 // Rest pose = the natural sentinel stance (upright, forepaws in front of the
 // belly, tail on the ground behind). meta.playPose holds the arm/paw rotations
 // that put the band's paws on their instruments.
-import { CRig, VoxelModel, VF, V3, RigSpec, Prim, blob, ell, cap, tube, line, paint, exposed, thicken, splitInto, frontSurface, mixc, mulc, n01, h01, fur, wetEye, rotXYZ, invXYZ, add3, sub3, scl3, dot3, cross3, norm3, lerp3, sstep, memoBy } from './ckit';
+import { VoxelModel, VF, V3, RigSpec, ell, line, mixc, h01, rotXYZ, invXYZ, add3, sub3, scl3, dot3, cross3, norm3, lerp3, sstep, memoBy } from './ckit';
+import { R5 } from '../enemies/critterKit';
+import { ellF, capF, smin, smax, tone, tex, faceUV, locks, weave, frac, sub, dot, nrm, add } from '../enemies/sdf';
+import { CB, cutF, plane, smU, furC, eyePart, chain } from './faunaKit';
 
 export type BeatleId = 'lime' | 'sky' | 'scarlet' | 'pink';
 export type InstrumentKind = 'acoustic' | 'bass' | 'electric' | 'drum';
@@ -105,16 +108,6 @@ const EYE_R = 0.0122;
 /** cute head: the whole head is sculpted 17% larger about the head joint */
 const HS = 1.17;
 const HJ = J.head;
-/** head design point -> voxel units (scaled about the head joint) */
-const PH = (x: number, y: number, z: number): V3 => P(HJ[0] + (x - HJ[0]) * HS, HJ[1] + (y - HJ[1]) * HS, HJ[2] + (z - HJ[2]) * HS);
-const RH = (x: number, y: number, z: number): V3 => P(x * HS, y * HS, z * HS);
-const UH = (m: number) => U(m * HS);
-/** voxel index -> unscaled head design coords */
-const DX = (i: number) => HJ[0] + (D(i) - HJ[0]) / HS;
-const DY = (j: number) => HJ[1] + (D(j) - HJ[1]) / HS;
-const DZ = (k: number) => HJ[2] + (D(k) - HJ[2]) / HS;
-/** head design height -> voxel row */
-const rowH = (y: number) => U(HJ[1] + (y - HJ[1]) * HS);
 const CUT_HC = 0.192; // hips | chest
 const CUT_CN = 0.287; // chest | neck
 const MOUTH_Y = 0.326; // jaw seam
@@ -135,52 +128,20 @@ function gripAt(side: 1 | -1, arm: V3, paw: V3): V3 {
   return add3(wr, rotXYZ(rotXYZ(sub3(G, WR), paw), arm));
 }
 
-// ------------------------------------------------------------------ colour fields
-function torsoColour(cs: Coat, seed: number) {
-  const tanF = fur(cs.tan, cs.tanL, cs.tanD, 2.6, seed, [1, 3.2, 1]);
-  const paleF = fur(cs.pale, mixc(cs.pale, 0xffffff, 0.12), cs.paleD, 2.6, seed + 1, [1, 3.2, 1]);
-  return (i: number, j: number, k: number) => {
-    const X = D(i), Y = D(j), Z = D(k);
-    const front = Math.cos(Math.atan2(X, Z - (Y > 0.2 ? 0.003 : 0)));
-    const wob = (n01(i, j, k, 0.16, seed) - 0.5) * 0.32;
-    let c = tanF(i, j, k);
-    if (Y > 0.104 && Y < 0.292) {
-      const narrow = Y < 0.13 ? (0.13 - Y) * 9 : 0; // tapers between the legs
-      if (front + wob > 0.6 + narrow) c = paleF(i, j, k);
-      else if (front + wob > 0.4 + narrow) c = mixc(c, cs.pale, 0.5);
-    }
-    // dark transverse back bands between the shoulder blades and the tail root
-    if (front < -0.18 && Y > 0.112 && Y < 0.254) {
-      const w = (n01(i, j * 0.5, k, 0.2, seed + 4) - 0.5) * 0.009 + Math.sin(X * 150 + seed) * 0.0022;
-      const ph = ((((Y + w) / 0.0178) % 1) + 1) % 1;
-      const fade = sstep(-0.18, -0.55, front) * (1 - sstep(0.238, 0.254, Y));
-      if (ph < 0.46 * fade) c = mixc(c, cs.band, 0.88);
-    }
-    if (front < -0.8 && Y > 0.244) c = mixc(c, cs.band, 0.34); // darker spine streak to the nape
-    return c;
-  };
-}
+// ------------------------------------------------------------------ the sculpt (SDF, critter kit)
+/** a coat as ramps: tan back, pale front, the dark back bands, the eye patch, ears, skin */
+const coatRamps = (c: Coat) => ({
+  tan: R5(mixc(c.tanL, 0xffffff, 0.18), c.tanL, c.tan, c.tanD, mixc(c.tanD, c.band, 0.6)),
+  pale: R5(mixc(c.pale, 0xffffff, 0.35), mixc(c.pale, 0xffffff, 0.15), c.pale, c.paleD, mixc(c.paleD, c.tanD, 0.6)),
+  band: R5(mixc(c.band, c.tan, 0.5), mixc(c.band, c.tan, 0.25), c.band, mixc(c.band, 0x000000, 0.25), mixc(c.band, 0x000000, 0.5)),
+  patch: R5(mixc(c.patch, c.tanD, 0.5), mixc(c.patch, c.tanD, 0.3), c.patch, mixc(c.patch, 0x000000, 0.3), 0x0a0605),
+  skin: R5(mixc(c.skin, 0xffffff, 0.2), mixc(c.skin, 0xffffff, 0.1), c.skin, mixc(c.skin, 0x000000, 0.25), mixc(c.skin, 0x000000, 0.5)),
+  crown: R5(c.tanL, c.tan, c.crown, mixc(c.crown, 0x000000, 0.2), mixc(c.crown, 0x000000, 0.4)),
+});
+const ramp = (c: number) => R5(mixc(c, 0xffffff, 0.3), mixc(c, 0xffffff, 0.14), c, mixc(c, 0x140810, 0.26), mixc(c, 0x140810, 0.5));
+const GOLD = R5(0xfff0a0, 0xffde7a, 0xe8b440, 0xc08a26, 0x8a5e14);
+const MIRIS = { lt: 0x7a4a26, base: 0x4c2c16, dk: 0x1e120a, pupil: 0x060404 };
 
-function headColour(cs: Coat, seed: number) {
-  const tanF = fur(cs.tan, cs.tanL, cs.tanD, 2.2, seed + 7, [1, 1, 2.4]);
-  const face = mixc(cs.pale, 0xf2e2c0, 0.5);
-  const paleF = fur(face, mixc(face, 0xffffff, 0.15), cs.paleD, 2.2, seed + 8, [1, 1, 2.4]);
-  return (i: number, j: number, k: number) => {
-    const X = DX(i), Y = DY(j), Z = DZ(k), ax = Math.abs(X);
-    const axis = 0.3375 - (Z - 0.03) * 0.146; // snout centre line height
-    let c = tanF(i, j, k);
-    if (Z > 0.027) {
-      // muzzle: pale below, a soft tan bridge on top
-      c = Y - axis > 0.0058 ? mixc(c, face, 0.34) : paleF(i, j, k);
-    } else if (Y < 0.3405 && Z > 0.006) c = paleF(i, j, k); // cheeks + chin
-    else if (Y < 0.334) c = mixc(c, face, 0.55); // throat sides
-    if (Y > 0.355) c = mixc(c, cs.crown, 0.25 + sstep(0.355, 0.366, Y) * 0.55); // darker crown
-    if (ax < 0.006 && Y > 0.35 && Z > 0.012) c = mixc(c, cs.crown, 0.35); // forehead streak
-    return c;
-  };
-}
-
-// ------------------------------------------------------------------ builder
 export interface MeerkatOpts {
   /** coat variant: 0 classic, 1 grey-fawn, 2 russet (trader) */
   variant?: number;
@@ -191,177 +152,296 @@ function buildMeerkat(o: MeerkatOpts): RigSpec {
   const variant = o.variant ?? 0;
   const B = o.beatle ? BEATLES[o.beatle] : null;
   const cs = COATS[variant % COATS.length];
-  const seed = 3 + variant * 11 + (B ? BEATLE_IDS.indexOf(B.id) * 5 : 0);
-  const rig = new CRig(B ? `meerkat_beatle_${B.id}` : `meerkat_${variant}`, VS);
+  const R = coatRamps(cs);
+  const cb = new CB(B ? `meerkat_beatle_${B.id}` : `meerkat_${variant}`, VS);
+  const K = MEERKAT_K;
+  // design metres <-> rig metres (the head is sculpted HS larger about the head joint)
+  const W = (p: V3): V3 => [p[0] * K, p[1] * K, p[2] * K];
+  const WHd = (p: V3): V3 => W([HJ[0] + (p[0] - HJ[0]) * HS, HJ[1] + (p[1] - HJ[1]) * HS, HJ[2] + (p[2] - HJ[2]) * HS]);
+  const Dd = (x: number, y: number, z: number): V3 => [x / K, y / K, z / K];
+  const DH = (x: number, y: number, z: number): V3 => [HJ[0] + (x / K - HJ[0]) / HS, HJ[1] + (y / K - HJ[1]) / HS, HJ[2] + (z / K - HJ[2]) / HS];
+  const HVS = VS / 1.7, EVS = VS / 2.5;
+  const mr = (r: number) => Math.max(r, (0.62 * VS) / K);
+  const metal = (c: number) => c === GOLD.hi || c === GOLD.lt || c === GOLD.base || c === GOLD.sh || c === GOLD.dk || c === cs.nose || c === 0xdadde4;
+  const flags = (c: number) => (metal(c) ? VF.SOLID | VF.METAL : VF.SOLID);
 
   // ================================================================ torso (one sculpt, split at the joints)
-  const torso = new VoxelModel('torso');
-  const torsoPrims: Prim[] = [
-    { c: P(0, 0.15, 0.002), r: P(0.041, 0.05, 0.038) }, // belly
-    { c: P(0, 0.113, -0.012), r: P(0.043, 0.034, 0.037) }, // pelvis
-    { c: P(0.026, 0.099, -0.008), r: P(0.023, 0.032, 0.029) }, // haunches
-    { c: P(-0.026, 0.099, -0.008), r: P(0.023, 0.032, 0.029) },
-    { c: P(0, 0.232, 0.002), r: P(0.036, 0.055, 0.033) }, // chest
-    { c: P(0.022, 0.262, 0.002), r: P(0.019, 0.02, 0.024) }, // shoulders
-    { c: P(-0.022, 0.262, 0.002), r: P(0.019, 0.02, 0.024) },
-    { c: P(0, 0.276, 0.005), r: P(0.026, 0.02, 0.025) }, // upper chest
-    { a: P(0, 0.278, 0.004), b: P(0, 0.33, 0.013), r0: U(0.0245), r1: U(0.0205) }, // neck
+  const tPr = [
+    ellF([0, 0.15, 0.002], [0.041, 0.05, 0.038]), ellF([0, 0.113, -0.012], [0.043, 0.034, 0.037]),
+    ellF([0.026, 0.099, -0.008], [0.023, 0.032, 0.029]), ellF([-0.026, 0.099, -0.008], [0.023, 0.032, 0.029]),
+    ellF([0, 0.232, 0.002], [0.036, 0.055, 0.033]), ellF([0.022, 0.262, 0.002], [0.019, 0.02, 0.024]), ellF([-0.022, 0.262, 0.002], [0.019, 0.02, 0.024]),
+    ellF([0, 0.276, 0.005], [0.026, 0.02, 0.025]), capF([0, 0.278, 0.004], [0, 0.33, 0.013], 0.0245, 0.0205),
   ];
-  blob(torso, torsoPrims, torsoColour(cs, seed), {
-    k: U(0.012),
-    disp: (x, y, z) => (n01(x, y, z, 0.34, seed + 2) - 0.5) * 0.7, // soft fur clumps, never spiky
-    keep: (_x, y) => D(y) < 0.322,
-  });
-  const hips = rig.part('hips', undefined, P(...J.hips));
-  const upper = new VoxelModel('upper');
-  splitInto(torso, hips, upper, (_x, y) => D(y) >= CUT_HC, (_x, y) => D(y) >= CUT_HC - 0.012);
-  const chest = rig.part('chest', 'hips', P(...J.chest));
-  const neck = rig.part('neck', 'chest', P(...J.neck));
-  splitInto(upper, chest, neck, (_x, y) => D(y) >= CUT_CN, (_x, y) => D(y) >= CUT_CN - 0.01);
+  const torsoD = (p: V3) => smU(0.012, ...tPr.map((f) => f(...p)));
+  // the Beatle's jacket: a cloth shell over the chest and upper hips, a standing collar, epaulettes, frogging
+  const jacketOn = (p: V3) => !!B && p[1] >= 0.168 && p[1] < 0.286;
+  const frontZ = (y: number) => { let z = 0.08; while (z > -0.02 && torsoD([0, y, z]) > 0) z -= 0.0005; return z; };
+  const FROGS = [0.209, 0.223, 0.237, 0.251].map((fy) => ({ fy, z: frontZ(fy) }));
+  const collar = (p: V3) => Math.max(Math.abs(Math.hypot(p[0], p[2] - 0.0055) - 0.0262) - 0.0032, Math.abs(p[1] - 0.2825) - 0.0085);
+  const epaul = [1, -1].map((s) => ellF([s * 0.03, 0.2735, 0.003], [0.0145, 0.0052, 0.0165]));
+  const fringe = [1, -1].flatMap((s) => [-0.012, -0.006, 0, 0.006, 0.012].map((z) => capF([s * 0.043, 0.272, 0.003 + z], [s * 0.046, 0.262, 0.003 + z], mr(0.0018), mr(0.0016))));
+  const frogs = FROGS.flatMap(({ fy, z }) => [capF([-0.019, fy, z - 0.004], [0.019, fy, z - 0.004], mr(0.0022), mr(0.0022)), ellF([0, fy, z + 0.0015], [0.0035, 0.0035, 0.003])]);
+  const dressD = (p: V3, t: number) => {
+    if (!B) return 1;
+    let f = jacketOn(p) ? t - 0.006 : 1;
+    if (p[1] > 0.26) f = Math.min(f, collar(p), ...epaul.map((e) => e(...p)), ...fringe.map((e) => e(...p)));
+    if (p[1] > 0.2 && p[1] < 0.26) f = Math.min(f, ...frogs.map((e) => e(...p)));
+    return f;
+  };
+  const front = (p: V3) => Math.cos(Math.atan2(p[0], p[2] - (p[1] > 0.2 ? 0.003 : 0)));
+  const coat = (p: V3, x: number, y: number, z: number, n: V3, vs: number) => {
+    const fr = front(p), Y = p[1];
+    // the pale front: a wavy edge (structured, never per voxel)
+    const wob = Math.sin(Y * 260 + p[0] * 120) * 0.08;
+    if (Y > 0.104 && Y < 0.292) {
+      const narrow = Y < 0.13 ? (0.13 - Y) * 9 : 0;
+      if (fr + wob > 0.6 + narrow) return furC(R.pale, x, y, z, n, vs, 3, 6, 0.1);
+      if (fr + wob > 0.45 + narrow) return furC(R.pale, x, y, z, n, vs, 3, 6, -0.35);
+    }
+    // dark transverse bands across the back
+    if (fr < -0.18 && Y > 0.112 && Y < 0.254) {
+      const w = Math.sin(p[0] * 150 + variant) * 0.0022 + Math.sin(p[0] * 61) * 0.0016;
+      const ph = frac((Y + w) / 0.0178);
+      const fade = sstep(-0.18, -0.55, fr) * (1 - sstep(0.238, 0.254, Y));
+      if (ph < 0.46 * fade) return furC(R.band, x, y, z, n, vs, 3, 6);
+    }
+    if (fr < -0.8 && Y > 0.244) return furC(R.tan, x, y, z, n, vs, 3, 6, -0.45);
+    return furC(R.tan, x, y, z, n, vs, 3, 6);
+  };
+  const jacketR = B ? ramp(B.jacket) : R.tan, trimR = B ? ramp(B.trim) : R.tan, hairR = B ? ramp(B.hair) : R.tan;
+  const dressPaint = (p: V3, x: number, y: number, z: number, n: V3): number | null => {
+    if (!B) return null;
+    if (p[1] > 0.26) {
+      if (fringe.some((e) => e(...p) < 0.001) || epaul.some((e) => e(...p) < 0.001)) return frac(p[2] * 400) < 0.5 ? GOLD.lt : tone(GOLD, n, 0.1);
+      if (collar(p) < 0.0012) return p[1] > 0.2885 ? tone(GOLD, n, 0.2) : tex(trimR, tone(trimR, n, 0.1), weave(...faceUV(x, y, z, n), VS));
+    }
+    if (p[1] > 0.2 && p[1] < 0.26) for (const fg of frogs) if (fg(...p) < 0.0008) return tone(GOLD, n, 0.15);
+    if (!jacketOn(p)) return null;
+    if (p[1] < 0.1735) return p[1] < 0.1705 ? tone(trimR, n, 0.1) : GOLD.base; // the hem band and its piping
+    if (front(p) > 0.9 && Math.abs(p[0]) < 0.0026) return jacketR.dk; // the closure
+    return tex(jacketR, tone(jacketR, n, 0.05), weave(...faceUV(x, y, z, n), VS, 3, 4));
+  };
+  const bodyW = (x: number, y: number, z: number) => { const p = Dd(x, y, z), t = torsoD(p); return Math.min(t, dressD(p, t)) * K; };
+  const bodyPaint = (x: number, y: number, z: number, n: V3, d: number) => {
+    if (d < -VS * 2.5) return R.tan.base;
+    const p = Dd(x, y, z);
+    if (B && (dressD(p, torsoD(p)) < 0.001 && torsoD(p) > -0.002)) { const c = dressPaint(p, x, y, z, n); if (c !== null) return c; }
+    return coat(p, x, y, z, n, VS);
+  };
+  const tBox: [V3, V3] = [W([-0.07, 0.05, -0.06]), W([0.07, 0.345, 0.07])];
+  cb.p('hips', undefined, W(J.hips));
+  cb.rast('hips', tBox, (x, y, z) => Math.max(bodyW(x, y, z), y - CUT_HC * K), bodyPaint, flags);
+  cb.p('chest', 'hips', W(J.chest));
+  cb.rast('chest', tBox, (x, y, z) => cutF(Math.max(bodyW(x, y, z), y - CUT_CN * K), CUT_HC * K - y, 0.012 * K, VS * 1.6), bodyPaint, flags);
+  cb.p('neck', 'chest', W(J.neck));
+  cb.rast('neck', tBox, (x, y, z) => cutF(Math.max(bodyW(x, y, z), y - 0.335 * K), CUT_CN * K - y, 0.01 * K, VS * 1.6), bodyPaint, flags);
 
   // ================================================================ head + jaw (one sculpt, split along the mouth)
-  const headMass = new VoxelModel('headMass');
-  const headPrims: Prim[] = [
-    { c: PH(0, 0.343, 0.012), r: RH(0.026, 0.0235, 0.026) }, // cranium
-    { c: PH(0.0125, 0.336, 0.028), r: RH(0.0155, 0.014, 0.017) }, // cheeks
-    { c: PH(-0.0125, 0.336, 0.028), r: RH(0.0155, 0.014, 0.017) },
-    { a: PH(0, 0.3375, 0.03), b: PH(0, 0.3315, 0.071), r0: UH(0.0148), r1: UH(0.0058) }, // snout
-    { c: PH(0, 0.352, 0.026), r: RH(0.016, 0.008, 0.012) }, // brow
-    { a: PH(0, 0.3238, 0.033), b: PH(0, 0.3248, 0.064), r0: UH(0.0076), r1: UH(0.0046) }, // lower jaw / chin
-    { a: P(0, 0.326, 0.004), b: PH(0, 0.326, 0.02), r0: U(0.021), r1: UH(0.018) }, // neck join
+  const hPr = [
+    ellF([0, 0.343, 0.012], [0.026, 0.0235, 0.026]), ellF([0.0125, 0.336, 0.028], [0.0155, 0.014, 0.017]), ellF([-0.0125, 0.336, 0.028], [0.0155, 0.014, 0.017]),
+    capF([0, 0.3375, 0.03], [0, 0.3315, 0.071], 0.0148, 0.0058), ellF([0, 0.352, 0.026], [0.016, 0.008, 0.012]),
+    capF([0, 0.3238, 0.033], [0, 0.3248, 0.064], 0.0076, 0.0046), capF([0, 0.318, 0.0], [0, 0.326, 0.018], 0.018, 0.017),
   ];
-  blob(headMass, headPrims, headColour(cs, seed), { k: UH(0.0082), disp: (x, y, z) => (n01(x, y, z, 0.42, seed + 5) - 0.5) * 0.45 });
-  const head = rig.part('head', 'neck', P(...J.head));
-  const jaw = rig.part('jaw', 'head', PH(...J.jaw));
-  splitInto(headMass, head, jaw, (_x, y, z) => DY(y) < MOUTH_Y && DY(y) > 0.3165 && DZ(z) > 0.031);
-  // mouth: dark lip line where the jaw meets the head on the outside, pink-brown inside
-  const empty = (x: number, y: number, z: number) => !head.has(x, y, z) && !jaw.has(x, y, z);
-  const jawTop: V3[] = [];
-  jaw.forEach((x, y, z) => {
-    if (!jaw.has(x, y + 1, z)) jawTop.push([x, y, z]);
-  });
-  for (const [x, y, z] of jawTop) jaw.set(x, y, z, empty(x + 1, y, z) || empty(x - 1, y, z) || empty(x, y, z + 1) ? 0x3a2418 : 0x8a4a40);
-  head.forEach((x, y, z) => {
-    if (jaw.has(x, y - 1, z) && !(empty(x + 1, y, z) || empty(x - 1, y, z) || empty(x, y, z + 1))) head.set(x, y, z, 0x5a2e26);
-  });
-  // nose: a dark, wet leather tip (glossy)
-  ell(head, PH(0, 0.332, 0.0745), RH(0.0064, 0.005, 0.0044), cs.nose, { fl: VF.METAL });
-
-  // ---- eyes: sockets carved into the face, glossy eyeballs as their own parts
-  const eyeC = PH(...J.eye);
-  for (const e of [eyeC, mirX(eyeC)]) ell(head, e, [UH(EYE_R) * 1.02, UH(EYE_R) * 1.02, UH(EYE_R) * 1.02], 0, { carve: true });
-  // dark mascara patches around the eyes (slanting back toward the ears), painted on the face surface
-  for (const s of [1, -1]) {
-    const pc = PH(0.0185 * s, 0.3466, 0.0262);
-    paint(head, (x, y, z) => {
-      const p = invXYZ([x + 0.5 - pc[0], y + 0.5 - pc[1], z + 0.5 - pc[2]], [0, 0.35 * s, -0.25 * s]);
-      return (p[0] / UH(0.0148)) ** 2 + (p[1] / UH(0.0125)) ** 2 + (p[2] / UH(0.015)) ** 2 <= 1;
-    }, (x, y, z) => mixc(cs.patch, cs.tanD, h01(x, y, z, 3) < 0.12 ? 0.25 : 0));
-  }
-  const eyeL = rig.part('eye_l', 'head', eyeC);
-  wetEye(eyeL, eyeC, UH(EYE_R), [0.34, 0.06, 1], { sclera: 0x1a100b, iris: 0x4c2c16, pupil: 0x060404, irisR: 0.9, pupilR: 0.55 });
-  rig.mirror('eye_l', 'eye_r');
-
-  // ---- small dark crescent ears, set low on the sides of the head
-  {
-    const ec = PH(0.0283, 0.346, 0.003);
-    const ear = rig.part('ear_l', 'head', PH(...J.ear));
-    ell(ear, ec, RH(0.0049, 0.0097, 0.009), (x, y, z) => (h01(x, y, z, 9) < 0.1 ? mixc(cs.ear, cs.tanD, 0.3) : cs.ear), { rot: [0, -0.35, 0.12] });
-    // the cupped opening faces forward-out: a lighter inner fold
-    const ic = add3(ec, RH(0.0022, 0, 0.003));
-    paint(ear, (x, y, z) => (x + 0.5 - ic[0]) ** 2 / UH(0.003) ** 2 + (y + 0.5 - ic[1]) ** 2 / UH(0.0068) ** 2 + (z + 0.5 - ic[2]) ** 2 / UH(0.006) ** 2 <= 1, cs.earIn);
-    ell(ear, add3(ic, RH(0.0016, 0, 0.0016)), RH(0.0024, 0.006, 0.0048), 0, { carve: true });
-    rig.mirror('ear_l', 'ear_r');
-  }
-
-  // ================================================================ forelimbs
-  {
-    const SH = P(...J.shoulder), EL = P(...J.elbow), WR = P(...J.wrist);
-    const arm = rig.part('arm_l', 'chest', SH);
-    const armTan = fur(mixc(cs.tan, cs.pale, 0.2), cs.tanL, cs.tanD, 2, seed + 12, [1, 2.4, 1]);
-    const armPale = fur(mixc(cs.pale, cs.tan, 0.3), cs.pale, cs.paleD, 2, seed + 13, [1, 2.4, 1]);
-    tube(arm, [add3(SH, P(0, 0.006, -0.002)), EL, WR], [U(0.0094), U(0.0076), U(0.006)], (x, y, z) => (D(z) > 0.022 || D(y) < 0.222 ? armPale(x, y, z) : armTan(x, y, z)));
-    // paw: a small dark hand with four claws hanging down-forward
-    const paw = rig.part('paw_l', 'arm_l', WR);
-    blob(paw, [
-      { c: P(0.0258, 0.2005, 0.049), r: P(0.0066, 0.0084, 0.0058), rot: [0.5, 0, 0] },
-      { a: P(0.026, 0.206, 0.0465), b: P(0.0258, 0.2, 0.049), r0: U(0.0056), r1: U(0.0054) },
-    ], (x, y, z) => mixc(cs.skin, cs.tanD, h01(x, y, z, 4) * 0.25), { k: U(0.003) });
-    for (let f = 0; f < 4; f++) {
-      const fx = 0.0218 + f * 0.0026;
-      line(paw, [P(fx, 0.1945, 0.051), P(fx + 0.0002, 0.1902, 0.0532)], cs.claw);
+  const nose = ellF([0, 0.332, 0.0745], [0.0064, 0.005, 0.0044]);
+  const eyeC = (s: number): V3 => [s * J.eye[0], J.eye[1], J.eye[2]];
+  const eyeFw = (s: number): V3 => nrm([s * 0.34, 0.06, 1]);
+  const earE = [1, -1].map((s) => ellF([s * 0.0283, 0.346, 0.003], [0.0049, 0.0097, 0.009], [0, -0.35 * s, 0.12 * s]));
+  const earCup = [1, -1].map((s) => ellF([s * 0.0305, 0.346, 0.0062], [0.0024, 0.006, 0.0048], [0, -0.35 * s, 0.12 * s]));
+  // the Beatle's mop-top (a shell over the crown, the fringe cut straight above the eyes) and moustache
+  const hairZone = (p: V3) => {
+    const ax = Math.abs(p[0]);
+    if (p[2] > 0.016) return p[1] > 0.3595 - (ax < 0.0055 ? 0.0024 : 0);
+    if (p[2] > -0.004) return p[1] > 0.3568;
+    return p[1] > 0.3568 - (-0.004 - p[2]) * 1.6;
+  };
+  const headBase = (p: V3) => smin(smU(0.0082, ...hPr.map((f) => f(...p))), nose(...p), 0.002);
+  const stachePts: Record<BeatleInfo['stache'], V3[][]> = {
+    walrus: [[[0, 0.3285, 0.068], [0.008, 0.3275, 0.064], [0.0145, 0.322, 0.058], [0.016, 0.316, 0.055]]],
+    neat: [[[0, 0.329, 0.068], [0.008, 0.3285, 0.064], [0.0125, 0.328, 0.059]]],
+    handlebar: [[[0, 0.329, 0.068], [0.008, 0.328, 0.064], [0.016, 0.329, 0.058], [0.02, 0.334, 0.056]]],
+    droop: [[[0, 0.329, 0.068], [0.008, 0.3275, 0.064], [0.013, 0.322, 0.06], [0.0135, 0.313, 0.058]]],
+  };
+  const stache = B ? stachePts[B.stache].flatMap((pts) => [1, -1].map((s) => chain(pts.map((q) => [q[0] * s, q[1], q[2]] as V3), (t) => mr(B.stache === 'walrus' ? 0.0036 - t * 0.0012 : 0.0026 - t * 0.0011)))) : [];
+  const hairD = (p: V3, h: number) => {
+    if (!B) return 1;
+    let f = hairZone(p) ? h - (p[1] > 0.364 && p[2] < 0.03 ? 0.0065 : 0.0045) : 1;
+    for (const st of stache) f = Math.min(f, st(...p)[0]);
+    return f;
+  };
+  const headD = (p: V3) => {
+    let f = headBase(p);
+    f = smin(f, Math.min(...earE.map((e) => e(...p))), 0.003);
+    for (const c of earCup) f = smax(f, -c(...p), 0.001);
+    for (const s of [1, -1]) {
+      const q = sub(p, eyeC(s)), fw = eyeFw(s);
+      f = smax(f, -(Math.hypot(...q) - EYE_R * 1.03), 0.002);
+      // the lid rim: a soft dark torus round each eye
+      const h = dot(q, fw) - EYE_R * 0.3;
+      const rad = Math.hypot(q[0] - fw[0] * dot(q, fw), q[1] - fw[1] * dot(q, fw), q[2] - fw[2] * dot(q, fw)) - EYE_R * 0.96;
+      f = smin(f, Math.hypot(rad, h) - 0.0022, 0.002);
     }
-    rig.mirror('arm_l', 'arm_r');
-    rig.mirror('paw_l', 'paw_r', 'arm_r');
+    return Math.min(f, hairD(p, f));
+  };
+  const jawReg = (p: V3) => Math.max(p[1] - MOUTH_Y, 0.3165 - p[1], 0.031 - p[2]);
+  const headPaint = (jaw: boolean) => (x: number, y: number, z: number, n: V3, d: number) => {
+    if (d < -HVS * 2.5) return R.tan.base;
+    const p = DH(x, y, z);
+    if (B) {
+      for (const st of stache) if (st(...p)[0] < 0.0008) return tone(ramp(0x2e1d12), n, 0.2);
+      const hb = headBase(p);
+      if (hairZone(p) && hb > -0.0005 && hairD(p, hb) < 0.0008) {
+        const [a, b] = faceUV(x, y, z, n);
+        return tex(hairR, tone(hairR, n, 0.1), locks(a, b, HVS, 3, 7));
+      }
+    }
+    if (nose(...p) < 0.0008) return p[1] < 0.3305 && Math.abs(p[0]) < 0.0018 ? 0x0a0605 : cs.nose;
+    // the mouth seam and the lip line
+    if (Math.abs(p[1] - MOUTH_Y) < 0.0009 && p[2] > 0.05) return R.patch.sh; // a short mouth line under the nose
+    for (let i = 0; i < 2; i++) if (earE[i](...p) < 0.001) return earCup[i](...p) < 0.0016 ? mixc(cs.earIn, cs.ear, 0.2) : tone(R.patch, n, 0.25);
+    for (const s of [1, -1]) {
+      const q = sub(p, eyeC(s)), r = Math.hypot(...q);
+      if (r < EYE_R * 1.2 && dot(q, eyeFw(s)) > 0) return tone(R.patch, n, 0.1); // the lid rim
+      // the dark mascara patch, slanting back toward the ear
+      const pc: V3 = [s * 0.0185, 0.3466, 0.0262];
+      const l = sub(p, pc);
+      const ca = Math.cos(0.35 * s), sa = Math.sin(0.35 * s);
+      const lx = l[0] * ca - l[2] * sa, lz = l[0] * sa + l[2] * ca;
+      if ((lx / 0.013) ** 2 + ((l[1] + lx * 0.3 * s) / 0.0098) ** 2 + (lz / 0.0128) ** 2 <= 1) return furC(R.patch, x, y, z, n, HVS, 2, 4);
+    }
+    const ax = Math.abs(p[0]);
+    const axis = 0.3375 - (p[2] - 0.03) * 0.146;
+    if (p[2] > 0.027) return p[1] - axis > 0.0058 ? furC(R.tan, x, y, z, n, HVS, 2, 5, 0.15) : furC(R.pale, x, y, z, n, HVS, 2, 5, 0.15);
+    if (p[1] < 0.3405 && p[2] > 0.006) return furC(R.pale, x, y, z, n, HVS, 2, 5, 0.1);
+    if (p[1] > 0.355 || (ax < 0.006 && p[1] > 0.35 && p[2] > 0.012)) return furC(R.crown, x, y, z, n, HVS, 2, 5);
+    return furC(p[1] < 0.334 ? R.pale : R.tan, x, y, z, n, HVS, 2, 5, -0.1);
+  };
+  const hBox: [V3, V3] = [WHd([-0.045, 0.3, -0.03]), WHd([0.045, 0.385, 0.082])];
+  const hW = (x: number, y: number, z: number) => headD(DH(x, y, z)) * K * HS;
+  cb.p('head', 'neck', W(J.head), HVS);
+  cb.rast('head', hBox, (x, y, z) => Math.max(hW(x, y, z), -jawReg(DH(x, y, z)) * K * HS), headPaint(false), flags);
+  cb.p('jaw', 'head', WHd(J.jaw), HVS);
+  cb.rast('jaw', hBox, (x, y, z) => Math.max(hW(x, y, z), jawReg(DH(x, y, z)) * K * HS), headPaint(true), flags);
+  for (const s of [1, -1]) eyePart(cb, s > 0 ? 'eye_l' : 'eye_r', 'head', WHd(eyeC(s)), EYE_R * HS * K, eyeFw(s), MIRIS, EVS, { pupil: 0.5, catchSide: s, sclera: 0x1a100b });
+  // the ears are their own parts (they flick): re-cut them out of the head's ear mounds
+  for (let i = 0; i < 2; i++) {
+    const s = i ? -1 : 1;
+    cb.p(s > 0 ? 'ear_l' : 'ear_r', 'head', WHd([s * J.ear[0], J.ear[1], J.ear[2]]), HVS);
+    cb.rast(s > 0 ? 'ear_l' : 'ear_r', [WHd([s > 0 ? 0.015 : -0.042, 0.33, -0.012]), WHd([s > 0 ? 0.042 : -0.015, 0.362, 0.02])], (x, y, z) => {
+      const p = DH(x, y, z);
+      return smax(earE[i](...p) - 0.0006, -earCup[i](...p), 0.001) * K * HS;
+    }, headPaint(false));
+  }
+
+  // ================================================================ forelimbs (sleeved for the band)
+  const sleeve = (p: V3, a: number, wr: V3) => (B && Math.hypot(...sub(p, wr)) > 0.004 ? a - 0.0035 : 1);
+  for (const s of [1, -1]) {
+    const sf = s > 0 ? '_l' : '_r';
+    const fxs = (v: V3): V3 => [v[0] * s, v[1], v[2]];
+    const sh = fxs(J.shoulder), el = fxs(J.elbow), wr = fxs(J.wrist);
+    const armC = chain([add(sh, [0, 0.006, -0.002]), el, wr], (t) => mr(0.0094 - t * 0.0034));
+    const armD = (p: V3) => { const a = armC(...p)[0]; return Math.min(a, sleeve(p, a, wr)); };
+    const palm = ellF(fxs([0.0258, 0.2005, 0.049]), [0.0066, 0.0084, 0.0058], [0.5, 0, 0]);
+    const wristC = capF(fxs([0.026, 0.206, 0.0465]), fxs([0.0258, 0.2, 0.049]), 0.0056, 0.0054);
+    const claws = [0, 1, 2, 3].map((f) => capF(fxs([0.0218 + f * 0.0026, 0.1945, 0.051]), fxs([0.022 + f * 0.0026, 0.1902, 0.0532]), mr(0.0011), mr(0.001)));
+    const pawD = (p: V3) => Math.min(smin(palm(...p), wristC(...p), 0.003), ...claws.map((c) => c(...p)));
+    const armPaint = (x: number, y: number, z: number, n: V3, d: number) => {
+      if (d < -VS * 2.5) return R.tan.base;
+      const p = Dd(x, y, z);
+      if (B && armC(...p)[0] > -0.001) {
+        const dw = Math.hypot(...sub(p, wr));
+        if (dw < 0.0095) return dw > 0.0075 ? GOLD.base : tone(trimR, n, 0.1); // the cuff and its piping
+        return tex(jacketR, tone(jacketR, n, 0.05), weave(...faceUV(x, y, z, n), VS, 3, 4));
+      }
+      return p[2] > 0.022 || p[1] < 0.222 ? furC(R.pale, x, y, z, n, VS, 3, 5) : furC(R.tan, x, y, z, n, VS, 3, 5);
+    };
+    const pawPaint = (x: number, y: number, z: number, n: V3) => {
+      const p = Dd(x, y, z);
+      if (claws.some((c) => c(...p) < 0.0005)) return cs.claw;
+      return tone(R.skin, n, 0.1);
+    };
+    const aBox: [V3, V3] = [W(add(sh, [-0.025, -0.08, -0.02])), W(add(sh, [0.025, 0.02, 0.06]))];
+    const pw = plane(W(wr), nrm(sub(wr, el)));
+    cb.p('arm' + sf, 'chest', W(sh));
+    cb.rast('arm' + sf, aBox, (x, y, z) => Math.max(armD(Dd(x, y, z)) * K, pw(x, y, z) - 0.001), armPaint, flags);
+    cb.p('paw' + sf, 'arm' + sf, W(wr));
+    cb.rast('paw' + sf, aBox, (x, y, z) => smin(pawD(Dd(x, y, z)), cutF(armC(...Dd(x, y, z))[0], -pw(x, y, z) / K, 0.003, 0.002), 0.002) * K, pawPaint, flags);
   }
 
   // ================================================================ hind limbs
-  {
-    const HP = P(...J.hip), KN = P(...J.knee), AN = P(...J.ankle), TO = P(...J.toe);
-    const legF = fur(cs.tan, cs.tanL, cs.tanD, 2.2, seed + 20, [1, 2.6, 1]);
-    const thigh = rig.part('thigh_l', 'hips', HP);
-    cap(thigh, HP, KN, U(0.018), U(0.0118), (x, y, z) => (D(x) < 0.02 ? mixc(legF(x, y, z), cs.pale, 0.4) : legF(x, y, z)));
-    const shin = rig.part('shin_l', 'thigh_l', KN);
-    cap(shin, KN, AN, U(0.0098), U(0.0069), (x, y, z) => mixc(legF(x, y, z), cs.pale, 0.28));
-    const foot = rig.part('foot_l', 'shin_l', AN);
-    blob(foot, [
-      { c: P(0.027, 0.0112, -0.0128), r: P(0.0084, 0.011, 0.0118) }, // heel
-      { a: P(0.027, 0.0078, -0.008), b: P(0.027, 0.005, 0.034), r0: U(0.0082), r1: U(0.0056) }, // long sole
-    ], (x, y, z) => (D(y) < 0.004 ? mulc(cs.skin, 0.8) : mixc(cs.skin, cs.tanD, 0.35 + h01(x, y, z, 6) * 0.2)), { k: U(0.004), keep: (_x, y) => y >= 0 });
-    for (let t = 0; t < 4; t++) {
-      const a = (t - 1.5) * 0.0042;
-      cap(foot, P(0.027 + a * 0.6, 0.0052, 0.031), P(0.027 + a, 0.0035, 0.044), U(0.0029), U(0.0022), mixc(cs.skin, cs.tanD, 0.3), { keep: (_t, _a, _b, _x, y) => y >= 0 });
-      foot.set(Math.floor(U(0.027 + a)), 0, Math.floor(U(0.0465)), cs.claw);
-    }
-    void TO;
-    rig.mirror('thigh_l', 'thigh_r');
-    rig.mirror('shin_l', 'shin_r', 'thigh_r');
-    rig.mirror('foot_l', 'foot_r', 'shin_r');
+  for (const s of [1, -1]) {
+    const sf = s > 0 ? '_l' : '_r';
+    const fxs = (v: V3): V3 => [v[0] * s, v[1], v[2]];
+    const hp = fxs(J.hip), kn = fxs(J.knee), an = fxs(J.ankle);
+    const thighC = capF(hp, kn, 0.018, 0.0118), shinC = capF(kn, an, 0.0098, 0.0069);
+    const heel = ellF(fxs([0.027, 0.0112, -0.0128]), [0.0084, 0.011, 0.0118]), sole = capF(fxs([0.027, 0.0078, -0.008]), fxs([0.027, 0.005, 0.034]), 0.0082, 0.0056);
+    const toes = [0, 1, 2, 3].map((t) => { const a = (t - 1.5) * 0.0042; return capF(fxs([0.027 + a * 0.6, 0.0052, 0.031]), fxs([0.027 + a, 0.0035, 0.046]), mr(0.0029), mr(0.0022)); });
+    const footD = (p: V3) => Math.max(smU(0.004, heel(...p), sole(...p), ...toes.map((t) => t(...p))), -p[1]);
+    const legPaint = (x: number, y: number, z: number, n: V3, d: number) => {
+      if (d < -VS * 2.5) return R.tan.base;
+      const p = Dd(x, y, z);
+      return s * p[0] < 0.02 || n[2] > 0.5 ? furC(R.pale, x, y, z, n, VS, 3, 5, -0.15) : coat(p, x, y, z, n, VS);
+    };
+    const footPaint = (x: number, y: number, z: number, n: V3) => {
+      const p = Dd(x, y, z);
+      if (p[2] > 0.043) return cs.claw;
+      if (p[1] < 0.004) return R.skin.sh;
+      // furred tan over the instep, dark bare toes with a parting between each
+      if (p[2] < 0.03) return n[1] > 0.2 ? furC(R.pale, x, y, z, n, VS, 3, 5, -0.1) : furC(R.tan, x, y, z, n, VS, 3, 5, -0.2);
+      return frac((p[0] * s - 0.027) / 0.0042 + 0.5) < 0.2 ? R.skin.dk : tone(R.skin, n, 0.15);
+    };
+    const pk = plane(W(kn), nrm(sub(an, kn))), pa = plane(W(an), nrm(sub(an, kn)));
+    const lBox: [V3, V3] = [W([s > 0 ? -0.005 : -0.06, -0.005, -0.045]), W([s > 0 ? 0.06 : 0.005, 0.16, 0.06])];
+    cb.p('thigh' + sf, 'hips', W(hp));
+    cb.rast('thigh' + sf, lBox, (x, y, z) => { const p = Dd(x, y, z); return Math.max(thighC(...p), -(torsoD(p) + 0.006), pk(x, y, z) / K - 0.002) * K; }, legPaint);
+    cb.p('shin' + sf, 'thigh' + sf, W(kn));
+    cb.rast('shin' + sf, lBox, (x, y, z) => cutF(Math.max(shinC(...Dd(x, y, z)) * K, pa(x, y, z)), -pk(x, y, z) + 0.002 * K, 0.006 * K, VS * 1.2), legPaint);
+    cb.p('foot' + sf, 'shin' + sf, W(an));
+    cb.rast('foot' + sf, lBox, (x, y, z) => footD(Dd(x, y, z)) * K, footPaint);
   }
 
   // ================================================================ tail: tan, darker on top, black tip
   {
-    const tailF = fur(cs.tan, cs.tanL, cs.tanD, 2, seed + 30, [1, 1, 3]);
-    const tcol = (x: number, y: number, z: number) => {
-      const Z = D(z);
-      if (Z < -0.174) return cs.tip;
-      let c = tailF(x, y, z);
-      if (Z < -0.162) c = mixc(c, cs.tip, sstep(-0.162, -0.174, Z));
-      return Math.abs(D(x)) < 0.004 && D(y) > (Z < -0.1 ? 0.012 : 0.04) ? mixc(c, cs.band, 0.42) : c;
+    const TP: V3[] = [J.tail1, J.tail2, J.tail3, J.tailMid, J.tailTip];
+    const tc = chain(TP, (t) => mr(0.0118 - t * 0.0092));
+    const tPaint = (x: number, y: number, z: number, n: V3) => {
+      const p = Dd(x, y, z);
+      if (p[2] < -0.174) return tone(R.patch, n, 0.2);
+      const [, t] = tc(...p);
+      const top = n[1] > 0.4;
+      const c = furC(top ? R.band : R.tan, x, y, z, n, VS, 3, 5, top ? 0.3 : 0);
+      return frac(t * 24) < 0.18 ? tex(R.tan, c, 1) : c;
     };
-    const t1 = rig.part('tail1', 'hips', P(...J.tail1));
-    cap(t1, P(...J.tail1), P(...J.tail2), U(0.0118), U(0.0096), tcol);
-    const t2 = rig.part('tail2', 'tail1', P(...J.tail2));
-    cap(t2, P(...J.tail2), P(...J.tail3), U(0.0096), U(0.0077), tcol);
-    const t3 = rig.part('tail3', 'tail2', P(...J.tail3));
-    tube(t3, [P(...J.tail3), P(...J.tailMid), P(...J.tailTip)], [U(0.0077), U(0.0058), U(0.0028)], tcol);
+    const names = ['tail1', 'tail2', 'tail3'];
+    const pl = [0, 1, 2].map((i) => plane(W(TP[i]), nrm(sub(TP[Math.max(0, i - 1)], TP[i + 1]))));
+    names.forEach((nm, i) => {
+      cb.p(nm, i ? names[i - 1] : 'hips', W(TP[i]));
+      cb.rast(nm, [W([-0.02, -0.005, -0.22]), W([0.02, 0.12, -0.025])], (x, y, z) => {
+        let f = tc(...Dd(x, y, z))[0] * K;
+        if (i < 2) f = Math.max(f, -pl[i + 1](x, y, z));
+        f = Math.max(f, -y);
+        return i ? cutF(f, pl[i](x, y, z), 0.006 * K, VS) : Math.max(f, pl[0](x, y, z) - 0.004);
+      }, tPaint);
+    });
   }
 
-  // ================================================================ the band: jackets, mop-tops, moustaches, instruments
+  // ================================================================ the band: instruments
   let playPose: (typeof PLAY)['acoustic'] | undefined;
   if (B) {
-    dressBeatle(rig, B);
     playPose = PLAY[B.instrument];
-    buildInstrument(rig, B, playPose);
+    // the instrument builders draw on the 1/200 grid in voxel units (pivot == attach, shared space)
+    const shim: InstRig = {
+      part: (name, parent, piv) => cb.p(name, parent, [piv[0] * VS, piv[1] * VS, piv[2] * VS], VS).m,
+      m: (name) => cb.get(name).model,
+    };
+    buildInstrument(shim, B, playPose);
   }
 
-  // overlapping parts never share an exposed cell (no coplanar z-fighting at the joints)
-  for (const p of rig.parts) {
-    if (!p.parent) continue;
-    const par = rig.m(p.parent);
-    const del: V3[] = [];
-    p.model.forEach((x, y, z) => {
-      if (par.has(x, y, z) && exposed(par, x, y, z)) del.push([x, y, z]);
-    });
-    for (const [x, y, z] of del) p.model.del(x, y, z);
-  }
-
-  rig.socket('mouth', 'head', PH(0, 0.33, 0.077));
-  rig.socket('head_top', 'head', PH(0, 0.372, 0.012));
-  rig.socket('paw_l', 'paw_l', P(0.0258, 0.195, 0.051));
-  rig.socket('paw_r', 'paw_r', P(-0.0258, 0.195, 0.051));
-  rig.socket('chest', 'chest', P(0, 0.235, 0.04));
-  return rig.build({
+  cb.sock('mouth', 'head', WHd([0, 0.33, 0.077]));
+  cb.sock('head_top', 'head', WHd([0, 0.372, 0.012]));
+  cb.sock('paw_l', 'paw_l', W([0.0258, 0.195, 0.051]));
+  cb.sock('paw_r', 'paw_r', W([-0.0258, 0.195, 0.051]));
+  cb.sock('chest', 'chest', W([0, 0.235, 0.04]));
+  return cb.build({
     kind: 'meerkat',
     height: 0.4,
     radius: 0.05,
@@ -373,156 +453,13 @@ function buildMeerkat(o: MeerkatOpts): RigSpec {
     playPose,
   });
 }
-
-// ------------------------------------------------------------------ costume
-function dressBeatle(rig: CRig, B: BeatleInfo) {
-  const jacket = B.jacket;
-  const jShade = mixc(jacket, 0x1a0c14, 0.28), jHi = mixc(jacket, 0xffffff, 0.2), jDeep = mixc(jacket, 0x140810, 0.45);
-  const gold = 0xe8b440, goldHi = 0xffde7a, goldD = 0xa8781e;
-  const trim = B.trim, trimD = mixc(trim, 0x000000, 0.3);
-  const jacketCol = (x: number, y: number, z: number) => {
-    const X = D(x), Y = D(y), Z = D(z);
-    const front = Math.cos(Math.atan2(X, Z - 0.003));
-    if (front > 0.9 && Math.abs(X) < 0.003) return jDeep; // closure line
-    const crease = Math.sin(Math.atan2(X, Z) * 6 + Y * 90) > 0.95; // a few soft folds
-    if (crease) return mixc(jacket, jShade, 0.6);
-    return h01(x, y, z, 21) < 0.05 ? jHi : jacket;
-  };
-  // ---- the jacket over the chest and the upper hips (hem just below the waist)
-  const chest = rig.m('chest'), hips = rig.m('hips'), neck = rig.m('neck');
-  const jacketZone = (y: number) => D(y) >= 0.168;
-  for (const m of [chest, hips]) {
-    paint(m, (x, y, z) => jacketZone(y) && exposed(m, x, y, z), jacketCol);
-    thicken(m, (x, y, z) => jacketZone(y) && D(y) < 0.284 && exposed(m, x, y, z), (x, y, z) => jacketCol(x, y, z), [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]);
-  }
-  // hem: trim colour band with gold piping
-  for (const m of [hips]) {
-    const r0 = Math.ceil(U(0.168) - 0.5);
-    paint(m, (x, y, z) => y === r0 && exposed(m, x, y, z) && Math.hypot(D(x), D(z)) > 0.03, trim);
-    paint(m, (x, y, z) => y === r0 + 1 && exposed(m, x, y, z) && Math.hypot(D(x), D(z)) > 0.03, gold, VF.METAL);
-  }
-  // ---- gold frogging: four braid bars with looped ends + toggle buttons across the front
-  const fs = frontSurface(chest);
-  for (const fy of [0.209, 0.223, 0.237, 0.251]) {
-    const j = Math.floor(U(fy));
-    const half = Math.round(U(0.0205));
-    for (let i = -half; i < half; i++) {
-      const z = fs(i, j);
-      if (!Number.isFinite(z)) continue;
-      const end = i === -half || i === half - 1;
-      chest.set(i, j, z + 1, end ? goldD : gold, VF.METAL);
-      if (end) {
-        // the looped knot at each end of the bar
-        const z2 = fs(i, j + 1), z3 = fs(i, j - 1);
-        if (Number.isFinite(z2)) chest.set(i, j + 1, z2 + 1, gold, VF.METAL);
-        if (Number.isFinite(z3)) chest.set(i, j - 1, z3 + 1, gold, VF.METAL);
-      }
-    }
-    for (const i of [-1, 0]) {
-      const z = fs(i, j);
-      if (Number.isFinite(z)) chest.set(i, j, z + 2, goldHi, VF.METAL); // toggle button
-    }
-  }
-  // ---- contrast collar standing around the neck, gold piping on top
-  {
-    const y0 = Math.floor(U(0.274)), y1 = Math.floor(U(0.2905));
-    const zc = U(0.0055);
-    for (let y = y0; y <= y1; y++)
-      for (let x = -9; x < 9; x++)
-        for (let z = -8; z < 12; z++) {
-          const d = Math.hypot(x + 0.5, z + 0.5 - zc);
-          const inR = U(0.0245) - 0.2, outR = inR + 1.35 + (y === y1 ? 0 : 0.3);
-          if (d < inR || d > outR) continue;
-          if (neck.has(x, y, z)) continue;
-          chest.set(x, y, z, y >= y1 - 0 ? gold : (x + z) % 7 === 0 ? trimD : trim, y >= y1 ? VF.METAL : VF.SOLID);
-        }
-  }
-  // ---- fringed gold epaulettes on the shoulder tops
-  for (const s of [1, -1]) {
-    const pad: V3[] = [];
-    chest.forEach((x, y, z) => {
-      const X = D(x) * s, Y = D(y), Z = D(z);
-      if (X > 0.019 && Y > 0.266 && Math.abs(Z - 0.003) < 0.019 && !chest.has(x, y + 1, z)) pad.push([x, y, z]);
-    });
-    for (const [x, y, z] of pad) {
-      chest.set(x, y, z, gold, VF.METAL);
-      chest.set(x, y + 1, z, (x + z) & 1 ? goldHi : gold, VF.METAL);
-    }
-    // fringe: short golden strands hanging over the outer edge
-    let maxX = -1e9;
-    for (const [x] of pad) maxX = Math.max(maxX, x * s);
-    for (const [x, y, z] of pad) {
-      if (x * s < maxX - 0.5) continue;
-      const len = (z & 1) === 0 ? 3 : 2;
-      for (let k = 1; k <= len; k++) chest.set(x + s, y + 1 - k, z, k === len ? goldD : gold, VF.METAL);
-    }
-  }
-  // ---- sleeves on both arms with contrast cuffs + gold piping at the wrist
-  for (const side of ['arm_l', 'arm_r']) {
-    const arm = rig.m(side);
-    const WR = Pv(side === 'arm_l' ? J.wrist : mirX(J.wrist));
-    paint(arm, (x, y, z) => exposed(arm, x, y, z), jacketCol);
-    thicken(arm, (x, y, z) => exposed(arm, x, y, z) && Math.hypot(x + 0.5 - WR[0], y + 0.5 - WR[1], z + 0.5 - WR[2]) > 2.2, (x, y, z) => jacketCol(x, y, z), [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]);
-    paint(arm, (x, y, z) => {
-      const d = Math.hypot(x + 0.5 - WR[0], y + 0.5 - WR[1], z + 0.5 - WR[2]);
-      return d < 4.4;
-    }, (x, y, z) => (Math.hypot(x + 0.5 - WR[0], y + 0.5 - WR[1], z + 0.5 - WR[2]) > 3.4 ? gold : trim));
-  }
-  // ---- mop-top: a thick, glossy fringe cut straight across just above the eyes
-  const head = rig.m('head');
-  const hair = B.hair, hairD = mixc(hair, 0x000000, 0.3), hairHi = mixc(hair, 0xffe0b0, 0.22);
-  const hairZone = (x: number, y: number, z: number) => {
-    const X = DX(x), Y = DY(y), Z = DZ(z), ax = Math.abs(X);
-    if (Z > 0.016) return Y > 0.3595 - (ax < 0.0055 ? 0.0024 : 0);
-    if (Z > -0.004) return Y > 0.3568;
-    return Y > 0.3568 - (-0.004 - Z) * 1.6;
-  };
-  const hairCol = (x: number, y: number, z: number) => {
-    const strand = (((x * 3 + z * 5) % 4) + 4) % 4 === 0;
-    if (!head.has(x, y + 1, z) && h01(x, y, z, 44) < 0.3) return hairHi;
-    return strand ? hairD : hair;
-  };
-  paint(head, (x, y, z) => hairZone(x, y, z) && exposed(head, x, y, z), hairCol);
-  thicken(head, (x, y, z) => hairZone(x, y, z) && exposed(head, x, y, z), (x, y, z) => hairCol(x, y, z), [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]);
-  // a little extra volume on top (the "mop") and jagged bangs between/outside the eyes
-  thicken(head, (x, y, z) => DY(y) > 0.364 && exposed(head, x, y, z) && DZ(z) < 0.03, (x, y, z) => hairCol(x, y, z), [[0, 1, 0]]);
-  const fsH = frontSurface(head);
-  const fringeRow = Math.floor(rowH(0.3595));
-  for (let x = -8; x < 8; x++) {
-    const X = DX(x), ax = Math.abs(X);
-    if (ax > 0.006 && ax < 0.026) continue; // keep the eyes clear
-    if (x & 1) continue;
-    const z = fsH(x, fringeRow);
-    if (Number.isFinite(z)) head.set(x, fringeRow - 1, z, hairD);
-  }
-  // ---- moustache on the upper lip, hanging in front of the muzzle (style per member)
-  {
-    const row = Math.ceil(rowH(MOUTH_Y) - 0.5); // upper-lip row just above the jaw seam
-    const stache = 0x2e1d12, stacheHi = 0x4a3020;
-    const zc = fsH(0, row);
-    const put = (x: number, dy: number, c: number) => {
-      if (!Number.isFinite(zc)) return;
-      // follow the muzzle's front at the lip row; droops hang straight down in front of the jaw
-      const fz = fsH(x, dy > 0 ? row + dy : row);
-      const z = Number.isFinite(fz) && fz > zc - 3 ? fz : zc - 2;
-      head.set(x, row + dy, z + 1, c);
-    };
-    const shapes: Record<BeatleInfo['stache'], [number, number][]> = {
-      // [x, dy] cells of the left half (mirrored), dy relative to the lip row
-      walrus: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, -1], [2, -2]],
-      neat: [[0, 0], [1, 0], [2, 0]],
-      handlebar: [[0, 0], [1, 0], [2, 0], [3, 1], [3, 2]],
-      droop: [[0, 0], [1, 0], [2, -1], [2, -2], [2, -3]],
-    };
-    for (const [x, dy] of shapes[B.stache]) {
-      put(x, dy, dy > 0 ? stacheHi : stache);
-      put(-1 - x, dy, dy > 0 ? stacheHi : stache);
-    }
-  }
+interface InstRig {
+  part(name: string, parent: string, pivot: V3): VoxelModel;
+  m(name: string): VoxelModel;
 }
 
 // ------------------------------------------------------------------ instruments
-function buildInstrument(rig: CRig, B: BeatleInfo, pose: (typeof PLAY)['acoustic']) {
+function buildInstrument(rig: InstRig, B: BeatleInfo, pose: (typeof PLAY)['acoustic']) {
   const GL = gripAt(1, pose.arm_l, pose.paw_l);
   const GR = gripAt(-1, pose.arm_r, pose.paw_r);
   if (B.instrument === 'drum') return buildDrum(rig, GL, GR, pose);
@@ -616,7 +553,7 @@ function buildInstrument(rig: CRig, B: BeatleInfo, pose: (typeof PLAY)['acoustic
       }
 }
 
-function buildDrum(rig: CRig, GL: V3, GR: V3, pose: (typeof PLAY)['drum']) {
+function buildDrum(rig: InstRig, GL: V3, GR: V3, pose: (typeof PLAY)['drum']) {
   const mid = lerp3(GL, GR, 0.5);
   const Dc = add3(mid, [0, -0.033, 0.024]);
   const a = norm3([0, 1, 0.42]);
