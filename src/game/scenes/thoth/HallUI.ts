@@ -30,6 +30,7 @@ import { HUD_ART as ART } from '../../ui/HudArt';
 import { GIFTS, type StudyState } from '../../meta/Research';
 import { InkCircuit, type InkState } from './InkCircuit';
 import { PageWorm } from './PageWorm';
+import { drawPanel, inkKey, panel, uiK, uiScale } from '../../ui/InkPanel';
 import { Astrolabe } from './Astrolabe';
 
 export interface PanelData {
@@ -70,7 +71,12 @@ export interface GiftRow {
   given: boolean;
 }
 export interface HallUIState {
-  view: 'nave' | 'wing' | 'desk';
+  /** 'books': the soul book on its lectern (scenes/thoth/SoulBook): the screen keeps out of its way */
+  view: 'nave' | 'wing' | 'desk' | 'books';
+  /** opened from a ride: CLOSE reads RIDE ON */
+  ride?: boolean;
+  /** opened straight onto the soul book: its second button steps out into the hall */
+  bookFirst?: boolean;
   studies: number;
   nextGift: { name: string; at: number } | null;
   wings: WingTab[];
@@ -443,6 +449,8 @@ export class HallUI {
     this.ptr.x = x;
     this.ptr.y = y;
     this.ptr.has = true;
+    // at the soul book's lectern the screen has no living pieces: the book takes the pointer
+    if (this.lastView === 'books') return false;
     if (this.astro) this.astro.move((x - this.astroAt.x) / S, (y - this.astroAt.y) / S);
     if (type === 'down') {
       this.gest = null;
@@ -588,6 +596,16 @@ export class HallUI {
       if (s.view === 'nave') this.gauge = null;
       this.lastView = s.view;
     }
+    if (s.view === 'books') {
+      // the book is the screen: two buttons, the key strap, a name under the cursor
+      this.sheet.w = 0;
+      this.drawButtons(s);
+      this.drawSparks(rdt);
+      this.drawBookHint(s);
+      this.drawBanner(rdt, s.banner);
+      this.drawTip(s.tip);
+      return;
+    }
 
     this.drawMarkers(s);
     this.drawTitle(s, rdt);
@@ -725,10 +743,16 @@ export class HallUI {
 
   private drawButtons(s: HallUIState) {
     let x = this.W - 16;
-    const w = this.button('close', 'CLOSE', x, 14, { align: 'right' });
+    const w = this.button('close', s.ride ? 'RIDE ON' : 'CLOSE', x, 14, { align: 'right' });
     x -= w + 10;
-    if (s.view !== 'nave') this.button('back', s.touch ? 'BACK' : 'BACK  (Esc)', x, 14, { align: 'right' });
-    else this.button('desk', "THOTH'S DESK", x, 14, { align: 'right' });
+    if (s.view === 'books') this.button(s.bookFirst ? 'hall' : 'back', s.bookFirst ? 'THE HALL' : 'BACK', x, 14, { align: 'right' });
+    else if (s.view !== 'nave') this.button('back', s.touch ? 'BACK' : 'BACK  (Esc)', x, 14, { align: 'right' });
+    else {
+      const d = this.button('desk', "THOTH'S DESK", x, 14, { align: 'right' });
+      // narrow screens: the soul book's button drops under the others, clear of the title
+      if (this.narrow) this.button('books', 'SOUL BOOK', this.W - 16, 14 + 34, { align: 'right' });
+      else this.button('books', 'SOUL BOOK', x - d - 10, 14, { align: 'right' });
+    }
   }
 
   /** the wings: a row of cedar catalogue drawers that slide out, index cards rising as the wing fills */
@@ -839,6 +863,40 @@ export class HallUI {
       this.ink(g.txt, x, ty, '#f4e6c2', fs, 'left', true);
       x += this.tw(g.txt, fs) + 14;
     }
+  }
+
+  /** at the lectern: three inked key caps on a leather strap, a word each (turn, inspect, leave) */
+  private drawBookHint(s: HallUIState) {
+    if (s.touch) return;
+    const S = uiScale(), k = uiK(S), c = this.c;
+    const fs = 13; // UI px
+    c.font = `${fs * S}px '${FONT}'`;
+    const groups = ([[['A', 'D'], 'turn'], [['Enter'], 'inspect'], [['Esc'], 'leave']] as [string[], string][]).map(([keys, word]) => {
+      const caps = keys.map((q) => inkKey(q, k));
+      const capsW = caps.reduce((a, p) => a + p.w + 2, -2);
+      return { caps, word, capsW, ww: c.measureText(word).width / S };
+    });
+    const gap = 12, pad = 8, h = 24;
+    const inner = groups.reduce((a, g) => a + g.capsW + 5 + g.ww, 0) + gap * (groups.length - 1);
+    const w = inner + pad * 2;
+    // bottom left: the ribbons hang over the lectern rail below the middle
+    const x0 = 8, y0 = Math.round(this.H / S - h - 6);
+    c.save();
+    c.scale(S, S);
+    drawPanel(c, panel('leather', w, h, k, { seed: 7 }), x0, y0);
+    let x = x0 + pad;
+    const words: [string, number][] = [];
+    for (const g of groups) {
+      for (const cap of g.caps) {
+        drawPanel(c, cap, x, y0 + (h - cap.h) / 2);
+        x += cap.w + 2;
+      }
+      x += 3;
+      words.push([g.word, x]);
+      x += g.ww + gap;
+    }
+    c.restore();
+    for (const [word, wx] of words) this.ink(word, wx * S, (y0 + (h - fs) / 2) * S, '#f6e8c8', fs * S, 'left', true);
   }
 
   private drawTip(tip: HallUIState['tip']) {

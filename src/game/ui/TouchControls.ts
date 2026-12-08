@@ -168,8 +168,6 @@ export class TouchControls {
   private modal = false;
   private lastT = performance.now();
   private lastDiscover = 0;
-  /** we opened the ledger (performance.now(), 0 = no): the next tap closes it */
-  private ledgerArmed = 0;
   private lastLeftTap = { t: -9999, x: 0, y: 0 };
   private sand: PixelFx | null = null;
   private glow: PixelFx | null = null;
@@ -349,11 +347,7 @@ export class TouchControls {
   // ================================================================ touch events
   private start(e: TouchEvent) {
     if (!this.live) {
-      // menus own the screen; a tap closes the ledger we opened
-      if (this.modal && this.ledgerArmed && e.touches.length === 1) {
-        this.ledgerArmed = 0;
-        this.input.touchTap('stats');
-      }
+      // menus own the screen (the ledger is Thoth's Hall now: taps there are its clicks)
       return;
     }
     const now = performance.now();
@@ -551,7 +545,6 @@ export class TouchControls {
           break;
         case 'ledger':
           I.touchTap('stats');
-          this.ledgerArmed = now;
           break;
         case 'pause':
           I.touchTap('pause');
@@ -787,7 +780,6 @@ export class TouchControls {
     // outside live play the screen works as a mouse (Input's touch layer)
     this.input.touchLive = live;
     this.modal = modal;
-    if (!modal && now - this.ledgerArmed > 400) this.ledgerArmed = 0;
     this.root.style.display = this.visible ? 'block' : 'none';
     this.qteLine();
     const I = this.input;

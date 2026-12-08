@@ -1993,6 +1993,8 @@ export class HubScene implements GameScene {
       if (inp.wasPressed('KeyA') || inp.wasPressed('ArrowLeft')) this.step(-1);
       else if (inp.wasPressed('KeyD') || inp.wasPressed('ArrowRight')) this.step(1);
       if (inp.wasPressed('KeyE') || inp.hit('interact') || inp.wasPressed('Space')) this.act();
+      // the ledger key: Thoth's Hall, straight to the soul book on its lectern
+      else if (inp.hit('stats')) this.openBook(true);
     }
     let arrowDir = 0;
     let hit: Station | null = null;
@@ -2541,7 +2543,7 @@ export class HubScene implements GameScene {
   }
   // ======================================================================= the Codex
   /** the Book of Skills opens the Codex: the old leather field book, on its own lamplit desk */
-  private openBook() {
+  private openBook(souls = false) {
     if (this.book) return;
     this.tip.style.display = 'none';
     this.prompt.style.opacity = '0';
@@ -2553,6 +2555,7 @@ export class HubScene implements GameScene {
     const book = new CodexBook(this.engine, {
       hero: this.heroSpec,
       back: { scene: this.scene, camera: this.camera },
+      book: souls,
       onClosed: () => {
         if (this.book === book) this.book = null;
         els.forEach((e, i) => (e.style.visibility = was[i]));

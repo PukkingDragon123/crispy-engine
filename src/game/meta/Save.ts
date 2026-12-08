@@ -38,6 +38,8 @@ export interface SaveData {
   prog?: ProgSave;
   /** what Mama Toad remembers of him (meta/ToadMemory.ts); absent until she first nurses him */
   toad?: import('./ToadMemory').ToadSave;
+  /** the soul books in Thoth's Hall (meta/SoulLog.ts): rides written down, lifetime tallies; absent until the first ride ends */
+  souls?: import('./SoulLog').SoulSave;
 }
 
 /** meta/Unlocks.ts state (additive: an old save gets one on first use, its past milestones granted quietly) */

@@ -18,7 +18,7 @@ import { WorldLife } from '../world/WorldLife';
 import { NileLife } from '../world/NileLife';
 import { Pickups } from '../run/Pickups';
 import { WaveDirector, WaveSpec } from '../run/WaveDirector';
-import { Days, dayLabel } from '../run/Days';
+import { Days, dayLabel, dayOf } from '../run/Days';
 import { Hud, HudState, HudQuest } from '../ui/Hud';
 import { questFromObjective } from '../ui/MissionPaper';
 import { Ctx, EventBus, RunState } from '../Ctx';
@@ -35,7 +35,7 @@ import { Inventory, ITEMS } from '../player/Items';
 import { Ultimate } from '../player/Ultimate';
 import { ULT as ULT_BAL } from '../run/Balance';
 const ULT_TIME = ULT_BAL.time;
-import { UpgradeManager, UpgradeEffects } from '../run/Upgrades';
+import { UpgradeManager, UpgradeEffects, parsePick } from '../run/Upgrades';
 import { CardPicker } from '../ui/CardPicker';
 import { Garments } from '../player/Garments';
 import { Props, PropInst } from '../world/Props';
@@ -83,7 +83,11 @@ import { SoulReaping, prewarmReaping } from './SoulReaping';
 import { BountyRip } from '../run/BountyRip';
 import { OasisHeart } from '../run/OasisHeart';
 import { Barks } from '../audio/Barks';
-import { DeathCine, deathCineFromRun, pickKiller } from './DeathCine';
+import { DeathCine, deathCineFromRun, pickKiller, peekKiller } from './DeathCine';
+import { SoulLog } from '../meta/SoulLog';
+import { killerArt, type LiveRide } from './thoth/SoulData';
+import { ThothHall } from './ThothHall';
+import { CORE_INFO, type CoreStat } from '../combat/Stats';
 import { CodexRun } from '../ui/codex/CodexRun';
 import { ThothErrand } from '../run/ThothErrand';
 import { Progression } from '../run/Progression';
@@ -273,6 +277,9 @@ export class RunScene implements GameScene {
   ready = false;
   /** the admin testing mode hides the HUD for screenshots (it hides the 2D layers itself) */
   hudOff = false;
+  /** the ledger (Thoth's Hall) has the screen: the 3D HUD is not drawn */
+  private ledgerAway = false;
+  private soulOff: (() => void) | null = null;
 
   constructor(public engine: Engine, public opts: RunOptions) {
     // the scene's own frame never moves: what is static under it is not recomposed every frame
@@ -435,7 +442,21 @@ export class RunScene implements GameScene {
     this.populateZone(this.world.sa.zones[0]);
     if (this.world.sa.zones[1]) this.populateZone(this.world.sa.zones[1]);
     this.spawnQuests();
-    this.ledger = new Ledger(e.overlay, this.player.stats, () => this.hud.log);
+    // the ledger is Thoth's Hall: the soul book on its lectern, with this ride in it (ui/Ledger)
+    this.ledger = new Ledger(e, {
+      scene: this.scene,
+      camera: this.camera,
+      hero: () => this.player.rig.geo.spec,
+      live: () => this.liveRide(),
+      away: (on) => {
+        this.ledgerAway = on;
+        if (on) {
+          this.windLoop?.setVolume(0, 0.3);
+          this.slideLoop?.setVolume(0, 0.1);
+          this.stormLoop?.setVolume(0, 0.3);
+        }
+      },
+    });
     if (isTouchDevice()) {
       this.touch = new TouchControls(e.overlay, e.input, this.qte);
       this.touch.attach({ hud: this.hud, hudScene: this.hud3d.scene, player: this.player, pinch: this.skills.pinchRoot, enemies: this.enemies });
@@ -459,6 +480,10 @@ export class RunScene implements GameScene {
       this.equipment.deadHandSpent = !!cy.deadHand;
       e.tweens.after(1.6, () => this.hud3d.cutIn(this.world.sa.name.toUpperCase(), '#ffd36b', 'determined'), true);
     }
+    // the soul log keeps the ride's gear worn and items used (a carried leg keeps the tally)
+    this.soulOff = SoulLog.listen(this.events, !cy, this.equipment.snapshot());
+    // Thoth and his worms bake in the background a little into the ride: the ledger opens fast
+    e.tweens.after(20, () => !this.gameOver && ThothHall.prewarm(), true);
     this.trailEvents = new TrailEvents({
       ctx: this.ctx, player: this.player, choice: this.choice,
       card: () => this.picker.request(),
@@ -543,6 +568,8 @@ export class RunScene implements GameScene {
     this.hud.dispose();
     this.choice?.dispose();
     this.ledger?.dispose();
+    this.soulOff?.();
+    this.soulOff = null;
     this.touch?.dispose();
     this.shop?.dispose();
     this.picker?.dispose();
@@ -1107,6 +1134,27 @@ export class RunScene implements GameScene {
     this.picker.carryIn(c.picks);
   }
 
+  /** the ride as it stands, for the soul book */
+  private liveRide(): LiveRide {
+    const core = {} as Record<CoreStat, number>;
+    for (const id of Object.keys(CORE_INFO) as CoreStat[]) core[id] = this.player.stats.get(id);
+    return {
+      wave: this.run.wave,
+      kills: this.run.kills,
+      gold: this.run.totalGold,
+      bounty: this.run.totalBounty,
+      rank: this.run.rank,
+      time: this.run.time,
+      deaths: this.run.deaths ?? 0,
+      foes: { ...this.codexKills },
+      bosses: [...this.bossNames],
+      cards: [...this.upgrades.history],
+      guns: [...this.player.weapons.carried],
+      gear: this.equipment.snapshot(),
+      core,
+    };
+  }
+
   private pausedByUser = false;
   setPaused(p: boolean) {
     const e = this.engine;
@@ -1135,6 +1183,18 @@ export class RunScene implements GameScene {
     this.gameOver = true;
     this.events.emit('runOver', this.run, won);
     const eng = this.engine;
+    // the ride goes into the soul book: how far, how many, what laid him out
+    try {
+      const k = !won && !this.player.alive ? peekKiller(this) : null;
+      const fid: string | undefined = k?.enemy?.def?.id;
+      const key = k ? (killerArt(k.name, k.boss)?.art ?? (fid ? 'soul:foe:' + fid : null)) : null;
+      SoulLog.endRide(
+        { at: Date.now(), wave: this.run.wave, day: dayOf(Math.max(1, this.run.wave)), kills: this.run.kills, gold: this.run.totalGold, bounty: this.run.totalBounty, rank: this.run.rank, time: this.run.time, won, killer: key && k ? k.name : null, killerKey: key },
+        { cards: this.upgrades.history.map((h) => parsePick(h).id), guns: [...this.player.weapons.carried], gear: this.equipment.snapshot() },
+      );
+    } catch (err) {
+      console.warn('[run] soul log', err);
+    }
     const p = this.player.pos;
     // the results only need the sub-area's heights: a sampler on the bare height field, so the
     // finished run (world, meshes, ~650 MB) is not kept alive behind the results screen
@@ -1171,6 +1231,12 @@ export class RunScene implements GameScene {
       this.cavePit.stageUpdate(dt, rdt);
       return;
     }
+    // the ledger is open: Thoth's Hall has the screen and the ride holds still where it stopped
+    if (this.ledger.open) {
+      this.touch?.update(true);
+      this.ledger.update(rdt);
+      return;
+    }
     // codex discoveries wait until cutscenes, staged encounters and the rank-up are over
     this.thothErrand?.update(rdt);
     this.progression?.update(dt, rdt);
@@ -1184,17 +1250,12 @@ export class RunScene implements GameScene {
       this.trial.update(rdt);
       return;
     }
-    if (this.ledger.open && (e.input.hit('stats') || e.input.wasPressed('Escape'))) {
-      this.ledger.toggle(false);
-      e.paused = false;
-      e.input.setWantLock(true);
-    } else if (!this.ledger.open && !this.choice.active && !this.shop.active && !this.picker.active && e.input.hit('stats')) {
-      this.ledger.toggle(true);
-      e.paused = true;
-      e.input.setWantLock(false);
-      e.audio.play('book_open', { volume: 0.6 });
-    }
     const modal = this.choice.active || this.shop.active || this.ledger.open || !!this.colony?.modal || !!this.jerboa?.modal || this.gearLoot.active || !!this.treasure?.modal;
+    // TAB / the tin star: into Thoth's Hall, to the soul book (the ride pauses there and resumes on return)
+    if (!modal && !this.picker.active && !this.pausedByUser && !this.gameOver && !this.dying && this.player.alive && !this.introOn && !Cinema.busy() && e.input.hit('stats')) {
+      this.ledger.toggle(true);
+      return;
+    }
     if (!modal && !this.picker.active && e.input.hit('pause')) this.setPaused(!this.pausedByUser);
     this.qte.update(rdt);
     this.picker.update(rdt);
@@ -1421,7 +1482,7 @@ export class RunScene implements GameScene {
     if (!this.ready || this.trial) return;
     this.hud3d.update(this.lastRdt);
     this.gearHud.update(this.lastRdt);
-    if (!this.hudOff) this.hud3d.render(renderer);
+    if (!this.hudOff && !this.ledgerAway) this.hud3d.render(renderer);
   }
 
   private updateHud(rdt: number) {

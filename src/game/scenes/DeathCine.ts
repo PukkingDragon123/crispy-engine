@@ -89,6 +89,11 @@ export function pickKiller(run: any): KillerInfo | null {
   return lastPick;
 }
 
+/** who laid him out (the pick remembered at the fall, or the nearest attacker now): the soul book's DUAT page */
+export function peekKiller(run: any): KillerInfo | null {
+  return lastPick && performance.now() - lastPick.at < 240000 ? lastPick : pickKiller(run);
+}
+
 /** the ride's day (the days system), when it reports one */
 function dayOf(run: any): number | null {
   const d = run?.run?.day ?? run?.days?.day ?? run?.day ?? run?.dayCycle?.day ?? null;

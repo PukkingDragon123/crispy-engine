@@ -12,6 +12,13 @@
 // Opened wherever the codex used to open (the hideout's Book of Skills, CodexBook is now
 // this) and from the main menu's sign. The host hands over its scene and camera; the hall
 // swaps the post stack to its own and back on close. Touch: taps are clicks, swipes page.
+//
+// THE SOUL BOOK: a sculpted lectern in the nave, by the first lamp, holds the hunter's soul book
+// (scenes/thoth/SoulBook): his rides, the creatures he has brought down, his guns and gear, the
+// tarot he drew, his records and his deaths, painted on vellum. The ride's ledger (TAB, the tin
+// star) opens the hall straight onto it (`book`), with the ride in progress (`live`); a run keeps
+// the hall (`keep`) so the next look is instant. Ledger, the archivist's apprentice worm, reads
+// beside the lectern and tosses the book up onto it the first time.
 import * as THREE from 'three';
 import type { Engine } from '../../engine/Engine';
 import { touchScreen } from '../../engine/Input';
@@ -35,6 +42,8 @@ import { entryPuppet, placeProps, plateMound } from '../ui/codex/Plate';
 import * as HM from './thoth/HallModels';
 import { HallUI, HallUIState, PanelData, ErrandSlip } from './thoth/HallUI';
 import { TALK, say, aboutEntry, helloLore } from './thoth/ThothTalk';
+import { SoulBook } from './thoth/SoulBook';
+import { soulData, type LiveRide } from './thoth/SoulData';
 
 export interface ThothHallOpts {
   hero: RigSpec | null;
@@ -43,9 +52,22 @@ export interface ThothHallOpts {
   onClosed: () => void;
   /** opened from the main menu's sign (a different hello) */
   from?: 'menu' | 'hub';
+  /** open straight onto the soul book on its lectern (the ledger key); Esc closes from there */
+  book?: boolean;
+  /** the ride in progress (opened from a run): its numbers go into the book */
+  live?: () => LiveRide | null;
+  /** closing only puts the hall away (a run opens it again and again): dispose() frees it */
+  keep?: boolean;
 }
 
-type View = 'nave' | 'wing' | 'desk';
+type View = 'nave' | 'wing' | 'desk' | 'books';
+/** the soul book's lectern, in the nave by the first lamp, turned a little toward the hall's door */
+const LECTERN = { x: -1.3, z: 4.7, yaw: 0.32 };
+/** a point beside the lectern (its own frame: +z toward the reader) on the floor */
+function lecternAt(x: number, z: number) {
+  const c = Math.cos(LECTERN.yaw), s = Math.sin(LECTERN.yaw);
+  return new THREE.Vector3(LECTERN.x + x * c + z * s, 0, LECTERN.z - x * s + z * c);
+}
 const PER_PAGE = 10;
 const JAR_SCALE = 1.25;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -72,7 +94,7 @@ const WORM_LINES: Partial<Record<BookwormMode, string[]>> = {
   rear: ['Mmm. Vellum.', 'Dusty up here.', 'Is that a new jar?'],
   surprised: ['Eep!', 'My page!'],
 };
-const WORM_JOBS: [string, number][] = [['gallery', 0], ['reader', 1], ['desk', 3], ['jars', 2]];
+const WORM_JOBS: [string, number][] = [['gallery', 0], ['reader', 1], ['desk', 3], ['jars', 2], ['lectern', 3]];
 
 // ---------------------------------------------------------------- shared geometry (kept warm between visits)
 const GEO = new Map<string, THREE.BufferGeometry>();
@@ -192,7 +214,7 @@ export class ThothHall {
   private wantFov = 42;
   private t = 0;
   // pointer
-  private ptr = { x: -1, y: -1, down: false, sx: 0, sy: 0, moved: 0, touch: false, has: false, ui: false };
+  private ptr = { x: -1, y: -1, down: false, sx: 0, sy: 0, moved: 0, touch: false, has: false, ui: false, book: false };
   private clicks: { x: number; y: number }[] = [];
   private swipe = 0;
   private hoverId = '';
@@ -219,9 +241,18 @@ export class ThothHall {
   private talkText: string | null = null;
   private talkLeft = 0;
   private idleTalk = 18;
+  private wormLineUntil = 0;
   private banner: HallUIState['banner'] = null;
   private errSkip = 0;
   private postSaved: { strength?: number; threshold?: number; vignette?: number } = {};
+  // the soul book
+  private soul: SoulBook | null = null;
+  private soulWorm: Walker | null = null;
+  /** seconds into the worm's fetch (-1: none) */
+  private fetch = -1;
+  private built = false;
+  private bookUps: { x: number; y: number }[] = [];
+  private gradeSaved: Record<string, number> | null = null;
   private onPDown = (e: PointerEvent) => this.pDown(e);
   private onPMove = (e: PointerEvent) => this.pMove(e);
   private onPUp = (e: PointerEvent) => this.pUp(e);
@@ -336,6 +367,19 @@ export class ThothHall {
     this.deskHit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.3, 1.2), this.silMat);
     this.deskHit.position.set(0, 0.65, 0);
     this.deskGroup.add(this.deskHit);
+    // ---- the soul book's lectern on its own rug
+    try {
+      const sb = new SoulBook(this.engine, this.particles, this.o.hero);
+      sb.root.position.set(LECTERN.x, 0, LECTERN.z);
+      sb.root.rotation.y = LECTERN.yaw;
+      s.add(sb.root);
+      sb.onOpened = () => this.soulHello();
+      this.soul = sb;
+      place(geo('rug_lectern', () => HM.rug(1.6, 1.3, 9)), LECTERN.x + 0.05, 0.002, LECTERN.z + 0.12, LECTERN.yaw, false);
+    } catch (e) {
+      console.error('[hall] soul book', e);
+      this.soul = null;
+    }
     // ---- the wings
     const standG = geo('stand', () => {
       const b = HM.jarStand(1);
@@ -493,7 +537,7 @@ export class ThothHall {
   }
 
   private addWorm(g: RigGeo, job: string, k: number) {
-    const start = job === 'gallery' ? new THREE.Vector3(HM.HALL.NX + 0.3, HM.HALL.GALLERY + 1 / 12, 5) : job === 'reader' ? new THREE.Vector3(-(HM.HALL.NX + 0.3), HM.HALL.GALLERY + 1 / 12, -2.5) : new THREE.Vector3(0, 0, 0);
+    const start = job === 'gallery' ? new THREE.Vector3(HM.HALL.NX + 0.3, HM.HALL.GALLERY + 1 / 12, 5) : job === 'reader' ? new THREE.Vector3(-(HM.HALL.NX + 0.3), HM.HALL.GALLERY + 1 / 12, -2.5) : job === 'lectern' ? lecternAt(0.52, 0.1) : new THREE.Vector3(0, 0, 0);
     const w = this.walker(g, start, true, k + 5);
     w.job = job;
     // shelving: the book leaves the mouth at the top of the push and comes back a little later
@@ -504,6 +548,21 @@ export class ThothHall {
       const hp = w.rig.nodes.head?.getWorldPosition(new THREE.Vector3());
       if (hp) this.particles.emit({ pos: hp, count: 6, spread: 0.3, up: 0.2, life: [0.4, 0.8], size: [0.04, 0.01], sprite: ['puff0', 'puff1'], color: 0xe8dcc0, alpha: 0.5, drag: 2 });
     };
+    if (job === 'lectern') {
+      // the soul book's keeper: at the top of its toss the book in its mouth becomes the soul book
+      w.yaw = LECTERN.yaw - 2.2;
+      w.speed = 0.42;
+      w.bw!.onShelve = () => {
+        if (this.fetch < 0) return;
+        const bk = w.rig.nodes.book;
+        const at = (bk ?? w.rig.nodes.head)?.getWorldPosition(new THREE.Vector3()) ?? null;
+        if (bk) bk.visible = false;
+        w.bookBack = 7;
+        this.fetch = -1;
+        this.soul?.launch(at);
+      };
+      this.soulWorm = w;
+    }
     this.worms.push(w);
   }
 
@@ -601,20 +660,34 @@ export class ThothHall {
   // ======================================================================= open / close
   async open() {
     const eng = this.engine;
+    if (this.state === 'open' || this.state === 'closing') return;
+    const first = !this.built;
     eng.audio.play('book_open', { volume: 0.6, pitch: 0.85 });
-    await eng.fadeOut(0.35, '#000', { loading: "Opening Thoth's Hall" });
+    // the first visit builds the hall behind the loading screen; a kept hall only needs the fade
+    if (first) await eng.fadeOut(0.35, '#000', { loading: "Opening Thoth's Hall" });
+    else await eng.fadeOut(0.2, '#000');
     try {
       // Thoth's own Ledger page, and any page the save has earned since (meta/Lore)
       Codex.hallVisit();
     } catch (e) {
       console.warn('[hall] lore', e);
     }
-    try {
-      this.build();
-    } catch (e) {
-      console.error('[hall] build failed', e);
-    }
+    if (first) {
+      try {
+        this.build();
+      } catch (e) {
+        console.error('[hall] build failed', e);
+      }
+      this.built = true;
+    } else this.ui.canvas.style.display = '';
     const post: any = eng.post;
+    // the ride's own grade (a hit's red, poison, the dash's blur, a death's grey) stays out of the hall
+    this.gradeSaved = {};
+    for (const k of ['uDamage', 'uPoison', 'uRadial', 'uDesat', 'uSpirit', 'uCA']) {
+      if (!post?.u?.[k]) continue;
+      this.gradeSaved[k] = post.u[k].value;
+      post.u[k].value = 0;
+    }
     if (post?.bloom) {
       this.postSaved.strength = post.bloom.strength;
       this.postSaved.threshold = post.bloom.threshold;
@@ -632,37 +705,71 @@ export class ThothHall {
     window.addEventListener('pointerdown', this.onPDown);
     window.addEventListener('pointermove', this.onPMove);
     window.addEventListener('pointerup', this.onPUp);
-    this.setView('nave', true);
     this.camPos.set(0.2, 2.6, 8.6);
     this.camLook.set(0, 3.2, 0);
-    this.talk(this.waitingThoth ? say(TALK.coming) : (helloLore() ?? say(this.o.from === 'menu' ? TALK.helloMenu : TALK.hello)), 7);
+    if (this.o.book && this.soul) {
+      // in through the door and down to the lectern: the camera flies to the book while it is fetched
+      this.camLook.copy(this.soul.root.position).add(new THREE.Vector3(0, 1.0, 0));
+      this.setView('books', true);
+    } else {
+      this.setView('nave', true);
+      this.talk(this.waitingThoth ? say(TALK.coming) : (helloLore() ?? say(this.o.from === 'menu' ? TALK.helloMenu : TALK.hello)), 7);
+    }
     (window as any).__hall = this;
-    this.buildSome(60);
-    void eng.fadeIn(0.6);
+    if (first) this.buildSome(60);
+    void eng.fadeIn(first ? 0.6 : 0.35);
   }
 
   close() {
     if (this.state !== 'open') return;
     this.state = 'closing';
-    this.talk(say(TALK.bye), 3);
+    if (this.view !== 'books') this.talk(say(TALK.bye), 3);
+    this.soul?.close();
     this.engine.audio.play('book_close', { volume: 0.7 });
     document.body.style.cursor = 'default';
     void this.finishClose();
   }
 
+  /** the hall's screen canvas (its host keeps it visible while hiding its own pieces) */
+  get uiCanvas(): HTMLCanvasElement | null {
+    return this.ui?.canvas ?? null;
+  }
+
+  get isOpen() {
+    return this.state === 'open' || this.state === 'closing';
+  }
+
   private async finishClose() {
     const eng = this.engine;
-    await eng.fadeOut(0.4);
-    this.state = 'done';
+    await eng.fadeOut(this.view === 'books' ? 0.3 : 0.4);
+    this.state = this.o.keep ? 'idle' : 'done';
     this.restorePost();
     eng.post.setSceneCamera(this.o.back.scene, this.o.back.camera);
     this.ui.canvas.style.display = 'none';
+    if (this.o.keep) {
+      // put away, not torn down: the book waits shut on its lectern for the next look
+      window.removeEventListener('pointerdown', this.onPDown);
+      window.removeEventListener('pointermove', this.onPMove);
+      window.removeEventListener('pointerup', this.onPUp);
+      this.speech?.stop(0.1);
+      this.speech = null;
+      this.talkText = null;
+      hush3D(undefined, this.scene);
+      this.fetch = -1;
+      if (this.soul && this.soul.state !== 'away') this.soul.land(false);
+      this.ptr.down = this.ptr.book = this.ptr.ui = false;
+      this.clicks.length = this.bookUps.length = 0;
+    }
     void eng.fadeIn(0.45);
     this.o.onClosed();
   }
 
   private restorePost() {
     const post: any = this.engine.post;
+    if (this.gradeSaved) {
+      for (const [k, v] of Object.entries(this.gradeSaved)) if (post?.u?.[k]) post.u[k].value = v;
+      this.gradeSaved = null;
+    }
     if (this.postSaved.strength !== undefined && post?.bloom) {
       post.bloom.strength = this.postSaved.strength;
       post.bloom.threshold = this.postSaved.threshold;
@@ -676,8 +783,20 @@ export class ThothHall {
 
   // ======================================================================= views
   private setView(v: View, quiet = false, wing = -1) {
+    if (this.view === 'books' && v !== 'books') {
+      // stepping away from the lectern: the book shuts (a fetch still in the air lands first)
+      this.fetch = -1;
+      if (this.soul?.state === 'flying') this.soul.land(false);
+      this.soul?.close();
+    }
+    const was = this.view;
     this.view = v;
     this.wing = v === 'wing' ? wing : -1;
+    if (v === 'books') {
+      if (was !== 'books' || quiet) this.openSouls();
+      if (!quiet) this.engine.audio.play('whoosh', { volume: 0.25, pitch: 1.3 });
+      return;
+    }
     if (v === 'wing') {
       const w = this.wings[wing];
       w.page = Math.floor(w.sel / PER_PAGE);
@@ -695,6 +814,40 @@ export class ThothHall {
       }
     }
     if (!quiet) this.engine.audio.play('whoosh', { volume: 0.25, pitch: 1.3 });
+  }
+
+  // ======================================================================= the soul book
+  /** the book on the lectern: fresh numbers, then fetched (the first time) or just opened */
+  private openSouls() {
+    const sb = this.soul;
+    if (!sb) return;
+    try {
+      sb.setData(soulData(this.o.live?.() ?? null));
+    } catch (e) {
+      console.error('[hall] soul data', e);
+    }
+    if (sb.state === 'away' || sb.state === 'flying') {
+      if (this.soulWorm && sb.state === 'away') this.fetch = 0;
+      else if (sb.state === 'away') sb.launch(null);
+    } else sb.open();
+  }
+
+  /** the fetch is skipped (a key, a click): the book is simply there, opening */
+  private skipFetch() {
+    if (!this.soul || (this.fetch < 0 && this.soul.state !== 'flying' && this.soul.state !== 'away')) return;
+    this.fetch = -1;
+    this.soul.land(false);
+    this.soul.open();
+  }
+
+  /** the book lies open: Thoth has one short thing to say about it */
+  private soulHello() {
+    if (this.view !== 'books' || this.state !== 'open') return;
+    const live = !!this.o.live?.();
+    const empty = !live && !this.soul?.hasRides;
+    this.talk(say(live ? TALK.soulsRide : empty ? TALK.soulsFirst : TALK.souls), 1); // brief: it fades before you start reading the pages
+    this.gesture(this.thoth, 'delight', 1.4);
+    this.thoth?.th?.setMood('happy', 1.6);
   }
 
   private select(idx: number, fromView = false) {
@@ -786,6 +939,13 @@ export class ThothHall {
     const hf = 2 * Math.atan(Math.tan(fov / 2) * asp);
     const usable = this.view === 'nave' ? 1 : clamp01((this.ui?.panelLeft() ?? this.engine.width * 0.62) / this.engine.width - 0.02);
     this.wantFov = 42;
+    if (this.view === 'books' && this.soul) {
+      const f = this.soul.frame(asp, this.soul.inspecting ? 'inspect' : 'read');
+      this.goalPos.copy(f.pos);
+      this.goalLook.copy(f.look);
+      this.wantFov = f.fov;
+      return;
+    }
     if (this.view === 'nave') {
       this.goalPos.set(0, 1.75, 8.25);
       this.goalLook.set(0, 2.25, -6);
@@ -856,8 +1016,11 @@ export class ThothHall {
     const cam = this.camera;
     const fwd = new THREE.Vector3().subVectors(this.camLook, this.camPos).normalize();
     const right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
-    const amp = this.view === 'nave' ? 0.12 : 0.05;
-    cam.position.copy(this.camPos).addScaledVector(right, this.par.x * amp + Math.sin(t * 0.17) * 0.03).add(new THREE.Vector3(0, this.par.y * amp * 0.5 + Math.sin(t * 0.23) * 0.02, 0));
+    // reading the book the camera holds nearly still (a breath of drift), the pointer turns pages
+    const books = this.view === 'books';
+    const amp = books ? 0.006 : this.view === 'nave' ? 0.12 : 0.05;
+    const drift = books ? 0.12 : 1;
+    cam.position.copy(this.camPos).addScaledVector(right, this.par.x * amp + Math.sin(t * 0.17) * 0.03 * drift).add(new THREE.Vector3(0, this.par.y * amp * 0.5 + Math.sin(t * 0.23) * 0.02 * drift, 0));
     cam.lookAt(this.camLook);
     cam.fov = damp(cam.fov, Math.max(42, Math.min(80, this.wantFov)), 3, rdt);
     cam.aspect = this.engine.width / this.engine.height;
@@ -1058,6 +1221,11 @@ export class ThothHall {
       goal.y = w.floor;
       this.goTo(th, goal, 'wing' + this.wing);
       th.face = Math.atan2(cam.x - goal.x, cam.z - goal.z);
+    } else if (this.view === 'books') {
+      // beside the lectern, on the lamp's side, to watch you read
+      const goal = lecternAt(-0.66, 0.34);
+      this.goTo(th, goal, 'lectern');
+      th.face = th.path.length ? null : Math.atan2(cam.x - goal.x, cam.z - goal.z);
     } else if (this.view === 'desk' || (this.view === 'nave' && this.t > 16)) {
       // up the steps of his stool to write (and to show you the gifts)
       const st = DESK_META?.stool ?? [0, 0.6, 0.47];
@@ -1101,6 +1269,24 @@ export class ThothHall {
         w.yaw = 0;
         if (!w.gest && Math.random() < dt * 0.04) this.gesture(w, Math.random() < 0.5 ? 'look' : 'rear', 2.4);
         if (!w.gest && Math.random() < dt * 0.25) w.bw?.flipPage();
+      } else if (w.job === 'lectern') {
+        // the soul book's keeper reads beside the lectern; asked for the book it comes round to the
+        // front, rears up and tosses it onto the board (BookwormAnim 'shelve': onShelve launches it)
+        if (this.fetch >= 0) {
+          const spot = lecternAt(0.36, 0.38);
+          this.goTo(w, spot, 'lect:toss');
+          if (!w.path.length) {
+            w.face = Math.atan2(LECTERN.x - w.pos.x, LECTERN.z - w.pos.z);
+            if (w.gest?.mode !== 'shelve') w.gest = { mode: 'shelve', t: 2.7 };
+          } else w.face = null;
+        } else {
+          this.goTo(w, lecternAt(0.52, 0.1), 'lect:home');
+          if (!w.path.length) {
+            w.face = LECTERN.yaw - 2.2;
+            if (!w.gest && Math.random() < dt * 0.04) this.gesture(w, 'look', 2.2);
+            if (!w.gest && Math.random() < dt * 0.3) w.bw?.flipPage();
+          } else w.face = null;
+        }
       } else if (w.job === 'desk') {
         // the archivist keeps the ledger on Thoth's desk
         const top = (DESK_META?.top ?? 0.97) + 0.005;
@@ -1127,6 +1313,8 @@ export class ThothHall {
 
   // ======================================================================= talk
   private talk(text: string, hold = 6) {
+    // one line at a time: a librarian's mutter gives way when Thoth speaks
+    this.worms.forEach((_, i) => hush3D('hall:worm' + i, this.scene));
     this.talkText = text;
     this.talkLeft = hold + text.length / 46;
     // his voice (the child's voice synth he uses in the runs too); the beak chatters along
@@ -1160,12 +1348,16 @@ export class ThothHall {
 
   /** where an off-screen line may float: clear of the sheet on the right and the plaques below */
   private speechArea(): [number, number, number, number] {
+    if (this.view === 'books') return [-0.72, 0.72, 0.6, 0.86];
     const pl = this.view === 'nave' || !this.ui ? this.engine.width * 0.62 : this.ui.panelLeft();
     return [-0.82, Math.min(0.8, (pl / this.engine.width) * 2 - 1 - 0.12), -0.5, 0.72];
   }
 
   /** a bookworm's little reaction, floating over its head */
   private wormSay(w: Walker, text: string) {
+    // never over Thoth (or another worm): one line in the air at a time
+    if (this.talkLeft > 0 || this.t < this.wormLineUntil) return;
+    this.wormLineUntil = this.t + 2.6;
     say3D(this.engine, text, () => w.rig.nodes.head?.getWorldPosition(new THREE.Vector3()) ?? w.rig.root.position, {
       key: 'hall:worm' + this.worms.indexOf(w),
       scene: this.scene,
@@ -1197,6 +1389,13 @@ export class ThothHall {
     else if (e.pointerType === 'mouse') this.ptr.touch = false;
     // the living pieces of the screen (the bookmark worm, the page, the ink, the astrolabe) take their own drags
     this.ptr.ui = !!this.ui?.pointer('down', e.clientX, e.clientY);
+    // the soul book takes its own drags (a page turned by hand)
+    this.ptr.book = false;
+    if (this.view === 'books' && !this.ptr.ui && this.soul && !this.ui.hit(e.clientX, e.clientY)) this.ptr.book = this.soul.pointerDown(this.rayAt(e.clientX, e.clientY), e.clientX, e.clientY);
+  }
+  private rayAt(x: number, y: number) {
+    this.ray.setFromCamera(new THREE.Vector2((x / this.engine.width) * 2 - 1, -(y / this.engine.height) * 2 + 1), this.camera);
+    return this.ray.ray.clone();
   }
   private pMove(e: PointerEvent) {
     this.ptr.x = e.clientX;
@@ -1212,6 +1411,11 @@ export class ThothHall {
     if (this.ptr.ui) {
       this.ptr.ui = false;
       this.ui?.pointer('up', e.clientX, e.clientY);
+      return;
+    }
+    if (this.ptr.book) {
+      this.ptr.book = false;
+      this.bookUps.push({ x: e.clientX, y: e.clientY });
       return;
     }
     const dx = e.clientX - this.ptr.sx, dy = e.clientY - this.ptr.sy;
@@ -1233,10 +1437,12 @@ export class ThothHall {
     }
     objs.push(this.deskHit);
     if (this.thoth) objs.push(this.thothHit);
+    if (this.soul && this.view !== 'books') objs.push(this.soul.hit);
     const hits = this.ray.intersectObjects(objs, false);
     const h = hits[0];
     if (!h) return '';
     if (h.object === this.deskHit) return this.view === 'desk' ? '' : 'desk';
+    if (h.object === this.soul?.hit) return 'books';
     if (h.object === this.thothHit) return 'thoth';
     if (this.view === 'wing') {
       const k = this.wings[this.wing].jars.findIndex((j) => j.hit === h.object);
@@ -1261,6 +1467,12 @@ export class ThothHall {
         return;
       case 'desk':
         this.setView('desk');
+        return;
+      case 'books':
+        if (this.soul) this.setView('books');
+        return;
+      case 'hall':
+        this.setView('nave');
         return;
       case 'wing':
         eng.audio.play('ui_click', { volume: 0.4 });
@@ -1378,13 +1590,75 @@ export class ThothHall {
     }
   }
 
+  /** at the lectern: the book takes the keys, the pad and the pointer */
+  private inputBooks() {
+    const eng = this.engine;
+    const inp = eng.input;
+    const sb = this.soul!;
+    const pad = sb.padCommands();
+    const fetching = this.fetch >= 0 || sb.state === 'flying' || sb.state === 'away';
+    const leave = () => (this.o.book ? this.close() : this.setView('nave'));
+    if (inp.wasPressed('Escape') || inp.wasPressed('Backspace') || pad.includes('back')) {
+      if (!sb.dismiss()) leave();
+      return;
+    }
+    if (this.o.book && (inp.wasPressed('Tab') || inp.hit('stats'))) {
+      this.close();
+      return;
+    }
+    if (fetching && (this.clicks.length || this.bookUps.length || pad.length || inp.wasPressed('Space') || inp.wasPressed('Enter') || inp.wasPressed('ArrowRight') || inp.wasPressed('ArrowLeft'))) {
+      this.skipFetch();
+      this.clicks.length = this.bookUps.length = 0;
+      return;
+    }
+    const keys: [string[], string][] = [
+      [['ArrowRight', 'KeyD', 'KeyE', 'PageDown'], 'next'],
+      [['ArrowLeft', 'KeyA', 'KeyQ', 'PageUp'], 'prev'],
+      [['ArrowUp', 'KeyW'], 'up'],
+      [['ArrowDown', 'KeyS'], 'down'],
+      [['Enter', 'Space'], 'act'],
+    ];
+    for (const [ks, c] of keys) if (ks.some((k) => inp.wasPressed(k))) sb.command(c);
+    for (let k = 0; k < 6; k++) if (inp.wasPressed('Digit' + (k + 1))) sb.command('chapter:' + k);
+    for (const c of pad) sb.command(c);
+    if (this.swipe) {
+      sb.command(this.swipe > 0 ? 'next' : 'prev');
+      this.swipe = 0;
+    }
+    // the pointer: a page held is turned by hand; otherwise the entry under it lifts off the page
+    let cursor = '';
+    const uiHov = this.ptr.has ? (this.ui.hit(this.ptr.x, this.ptr.y) ?? '') : '';
+    if (this.ptr.down && this.ptr.book) cursor = sb.pointerMove(this.rayAt(this.ptr.x, this.ptr.y), this.ptr.x);
+    else if (this.ptr.has && !this.ptr.touch && !uiHov) cursor = sb.pointerMove(this.rayAt(this.ptr.x, this.ptr.y), this.ptr.x);
+    else sb.pointerMove(null, 0);
+    if (uiHov !== this.hoverId) {
+      if (uiHov) eng.audio.play('ui_hover', { volume: 0.15, pitch: 1.4 });
+      this.hoverId = uiHov;
+    }
+    this.ui.hover = uiHov;
+    this.tip = null;
+    document.body.style.cursor = uiHov ? 'pointer' : cursor || 'default';
+    for (const u of this.bookUps.splice(0)) sb.pointerUp(this.rayAt(u.x, u.y));
+    for (const c of this.clicks.splice(0)) {
+      const u = this.ui.hit(c.x, c.y);
+      if (u) this.act(u);
+      else if (!sb.pointerUp(this.rayAt(c.x, c.y)) && this.pick(c.x, c.y) === 'thoth') this.act('thoth');
+    }
+    for (const a of this.ui.takeActions()) this.act(a);
+  }
+
   private input() {
     const eng = this.engine;
     const inp = eng.input;
+    if (this.view === 'books' && this.soul) return this.inputBooks();
     // keys
     if (inp.wasPressed('Escape') || inp.wasPressed('Backspace')) {
       if (this.view === 'nave') this.close();
       else this.setView('nave');
+      return;
+    }
+    if (this.o.book && this.view === 'nave' && (inp.wasPressed('Tab') || inp.hit('stats'))) {
+      this.close();
       return;
     }
     for (let k = 0; k < 7; k++) if (inp.wasPressed('Digit' + (k + 1))) this.act('wing:' + k);
@@ -1404,6 +1678,7 @@ export class ThothHall {
     } else if (this.view === 'nave') {
       if (inp.wasPressed('Enter') || inp.wasPressed('Space')) this.act('wing:0');
       else if (inp.wasPressed('KeyT')) this.act('desk');
+      else if (inp.wasPressed('KeyB')) this.act('books');
     }
     if (this.swipe) {
       if (this.view === 'wing') this.act('page:' + this.swipe);
@@ -1429,6 +1704,7 @@ export class ThothHall {
       const w = this.wings[+hov.slice(5)];
       this.tip = { text: w.sec.name, x: this.ptr.x, y: this.ptr.y };
     } else if (hov === 'desk') this.tip = { text: "Thoth's desk: gifts and errands", x: this.ptr.x, y: this.ptr.y };
+    else if (hov === 'books') this.tip = { text: 'Your soul book', x: this.ptr.x, y: this.ptr.y };
     else if (hov === 'thoth') this.tip = { text: 'Thoth', x: this.ptr.x, y: this.ptr.y };
     for (const c of this.clicks.splice(0)) this.act(this.pick(c.x, c.y));
     for (const a of this.ui.takeActions()) this.act(a);
@@ -1440,8 +1716,17 @@ export class ThothHall {
     const dt = Math.min(rdt, 0.05);
     this.t += dt;
     if (this.state === 'open') this.input();
-    this.buildSome(this.view === 'wing' ? 7 : 4);
+    this.buildSome(this.view === 'wing' ? 7 : this.view === 'books' ? 2 : 4);
     this.updateLife(dt);
+    if (this.fetch >= 0) {
+      // the keeper is slow, or not baked yet: after a while the book comes anyway
+      this.fetch += dt;
+      if (this.fetch > (this.soulWorm ? 4 : 0.4)) {
+        this.fetch = -1;
+        this.soul?.launch(null);
+      }
+    }
+    this.soul?.update(dt, rdt, this.camera.position, this.view === 'books');
     this.updatePedestal(dt);
     // jars: the picked one rises a touch and gets a warm light
     if (this.view === 'wing') {
@@ -1463,7 +1748,7 @@ export class ThothHall {
     this.idleTalk -= dt;
     if (this.idleTalk <= 0) {
       this.idleTalk = 24 + Math.random() * 16;
-      if (!this.talkText && this.state === 'open') {
+      if (!this.talkText && this.state === 'open' && this.view !== 'books') {
         const e = Research.errand();
         this.talk(e && this.view === 'nave' ? say(Research.errandMet(e) ? TALK.ready : TALK.errandWait) : say(TALK.idle), 5);
       }
@@ -1555,8 +1840,10 @@ export class ThothHall {
       tip: this.tip,
       markers,
       banner: this.banner,
-      hint: this.view === 'wing' ? 'A / D  choose   ·   W / S  shelf   ·   Q / E  page   ·   Enter  study   ·   Esc  back' : this.view === 'desk' ? 'Esc  back' : '1 - 7  wings   ·   T  desk   ·   Esc  close',
+      hint: this.view === 'books' ? `A / D  turn   ·   1 - 6  ribbon   ·   Enter  raise   ·   ${this.o.live ? 'Tab  ride on' : this.o.book ? 'Esc  close' : 'Esc  back'}` : this.view === 'wing' ? 'A / D  choose   ·   W / S  shelf   ·   Q / E  page   ·   Enter  study   ·   Esc  back' : this.view === 'desk' ? 'Esc  back' : '1 - 7  wings   ·   B  soul book   ·   T  desk   ·   Esc  close',
       touch: this.ptr.touch,
+      ride: !!this.o.live,
+      bookFirst: !!this.o.book,
     };
     this.banner = null;
     this.ui.frame(rdt, state);
@@ -1576,6 +1863,8 @@ export class ThothHall {
     for (const w of this.wings) for (const j of w.jars) this.clearJar(j);
     this.ped.obj?.removeFromParent();
     this.ped.puppet?.dispose();
+    this.soul?.dispose();
+    this.soul = null;
     this.giftShow.p?.dispose();
     for (const w of [this.thoth, ...this.worms]) w?.rig.dispose();
     this.moon?.shadow.map?.dispose();

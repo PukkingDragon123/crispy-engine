@@ -111,6 +111,10 @@ export const TALK = {
   ],
   gifts: ['These are my gifts! Every study you finish, I get closer to giving you one.', 'I wrapped them myself. With papyrus. It is crinkly.'],
   bye: ['Bye! Bye! Come back with more things for my jars!', 'Bye! Do not get eaten! Unless it is for science.'],
+  // the soul book on its lectern (scenes/thoth/SoulBook): one short line when it opens
+  souls: ['Your soul book! I write in it every night. In my best handwriting.', 'Look, look! Every scrape and every bang. All written down!', 'The bookworm fetched it for you! Good worm. Very good worm.', 'Careful with the pages. They are made of you.'],
+  soulsRide: ['Still riding? I am writing it all down as fast as I can!', 'Ooh, you are in the middle of it! Quick, quick, have a look and go back!', 'Pause! The sand waits for you. I asked it nicely.'],
+  soulsFirst: ['Your soul book is still very empty. Go and fill it! Not with soup.', 'Hardly anything written yet! I have a lot of ink. Go, go!'],
 };
 
 export function say(list: string[], name?: string) {

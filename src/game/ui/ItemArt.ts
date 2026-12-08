@@ -506,9 +506,22 @@ const ITEM_POSE: Partial<Record<string, Partial<ArtSubject>>> = {
   item_linen: { yaw: 0.7 },
 };
 
+/** subjects other modules know how to stage (a kind prefix → a builder for the rest of the key) */
+const KINDS = new Map<string, (id: string, m: VoxelMaterial) => ArtSubject | null>();
+/**
+ * Teach the illustrator a new kind of key ('soul:foe:husk' → kind 'soul', id 'foe:husk'): the builder
+ * stages the piece with the illustrator's own material (lit for metal) and the plate does the rest.
+ */
+export function registerArtKind(kind: string, build: (id: string, m: VoxelMaterial) => ArtSubject | null) {
+  KINDS.set(kind, build);
+}
+
 /** build what a key shows (null: nothing to draw) */
 function subject(key: string, renderer: THREE.WebGLRenderer): ArtSubject | null {
   const m = voxelMat(renderer);
+  const cut = key.indexOf(':');
+  const custom = cut > 0 ? KINDS.get(key.slice(0, cut)) : undefined;
+  if (custom) return custom(key.slice(cut + 1), m);
   const [kind, id] = key.split(':') as [string, string];
   if (kind === 'item') {
     const def = ITEMS[id as ItemId];
