@@ -2,8 +2,9 @@
 // (authored sprites, HudArt.ts), with Alagard type on top:
 //  • TIN STAR: a pressed-tin six-point star with ball tips and a raised boss carrying
 //    the rank; spins (a 2D turn) and rings on rank-up
-//  • BOUNTY BAR: a riveted brass rail whose gold fill climbs toward the next rank, the
-//    running bounty over it; it jolts, flashes a lead and counts up as money comes in
+//  • BOUNTY BAR: a painted, inked brass rail (ui/InkPanel) whose stack of milled gold coins
+//    climbs toward the next rank, the running bounty over it; it jolts, flashes a lead and
+//    counts up as money comes in
 //  • WAVE PLAQUE: a stitched leather plaque with brass tacks hanging on two chains
 //    from the top of the screen (laid link by link, leaning as it swings), the wave
 //    burnt into it; a riveted brass tag under it carries the wave clock
@@ -17,6 +18,7 @@ import { PixelFx, clamp01, TAU, uiSfx } from './HudKit';
 import { blitObj, blitSquashObj, glint, pixelText, pixelTextWidth } from './HudSprites';
 import { UI, px, sprite, spritePixels, HUD_PAL, type PixelSprite } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
+import { drawPanel, panel } from './InkPanel';
 
 const WR = 19; // the old case radius (HUD px): the touch layer's watch offset is built on it
 /** the stopwatch was shown a little larger than modelled */
@@ -235,28 +237,60 @@ export class OutlawHud {
         this.railA += ((this.railIdle > 4 ? 0.45 : 1) - this.railA) * Math.min(1, dt * (this.railIdle > 4 ? 1.5 : 12));
         const a0 = c.globalAlpha;
         c.globalAlpha = a0 * this.railA;
-        c.drawImage(bountyRail(bw, bh), x0 - 3, top - 1);
+        // a painted brass rail round a dark wooden channel; the gold climbs it as a stack of milled coins
+        const K = c.getTransform().a || 1;
+        drawPanel(c, panel('brass', bw + 6, bh + 2, K, { seed: 11, r: 2.5 }), x0 - 3, top - 1);
         const ix = x0 + 1, iy = top + 2, iw = bw - 2, ih = bh - 4;
-        const fw = Math.round(iw * this.barShown), lw = Math.round(iw * this.barLead);
-        const G = [HUD_PAL.j, HUD_PAL.i, HUD_PAL.h, HUD_PAL.h, HUD_PAL.g, HUD_PAL.f];
-        if (lw > fw) px(c, ix + fw, iy, lw - fw, ih, '#fff6d0');
-        const shine = ((this.t * 55) % (iw + 90)) - 10;
-        for (let xx = 0; xx < fw; xx++)
-          for (let r = 0; r < ih; r++) {
-            let col = G[Math.min(G.length - 1, Math.floor((r / ih) * G.length))];
-            // stacked coins: a darker rim every few pixels
-            if (xx % 5 === 4 && r > 0) col = HUD_PAL.g;
-            // light runs along the stack now and then, catching each coin's milled edge
-            else if (Math.abs(xx - shine - r * 0.6) < 1.2) col = r < ih / 2 ? '#fffbe8' : HUD_PAL.i;
-            if (this.barFlash > 0.4) col = '#fffbe8';
-            px(c, ix + xx, iy + r, 1, 1, col);
+        drawPanel(c, panel('leather', iw, ih, K, { seed: 4, flat: true, r: 1, dim: true }), ix, iy);
+        const fw = iw * this.barShown, lw = iw * this.barLead;
+        if (lw > fw + 0.2) {
+          c.fillStyle = 'rgba(255,246,208,0.85)';
+          c.fillRect(ix + fw, iy, lw - fw, ih);
+        }
+        if (fw > 0.3) {
+          c.save();
+          c.beginPath();
+          c.rect(ix, iy, fw, ih);
+          c.clip();
+          const g = c.createLinearGradient(0, iy, 0, iy + ih);
+          g.addColorStop(0, '#fff4c4');
+          g.addColorStop(0.3, '#f2c656');
+          g.addColorStop(0.72, '#c08a26');
+          g.addColorStop(1, '#5a3a0e');
+          c.fillStyle = this.barFlash > 0.4 ? '#fffbe8' : g;
+          c.fillRect(ix, iy, fw, ih);
+          // the milled edge of each coin in the stack
+          c.strokeStyle = 'rgba(90,56,14,0.6)';
+          c.lineWidth = 0.55;
+          for (let xx = 3.5; xx < fw; xx += 3.5) {
+            c.beginPath();
+            c.moveTo(ix + xx, iy + 0.4);
+            c.lineTo(ix + xx - 0.5, iy + ih - 0.4);
+            c.stroke();
           }
-        if (fw > 1) {
-          px(c, ix + fw - 1, iy, 1, ih, '#fffbe8');
+          // light runs along the stack now and then
+          const shine = ((this.t * 55) % (iw + 90)) - 10;
+          const sg = c.createLinearGradient(ix + shine - 6, 0, ix + shine + 6, 0);
+          sg.addColorStop(0, 'rgba(255,251,232,0)');
+          sg.addColorStop(0.5, 'rgba(255,251,232,0.75)');
+          sg.addColorStop(1, 'rgba(255,251,232,0)');
+          c.fillStyle = sg;
+          c.fillRect(ix + shine - 6, iy, 12, ih);
+          c.restore();
+          c.fillStyle = '#fffbe8';
+          c.fillRect(ix + fw - 0.8, iy, 0.8, ih);
           if (Math.random() < dt * 6) this.glow.emit({ x: ix + fw - 1, y: iy + Math.random() * ih, vx: 10 + Math.random() * 15, vy: -12 - Math.random() * 12, drag: 2, life: 0.35 + Math.random() * 0.3, size: 1, c0: 0xffffff, c1: 0xffd36b, alpha: 1, flick: 0.4 });
         }
-        // rank ticks along the rail
-        for (let q = 1; q < 4; q++) px(c, ix + Math.round((iw * q) / 4), iy + ih - 2, 1, 2, '#1a0e06');
+        // rank ticks along the rail, inked
+        c.strokeStyle = '#1a0e06';
+        c.lineWidth = 0.7;
+        for (let q = 1; q < 4; q++) {
+          const tx = ix + (iw * q) / 4;
+          c.beginPath();
+          c.moveTo(tx, iy + ih - 2.4);
+          c.lineTo(tx, iy + ih);
+          c.stroke();
+        }
         const amt = '$' + now.toLocaleString('en-US');
         const fs = small ? Math.max(10, Math.round(16 * k * 1.15)) : 16;
         // crisp outlined type over the rail: the label left, the running figure right
@@ -368,38 +402,4 @@ export class OutlawHud {
     this.glow.dispose();
     void this.scene;
   }
-}
-
-/** the bounty bar's rail: ink outline, brass bevel, rivets at both ends, a dark wooden channel (cached) */
-const railCache = new Map<string, HTMLCanvasElement>();
-function bountyRail(bw: number, bh: number) {
-  const key = bw + 'x' + bh;
-  let cv = railCache.get(key);
-  if (cv) return cv;
-  cv = document.createElement('canvas');
-  cv.width = bw + 6;
-  cv.height = bh + 2;
-  const g = cv.getContext('2d')!;
-  const P = HUD_PAL;
-  for (let y = 0; y < bh + 2; y++)
-    for (let x = 0; x < bw + 6; x++) {
-      const capL = x < 4, capR = x > bw + 1;
-      const ry = y - 1;
-      if ((capL || capR) && (y === 0 || y === bh + 1)) continue;
-      let col: string;
-      if (x === 0 || x === bw + 5 || y === 0 || y === bh + 1) col = P.k;
-      else if (capL || capR) col = ry <= 1 ? P.j : ry >= bh - 2 ? P.g : P.i;
-      else if (ry === 0) col = P.j;
-      else if (ry === bh - 1) col = P.f;
-      else if (ry === 1 || ry === bh - 2) col = ry === 1 ? P.k : P.h;
-      else col = (x * 3 + ry * 7) % 11 === 0 ? P.w : P.v;
-      px(g, x, y, 1, 1, col);
-    }
-  for (const rx of [1, bw + 3]) {
-    px(g, rx, Math.round(bh / 2) - 1, 2, 2, P.g);
-    px(g, rx, Math.round(bh / 2) - 1, 1, 1, P.j);
-  }
-  railCache.set(key, cv);
-  if (railCache.size > 8) railCache.delete(railCache.keys().next().value!);
-  return cv;
 }

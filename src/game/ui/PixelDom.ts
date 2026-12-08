@@ -1,23 +1,23 @@
-// PIXEL DOM: the PixelUI kit for the few screen pieces that still live in the DOM over a 3D
+// PIXEL DOM: the painted UI kit for the few screen pieces that still live in the DOM over a 3D
 // screen (the results table's buttons, the codex's header / close / controls, the blueprint
-// reveal's words, the card picker's hint). The same hand as the hideout's HubUI and the run HUD:
-//  - BUTTONS are the hideout's use plate: an iron-cornered wood board (PixelUI.woodPanel) with
-//    a bone keycap and the label set in 3D type (Text3D), drawn at UI pixel size and shown at a
-//    whole-pixel scale. Hover lights the board and lifts it a pixel; a press knocks it down; a
-//    primary board wears a brass lotus on its top edge. They swing in on their nails.
+// reveal's words, the card picker's hint). The same hand as the run HUD (ui/InkPanel), painted
+// at screen resolution so it stays crisp at any size:
+//  - BUTTONS are the hideout's use plate: a painted, brass-bracketed wood board with an inked
+//    bone key cap and the label set in 3D type (Text3D). Hover lights the board and lifts it;
+//    a press knocks it down; a primary board wears a brass boss on its top edge and a brass
+//    rail under its lettering. They swing in on their nails.
 //  - TITLES are Text3D canvases (crisp extruded letterforms), optionally flanked by lotus marks.
-//  - THE CONTROLS STRAP is the hideout's stitched leather strap with parchment key chips.
-//  - PAPER and TAGS are the authored torn parchment (HudArt nine_parch) and the iron-cornered
-//    tag, as 9-slice border images, with ink type on them.
-// No soft glows: hard pixel rims and drop shadows only. Pointer events, so taps work as clicks.
-import { HUD_ART as ART } from './HudArt';
-import { keycap, nine, px, sprite, UI, woodPanel } from './PixelUI';
+//  - THE CONTROLS STRAP is a stitched leather strap with bone key chips.
+//  - PAPER and TAGS are inked, ruled parchment as 9-slice border images, with ink type on them.
+// Soft painted shadows, no glows. Pointer events, so taps work as clicks.
+import { sprite } from './PixelUI';
+import { drawPanel, inkKey, panel, uiK, uiScale } from './InkPanel';
 import { pixelTextWidth } from './HudSprites';
 import { T3D, text3dCanvas, uiMark } from './Text3D';
 import { touchScreen } from '../../engine/Input';
 
 /** the UI pixel size on screen (the HUD's: 2, or 3 on wide screens) */
-export const pxScale = () => (window.innerWidth > 1800 ? 3 : 2);
+export const pxScale = () => uiScale();
 
 const RIM = '#2a1408';
 let styled = false;
@@ -26,21 +26,21 @@ function ensureStyle() {
   styled = true;
   const st = document.createElement('style');
   st.textContent = `
-.pxd-btn{all:unset;box-sizing:border-box;position:relative;display:inline-block;line-height:0;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transform-origin:50% -30%;transition:transform .14s cubic-bezier(.3,1.7,.5,1),filter .14s;filter:drop-shadow(0 var(--pxd-sh,4px) 0 rgba(26,12,4,.55))}
-.pxd-btn canvas{display:block;image-rendering:pixelated;pointer-events:none}
+.pxd-btn{all:unset;box-sizing:border-box;position:relative;display:inline-block;line-height:0;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transform-origin:50% -30%;transition:transform .14s cubic-bezier(.3,1.7,.5,1),filter .14s;filter:drop-shadow(0 var(--pxd-sh,4px) var(--pxd-px,2px) rgba(26,12,4,.5))}
+.pxd-btn canvas{display:block;pointer-events:none}
 .pxd-btn.hot{transform:translateY(var(--pxd-lift,-2px)) rotate(-.7deg)}
-.pxd-btn.down{transform:translateY(var(--pxd-px,2px));filter:drop-shadow(0 var(--pxd-px,2px) 0 rgba(26,12,4,.55))}
-.pxd-btn[disabled]{cursor:default;filter:grayscale(.6) brightness(.8) drop-shadow(0 var(--pxd-sh,4px) 0 rgba(26,12,4,.55))}
+.pxd-btn.down{transform:translateY(var(--pxd-px,2px));filter:drop-shadow(0 var(--pxd-px,2px) var(--pxd-px,2px) rgba(26,12,4,.5))}
+.pxd-btn[disabled]{cursor:default;filter:grayscale(.6) brightness(.8) drop-shadow(0 var(--pxd-sh,4px) var(--pxd-px,2px) rgba(26,12,4,.5))}
 .pxd-in{animation:pxd-swing .75s cubic-bezier(.2,1.3,.4,1) both}
 @keyframes pxd-swing{0%{opacity:0;transform:translateY(-22px) rotate(-8deg)}50%{opacity:1;transform:translateY(3px) rotate(3deg)}75%{transform:translateY(-1px) rotate(-1.2deg)}100%{opacity:1;transform:none}}
 .pxd-pop{animation:pxd-pop .6s cubic-bezier(.2,1.6,.4,1) both}
 @keyframes pxd-pop{0%{opacity:0;transform:scale(.6) translateY(8px)}100%{opacity:1;transform:none}}
-.pxd-shine{animation:pxd-shine 1.6s steps(8) 1}
-@keyframes pxd-shine{0%,100%{filter:drop-shadow(0 var(--pxd-sh,4px) 0 rgba(26,12,4,.55)) brightness(1)}30%{filter:drop-shadow(0 var(--pxd-sh,4px) 0 rgba(26,12,4,.55)) brightness(1.35)}}
+.pxd-shine{animation:pxd-shine 1.6s ease-in-out 1}
+@keyframes pxd-shine{0%,100%{filter:drop-shadow(0 var(--pxd-sh,4px) var(--pxd-px,2px) rgba(26,12,4,.5)) brightness(1)}30%{filter:drop-shadow(0 var(--pxd-sh,4px) var(--pxd-px,2px) rgba(26,12,4,.5)) brightness(1.3)}}
 .pxd-img{display:block;image-rendering:pixelated}
-.pxd-strap{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 14px;max-width:96vw;font-family:'Alagard';font-size:clamp(12px,1.7vw,16px);line-height:16px;image-rendering:pixelated;filter:drop-shadow(0 3px 0 rgba(26,12,4,.5))}
+.pxd-strap{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 14px;max-width:96vw;font-family:'Alagard';font-size:clamp(12px,1.7vw,16px);line-height:16px;filter:drop-shadow(0 2px 3px rgba(26,12,4,.5))}
 .pxd-strap>span{white-space:nowrap}
-.pxd-chip{display:inline-block;box-sizing:border-box;margin-right:6px;color:${UI.wood.o};image-rendering:pixelated}
+.pxd-chip{display:inline-block;box-sizing:border-box;margin-right:6px;color:#3a200e}
 `;
   document.head.appendChild(st);
 }
@@ -67,6 +67,19 @@ function show(el: HTMLCanvasElement, src: HTMLCanvasElement, s: number) {
   c.drawImage(src, 0, 0);
   el.style.width = src.width * s + 'px';
   el.style.height = src.height * s + 'px';
+}
+
+/** a canvas element showing a canvas painted at `k` device px per UI px, at `s` css px per UI px */
+function showHi(el: HTMLCanvasElement, src: HTMLCanvasElement, k: number, s: number) {
+  if (el.width !== src.width || el.height !== src.height) {
+    el.width = src.width;
+    el.height = src.height;
+  }
+  const c = el.getContext('2d')!;
+  c.clearRect(0, 0, el.width, el.height);
+  c.drawImage(src, 0, 0);
+  el.style.width = (src.width / k) * s + 'px';
+  el.style.height = (src.height / k) * s + 'px';
 }
 
 /**
@@ -118,33 +131,40 @@ export interface PxButtonOpts {
 }
 export type PxButton = HTMLButtonElement & { setLabel(s: string): void; setHot(h: boolean): void };
 
-function plate(label: string, key: string | undefined, hot: boolean, primary: boolean) {
+function plate(label: string, key: string | undefined, hot: boolean, primary: boolean, K: number) {
   // keycaps mean nothing under a finger: a touch screen shows the bare board
-  const kc = key && !touchScreen() ? keycap(key) : null;
+  const kc = key && !touchScreen() ? inkKey(key, K, hot) : null;
+  const t = text3dCanvas(label, { face: hot ? T3D.gold : T3D.cream, size: 16, shadow: 0.5 });
   const tw = Math.ceil(pixelTextWidth(label, 16));
-  const H = 25, top = primary ? 4 : 0;
-  const w = tw + 24 + (kc ? kc.width + 6 : 0);
+  const H = 25, top = primary ? 5 : 0, M = 2;
+  const w = Math.ceil((tw + 24 + (kc ? kc.w + 6 : 0)) / 2) * 2;
   const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = H + top;
+  cv.width = Math.ceil((w + M * 2) * K);
+  cv.height = Math.ceil((H + top + M * 2) * K);
   const c = cv.getContext('2d')!;
-  c.imageSmoothingEnabled = false;
-  c.drawImage(woodPanel(w, H, primary ? 11 : 5, { iron: true, dark: !hot }), 0, top);
+  c.setTransform(K, 0, 0, K, M * K, M * K);
+  drawPanel(c, panel('wood', w, H, K, { seed: primary ? 11 : 5, iron: true, flat: true, lit: hot, dim: !hot }), 0, top);
   // a brass rail under the lettering of the main choice
   if (primary) {
-    px(c, 9, top + H - 5, w - 18, 1, hot ? UI.brass.h : UI.brass.l);
-    px(c, 9, top + H - 4, w - 18, 1, UI.brass.d);
+    const g = c.createLinearGradient(0, top + H - 6, 0, top + H - 3.5);
+    g.addColorStop(0, hot ? '#fff0b0' : '#e2b860');
+    g.addColorStop(1, '#6a4818');
+    c.fillStyle = g;
+    c.fillRect(9, top + H - 6, w - 18, 2.4);
+    c.strokeStyle = 'rgba(42,22,10,0.8)';
+    c.lineWidth = 0.45;
+    c.strokeRect(9, top + H - 6, w - 18, 2.4);
   }
   let x = 12;
   if (kc) {
-    c.drawImage(kc, 8, top + 5);
-    x = 8 + kc.width + 6;
+    drawPanel(c, kc, 8, top + 4.5);
+    x = 8 + kc.w + 6;
   }
-  const t = text3dCanvas(label, { face: hot ? T3D.gold : T3D.cream, size: 16, shadow: 0.5 });
+  c.imageSmoothingEnabled = false;
   c.drawImage(t.cv, x - t.ox, top + 4 - t.oy);
   if (primary) {
-    const lo = uiMark('lotus');
-    c.drawImage(lo, Math.round(w / 2 - lo.width / 2), 0);
+    // a brass boss riveted to the top edge
+    drawPanel(c, panel('brass', 22, 8, K, { seed: 2, shape: 'capsule', flat: true, lit: hot }), w / 2 - 11, 0.5);
   }
   return cv;
 }
@@ -164,7 +184,8 @@ export function pxButton(label: string, onClick: () => void, o: PxButtonOpts = {
     b.style.setProperty('--pxd-px', s + 'px');
     b.style.setProperty('--pxd-lift', -s + 'px');
     b.style.setProperty('--pxd-sh', 2 * s + 'px');
-    show(cv, plate(lab, o.key, hot, !!o.primary), s);
+    const K = uiK(s);
+    showHi(cv, plate(lab, o.key, hot, !!o.primary, K), K, s);
   };
   b.setHot = (h: boolean) => {
     if (h === hot) return;
@@ -206,42 +227,17 @@ export function pxButton(label: string, onClick: () => void, o: PxButtonOpts = {
 }
 
 // ------------------------------------------------------------------ the controls strap
-let strapURL = '', chipURL = '';
-function frameURL(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const c = cv.getContext('2d')!;
-  draw(c);
-  return cv.toDataURL();
-}
-/** the stitched leather strap with brass rivets (9-slice: 4 px caps) */
-function strapFrame() {
-  return (strapURL ||= frameURL(16, 13, (c) => {
-    const L = UI.leather;
-    px(c, 0, 0, 16, 13, L.o);
-    px(c, 1, 1, 14, 11, L.m);
-    px(c, 1, 1, 14, 1, L.l);
-    px(c, 1, 11, 14, 1, L.d);
-    for (let x = 4; x < 12; x += 3) {
-      px(c, x, 2, 1, 1, '#a8885a');
-      px(c, x, 10, 1, 1, '#a8885a');
-    }
-    for (const x of [1, 13]) {
-      px(c, x, 5, 2, 3, UI.brass.d);
-      px(c, x, 5, 1, 1, UI.brass.h);
-    }
-  }));
-}
-/** a parchment key chip with a dark rim and a lit top */
-function chipFrame() {
-  return (chipURL ||= frameURL(8, 10, (c) => {
-    const P = UI.parch;
-    px(c, 0, 0, 8, 10, UI.wood.o);
-    px(c, 1, 1, 6, 7, P.l);
-    px(c, 1, 8, 6, 1, P.d);
-    px(c, 1, 1, 6, 1, P.h);
-  }));
+const frames = new Map<string, string>();
+/** a painted panel as a 9-slice border image: its data URL and the slice in source px */
+function frame(kind: Parameters<typeof panel>[0], w: number, h: number, edge: number, k: number, o: Parameters<typeof panel>[4] = {}) {
+  const key = `${kind}|${w}|${h}|${k}|${JSON.stringify(o)}`;
+  let url = frames.get(key);
+  if (!url) {
+    const p = panel(kind, w, h, k, { ...o, flat: true });
+    url = p.cv.toDataURL();
+    frames.set(key, url);
+  }
+  return { url, slice: Math.round((edge + 1) * k) };
 }
 /**
  * The controls strap, in the hideout's grammar: "A / D: turn the page · Esc: close" becomes
@@ -254,9 +250,12 @@ export function pxStrap(hint: string) {
   el.className = 'pxd-strap';
   el.set = (s: string) => {
     const S = pxScale();
+    const K = uiK(S);
+    const st = frame('leather', 120, 16, 4.5, K, { seed: 4, r: 4 });
+    const ch = frame('key', 28, 14, 3.5, K, { seed: 3 });
     el.style.padding = `${S + 3}px ${6 * S}px`;
-    el.style.border = `${4 * S}px solid transparent`;
-    el.style.borderImage = `url(${strapFrame()}) 4 fill / ${4 * S}px / 0 stretch`;
+    el.style.border = `${4.5 * S}px solid transparent`;
+    el.style.borderImage = `url(${st.url}) ${st.slice} fill / ${5.5 * S}px / 0 round stretch`;
     el.textContent = '';
     for (const q of s.split('·').map((t) => t.trim()).filter(Boolean)) {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
@@ -265,7 +264,7 @@ export function pxStrap(hint: string) {
         const k = document.createElement('span');
         k.className = 'pxd-chip';
         k.textContent = m[1];
-        k.style.cssText = `padding:1px 3px 0;border:${2 * S}px solid transparent;border-image:url(${chipFrame()}) 2 fill / ${2 * S}px / 0 stretch`;
+        k.style.cssText = `padding:1px 3px 0;border:${2 * S}px solid transparent;border-image:url(${ch.url}) ${ch.slice} fill / ${2.5 * S}px / 0 stretch`;
         seg.appendChild(k);
       }
       const t = document.createElement('span');
@@ -280,30 +279,19 @@ export function pxStrap(hint: string) {
 }
 
 // ------------------------------------------------------------------ paper and tags
-let parchURL = '', tagURL = '';
-/** CSS for a block of torn parchment (the authored HudArt frame) with ink type on it */
+/** CSS for a block of torn, ruled parchment with ink type on it */
 export function pxPaperStyle(extra = '') {
   ensureStyle();
-  parchURL ||= nine(ART.nine_parch, 24, 24, 8).toDataURL();
   const S = pxScale();
-  return `box-sizing:border-box;border:${8 * S}px solid transparent;border-image:url(${parchURL}) 8 fill / ${8 * S}px / 0 round;image-rendering:pixelated;filter:drop-shadow(0 ${2 * S}px 0 rgba(26,12,4,.5));font-family:'Alagard';color:#3a1c0a;${extra}`;
+  const f = frame('parch', 96, 96, 8, uiK(S), { seed: 7 });
+  return `box-sizing:border-box;border:${8 * S}px solid transparent;border-image:url(${f.url}) ${f.slice} fill / ${9 * S}px / 0 round;filter:drop-shadow(0 ${S}px ${2 * S}px rgba(26,12,4,.5));font-family:'Alagard';color:#3a1c0a;${extra}`;
 }
-/** CSS for a hover tag: a parchment chip with iron corners and ink type, like the hideout's */
+/** CSS for a hover tag: a small inked parchment chip with ink type */
 export function pxTagStyle(extra = '') {
   ensureStyle();
-  tagURL ||= frameURL(10, 10, (c) => {
-    const P = UI.parch;
-    px(c, 0, 0, 10, 10, P.o);
-    px(c, 1, 1, 8, 8, P.l);
-    px(c, 1, 1, 8, 1, P.h);
-    px(c, 1, 8, 8, 1, P.d);
-    for (const [x, y] of [[0, 0], [8, 0], [0, 8], [8, 8]]) {
-      px(c, x, y, 2, 2, UI.iron.o);
-      px(c, x, y, 1, 1, UI.iron.l);
-    }
-  });
   const S = pxScale();
-  return `box-sizing:border-box;padding:${S}px ${3 * S}px 0;border:${3 * S}px solid transparent;border-image:url(${tagURL}) 3 fill / ${3 * S}px / 0 stretch;image-rendering:pixelated;filter:drop-shadow(0 ${S}px 0 rgba(26,12,4,.55));font-family:'Alagard';font-size:16px;line-height:18px;color:#2e1c0e;white-space:nowrap;text-shadow:none;${extra}`;
+  const f = frame('parch', 40, 20, 4, uiK(S), { seed: 9, r: 2.5 });
+  return `box-sizing:border-box;padding:${S}px ${3 * S}px 0;border:${3 * S}px solid transparent;border-image:url(${f.url}) ${f.slice} fill / ${4 * S}px / 0 stretch;filter:drop-shadow(0 ${S}px ${S}px rgba(26,12,4,.5));font-family:'Alagard';font-size:16px;line-height:18px;color:#2e1c0e;white-space:nowrap;text-shadow:none;${extra}`;
 }
 
 /**

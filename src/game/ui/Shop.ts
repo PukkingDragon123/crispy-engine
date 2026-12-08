@@ -68,7 +68,6 @@ import { stallModel, stallTopAt, denGeometry, DEN, type Stall } from './ShopShel
 import { ShopUI, PixelTag } from './ShopUI';
 import { bossAt } from './ProgressLadder';
 import { GEAR, SLOT_INFO, type GearId } from '../player/Equipment';
-import { RARITY } from '../run/Upgrades';
 import { GobiAnim } from '../models/creatures/turtleHouse';
 
 /** what the run hands her each frame so she can stage her own arrival scene */
@@ -2798,19 +2797,6 @@ export class Shop {
     return '';
   }
 
-  /** what a ware means for you now: gear against what you wear, the rest from the ware itself */
-  private noteOf(w: Ware): WareNote | null {
-    if (w.note) return w.note();
-    const g = w.id.startsWith('gear_') ? GEAR[w.id.slice(5) as GearId] : null;
-    if (!g) return null;
-    const curId = this.worn.get(g.slot) as GearId | undefined;
-    const cur = curId ? GEAR[curId] : null;
-    if (!cur) return { text: `Your ${SLOT_INFO[g.slot].name.toLowerCase()} slot is empty: a straight gain.`, good: true };
-    if (cur.id === g.id) return { text: 'You are already wearing one of these.', bad: true };
-    const up = RARITY[g.rarity].rank - RARITY[cur.rarity].rank;
-    return { text: `Replaces your ${cur.name} (${RARITY[cur.rarity].name}).`, good: up > 0, bad: up < 0 };
-  }
-
   // ---------------------------------------------------------------- the shop
   /** open at a rug position in front of the merchant; resolves when the player leaves */
   open(rugAt: THREE.Vector3, facing: number, wares: Ware[], merchantPos: THREE.Vector3, _opts?: unknown): Promise<void> {
@@ -3686,9 +3672,8 @@ export class Shop {
   }
 
   /**
-   * The lifted ware's card (2D pixel art, beside it on screen): its name, what
-   * it does, what it means for you (green: a gain; red: a snag), and the price
-   * (the deal and the haggle shown, red when you are short).
+   * The lifted ware's card (painted, docked beside it on screen clear of the purse): its picture, name, one line of
+   * what it does and the price (red when you are short, green on the deal).
    */
   private updateCard(_h: number) {
     const hb = this.hovered;
@@ -3701,10 +3686,11 @@ export class Shop {
     const w = b.ware;
     const p = this.group.localToWorld(_l.copy(b.p)).project(this.ctx.camera);
     const price = this.book.price(w), gold = Math.floor(this.ctx.run.gold);
-    let pl = `${price} gold`;
-    if (price !== w.price) pl += w.id === this.book.deal ? ` (deal, was ${w.price})` : ` (was ${w.price})`;
-    if (gold < price) pl += ` · you have ${gold}`;
-    this.ui.card = { x: (p.x * 0.5 + 0.5) * this.ctx.engine.width, y: (-p.y * 0.5 + 0.5) * this.ctx.engine.height, name: w.name, desc: w.desc, note: this.noteOf(w), price: pl, dear: gold < price, id: w.id };
+    // art, name, one short line of what it does, and the price (a coin and a number)
+    // (the sentence that says what it does: a bonus first, then one with a number, else the tag's words)
+    const sents = w.desc.split(/(?<=[.!?])\s/).map((t) => t.replace(/[.!?]$/, ''));
+    const line = sents.find((t) => /\+\d/.test(t)) ?? sents.find((t) => /\d/.test(t)) ?? (this.shortOf(w) || sents[0] || w.desc);
+    this.ui.card = { x: (p.x * 0.5 + 0.5) * this.ctx.engine.width, y: (-p.y * 0.5 + 0.5) * this.ctx.engine.height, name: w.name, desc: line, alt: this.shortOf(w), price, dear: gold < price, deal: w.id === this.book.deal && price !== w.price, id: w.id, model: w.model };
   }
 
   // ---------------------------------------------------------------- rigid bodies
@@ -3860,7 +3846,7 @@ export class Shop {
     if (this.revealed.has(b)) return;
     this.revealed.add(b);
     const at = this.group.localToWorld(new THREE.Vector3(b.p.x, b.p.y + b.he.y + 0.06, b.p.z));
-    this.ui.reveal(b.ware.id, b.ware.name, at);
+    this.ui.reveal(b.ware.id, b.ware.name, at, b.ware.model);
     this.ctx.sfx('loot_reveal', at, 0.22, 1.25 + b.idx * 0.06);
   }
 
@@ -4141,7 +4127,7 @@ export interface StockYou {
 }
 /** the words on each consumable's price tag */
 const SHORT: Record<string, string> = {
-  bandage: 'heals 35%', goldBandage: 'heals 70%, cleanses', dagger: '+40% damage', smoke: 'vanish, +dodge', shield: 'tin shield',
+  bandage: 'heals 35%', goldBandage: 'heals 70%, cleanses', dagger: '+40% damage', smoke: 'vanish, +dodge', shield: '40% health shield',
   charm: 'cleanse, untouchable', dynamite: 'six-metre blast', snakeoil: 'speed, fire rate', whiskey: '+25% crit',
 };
 

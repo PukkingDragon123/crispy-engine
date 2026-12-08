@@ -18,6 +18,7 @@ import type { Hud } from './Hud';
 import type { PaperQuest } from './MissionPaper';
 import { blitObj, pixelText, pixelTextWidth } from './HudSprites';
 import { sprite, nine, keycap, drawSprite, SWAP_DIM, type PixelSprite } from './PixelUI';
+import { uiScale } from './InkPanel';
 import { HUD_ART as ART } from './HudArt';
 import { text3d, T3D } from './Text3D';
 import { isTouchDevice } from './TouchControls';
@@ -167,7 +168,7 @@ export class QuestTracker {
   }
 
   private resize() {
-    this.s = this.d.hud.scale || (window.innerWidth > 1800 ? 3 : 2);
+    this.s = this.d.hud.scale || uiScale();
     const w = Math.ceil(window.innerWidth / this.s), h = Math.ceil(window.innerHeight / this.s);
     if (w === this.w && h === this.h) return;
     this.w = this.cv.width = w;

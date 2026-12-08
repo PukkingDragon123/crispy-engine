@@ -1,11 +1,13 @@
-// Skill-based QTEs drawn as crisp pixel art (ink outlines, bone and gold, Alagard)
-// on their own overlay canvas. One visual language for every prompt:
+// Skill-based QTEs in the UI's painted, hand-inked standard (ui/InkPanel: bone key caps,
+// a leather gauge well, inked metal rings lit from the upper left, Alagard type), drawn at
+// device resolution on their own overlay canvas and scaled with the rest of the UI
+// (uiScale). One visual language for every prompt:
 //   ring      a gold ring closes on a notched bone sight ring; press as they meet
 //             (perfect at RING_PERFECT of the duration, so callers can sync a blow)
 //   bar       a needle sweeps a gauge; press inside the gold (perfect on the bright notch)
 //   mash / sequence / balance   kept for their callers, same frame and ink
-// Feedback: PERFECT / GOOD / MISS slam in as Alagard stamps with a burst of pixel
-// sparks and a sound; a perfect also gets a short slow-motion kiss (hit-stop).
+// Feedback: PERFECT / GOOD / MISS slam in as Alagard stamps with a burst of brass
+// glints and a sound; a perfect also gets a short slow-motion kiss (hit-stop).
 // All QTEs run on real time (unaffected by slow motion) and resolve to
 // 'perfect' | 'good' | 'fail'.
 // A spec may carry `at` (a world point, or a getter for a moving threat): the
@@ -19,9 +21,8 @@
 import type { Input, Action } from '../../engine/Input';
 import type { AudioEngine } from '../../engine/audio/AudioEngine';
 import { isTouchDevice } from './TouchControls';
-import { nine, SWAP_DIM } from './PixelUI';
-import { HUD_ART } from './HudArt';
-import { variant } from './HudSprites';
+import { drawPanel, glint, inkKey, panel, uiK, uiScale, type Panel } from './InkPanel';
+import { pixelText } from './HudSprites';
 
 export type QteResult = 'perfect' | 'good' | 'fail';
 export type QuickResult = QteResult | 'skip';
@@ -94,6 +95,16 @@ const RES_WORD: Record<QteResult, string> = { perfect: 'PERFECT', good: 'GOOD', 
 /** ring geometry (QTE px): the closing ring starts at R0 and meets the sight ring RT at RING_PERFECT */
 const R0 = 46, RT = 15;
 const QR0 = 30, QRT = 10;
+/** the four arcs of a sight ring, gapped on the diagonals (canvas angles, 0..2pi) */
+const GAP = 0.13;
+const SIGHT: [number, number][] = [
+  [0, Math.PI / 4 - GAP],
+  [Math.PI / 4 + GAP, (3 * Math.PI) / 4 - GAP],
+  [(3 * Math.PI) / 4 + GAP, (5 * Math.PI) / 4 - GAP],
+  [(5 * Math.PI) / 4 + GAP, (7 * Math.PI) / 4 - GAP],
+  [(7 * Math.PI) / 4 + GAP, Math.PI * 2],
+];
+const WHOLE: [number, number][] = [[0, Math.PI * 2]];
 
 export class Qte {
   /** the live QTE layer of the running scene (skills and set pieces reach it here) */
@@ -106,7 +117,13 @@ export class Qte {
   active: Active | null = null;
   /** the optional quick prompt (never blocks) */
   quickActive: Quick | null = null;
+  /** css px per UI px */
   private scale = 2;
+  /** device px per UI px */
+  private K = 2;
+  /** the canvas in UI px */
+  private W = 0;
+  private H = 0;
   private touch = isTouchDevice();
   /** world -> screen (css px); defaults to the run HUD's projector */
   project: ((p: P3) => { x: number; y: number; visible: boolean; behind?: boolean }) | null = null;
@@ -117,7 +134,7 @@ export class Qte {
   private anchored = false;
   private sparks: Spark[] = [];
   private flashes: { x: number; y: number; t: number; col: string; r: number }[] = [];
-  private sprites = new Map<string, HTMLCanvasElement>();
+  private jadeKeys = new Map<string, Panel>();
   private time = 0;
   private onResize = () => this.resize();
   private onTouch = (e: TouchEvent) => {
@@ -131,7 +148,7 @@ export class Qte {
 
   constructor(parent: HTMLElement, private input: Input, private audio: AudioEngine) {
     this.canvas = document.createElement('canvas');
-    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6;image-rendering:pixelated';
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6';
     parent.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d')!;
     this.resize();
@@ -140,10 +157,14 @@ export class Qte {
     Qte.current = this;
   }
   resize() {
-    this.scale = window.innerWidth > 1700 ? 3 : 2;
-    this.canvas.width = Math.ceil(window.innerWidth / this.scale);
-    this.canvas.height = Math.ceil(window.innerHeight / this.scale);
-    this.ctx.imageSmoothingEnabled = false;
+    this.scale = uiScale();
+    this.W = Math.ceil(window.innerWidth / this.scale);
+    this.H = Math.ceil(window.innerHeight / this.scale);
+    let K = uiK(this.scale);
+    if (this.W * this.H * K * K > 4.2e6) K = Math.sqrt(4.2e6 / (this.W * this.H));
+    this.K = K;
+    this.canvas.width = Math.ceil(this.W * K);
+    this.canvas.height = Math.ceil(this.H * K);
   }
 
   /** real seconds from the start of a ring of this duration to its perfect moment */
@@ -235,8 +256,11 @@ export class Qte {
 
   update(rdt: number) {
     const c = this.ctx;
-    const W = this.canvas.width, H = this.canvas.height;
-    c.clearRect(0, 0, W, H);
+    const W = this.W, H = this.H;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    c.setTransform(this.K, 0, 0, this.K, 0, 0);
+    c.imageSmoothingEnabled = false;
     this.time += rdt;
     this.updateQuick(rdt, W, H);
     this.drawSparks(rdt);
@@ -467,63 +491,57 @@ export class Qte {
     return Math.max(2, r0 + (rt - r0) * (k / Qte.RING_PERFECT));
   }
 
-  /** a cached pixel ring: `w` px of colour with a 1 px ink line inside and out; `notch` cuts four sight gaps */
-  private ringSprite(r: number, w: number, col: string, notch: boolean) {
-    const R = Math.round(r);
-    const key = `r${R}|${w}|${col}|${notch ? 1 : 0}`;
-    let cv = this.sprites.get(key);
-    if (cv) return cv;
-    const S = R + w + 3;
-    cv = document.createElement('canvas');
-    cv.width = cv.height = S * 2 + 1;
-    const c = cv.getContext('2d')!;
-    const hw = w / 2;
-    for (let y = -S; y <= S; y++)
-      for (let x = -S; x <= S; x++) {
-        const d = Math.hypot(x, y) - R;
-        if (Math.abs(d) > hw + 1.01) continue;
-        if (notch) {
-          const ang = Math.atan2(y, x);
-          const u = (((ang - Math.PI / 4) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
-          if (Math.min(u, Math.PI / 2 - u) < 0.13) continue; // four gaps on the diagonals: a gunsight
-        }
-        let fill = INK;
-        if (Math.abs(d) <= hw) {
-          // a bevelled metal band lit from the upper left: the outer face catches the light up there,
-          // the inner face down here (on a 1 px wire only the outer rule applies)
-          const L = ((x + y) / Math.max(1, Math.hypot(x, y))) * -0.7071;
-          const face = w > 1 && d < 0 ? -L : L;
-          fill = col === INK ? INK : face > 0.4 ? lighterOf(col) : face < -0.4 ? shadeOf(col) : col;
-        }
-        c.fillStyle = fill;
-        c.fillRect(x + S, y + S, 1, 1);
-      }
-    if (notch)
-      // short ink-edged ticks pointing in at north, east, south, west
-      for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]])
-        for (let i = 0; i < 4; i++) {
-          const px = S + dx * (R - hw - 1 - i), py = S + dy * (R - hw - 1 - i);
-          c.fillStyle = INK;
-          c.fillRect(px - (dy ? 1 : 0), py - (dx ? 1 : 0), dy ? 3 : 1, dx ? 3 : 1);
-          c.fillStyle = col;
-          c.fillRect(px, py, 1, 1);
-        }
-    this.sprites.set(key, cv);
-    if (this.sprites.size > 360) this.sprites.delete(this.sprites.keys().next().value!);
-    return cv;
-  }
-
-  private blitCentered(cv: HTMLCanvasElement, x: number, y: number) {
-    this.ctx.drawImage(cv, Math.round(x - (cv.width - 1) / 2), Math.round(y - (cv.height - 1) / 2));
-  }
-  /** a ring as a physical object: its ink shadow dropped down-right, then the metal */
-  private blitRing(r: number, w: number, col: string, notch: boolean, x: number, y: number) {
+  /**
+   * A ring as a physical object, inked by hand: its shadow dropped down-right, an ink rule heavier on the shadow side,
+   * a metal band lit from the upper left (a bright lip up there, a shaded one down here). `notch` gaps it on the
+   * diagonals and sets four ticks pointing in: a gunsight. `ink` false: a bare painted line (glows, afterimages).
+   */
+  private ring(x: number, y: number, r: number, w: number, col: string, notch: boolean, ink = true) {
     const c = this.ctx;
     const a = c.globalAlpha;
-    c.globalAlpha = a * 0.45;
-    this.blitCentered(this.ringSprite(r, w, INK, notch), x + 1, y + 2);
+    const segs = notch ? SIGHT : WHOLE;
+    const arcs = (rr: number, lw: number, style: string, from = 0, to = Math.PI * 2, ox = 0, oy = 0) => {
+      c.lineWidth = lw;
+      c.strokeStyle = style;
+      for (const [s0, s1] of segs) {
+        const a0 = Math.max(s0, from), a1 = Math.min(s1, to);
+        if (a1 <= a0) continue;
+        c.beginPath();
+        c.arc(x + ox, y + oy, Math.max(0.5, rr), a0, a1);
+        c.stroke();
+      }
+    };
+    c.lineCap = notch ? 'round' : 'butt';
+    if (!ink) {
+      arcs(r, w, col);
+      return;
+    }
+    c.globalAlpha = a * 0.4;
+    arcs(r, w + 1.6, INK, 0, Math.PI * 2, 0.7, 1.3);
     c.globalAlpha = a;
-    this.blitCentered(this.ringSprite(r, w, col, notch), x, y);
+    arcs(r, w + 1.5, INK);
+    arcs(r + 0.15, w + 2.3, INK, 0.05 * Math.PI, 0.62 * Math.PI);
+    arcs(r, w, col);
+    if (w >= 1.5) {
+      arcs(r + w * 0.2, w * 0.42, lighterOf(col), 1.02 * Math.PI, 1.62 * Math.PI);
+      arcs(r - w * 0.2, w * 0.42, shadeOf(col), 0.04 * Math.PI, 0.6 * Math.PI);
+    }
+    if (notch) {
+      c.lineCap = 'round';
+      for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+        const r0 = r - w / 2 - 0.6, r1 = r - w / 2 - 4;
+        c.beginPath();
+        c.moveTo(x + dx * r0, y + dy * r0);
+        c.lineTo(x + dx * r1, y + dy * r1);
+        c.lineWidth = 2.4;
+        c.strokeStyle = INK;
+        c.stroke();
+        c.lineWidth = 1;
+        c.strokeStyle = col;
+        c.stroke();
+      }
+    }
+    c.lineCap = 'butt';
   }
 
   /** the timing ring: notched sight ring + the closing ring with a short afterimage trail */
@@ -534,22 +552,22 @@ export class Qte {
     const hot = tone === 'jade' ? JADE_H : GOLD_H;
     const mid = tone === 'jade' ? JADE : GOLD;
     // the sight breathes a little and glows as the ring arrives
-    this.blitRing(rt, 2, near > 0.82 ? hot : BONE, true, cx, cy);
+    this.ring(cx, cy, rt, 2, near > 0.82 ? hot : BONE, true);
     if (near > 0.6) {
       c.globalAlpha = alpha * (near - 0.6) * 1.6;
-      this.blitCentered(this.ringSprite(rt + 3, 1, mid, false), cx, cy);
+      this.ring(cx, cy, rt + 3, 1.2, mid, false, false);
       c.globalAlpha = alpha;
     }
     // afterimages
     for (let i = 2; i >= 1; i--) {
       const rr = r + i * 2.5 * (1 - Math.min(1, k));
       if (rr <= 2) continue;
-      c.globalAlpha = alpha * (0.18 / i);
-      this.blitCentered(this.ringSprite(rr, 1, mid, false), cx, cy);
+      c.globalAlpha = alpha * (0.22 / i);
+      this.ring(cx, cy, rr, 1.2, mid, false, false);
     }
     c.globalAlpha = alpha;
     const col = k < 0.45 ? BONE_D : k < Qte.RING_PERFECT - 0.1 ? mid : hot;
-    this.blitRing(r, 2, col, false, cx, cy);
+    this.ring(cx, cy, r, 2, col, false);
     c.globalAlpha = 1;
   }
 
@@ -557,61 +575,97 @@ export class Qte {
   private track(cx: number, cy: number, w: number, zone: number, perfect: number, x: number, inside: boolean) {
     const c = this.ctx;
     const x0 = Math.round(cx - w / 2), y0 = cy - 5;
-    // the authored gauge well (brass-riveted frame round dark leather) and its dropped shadow
-    const well = nine(HUD_ART.nine_track, w + 8, 18, 5);
-    c.globalAlpha = 0.4;
-    c.drawImage(variant(well, 'shadow'), x0 - 3, y0 - 2);
-    c.globalAlpha = 1;
-    c.drawImage(well, x0 - 4, y0 - 4);
-    // tick marks every tenth
-    c.fillStyle = '#80502c';
-    for (let i = 1; i < 10; i++) c.fillRect(x0 + Math.round((w * i) / 10), y0 + 7, 1, 3);
-    // the gold zone and its bright heart
-    const gz0 = Math.round(x0 + (0.5 - zone) * w), gz1 = Math.round(x0 + (0.5 + zone) * w);
-    c.fillStyle = GOLD_D;
-    c.fillRect(gz0, y0, gz1 - gz0, 10);
-    c.fillStyle = GOLD;
-    c.fillRect(gz0, y0 + 1, gz1 - gz0, 7);
-    const pz0 = Math.round(x0 + (0.5 - perfect) * w), pz1 = Math.max(pz0 + 2, Math.round(x0 + (0.5 + perfect) * w));
-    c.fillStyle = GOLD_H;
-    c.fillRect(pz0, y0, pz1 - pz0, 10);
-    c.fillStyle = INK;
-    c.fillRect(gz0 - 1, y0, 1, 10);
-    c.fillRect(gz1, y0, 1, 10);
-    // the needle: ink-edged bone blade with an arrow head over the track
-    const nx = Math.round(x0 + x * w);
-    c.fillStyle = INK;
-    c.fillRect(nx - 2, y0 - 6, 5, 18);
-    c.fillRect(nx - 4, y0 - 8, 9, 4);
+    // the well: a painted leather strap (its own soft shadow), ticks every tenth
+    drawPanel(c, panel('leather', w + 8, 18, this.K, { seed: 6, r: 5 }), x0 - 4, y0 - 4);
+    c.strokeStyle = 'rgba(26,14,6,0.65)';
+    c.lineWidth = 0.8;
+    c.beginPath();
+    for (let i = 1; i < 10; i++) {
+      const tx = x0 + (w * i) / 10;
+      c.moveTo(tx, y0 + 7);
+      c.lineTo(tx, y0 + 10);
+    }
+    c.stroke();
+    // the gold zone (a lit enamel inlay with an inked rim) and its bright heart
+    const gz0 = x0 + (0.5 - zone) * w, gz1 = x0 + (0.5 + zone) * w;
+    const g = c.createLinearGradient(0, y0, 0, y0 + 10);
+    g.addColorStop(0, GOLD_H);
+    g.addColorStop(0.35, GOLD);
+    g.addColorStop(1, GOLD_D);
+    rounded(c, gz0, y0 + 0.5, gz1 - gz0, 9, 2);
+    c.fillStyle = g;
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = INK;
+    c.stroke();
+    const pz0 = x0 + (0.5 - perfect) * w, pz1 = Math.max(pz0 + 2, x0 + (0.5 + perfect) * w);
+    rounded(c, pz0, y0 + 1.5, pz1 - pz0, 7, 1.5);
+    c.fillStyle = inside ? '#fffbe0' : GOLD_H;
+    c.fill();
+    // the needle: an inked bone blade with an arrow head over the track, its shadow down-right
+    const nx = x0 + x * w;
+    const blade = () => {
+      c.beginPath();
+      c.moveTo(nx - 4.5, y0 - 8);
+      c.lineTo(nx + 4.5, y0 - 8);
+      c.lineTo(nx + 1.6, y0 - 4);
+      c.lineTo(nx + 1.6, y0 + 11);
+      c.quadraticCurveTo(nx, y0 + 13.5, nx - 1.6, y0 + 11);
+      c.lineTo(nx - 1.6, y0 - 4);
+      c.closePath();
+    };
+    c.save();
+    c.translate(0.8, 1.3);
+    blade();
+    c.fillStyle = 'rgba(26,14,6,0.4)';
+    c.fill();
+    c.restore();
+    blade();
     c.fillStyle = inside ? '#ffffff' : BONE;
-    c.fillRect(nx - 1, y0 - 5, 3, 16);
-    c.fillRect(nx - 3, y0 - 7, 7, 2);
-    c.fillStyle = inside ? GOLD_H : BONE_D;
-    c.fillRect(nx + 1, y0 - 5, 1, 16);
+    c.fill();
+    c.lineJoin = 'round';
+    c.lineWidth = 1.1;
+    c.strokeStyle = INK;
+    c.stroke();
+    c.lineWidth = 0.9;
+    c.strokeStyle = inside ? GOLD_H : BONE_D;
+    c.beginPath();
+    c.moveTo(nx + 0.7, y0 - 4.5);
+    c.lineTo(nx + 0.7, y0 + 10.5);
+    c.stroke();
   }
 
-  /** a thin ink-framed fill bar (timers, mash) */
+  /** a thin inked fill bar (timers, mash) */
   private gauge(x: number, y: number, w: number, h: number, f: number, col: string, timer = -1) {
     const c = this.ctx;
-    x = Math.round(x);
-    w = Math.round(w);
-    c.fillStyle = INK;
-    c.fillRect(x - 1, y - 1, w + 2, h + 2);
-    c.fillStyle = '#3e2414';
-    c.fillRect(x, y, w, h);
-    const fw = Math.round(w * Math.max(0, Math.min(1, f)));
-    c.fillStyle = col;
-    c.fillRect(x, y, fw, h);
-    if (h > 3) {
-      c.fillStyle = 'rgba(255,255,255,0.35)';
-      c.fillRect(x, y, fw, 1);
+    const r = Math.min(3, h / 2 + 1);
+    rounded(c, x - 1, y - 1, w + 2, h + 2, r);
+    c.fillStyle = '#2e1a0c';
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = INK;
+    c.stroke();
+    const fw = w * Math.max(0, Math.min(1, f));
+    if (fw > 0.4) {
+      const g = c.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, lighterOf(col));
+      g.addColorStop(0.45, col);
+      g.addColorStop(1, shadeOf(col));
+      rounded(c, x, y, fw, h, Math.max(0.5, r - 1));
+      c.fillStyle = g;
+      c.fill();
     }
     if (timer >= 0) {
-      c.fillStyle = BONE_D;
-      c.fillRect(x, y + h + 2, Math.round(w * Math.max(0, Math.min(1, timer))), 1);
+      c.lineWidth = 1;
+      c.strokeStyle = BONE_D;
+      c.beginPath();
+      c.moveTo(x, y + h + 2.5);
+      c.lineTo(x + w * Math.max(0, Math.min(1, timer)), y + h + 2.5);
+      c.stroke();
     }
   }
 
+  /** a bone key cap (InkPanel): lit while it waits on you, sunk when it is not yet its turn, jade once answered */
   private keycap(t: string, x: number, y: number, s = 1, mode: 'live' | 'idle' | 'done' = 'live') {
     if (this.touch) {
       // the touch layer's Alagard line says what to do; keys mean nothing on glass
@@ -619,56 +673,38 @@ export class Qte {
       if (!w) return;
       t = w;
     }
-    const key = `k|${t}|${s.toFixed(2)}|${mode}`;
-    let cv = this.sprites.get(key);
-    if (!cv) {
-      const w = Math.round((t.length > 1 ? 9 + t.length * 6 : 15) * s), h = Math.round(15 * s);
-      cv = document.createElement('canvas');
-      cv.width = w + 2;
-      cv.height = h + 4;
-      const c = cv.getContext('2d')!;
-      // the HUD's authored key cap (bone face, lit top, deep lip); answered keys turn jade, waiting ones sink
-      const swap = mode === 'done' ? { u: '#9ff0c8', t: '#3e8f78', s: '#2f7a64', r: '#22594a', q: '#163f34' } : mode === 'idle' ? SWAP_DIM : undefined;
-      c.drawImage(nine(HUD_ART.nine_key, w + 2, h + 4, 5, swap), 0, 0);
-      c.font = `16px 'Alagard'`;
-      c.textAlign = 'center';
-      c.textBaseline = 'top';
-      c.fillStyle = mode === 'done' ? JADE_H : INK;
-      const tw = c.measureText(t).width;
-      const sc = Math.min(1, (w - 4) / Math.max(1, tw));
-      c.save();
-      c.translate(Math.round((w + 2) / 2), Math.round(h / 2 - 7 * sc));
-      c.scale(sc, sc);
-      c.fillText(t, 0, 0);
-      c.restore();
-      this.sprites.set(key, cv);
+    // (painted at the resolution it shows at: a key that swells while mashed gets the finer cap)
+    let p = inkKey(t, this.K * (s > 1.02 ? 1.3 : 1), mode === 'live');
+    if (mode === 'done') p = this.jade(p, t);
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.scale(s, s);
+    drawPanel(c, p, -p.w / 2, -p.h / 2, mode === 'idle' ? 0.6 : 1);
+    c.restore();
+  }
+  private jade(p: Panel, t: string) {
+    const ck = t + '|' + p.k;
+    let j = this.jadeKeys.get(ck);
+    if (!j) {
+      const cv = document.createElement('canvas');
+      cv.width = p.cv.width;
+      cv.height = p.cv.height;
+      const g = cv.getContext('2d')!;
+      g.drawImage(p.cv, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = 'rgba(60, 190, 150, 0.4)';
+      g.fillRect(0, 0, cv.width, cv.height);
+      j = { ...p, cv };
+      this.jadeKeys.set(ck, j);
+      if (this.jadeKeys.size > 64) this.jadeKeys.delete(this.jadeKeys.keys().next().value!);
     }
-    this.ctx.drawImage(cv, Math.round(x - cv.width / 2), Math.round(y - cv.height / 2));
+    return j;
   }
 
-  /** Alagard with a full 1 px ink outline */
+  /** Alagard with an ink outline, centred on x, its top at y */
   private text(t: string, x: number, y: number, col: string, size = 16) {
-    const key = `t|${t}|${col}|${size}`;
-    let cv = this.sprites.get(key);
-    if (!cv) {
-      const m = document.createElement('canvas').getContext('2d')!;
-      m.font = `${size}px 'Alagard'`;
-      const w = Math.ceil(m.measureText(t).width) + 4;
-      cv = document.createElement('canvas');
-      cv.width = w;
-      cv.height = size + 6;
-      const c = cv.getContext('2d')!;
-      c.font = `${size}px 'Alagard'`;
-      c.textAlign = 'left';
-      c.textBaseline = 'top';
-      c.fillStyle = INK;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1], [1, 2], [0, 2]]) c.fillText(t, 2 + dx, 2 + dy);
-      c.fillStyle = col;
-      c.fillText(t, 2, 2);
-      // only cache once the face has loaded (a fallback face would stick otherwise)
-      if (document.fonts?.check?.(`${size}px 'Alagard'`) !== false) this.sprites.set(key, cv);
-    }
-    this.ctx.drawImage(cv, Math.round(x - cv.width / 2), Math.round(y));
+    pixelText(this.ctx, t, x, y, { size, color: col, outline: INK, align: 'center' });
   }
 
   /** the result word slams down: double size for a beat, then settles; fades out at the end */
@@ -678,20 +714,16 @@ export class Qte {
     const k = t < 0.07 ? 2 : t < 0.12 ? 1.5 : 1;
     const a = t > 0.42 ? Math.max(0, 1 - (t - 0.42) / 0.2) : 1;
     const px = size >= 1 ? 32 : 16;
-    const key = `t|${word}|${face}|${px}`;
-    this.text(word, -9999, -9999, face, px); // warm the cache
-    const cv = this.sprites.get(key);
-    if (!cv) {
-      this.text(word, x, y - px / 2, face, px);
-      return;
-    }
+    const shake = r === 'fail' ? Math.sin(t * 60) * (1 - Math.min(1, t * 4)) * 2 : 0;
+    c.save();
     c.globalAlpha = a;
-    const w = cv.width * k, h = cv.height * k;
-    c.drawImage(cv, Math.round(x - w / 2), Math.round(y - h / 2 + (r === 'fail' ? Math.sin(t * 60) * (1 - Math.min(1, t * 4)) * 2 : 0)), Math.round(w), Math.round(h));
-    c.globalAlpha = 1;
+    c.translate(x, y + shake);
+    c.scale(k, k);
+    this.text(word, 0, -px * 0.62, face, px);
+    c.restore();
   }
 
-  // ------------------------------------------------------------------ pixel sparks
+  // ------------------------------------------------------------------ sparks
   private burst(x: number, y: number, r: QteResult, k: number) {
     const [hi, mid] = RES_COL[r];
     const n = Math.round((r === 'perfect' ? 34 : r === 'good' ? 18 : 10) * k);
@@ -719,7 +751,7 @@ export class Qte {
         continue;
       }
       c.globalAlpha = 1 - k;
-      this.blitCentered(this.ringSprite(f.r + k * 26, k < 0.4 ? 2 : 1, f.col, false), f.x, f.y);
+      this.ring(f.x, f.y, f.r + k * 26, k < 0.4 ? 2 : 1.2, f.col, false, false);
     }
     c.globalAlpha = 1;
     for (let i = this.sparks.length - 1; i >= 0; i--) {
@@ -734,9 +766,10 @@ export class Qte {
       p.x += p.vx * rdt;
       p.y += p.vy * rdt;
       const fade = p.life / p.max;
-      c.fillStyle = fade > 0.7 ? INK : p.col;
-      c.fillRect(Math.round(p.x), Math.round(p.y), p.s, p.s);
+      c.globalAlpha = fade > 0.6 ? (1 - fade) / 0.4 : 1;
+      glint(c, p.x, p.y, p.s > 1 ? 2.6 : 1.6, p.col);
     }
+    c.globalAlpha = 1;
   }
 
   dispose() {
@@ -749,6 +782,18 @@ export class Qte {
     this.canvas.remove();
     if (Qte.current === this) Qte.current = null;
   }
+}
+
+/** a rounded rectangle path */
+function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
 }
 
 /** one step lighter: the lit face of a band */

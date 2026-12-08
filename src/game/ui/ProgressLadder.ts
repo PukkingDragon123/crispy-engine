@@ -49,6 +49,8 @@ import { sculpt, Surf, fbm3, h3, mixc, mulc, clamp, clamp01, len2, sdRoundBox2, 
 import { SpriteBank, Shot, Sprite, blitC, blitObj, variant, wrap, pixelText, pixelTextWidth } from './HudSprites';
 import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { sprite, nine, SWAP_DIM, HUD_PAL } from './PixelUI';
+import { uiScale } from './InkPanel';
+import { UiLayout } from './UiLayout';
 import { HUD_ART as ART } from './HudArt';
 import { Blueprints } from '../meta/Blueprints';
 import { SUBAREAS } from '../world/RegionGen';
@@ -99,17 +101,17 @@ export function bossAt(w: number) {
 
 // ------------------------------------------------------------------ first-time tips
 const TIP_KEY = 'dustup-tips-v1';
-const TIPS: Record<string, [string, string, string]> = {
-  ledger: ['THE TRAIL LEDGER', 'Your next rank, the next boss', 'and your finds hang here.'],
-  break: ['A THIRTY SECOND BREAK', 'Heal up, shop or explore.', 'Hold T to ring the bell early.'],
-  shop: ['THE WALKING SHOP', 'Follow the smoke and the bell.', 'Ride up slowly to trade.'],
-  rank: ['BOUNTY RANK UP', 'Every rank deals three cards.', 'Keep one upgrade for the ride.'],
-  boss: ['A BOSS RIDES IN NEXT', 'Every fifth wave. Beat it and', 'the storm opens a new zone.'],
-  zone: ['THE STORM PARTED', 'A new zone is open: new jobs,', 'new landmarks, richer loot.'],
-  blueprint: ['BLUEPRINT FOUND', 'Kept forever. Fit it on the', 'workbench at the hideout.'],
-  relic: ['RELIC DUG UP', 'It goes on the curio shelf', 'at home, and pays the bank.'],
-  tracker: ['THE TRACKED QUEST', 'The red pin shows the way.', isTouchDevice() ? 'Tap the plaque: track the next.' : 'J tracks the next quest.'],
-  tally: ["ANUBIS' TALLY", 'Every death pays out for good:', 'stock, cards, jobs. Keep dying.'],
+const TIPS: Record<string, string> = {
+  ledger: 'Rank, boss and finds',
+  break: 'Break: heal up and shop',
+  shop: 'Follow the shop bell',
+  rank: 'Rank up: keep one card',
+  boss: 'A boss rides in next',
+  zone: 'A new zone is open',
+  blueprint: 'Blueprint kept forever',
+  relic: 'Relic: it pays the bank',
+  tracker: isTouchDevice() ? 'Tap the plaque: next quest' : 'J tracks the next quest',
+  tally: 'Every death pays out',
 };
 function seenTips(): Set<string> {
   try {
@@ -213,7 +215,7 @@ export class ProgressLadder {
   private tick = (_dt: number, rdt: number) => this.update(rdt);
 
   private resize() {
-    this.s = this.d.hud.scale || (window.innerWidth > 1800 ? 3 : 2);
+    this.s = this.d.hud.scale || uiScale();
     const w = Math.ceil(window.innerWidth / this.s), h = Math.ceil(window.innerHeight / this.s);
     if (w === this.w && h === this.h) return;
     this.w = this.cv.width = w;
@@ -580,7 +582,8 @@ export class ProgressLadder {
   // ---------------------------------------------------------------- first-time tips
   private paintTip(c: CanvasRenderingContext2D, dt: number, x0: number, y: number) {
     // a big title card has the band under the plaque: the tip waits, faded out, until it is gone
-    const hold = this.d.hud.bigToast;
+    // a title card, or a panel being read on another layer (the unlock card): the note waits, faded out
+    const hold = this.d.hud.bigToast || UiLayout.modalUp('ladder');
     this.tipHold += ((hold ? 1 : 0) - this.tipHold) * Math.min(1, dt * 10);
     if (!this.tip && this.tipQ.length && this.show > 0.9 && !hold) {
       const id = this.tipQ.shift()!;
@@ -595,6 +598,7 @@ export class ProgressLadder {
     }
     const T = this.tip;
     this.tipRect = null;
+    UiLayout.set('ladder', []);
     if (!T) return;
     if (!hold) T.t += dt;
     const DUR = 5.5;
@@ -602,21 +606,13 @@ export class ProgressLadder {
       this.tip = null;
       return;
     }
-    const lines = TIPS[T.id];
-    if (!lines) {
+    const line = TIPS[T.id];
+    if (!line) {
       this.tip = null;
       return;
     }
-    // calm HUD: the note keeps to the left third (never over the rider and the aim), its two lines re-set short
-    const maxW = Math.max(120, Math.floor(this.w / 3) - x0 - 22);
-    const body: string[] = [];
-    for (const wd of `${lines[1]} ${lines[2]}`.split(/\s+/)) {
-      const cur = body[body.length - 1];
-      if (cur !== undefined && pixelTextWidth(cur + ' ' + wd, 16) <= maxW) body[body.length - 1] = cur + ' ' + wd;
-      else body.push(wd);
-    }
-    const tw = Math.max(pixelTextWidth(lines[0], 16), ...body.map((l) => pixelTextWidth(l, 16)));
-    const W = Math.min(maxW + 24, Math.max(120, tw + 24)), H = 24 + body.length * 14;
+    // calm HUD: one short line, kept to the left part of the screen (never over the rider and the aim)
+    const W = Math.ceil(pixelTextWidth(line, 16)) + 24, H = 22;
     const inK = clamp01(T.t / 0.45), outK = clamp01((T.t - (DUR - 0.5)) / 0.5);
     const e = 1 - Math.pow(1 - inK, 3) - outK * outK;
     const x = Math.round(x0 - (W + 30) * (1 - e));
@@ -633,10 +629,11 @@ export class ProgressLadder {
     c.globalAlpha = vis;
     const sw = Math.round(sway);
     blitObj(c, uiMark('lotus'), x + 8, yy + 11 + sw + Math.sin(T.t * 2) * 1.1, 1, vis);
-    text3dReveal(c, lines[0], x + 18, yy + 5 + sw, TYPE.title, T.t / 0.4);
-    body.forEach((l, j) => text3d(c, l, x + 18, yy + 21 + j * 14, TYPE.body));
+    text3dReveal(c, line, x + 18, yy + 5 + sw, TYPE.title, T.t / 0.4);
     c.globalAlpha = 1;
     c.restore();
+    const S = this.s;
+    if (vis > 0.05) UiLayout.set('ladder', [{ id: 'tip', x: x0 * S, y: (yy - 6) * S, w: (W + 24) * S, h: H * S, soft: true }]);
   }
 
   // ---------------------------------------------------------------- pixel sparks

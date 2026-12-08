@@ -8,7 +8,7 @@
 //  • wave sign swings on chains; boss wanted-banner; ribbon toasts slide in
 import { atlas } from '../fx/PixelArt';
 import { STATUS_INFO, StatusId } from '../combat/Status';
-import { UI, FONT, woodPanel, ironPlate, slot, parchment, ribbon, barFrame, drawBarFill, keycap, starBadge, chain, text, measure, px } from './PixelUI';
+import { UI, FONT, woodPanel, ironPlate, slot, parchment, ribbon, barFrame, drawBarFill, starBadge, chain, text, measure, px } from './PixelUI';
 import type { PaperQuest } from './MissionPaper';
 import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
@@ -18,13 +18,16 @@ import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
 import { isTouchDevice } from './TouchControls';
 import { SLOT, type ArsenalAnchors } from './ArsenalHud';
 import { shadowOffset, variant } from './HudSprites';
-import { nine, strip3, type PixelSprite } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
 import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { blitObj } from './HudSprites';
 import { DayPlaque } from './DayPlaque';
 import { soulSocket, vesselWidth, type VesselAnchor } from './HudVessels';
 import { sprite } from './PixelUI';
+import { drawPanel, inkKey, panel, uiScale } from './InkPanel';
+import { UiLayout, hitRect, type LRect } from './UiLayout';
+import { drawArt, itemKey } from './ItemArt';
+import type { ItemId } from '../player/Items';
 
 /** the soul vessel's and the venom vessel's glass length (HUD px) */
 const SOUL_LEN = 124;
@@ -71,7 +74,8 @@ export interface HudState {
   /** the ultimate as a tarot card with its own cooldown (COMBAT); absent: the card follows `ult` */
   ultCard?: { cd: number; max: number; ready?: boolean };
   skills: { key: string; icon: string; cd: number; max: number; charges?: number }[];
-  items: { key: string; icon: string; count: number; model?: string }[];
+  /** the pockets: key, the item's id (its illustration, ui/ItemArt) and how many */
+  items: { key: string; id?: string; count: number }[];
   status: { id: StatusId; stacks: number }[];
   hitMarker: number;
   killMarker: number;
@@ -120,7 +124,7 @@ export interface HudSlot {
 export interface HudAnchors {
   cyl: { x: number; y: number; R: number; rot: number; angVel: number; open: number; recoil: number; shown: number; n: number; venom: number; phase: string; active: boolean; hidden?: boolean };
   coin: { x: number; y: number; pop: number };
-  items: { x: number; y: number; size: number; model: string; count: number }[];
+  items: { x: number; y: number; size: number; count: number }[];
   ult: { x: number; y: number; frac: number; ready: boolean };
   heart: { x: number; y: number; frac: number };
   /** the soul (health) and venom (stamina) vessels (ui/HudVessels, 3D layer) */
@@ -232,8 +236,11 @@ export class Hud {
   last: HudState | null = null;
   /** where the 3D tarot cards sit (HUD px): keycaps + cooldown numbers are drawn under them */
   cardAnchors: { key: string; x: number; y: number; h: number; cd: number }[] = [];
-  /** item slots the 3D layer could fill (model exists) — 2D icon is skipped for these */
-  items3D: boolean[] = [];
+  /** device px per HUD px: the canvas is painted at screen resolution (medium-res panels and item art stay crisp) */
+  res = 2;
+  /** pocket slots: a pop when one is used or filled */
+  private itemPop: number[] = [];
+  private itemLast: string[] = [];
   anchors: HudAnchors = {
     cyl: { x: 0, y: 0, R: 19, rot: 0, angVel: 0, open: 0, recoil: 0, shown: 6, n: 6, venom: 0, phase: '', active: false },
     coin: { x: 0, y: 0, pop: 0 },
@@ -308,11 +315,17 @@ export class Hud {
   }
 
   resize() {
-    this.scale = window.innerWidth > 1800 ? 3 : 2;
+    this.scale = uiScale();
     this.w = Math.ceil(window.innerWidth / this.scale);
     this.h = Math.ceil(window.innerHeight / this.scale);
-    this.canvas.width = this.w;
-    this.canvas.height = this.h;
+    // painted at the 3D view's resolution (capped so a huge screen does not upload a huge texture every frame)
+    const pr = (window as unknown as { __engine?: { renderer?: { getPixelRatio(): number } } }).__engine?.renderer?.getPixelRatio() ?? Math.min(1.5, window.devicePixelRatio || 1);
+    let k = this.scale * Math.max(1, pr);
+    while (k > this.scale && this.w * this.h * k * k > 4.2e6) k -= 0.25;
+    this.res = k;
+    this.canvas.width = Math.ceil(this.w * k);
+    this.canvas.height = Math.ceil(this.h * k);
+    this.ctx.setTransform(k, 0, 0, k, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
   }
 
@@ -597,8 +610,8 @@ export class Hud {
           const bob = inside ? Math.sin(t * 20) : 0;
           if (touch) text(c, 'TAP', ox, oy + R + 7 + bob, UI.brass.h, 16, 'center');
           else {
-            const kc = keycap('R');
-            this.blit(kc, ox - kc.width / 2, oy + R + 8 + bob);
+            const kc = inkKey('R', this.res);
+            drawPanel(c, kc, ox - kc.w / 2, oy + R + 8 + bob);
           }
         }
         if (jam > 0) text(c, 'JAMMED', ox, oy - R - 22, UI.blood.h, 16, 'center');
@@ -619,6 +632,7 @@ export class Hud {
     this.t += dt;
     const c = this.ctx;
     const W = this.w, H = this.h;
+    c.setTransform(this.res, 0, 0, this.res, 0, 0);
     c.clearRect(0, 0, W, H);
     this.late.length = 0;
     this.hint.style.display = s.locked || !this.visible || this.suppressHint ? 'none' : 'block';
@@ -764,27 +778,35 @@ export class Hud {
       for (const st of s.status) {
         if (st.stacks <= 0) continue;
         const info = STATUS_INFO[st.id];
-        this.blit(slot(18, 2), stx, sty);
+        drawPanel(c, panel('slot', 18, 18, this.res, { seed: 2 }), stx, sty);
         this.spr(info.icon, stx + 5, sty + 5);
         this.tl(c, String(Math.round(st.stacks)), stx + 15, sty + 8, info.css, 16);
         stx += 30;
       }
-      // consumables above
+      // the pockets: a brass-rimmed leather well each, the item's own illustration in it (ui/ItemArt)
       let ix = itemX;
+      const PS = 26;
+      const iy = itemY - 4;
       this.anchors.items.length = 0;
       for (let ii = 0; ii < s.items.length; ii++) {
         const it = s.items[ii];
-        // calm: an empty consumable slot is not shown (the next one closes up)
-        if (it.count <= 0) {
-          this.anchors.items.push({ x: ix + 11, y: itemY + 11, size: 22, model: '', count: 0 });
+        const sig = (it.id ?? '') + ':' + it.count;
+        if (this.itemLast[ii] !== undefined && this.itemLast[ii] !== sig) this.itemPop[ii] = 1;
+        this.itemLast[ii] = sig;
+        this.itemPop[ii] = Math.max(0, (this.itemPop[ii] ?? 0) - dt * 3);
+        // calm: an empty pocket is not shown (the next one closes up)
+        if (it.count <= 0 || !it.id) {
+          this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: 0 });
           continue;
         }
-        this.blit(slot(22, 5), ix, itemY);
-        this.anchors.items.push({ x: ix + 11, y: itemY + 11, size: 22, model: it.model ?? '', count: it.count });
-        if (it.icon && !(this.use3D && this.items3D[ii])) this.spr(it.icon, ix + 7, itemY + 6);
-        if (!this.touch) this.blit(keycap(it.key), ix + 3, itemY - 12);
-        if (it.count > 1) this.tl(c, 'x' + it.count, ix + 14, itemY + 10, UI.text, 16);
-        ix += 28;
+        drawPanel(c, panel('slot', PS, PS, this.res, { seed: ii + 3 }), ix, iy);
+        this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: it.count });
+        const pop = this.itemPop[ii];
+        const sz = 24 * (1 + Math.sin(pop * Math.PI) * 0.22), bob = Math.sin(this.t * 1.6 + ii * 1.9) * 0.5;
+        drawArt(c, itemKey(it.id as ItemId), ix + PS / 2 - sz / 2, iy + PS / 2 - sz / 2 - 1 + bob, sz, sz, this.res);
+        if (!this.touch) drawPanel(c, inkKey(it.key, this.res), ix + 5, iy - 14);
+        if (it.count > 1) this.tl(c, 'x' + it.count, ix + PS - 8, iy + PS - 13, UI.text, 16);
+        ix += PS + 6;
       }
       void y;
     }
@@ -882,9 +904,9 @@ export class Hud {
         const ex = Math.round(cx - 28 * k);
         const col = ringing ? UI.brass.h : 'rgba(240,220,180,0.92)';
         if (!this.touch) {
-          const kc = keycap('T');
-          const kx = ex - Math.ceil(measure(c, l1, 16)) - kc.width - 4;
-          this.lt(() => this.blit(kc, kx, wy - 15));
+          const kc = inkKey('T', this.res);
+          const kx = ex - Math.ceil(measure(c, l1, 16)) - kc.w - 4;
+          this.lt(() => drawPanel(c, kc, kx, wy - 15));
         }
         this.tl(c, l1, ex, wy - 13, col, 16, 'right');
         if (l2) this.tl(c, l2, ex, wy + 1, col, 16, 'right');
@@ -940,8 +962,8 @@ export class Hud {
       const ultReady = s.ultCard ? (s.ultCard.ready ?? s.ultCard.cd <= 0) : s.ult >= 1;
       for (const a of this.cardAnchors) {
         if (!this.touch) {
-          const kc = keycap(a.key);
-          this.lt(() => this.blit(kc, a.x - kc.width / 2, a.y + a.h / 2 + 2, 1));
+          const kc = inkKey(a.key, this.res);
+          this.lt(() => drawPanel(c, kc, a.x - kc.w / 2, a.y + a.h / 2 + 2));
         }
         if (a.key === 'Z' && ultReady) {
           const bob = Math.round(Math.sin(this.t * 5) * 1.5);
@@ -965,7 +987,7 @@ export class Hud {
       }
       this.anchors.ult = { x: ux, y: uy, frac: s.ult, ready };
       if (!this.use3D) this.spr('scorp_x2', ux - 8, uy - 8, 1, ready ? 1 : 0.5);
-      if (!this.touch) this.blit(keycap('Z'), ux - 7, uy + 20);
+      if (!this.touch) drawPanel(c, inkKey('Z', this.res), ux - 7, uy + 20);
       let kx = ux - 52;
       for (let i = s.skills.length - 1; i >= 0; i--) {
         const sk = s.skills[i];
@@ -986,8 +1008,8 @@ export class Hud {
           c.restore();
           if (sk.cd < 9.5) this.tl(c, sk.cd < 1 ? sk.cd.toFixed(1) : String(Math.ceil(sk.cd)), x + sz / 2, y + 4, UI.text, 16, 'center');
         } else if (Math.sin(this.t * 3 + i) > 0.97) px(c, x + 4, y + 4, 2, 2, UI.brass.h);
-        const kc = keycap(sk.key);
-        if (!this.touch) this.blit(kc, x + sz / 2 - kc.width / 2, y + sz + 1);
+        const kc = inkKey(sk.key, this.res);
+        if (!this.touch) drawPanel(c, kc, x + sz / 2 - kc.w / 2, y + sz + 1);
         if (sk.charges !== undefined && sk.charges > 1) this.tl(c, String(sk.charges), x + sz - 4, y - 6, UI.text, 16);
         kx -= 30;
       }
@@ -1005,8 +1027,8 @@ export class Hud {
         if (!this.touch)
           this.lt(() =>
             car.forEach((g, i) => {
-              const kc = keycap(g.key);
-              this.blit(kc, slots[i].x - kc.width / 2, sy - 23 + (slots[i].active ? -2 : 0));
+              const kc = inkKey(g.key, this.res);
+              drawPanel(c, kc, slots[i].x - kc.w / 2, sy - 23 + (slots[i].active ? -2 : 0));
             })
           );
       }
@@ -1121,13 +1143,13 @@ export class Hud {
           // touch: no key, just the verb (the thing itself is what you touch)
           text3d(c, s.prompt.text || 'TOUCH IT', x, y - 8 - pop, { face: T3D.cream, align: 'center' });
         } else {
-          const kc = keycap(s.prompt.key);
-          const bw = Math.ceil(pixelTextWidth(s.prompt.text, 16)) + kc.width + 6;
+          const kc = inkKey(s.prompt.key, this.res);
+          const bw = Math.ceil(pixelTextWidth(s.prompt.text, 16)) + kc.w + 6;
           // the keycap gives a little press now and then, asking to be pressed
           const press = this.promptT % 1.4 < 0.12 ? 1 : 0;
-          this.blit(kc, x - bw / 2, y - 9 - pop + press, 1 - press);
-          const ptw = text3d(c, s.prompt.text, x - bw / 2 + kc.width + 6, y - 8 - pop, { face: T3D.cream });
-          brassRule(c, x - bw / 2 + kc.width + 6 + ptw, y + 6 - pop, Math.round(ptw * easeOutCubic(Math.min(1, this.promptT / 0.3))), this.promptT);
+          drawPanel(c, kc, x - bw / 2, y - 9 - pop + press);
+          const ptw = text3d(c, s.prompt.text, x - bw / 2 + kc.w + 6, y - 8 - pop, { face: T3D.cream });
+          brassRule(c, x - bw / 2 + kc.w + 6 + ptw, y + 6 - pop, Math.round(ptw * easeOutCubic(Math.min(1, this.promptT / 0.3))), this.promptT);
         }
         c.globalAlpha = 1;
       }
@@ -1181,6 +1203,17 @@ export class Hud {
     if (!this.titleCardUp && this.bigQ.length && !this.plaque?.bannerUp) this.toasts.push({ ...this.bigQ.shift()!, t: 0 });
     const colW = Math.max(120, Math.min(196, Math.round(W / 3) - 18));
     let ty = Math.round(Math.max(H * 0.2, this.use3D ? this.paperBottom + 6 : 0));
+    // what the notes keep clear of (ui/UiLayout): the day plaque and any panel being read on another layer
+    // (the unlock card). A note drops below them, or waits (its clock held) while there is no room.
+    const S = this.scale;
+    const blockers = UiLayout.others('hud')
+      .filter((r) => r.modal || !r.soft)
+      .map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));
+    const dpl = this.plaque;
+    if (dpl) blockers.push(...dpl.rects());
+    const glassSlot = this.slots.get('hourglass');
+    if (glassSlot?.k) blockers.push({ x: glassSlot.x - (glassSlot.w / 2) * glassSlot.k, y: glassSlot.y - (glassSlot.h / 2) * glassSlot.k, w: glassSlot.w * glassSlot.k, h: glassSlot.h * glassSlot.k });
+    const placed: LRect[] = [];
     let colL = W, colB = 0;
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       const tt = this.toasts[i];
@@ -1206,6 +1239,7 @@ export class Hud {
           blitObj(c, uiMark('lotus'), cx - tw2 - 12, yy + 2 - bloom * 6 + Math.sin(this.t * 2.2) * 1.2, 2, Math.min(1, bloom));
           blitObj(c, uiMark('gem'), cx + tw2 + 9, yy + 26 + Math.round(Math.sin(this.t * 2.2 + 1.6)), 1, Math.min(1, bloom));
         }
+        placed.push({ id: 'title', x: (cx - tw2 - 18) * S, y: yy * S, w: (tw2 * 2 + 36) * S, h: (tt.sub ? 62 : 36) * S });
         if (tt.sub && k > 0.6) {
           const ln = wrapLines(tt.sub, Math.round(W / 3), 2);
           ln.forEach((l, j) => text3dReveal(c, l, cx, yy + 34 + j * 14, { ...TYPE.note, align: 'center' }, (tt.t - 0.35) / 0.35));
@@ -1213,19 +1247,36 @@ export class Hud {
         c.globalAlpha = 1;
         continue;
       }
+      const title0 = (tt.n ?? 1) > 1 ? `${tt.text} x${tt.n}` : tt.text;
+      const subs0 = tt.sub ? wrapLines(tt.sub, colW, 3) : [];
+      const bw = Math.max(pixelTextWidth(title0, 16) + 16, ...subs0.map((l) => pixelTextWidth(l, 16) + 8));
+      const bh = 20 + subs0.length * 13;
+      let wait = false;
+      for (let it = 0; it < 8; it++) {
+        const box = { x: W - 12 - bw, y: ty - 3, w: bw + 4, h: bh + 3 };
+        const ob = blockers.find((r) => hitRect(box, r, 2));
+        if (!ob) break;
+        ty = Math.round(ob.y + ob.h + 5);
+        if (ty + bh > H * 0.74) wait = true;
+      }
+      if (wait) {
+        tt.t = Math.max(0, tt.t - dt);
+        continue;
+      }
+      placed.push({ id: 'toast' + i, x: (W - 12 - bw) * S, y: (ty - 3) * S, w: (bw + 4) * S, h: (bh + 3) * S, soft: true });
       const inK = Math.min(1, tt.t / 0.15);
       const out = tt.t > life - 0.18 ? (life - tt.t) / 0.18 : 1;
       const xr = W - 12 + Math.round((1 - easeOutBack(inK)) * 40);
       c.globalAlpha = out * Math.min(1, inK * 1.6) * heatA;
       // whole words slide in from the right margin; a little scarab gem ticks it off at the left
-      const title = (tt.n ?? 1) > 1 ? `${tt.text} x${tt.n}` : tt.text;
+      const title = title0;
       const tw = text3d(c, title, xr, ty, { ...TYPE.body, face: inkFor(tt.color), align: 'right' });
       // a brass rule draws itself in under the words, a bud at its tip, a glint running along it once
       brassRule(c, xr, ty + 14, Math.round(tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3)))), tt.t);
       const wink = tt.t < 0.45 ? 1 + Math.round(Math.sin(tt.t * 40) * 0.5) : 1;
       blitObj(c, uiMark('gem'), xr - tw - 8, ty + 6 + Math.round(Math.sin(this.t * 3 + i * 1.3) * 0.8), wink, 1);
       // the hint under it: short lines in the corner column, at most three (the whole note is kept in the ledger)
-      const subs = tt.sub ? wrapLines(tt.sub, colW, 3) : [];
+      const subs = subs0;
       subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' }));
       c.globalAlpha = 1;
       colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
@@ -1235,6 +1286,20 @@ export class Hud {
     this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };
     this.outlawBase.k = k;
     this.anchors.outlaw = this.use3D ? this.outlawBase : null;
+    // what this layer covers this frame, for the other layers and the overlap check (ui/UiLayout, css px)
+    if (this.visible && slide < 0.98) {
+      if (dpl) dpl.rects().forEach((r, i) => placed.push({ id: 'plaque' + i, g: 'plaque', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S }));
+      const its = this.anchors.items.filter((it) => it.count > 0);
+      if (its.length) {
+        const x0 = Math.min(...its.map((it) => it.x - it.size / 2)), x1 = Math.max(...its.map((it) => it.x + it.size / 2));
+        const y0 = Math.min(...its.map((it) => it.y - it.size / 2)) - 16, y1 = Math.max(...its.map((it) => it.y + it.size / 2));
+        placed.push({ id: 'pockets', x: x0 * S, y: y0 * S, w: (x1 - x0) * S, h: (y1 - y0) * S });
+      }
+      // (the mission paper hangs from its nail under the corner plaque)
+      const py = Math.max(0, this.anchors.paper.y - 4);
+      if (this.use3D && this.paperBottom > py) placed.push({ id: 'paper', x: (W - 214) * S, y: py * S, w: 214 * S, h: (this.paperBottom - py) * S });
+      UiLayout.set('hud', placed);
+    } else UiLayout.clear('hud');
     void FONT;
   }
 }

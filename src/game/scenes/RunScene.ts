@@ -1475,7 +1475,7 @@ export class RunScene implements GameScene {
           { key: 'F', icon: 'bone', cd: Math.max(0, p.meleeCd), max: 0.55 },
         ];
       })(),
-      items: this.items.slots.map((sl, i) => ({ key: String(i + 1), icon: sl ? ITEMS[sl.id].icon : '', count: sl?.count ?? 0, model: sl ? ITEMS[sl.id].model : '' })),
+      items: this.items.slots.map((sl, i) => ({ key: String(i + 1), id: sl?.id, count: sl?.count ?? 0 })),
       status: (['poison', 'bleed', 'burn', 'curse', 'slow'] as StatusId[]).map((id) => ({ id, stacks: p.status.stacks(id) })),
       hitMarker: this.hitMarker,
       killMarker: this.killMarker,

@@ -1,16 +1,17 @@
-// 3D HUD layer: the 2D pixel-art HUD canvas is composited in WebGL and real
+// 3D HUD layer: the painted 2D HUD canvas is composited in WebGL and real
 // voxel models sit on top of it in the lower part of the HUD — the revolver
 // cylinder (rounds in chambers, spins per shot with motion ghosts, swings out on
 // reload, spits brass that tumbles off the screen), the beating wrapped heart on the soul vessel's
 // medallion (health and stamina are the soul and venom vessels, HudVessels.ts) and
-// the consumables as little turntable models in their slots. The upper and
-// framing pieces are stylized 2D pixel art painted into the canvas (Hud.painters):
-// this class paints the purse coin, the mission notes and the outlaw readouts. cutIn() no longer draws anything on
+// (the consumables are painted illustrations in their pockets, Hud.ts + ItemArt). The upper and
+// framing pieces are painted, inked 2D UI drawn into the canvas at screen resolution
+// (Hud.painters, ui/InkPanel): this class paints the purse coin, the mission notes, the
+// outlaw readouts and the carried-guns belt (ArsenalHud.paint). cutIn() no longer draws anything on
 // screen: it hands every big moment to the in-world cutscene director
 // (cine/Cinema.ts: boss arrivals, area titles, voxel title stamps).
 // Also hosts: the BULLET ROW (big 3D rounds standing on the tarot pile, HudBullets.ts),
-// the heart's living light (HudHeartFx.ts), the long-gun magazines, gun belt and treasure (3D,
-// ArsenalHud.ts), the 3D tarot cards (TarotBar.ts), the MISSION PAPER notes (2D,
+// the heart's living light (HudHeartFx.ts), the long-gun magazines and treasure (3D) and the
+// painted gun belt (ArsenalHud.ts), the 3D tarot cards (TarotBar.ts), the MISSION PAPER notes (2D,
 // MissionPaper.ts) and the outlaw readouts — tin star, tally plank, wave plaque,
 // break stopwatch (2D, OutlawHud.ts) — and the pause poster (rendered at HUD
 // pixel resolution).
@@ -20,7 +21,6 @@ import { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { globalUniforms, makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { buildRigGeo, RigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
-import { modelEntry } from '../models/lookup';
 import { TOON } from '../models/style';
 import { FaceQuads, RigEyes, EyeStyle } from '../fx/FaceFx';
 import { TarotBar } from './TarotBar';
@@ -34,12 +34,11 @@ import { OutlawHud } from './OutlawHud';
 import { Cinema, type BossLike } from '../cine/Cinema';
 import { ArsenalHud } from './ArsenalHud';
 import { MoonCrestHud } from './MoonCrestHud';
-import { SpriteBank, blitObj, glint, setGlintFx } from './HudSprites';
+import { SpriteBank, setGlintFx } from './HudSprites';
 import { coarseGeo, coarseRig, flatMat, outline, setOutlinePx, HUD_COARSE } from './HudFlat';
 import { PixelFx } from './HudKit';
-import { HUD_ART as ART } from './HudArt';
-import { sprite } from './PixelUI';
 import { LiquidVessel } from './HudVessels';
+import { ItemArt } from './ItemArt';
 
 export interface CutInOpts {
   /** the subject's rig (a boss cut-in passes the boss rig) */
@@ -188,12 +187,6 @@ export class Hud3D implements HudPainter {
   private posterQuad: THREE.Mesh | null = null;
   private posterPass = new THREE.Scene();
   private posterCam = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
-  // items
-  private itemMeshes: (THREE.Object3D | null)[] = [];
-  private itemKeys: string[] = [];
-  private itemGeo = new Map<string, { geo: THREE.BufferGeometry; size: number } | null>();
-  private itemPop: number[] = [];
-  private lastCounts: number[] = [];
   // bullet row, heart light, mission paper, outlaw furniture
   private bullets: HudBullets;
   private heartFx: HeartFx | null = null;
@@ -282,8 +275,9 @@ export class Hud3D implements HudPainter {
 
   private makeTex() {
     const t = new THREE.CanvasTexture(this.hud.canvas);
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
+    // painted at screen resolution (Hud.res): plain linear filtering keeps it 1:1 and crisp
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearFilter;
     t.generateMipmaps = false;
     t.colorSpace = THREE.SRGBColorSpace;
     this.texW = this.hud.canvas.width;
@@ -409,35 +403,6 @@ export class Hud3D implements HudPainter {
     this.insertT = new Array(n).fill(1);
   }
 
-  private itemObject(key: string): THREE.Object3D | null {
-    if (!key) return null;
-    let e = this.itemGeo.get(key);
-    if (e === undefined) {
-      e = null;
-      const me = modelEntry(key);
-      try {
-        const r = me?.() as any;
-        const sm = r?.model ? r : r?.base ? { model: r.base, voxelSize: r.voxelSize } : null;
-        if (sm?.model) {
-          const geo = buildVoxelGeometry(sm.model, { voxelSize: 1, pivot: 'center' });
-          geo.computeBoundingBox();
-          const b = geo.boundingBox!;
-          const size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
-          e = { geo, size };
-        }
-      } catch (err) {
-        console.warn('hud item model failed', key, err);
-      }
-      this.itemGeo.set(key, e);
-    }
-    if (!e) return null;
-    const mesh = outline(new THREE.Mesh(e.geo, this.mat));
-    mesh.userData.size = e.size;
-    const holder = new THREE.Group();
-    holder.add(mesh);
-    return holder;
-  }
-
   /**
    * Big moments (boss arrivals, area names, ultimates, MOVE UNLOCKED, NECK SLICER...).
    * Nothing is drawn on screen any more: the in-world cutscene director plays them
@@ -462,19 +427,23 @@ export class Hud3D implements HudPainter {
       hud.paperBottom = this.paper.bottom;
     }
     if (A.outlaw) this.outlaw.paint(c, dt, A.outlaw, s);
+    this.arsenal.paint(c, A.arsenal, hud.res);
     this.paintCoin(c, dt);
   }
 
-  /** the purse coin: a pixel flip-book turn (face, three-quarter, half, edge and back) */
+  /** the purse coin: the inked illustration of the real gold coin, turning (a 2D coin turn) */
   private paintCoin(c: CanvasRenderingContext2D, dt: number) {
     const co = this.hud.anchors.coin;
-    this.coinSpin += dt * (1.6 + co.pop * 26);
-    const seq = [0, 1, 2, 3, 2, 1];
-    const f = seq[Math.floor((this.coinSpin / Math.PI) * 6) % 6];
-    const sp = sprite(ART['coin' + f]);
-    const y = co.y - Math.round(co.pop * 3);
-    blitObj(c, sp, co.x, y, 2 + co.pop * 3);
-    if (f === 0) glint(sp, co.x, y, 0.35 + co.pop * 6, dt);
+    this.coinSpin += dt * (1.1 + co.pop * 22);
+    const S = 17 + co.pop * 4;
+    const cv = ItemArt.get('model:gold_coin', S * this.hud.res);
+    if (!cv) return;
+    const sx = Math.max(0.12, Math.abs(Math.cos(this.coinSpin)));
+    const y = co.y - co.pop * 3;
+    const sm = c.imageSmoothingEnabled;
+    c.imageSmoothingEnabled = true;
+    c.drawImage(cv, co.x - (S * sx) / 2, y - S / 2, S * sx, S);
+    c.imageSmoothingEnabled = sm;
   }
 
   update(dt: number) {
@@ -612,29 +581,6 @@ export class Hud3D implements HudPainter {
     this.soulV.update(dt, A.soul, s, visible);
     this.venomV.update(dt, A.venom, s, visible);
 
-    // ------------------------------------------------ items
-    A.items.forEach((it, i) => {
-      if (this.itemKeys[i] !== it.model) {
-        this.itemMeshes[i]?.removeFromParent();
-        this.itemMeshes[i] = this.itemObject(it.model);
-        this.itemKeys[i] = it.model;
-        if (this.itemMeshes[i]) this.scene.add(this.itemMeshes[i]!);
-        this.itemPop[i] = 1;
-      }
-      hud.items3D[i] = !!this.itemMeshes[i];
-      const o = this.itemMeshes[i];
-      if (!o) return;
-      if (this.lastCounts[i] !== undefined && it.count < this.lastCounts[i]) this.itemPop[i] = 1;
-      this.lastCounts[i] = it.count;
-      this.itemPop[i] = Math.max(0, (this.itemPop[i] ?? 0) - dt * 3);
-      const mesh = o.children[0] as THREE.Mesh;
-      const sz = (it.size * s * 0.72) / (mesh.userData.size || 1);
-      o.visible = visible;
-      o.position.set(it.x * s, -it.y * s, 0);
-      o.scale.setScalar(sz * (1 + this.itemPop[i] * 0.35));
-      o.rotation.set(0.45, this.t * 0.9 + i * 1.7 + this.itemPop[i] * 6, 0.1);
-    });
-    for (let i = A.items.length; i < this.itemMeshes.length; i++) if (this.itemMeshes[i]) this.itemMeshes[i]!.visible = false;
 
     // ------------------------------------------------ bullet row, outlaw readouts, mission paper
     this.bullets.update(dt, A.bullets, visible, s);

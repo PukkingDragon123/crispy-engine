@@ -9,6 +9,7 @@ import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
 import { pxPaperStyle, pxStrap } from './PixelDom';
+import { ItemArt, itemKey } from './ItemArt';
 import type { CameraRig } from '../player/CameraRig';
 import { ITEMS, ItemId } from '../player/Items';
 import { modelEntry } from '../models/lookup';
@@ -161,6 +162,10 @@ export class MeerkatTrade {
   private slots: Slot[] = [];
   private hovered: Slot | null = null;
   private tip: HTMLDivElement;
+  /** the offered item's inked illustration (ui/ItemArt) and the words beside it */
+  private tipArt = document.createElement('canvas');
+  private tipText = document.createElement('div');
+  private tipKey = '';
   private bar: HTMLDivElement;
   private t = 0;
   private busy = 0;
@@ -168,7 +173,10 @@ export class MeerkatTrade {
   constructor(private ctx: Ctx, private input: Input, private cam: CameraRig) {
     this.tip = document.createElement('div');
     // the UI kit's hand (ui/PixelDom): the offer on torn parchment, the controls on the stitched strap
-    this.tip.style.cssText = pxPaperStyle('position:absolute;z-index:7;pointer-events:none;display:none;min-width:210px;max-width:290px;padding:0 4px;font-size:15px;line-height:1.25');
+    this.tip.style.cssText = pxPaperStyle('position:absolute;z-index:7;pointer-events:none;display:none;min-width:210px;max-width:320px;padding:0 4px;font-size:15px;line-height:1.25');
+    this.tipArt.width = this.tipArt.height = 128;
+    this.tipArt.style.cssText = 'float:left;width:64px;height:64px;margin:0 8px 2px -4px';
+    this.tip.append(this.tipArt, this.tipText);
     this.bar = document.createElement('div');
     this.bar.style.cssText = 'position:absolute;left:0;right:0;bottom:5vh;z-index:7;pointer-events:none;display:none;text-align:center';
     ctx.engine.overlay.appendChild(this.tip);
@@ -334,7 +342,18 @@ export class MeerkatTrade {
       const giveNames = of.giveIds.map((id) => ITEMS[id].name);
       const giveTxt = giveNames.length > 1 && giveNames[0] === giveNames[1] ? `2 × ${giveNames[0]}` : giveNames.join(' + ');
       const head = of.kind === 'twoForOne' ? 'Two-for-one!' : 'Tier-up swap';
-      this.tip.innerHTML = `<div style="font-size:19px;color:#8a2a18">${head}</div><div style="margin:4px 0 2px">Give: <span style="color:#6a3a14">${giveTxt}</span></div><div style="margin:0 0 6px">Get: <span style="color:#2a6a18">${ITEMS[of.get].name}</span></div><div style="font-size:13px;color:#5a3a1a">${ITEMS[of.get].desc}</div>`;
+      const tk = `${head}|${giveTxt}|${of.get}`;
+      if (tk !== this.tipKey) {
+        this.tipKey = tk;
+        this.tipText.innerHTML = `<div style="font-size:19px;color:#8a2a18">${head}</div><div style="margin:4px 0 2px">Give: <span style="color:#6a3a14">${giveTxt}</span></div><div style="margin:0 0 6px">Get: <span style="color:#2a6a18">${ITEMS[of.get].name}</span></div><div style="font-size:13px;color:#5a3a1a">${ITEMS[of.get].desc}</div>`;
+      }
+      const art = ItemArt.get(itemKey(of.get), 128);
+      const ac = this.tipArt.getContext('2d')!;
+      ac.clearRect(0, 0, 128, 128);
+      if (art) {
+        ac.imageSmoothingQuality = 'high';
+        ac.drawImage(art, 0, 0, 128, 128);
+      }
       this.tip.style.display = 'block';
       this.tip.style.left = `${inp.mouseX + 18}px`;
       this.tip.style.top = `${inp.mouseY - 10}px`;

@@ -1,6 +1,7 @@
-// The turtle-house shop's UI as stylized 2D pixel art (the HUD kit: PixelUI's
-// authored frames, HudSprites' hard-pixel Alagard), on its own canvas over the
-// shop scene, on the HUD's pixel grid:
+// The turtle-house shop's UI, painted (ui/InkPanel's inked parchment, bone key caps and
+// wells, ui/ItemArt's inked illustrations of the real ware models, HudSprites' Alagard),
+// on its own canvas over the shop scene: laid out on the HUD's grid, painted at screen
+// resolution so every frame and picture stays crisp at any size:
 //  • PRICE TAGS: a parchment tag on a string under every ware on the stall (it
 //    follows the ware's lip on screen and swings when the ware lands or is
 //    lifted): the price, a red DEAL tag when it is the day's deal, red figures
@@ -9,20 +10,23 @@
 //    step's tags spread sideways round their pins (staggering into a second
 //    line when a step will not fit across the screen), and a lower step's tag
 //    that would run into one above it hangs on a longer string below it.
-//  • THE WARE CARD: beside the lifted ware, a parchment card: the name, what it
-//    does, what it means for you (green: a gain, red: a snag) and the price.
+//  • THE WARE CARD: beside the lifted ware, a parchment card: the ware's picture,
+//    its name, one short line on what it does and the price (a coin and a figure).
+//    It docks on whichever side of the ware keeps it clear of the purse, the hint
+//    strip and the porch choices; tags and reveals under it fade back while it is up.
 //  • THE PORCH CHOICES: a short parchment list of what you can say (2 or 3),
 //    keycaps for the number keys; hover / tap lights a row.
 //  • THE HINT STRIP: at the foot of the frame, the purse and the keys (keycaps),
 //    with the restock line under it; touch wording on a touch screen.
-// Shop.ts sets the state each frame; this layer only draws and hit-tests.
+// Shop.ts sets the state each frame; this layer only draws and hit-tests. Nothing it
+// draws overlaps: every panel is laid out against the others (and against the other
+// layers, ui/UiLayout) before anything is painted.
 import * as THREE from 'three';
 import type { Input } from '../../engine/Input';
-import { nine, SWAP_LIT } from './PixelUI';
-import { HUD_ART as ART } from './HudArt';
 import { pixelText, pixelTextWidth } from './HudSprites';
-import { sprite } from './PixelUI';
-import { wareIcon, COIN_ICON } from './ShopIcons';
+import { drawPanel, glint, inkKey, panel, uiK, uiScale } from './InkPanel';
+import { UiLayout, hitRect, overlapArea, type LRect } from './UiLayout';
+import { drawArt, wareKey } from './ItemArt';
 
 export interface TagText {
   price: number;
@@ -35,7 +39,7 @@ export interface TagText {
 
 /** where the layout put a tag this frame (HUD px): its pin, its card, its label */
 /** a ware's reveal: on (it found a free spot and is showing), end (when its fade starts), wait (time spent queued) */
-interface Reveal { id: string; name: string; at: THREE.Vector3; t: number; on: boolean; end: number; wait: number; off: [number, number] }
+interface Reveal { id: string; model?: string; name: string; at: THREE.Vector3; t: number; on: boolean; end: number; wait: number; off: [number, number] }
 interface RBox { x: number; y: number; W: number; H: number }
 interface TagLay {
   px: number;
@@ -62,6 +66,8 @@ export class PixelTag {
   private flip = 0;
   private pending: TagText | null = null;
   dead = false;
+  /** 0..1 how far it has faded back under a panel (the ware card, a reveal) */
+  under = 0;
   /** this frame's spot (null: not drawn) and whether the layout hung it lower last frame */
   lay: TagLay | null = null;
   dropped = false;
@@ -102,34 +108,23 @@ export class PixelTag {
   }
 }
 
-const capCache = new Map<string, HTMLCanvasElement>();
-/** a bone keycap sized to its label (the HUD's authored key frame, hard-pixel Alagard) */
-function cap(label: string) {
-  let cv = capCache.get(label);
-  if (cv) return cv;
-  const tw = Math.ceil(pixelTextWidth(label, 16));
-  const w = tw + 10, h = 16;
-  cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const c = cv.getContext('2d')!;
-  c.drawImage(nine(ART.nine_key, w, h, 5), 0, 0);
-  pixelText(c, label, w / 2, -1, { size: 16, color: '#3a200e', align: 'center' });
-  capCache.set(label, cv);
-  return cv;
-}
+const q4 = (v: number) => Math.ceil(v / 4) * 4;
 
 export interface CardState {
   /** the ware's screen point (css px) */
   x: number;
   y: number;
   name: string;
+  /** what it does (one sentence) */
   desc: string;
-  note: { text: string; good?: boolean; bad?: boolean } | null;
-  price: string;
+  /** the tag's few words, the line when the sentence is too long */
+  alt?: string;
+  price: number;
   dear: boolean;
-  /** the ware's id (its pixel-art icon, ShopIcons) */
+  deal?: boolean;
+  /** the ware's id and model key (its inked illustration, ItemArt) */
   id?: string;
+  model?: string;
 }
 export interface HintState {
   gold?: number;
@@ -145,6 +140,8 @@ export class ShopUI {
   private cv = document.createElement('canvas');
   private c: CanvasRenderingContext2D;
   private s = 2;
+  /** device px per logical px */
+  private K = 2;
   private w = 0;
   private h = 0;
   private t = 0;
@@ -167,10 +164,15 @@ export class ShopUI {
   private goldBump = 0;
   /** wares just out of the basket: icon pops over them with their name, sparkles turning round */
   private reveals: Reveal[] = [];
+  /** this frame's layout (HUD px): the ware card, the purse, the porch choices, the reveals */
+  private cardBox: RBox | null = null;
+  private purseB: RBox | null = null;
+  private talkB: RBox | null = null;
+  private shown: { r: Reveal; b: RBox; x: number; y: number }[] = [];
 
   constructor(parent: HTMLElement, private input: Input, private camera: THREE.Camera) {
     this.c = this.cv.getContext('2d')!;
-    this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:7;image-rendering:pixelated';
+    this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:7';
     parent.appendChild(this.cv);
   }
 
@@ -181,12 +183,16 @@ export class ShopUI {
   }
 
   private resize() {
-    this.s = window.innerWidth > 1800 ? 3 : 2;
+    this.s = uiScale();
     const w = Math.ceil(window.innerWidth / this.s), h = Math.ceil(window.innerHeight / this.s);
-    if (w === this.w && h === this.h) return;
-    this.w = this.cv.width = w;
-    this.h = this.cv.height = h;
-    this.c.imageSmoothingEnabled = false;
+    let K = uiK(this.s);
+    while (K > this.s && w * h * K * K > 4.2e6) K -= 0.25;
+    if (w === this.w && h === this.h && K === this.K) return;
+    this.w = w;
+    this.h = h;
+    this.K = K;
+    this.cv.width = Math.ceil(w * K);
+    this.cv.height = Math.ceil(h * K);
   }
 
   /** world -> HUD px (null: behind the lens) */
@@ -200,17 +206,60 @@ export class ShopUI {
     this.t += dt;
     this.resize();
     const c = this.c;
+    c.setTransform(this.K, 0, 0, this.K, 0, 0);
+    c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, this.w, this.h);
     this.tags = this.tags.filter((t) => !t.dead);
-    this.layTags();
+    // the layout first (fixed panels, then the card docked clear of them, the tags round them, the
+    // reveals in the gaps), so nothing is ever painted over anything else
+    this.purseB = this.purseBox(dt);
+    this.talkB = this.talkBox(dt);
+    const hb = this.hintBox();
+    const fixed: RBox[] = [this.purseB, this.talkB, hb ? { x: hb.x0, y: hb.y0, W: hb.PW, H: hb.PH } : null, ...this.otherLayers()].filter((b): b is RBox => !!b);
+    this.layCard(dt, fixed);
+    this.layTags(fixed);
+    this.shown = this.layReveals(dt, [...fixed, ...(this.cardBox ? [this.cardBox] : [])]);
+    // a tag under the card or a reveal fades back while that is up
+    const covers = [...(this.cardBox ? [this.cardBox] : []), ...this.shown.map((s) => s.b)];
+    for (const t of this.tags) {
+      const L = t.lay;
+      const hid = !!L && covers.some((b) => revealHit(b, { x: L.x, y: L.y - 2, W: L.W, H: L.H + 2 }));
+      t.under += ((hid ? 1 : 0) - t.under) * Math.min(1, dt * 12);
+    }
     // every string behind every card: a lower step's long string passes behind the tags above it
     for (const t of this.tags) this.drawString(t);
     for (const t of this.tags) this.drawTag(t);
-    this.drawReveals(dt);
-    this.drawCard(dt);
-    this.drawPurse(dt);
-    this.drawTalk(dt);
+    this.drawReveals();
+    this.drawCard();
+    this.drawPurse();
+    this.drawTalk();
     this.drawHint();
+    this.register(hb);
+  }
+
+  /** the other layers' fixed panels this layer keeps clear of (HUD px) */
+  private otherLayers(): RBox[] {
+    const s = this.s;
+    return UiLayout.others('shop')
+      .filter((r) => !r.soft)
+      .map((r) => ({ x: r.x / s, y: r.y / s, W: r.w / s, H: r.h / s }));
+  }
+
+  /** what this layer covers this frame (css px), for the other layers and the overlap check */
+  private register(hb: ReturnType<ShopUI['hintBox']>) {
+    const s = this.s;
+    const R: LRect[] = [];
+    const add = (id: string, b: RBox | null, o: Partial<LRect> = {}) => b && R.push({ id, x: b.x * s, y: b.y * s, w: b.W * s, h: b.H * s, ...o });
+    add('purse', this.goldShown > 0.3 ? this.purseB : null);
+    add('talk', this.talkK > 0.3 ? this.talkB : null);
+    if (hb) add('hint', { x: hb.x0, y: hb.y0, W: hb.PW, H: hb.PH });
+    add('card', this.cardK > 0.3 ? this.cardBox : null, { modal: true });
+    this.tags.forEach((t, i) => {
+      const L = t.lay;
+      if (L && t.shown > 0.3 && t.under < 0.5) add('tag' + i, { x: L.x, y: L.y, W: L.W, H: L.H });
+    });
+    this.shown.forEach((v, i) => add('reveal' + i, v.b));
+    UiLayout.set('shop', R);
   }
 
   // ---------------------------------------------------------------- tags
@@ -221,7 +270,7 @@ export class ShopUI {
    * lines a tag apart. Rows are placed top-down, and a tag that would run into one already placed hangs
    * below it on a longer string (sticky by a pixel or two, so a swaying camera does not make it flicker).
    */
-  private layTags() {
+  private layTags(fixed: RBox[]) {
     const H = 17, GAP = 2, EDGE = 2;
     const shown: PixelTag[] = [];
     for (const t of this.tags) {
@@ -230,7 +279,7 @@ export class ShopUI {
       const p = this.screen(t.anchor);
       if (!p) continue;
       const label = tagLabel(t.text);
-      const W = Math.ceil(pixelTextWidth(label, 16)) + 14;
+      const W = Math.ceil(pixelTextWidth(label, 16)) + (t.text.sold ? 14 : 20);
       t.lay = { px: p.x, py: p.y, W, H, x: Math.round(p.x + t.swing * 3 - W / 2), y: Math.round(p.y + 6 + 3 * t.shown), label };
       shown.push(t);
     }
@@ -268,7 +317,8 @@ export class ShopUI {
     };
     // the hint strip at the foot is in the way too (on a small screen it rises into the shop)
     const hb = this.hintBox();
-    const placed: TagLay[] = hb ? [{ px: 0, py: 0, x: hb.x0, y: hb.y0, W: hb.PW + 3, H: hb.PH + 3, label: '' }] : [];
+    const placed: TagLay[] = fixed.map((b) => ({ px: 0, py: 0, x: b.x - 1, y: b.y - 1, W: b.W + 3, H: b.H + 3, label: '' }));
+    void hb;
     const floor = this.h - EDGE;
     /** do two cards touch (mx: the room they must keep side by side) */
     const hit = (a: TagLay, b: TagLay, mx: number) => a.x < b.x + b.W + mx && b.x < a.x + a.W + mx && a.y < b.y + b.H + 1 && b.y < a.y + a.H + 1;
@@ -312,18 +362,40 @@ export class ShopUI {
     }
   }
 
-  /** the string from the brass pin down to the tag's hole */
+  /** the twine from the brass tack down to the tag's grommet, sagging a little as it swings */
   private drawString(t: PixelTag) {
     const L = t.lay;
     if (!L) return;
     const c = this.c;
-    c.globalAlpha = Math.min(1, t.shown * 1.4);
-    c.fillStyle = '#2a1a0c';
-    const ex = L.x + L.W / 2, dx = ex - L.px, dy = L.y + 1 - L.py;
-    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy))));
-    for (let i = 0; i <= steps; i++) c.fillRect(Math.round(L.px + (dx * i) / steps), Math.round(L.py + (dy * i) / steps), 1, 1);
-    c.fillStyle = '#b88426';
-    c.fillRect(Math.round(L.px) - 1, Math.round(L.py) - 1, 2, 2);
+    c.globalAlpha = Math.min(1, t.shown * 1.4) * (1 - t.under);
+    if (c.globalAlpha < 0.02) return;
+    const ex = L.x + L.W / 2, ey = L.y + 1.5;
+    const mx = (L.px + ex) / 2 - t.swing * 2, my = (L.py + ey) / 2 + 1.2 + Math.abs(ex - L.px) * 0.06;
+    c.lineCap = 'round';
+    c.strokeStyle = '#2a1a0c';
+    c.lineWidth = 0.85;
+    c.beginPath();
+    c.moveTo(L.px, L.py);
+    c.quadraticCurveTo(mx, my, ex, ey);
+    c.stroke();
+    // the twist of the twine catching the light
+    c.strokeStyle = 'rgba(214,180,122,0.55)';
+    c.lineWidth = 0.35;
+    c.setLineDash([0.9, 1.3]);
+    c.stroke();
+    c.setLineDash([]);
+    // the tack
+    const g = c.createRadialGradient(L.px - 0.5, L.py - 0.6, 0.2, L.px, L.py, 1.7);
+    g.addColorStop(0, '#fff0b8');
+    g.addColorStop(0.45, '#c8962e');
+    g.addColorStop(1, '#5a3a10');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(L.px, L.py, 1.6, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(42,22,10,0.85)';
+    c.lineWidth = 0.4;
+    c.stroke();
     c.globalAlpha = 1;
   }
 
@@ -332,93 +404,124 @@ export class ShopUI {
     if (!L) return;
     const c = this.c, T = t.text;
     const { x, y, W, H, label } = L;
-    c.globalAlpha = Math.min(1, t.shown * 1.4);
+    const a = Math.min(1, t.shown * 1.4) * (1 - t.under);
+    if (a < 0.02) return;
     const sq = t.squash;
-    const card = nine(ART.nine_parch, W, H, 8);
-    const dw = Math.max(2, Math.round(W * sq));
-    c.drawImage(card, x + Math.round((W - dw) / 2), y, dw, H);
+    drawPanel(c, panel('parch', W, H, this.K, { seed: (W * 7 + H) % 11, r: 2.5 }), x, y, a, sq);
+    c.globalAlpha = a;
+    // the brass grommet the twine runs through
+    const gx = x + W / 2, gy = y + 1.5;
+    c.fillStyle = '#b8883a';
+    c.beginPath();
+    c.ellipse(gx, gy, 1.5 * sq, 1.2, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#2a160a';
+    c.beginPath();
+    c.ellipse(gx, gy, 0.6 * sq, 0.5, 0, 0, Math.PI * 2);
+    c.fill();
     if (sq > 0.6) {
       const col = T.sold || T.deal || T.dear ? RED : INK;
-      pixelText(c, label, x + W / 2, y + 1, { size: 16, color: col, align: 'center', lip: '#f6e8c4' });
-      // a coin mark: the figure is gold
-      if (!T.sold) {
-        c.fillStyle = '#b88426';
-        c.fillRect(x + W - 5, y + 6, 2, 2);
+      if (T.sold) pixelText(c, label, x + W / 2, y + 1, { size: 16, color: col, align: 'center', lip: '#f6e8c4' });
+      else {
+        // the figure, and a gold coin (the real coin, inked) after it
+        pixelText(c, label, x + (W - 7) / 2 + 1, y + 1, { size: 16, color: col, align: 'center', lip: '#f6e8c4' });
+        drawArt(c, 'model:gold_coin', x + W - 10, y + 4.5, 8, 8, this.K, a);
       }
     }
     c.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- the ware card
-  private wrap(s: string, max: number) {
-    const out: string[] = [];
-    let line = '';
-    for (const w of s.split(' ')) {
-      const tryS = line ? line + ' ' + w : w;
-      if (pixelTextWidth(tryS, 16) > max && line) {
-        out.push(line);
-        line = w;
-      } else line = tryS;
-    }
-    if (line) out.push(line);
-    return out;
+  /** `s` cut at a word so it fits `max` px (one line) */
+  private fit(s: string, max: number) {
+    if (pixelTextWidth(s, 16) <= max) return s;
+    const ws = s.split(' ');
+    while (ws.length > 1 && pixelTextWidth(ws.join(' '), 16) > max) ws.pop();
+    return ws.join(' ').replace(/[,:;]$/, '');
   }
-  private drawCard(dt: number) {
+  /** the card's one line: the sentence if it fits, else the part after its colon, else the tag's few words */
+  private cardLine(C: CardState, max: number) {
+    const ok = (t: string) => !!t && pixelTextWidth(t, 16) <= max;
+    const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+    if (ok(C.desc)) return cap(C.desc);
+    const after = C.desc.includes(': ') ? C.desc.slice(C.desc.lastIndexOf(': ') + 2) : '';
+    if (ok(after)) return cap(after);
+    if (C.alt && ok(C.alt)) return cap(C.alt);
+    return this.fit(C.desc, max);
+  }
+  private cardText(C: CardState) {
+    const name = this.fit(C.name, 170), line = this.cardLine(C, 170), price = String(C.price);
+    const tw = Math.max(pixelTextWidth(name, 16), pixelTextWidth(line, 16), pixelTextWidth(price, 16) + 14);
+    const ic = C.id ? wareKey(C.id, C.model) : null;
+    const IW = ic ? 36 : 0;
+    return { name, line, price, ic, IW, W: q4(tw + 18 + IW), H: 48 };
+  }
+  /** dock the card beside the lifted ware on whichever side keeps it clear of the fixed panels */
+  private layCard(dt: number, fixed: RBox[]) {
     const want = this.card ? 1 : 0;
     if (this.card) this.cardWas = this.card;
     this.cardK += (want - this.cardK) * Math.min(1, dt * 10);
     const C = this.cardWas;
+    this.cardBox = null;
     if (!C || this.cardK < 0.03) return;
-    const c = this.c;
-    const maxW = 150;
-    const lines: [string, string][] = [[C.name, RED]];
-    for (const l of this.wrap(C.desc, maxW)) lines.push([l, INK]);
-    if (C.note) for (const l of this.wrap(C.note.text, maxW)) lines.push([l, C.note.good ? GREEN : C.note.bad ? RED : SOFT]);
-    lines.push([C.price, C.dear ? RED : '#7a5214']);
-    const ic = C.id ? wareIcon(C.id) : null;
-    const IW = ic ? 22 : 0;
-    const W = Math.min(maxW, Math.max(...lines.map(([l]) => pixelTextWidth(l, 16)))) + 18 + IW;
-    const H = Math.max(lines.length * 12 + 12, ic ? 28 : 0);
+    const { W, H } = this.cardText(C);
     const px = C.x / this.s, py = C.y / this.s;
-    // on the open side of the ware, kept on screen
-    let x = px > this.w * 0.55 ? px - 24 - W : px + 24;
-    x = Math.max(4, Math.min(this.w - W - 4, x));
-    let y = Math.round(py - H * 0.6);
-    y = Math.max(28, Math.min(this.h - H - 44, y));
-    const k = this.cardK;
-    const slide = Math.round((1 - k) * 10);
-    c.globalAlpha = this.card ? 1 : Math.min(1, k * 1.3);
-    // a hard pixel shadow, the parchment, the type
-    c.fillStyle = 'rgba(26,14,6,0.45)';
-    c.fillRect(Math.round(x) + 3, y + 3 + slide, W, H);
-    c.drawImage(nine(ART.nine_parch, W, H, 8), Math.round(x), y + slide);
-    if (ic) {
-      // the product icon in a little inked frame
-      c.fillStyle = '#e6d2a4';
-      c.fillRect(Math.round(x) + 5, y + 5 + slide, 18, 18);
-      c.fillStyle = '#6a4a28';
-      c.fillRect(Math.round(x) + 5, y + 22 + slide, 18, 1);
-      c.fillRect(Math.round(x) + 22, y + 5 + slide, 1, 18);
-      c.drawImage(sprite(ic.def, ic.swap, ic.key), Math.round(x) + 6, y + 6 + slide);
+    const clampB = (x: number, y: number): RBox => ({ x: Math.round(Math.max(4, Math.min(this.w - W - 4, x))), y: Math.round(Math.max(4, Math.min(this.h - H - 4, y))), W, H });
+    const right = clampB(px + 24, py - H * 0.6), left = clampB(px - 24 - W, py - H * 0.6);
+    const cands = [px > this.w * 0.55 ? left : right, px > this.w * 0.55 ? right : left, clampB(px - W / 2, py - H - 34), clampB(px - W / 2, py + 30)];
+    let best = cands[0], bs = Infinity;
+    for (const [i, b] of cands.entries()) {
+      const g = { x: b.x - 3, y: b.y - 3, w: b.W + 6, h: b.H + 6 };
+      const sc = fixed.reduce((a, f) => a + overlapArea(g, { x: f.x, y: f.y, w: f.W, h: f.H }), 0) * 10 + i;
+      if (sc < bs) {
+        bs = sc;
+        best = b;
+      }
     }
-    lines.forEach(([l, col], i) => pixelText(c, l, Math.round(x) + 9 + IW, y + 5 + slide + i * 12, { size: 16, color: col, lip: i === 0 ? '#f6e8c4' : null }));
+    // keep the spot while it stays clear (a swaying camera must not make it hop)
+    const prev = this.cardPrev;
+    if (prev && prev.W === W && prev.H === H && Math.hypot(prev.x - best.x, prev.y - best.y) < 3) best = prev;
+    this.cardPrev = best;
+    this.cardBox = best;
+  }
+  private cardPrev: RBox | null = null;
+  private drawCard() {
+    const C = this.cardWas, B = this.cardBox;
+    if (!C || !B) return;
+    const c = this.c;
+    const { name, line, price, ic, IW, W, H } = this.cardText(C);
+    const k = this.cardK;
+    const x = B.x, y = B.y + (1 - k) * 10;
+    const a = this.card ? 1 : Math.min(1, k * 1.3);
+    // the parchment (its own soft shadow), the ware's picture in a well, the name, one line, the price
+    drawPanel(c, panel('parch', W, H, this.K, { seed: 3 }), x, y, a);
+    c.globalAlpha = a;
+    if (ic) {
+      drawPanel(c, panel('slot', 30, 30, this.K, { seed: 9, flat: true }), x + 5, y + 9);
+      drawArt(c, ic, x + 4, y + 8 + Math.sin(this.t * 2) * 0.5, 32, 32, this.K, a);
+    }
+    const tx = x + 9 + IW;
+    pixelText(c, name, tx, y + 4, { size: 16, color: RED, lip: '#f6e8c4' });
+    pixelText(c, line, tx, y + 17, { size: 16, color: INK });
+    drawArt(c, 'model:gold_coin', tx - 1, y + 33, 11, 11, this.K, a);
+    pixelText(c, price, tx + 12, y + 30, { size: 16, color: C.dear ? RED : C.deal ? GREEN : '#7a5214', lip: '#f6e8c4' });
     c.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- the reveal and the purse
   /** a ware is out of the basket (Shop calls it as each one lands, one by one) */
-  reveal(id: string, name: string, at: THREE.Vector3) {
-    this.reveals.push({ id, name, at: at.clone(), t: 0, on: false, end: 1.8, wait: 0, off: [0, 0] });
+  reveal(id: string, name: string, at: THREE.Vector3, model?: string) {
+    this.reveals.push({ id, model, name, at: at.clone(), t: 0, on: false, end: 1.8, wait: 0, off: [0, 0] });
   }
-  private drawReveals(dt: number) {
-    const c = this.c;
+  /** place the reveals: each keeps clear of the fixed panels, the card and the reveals before it */
+  private layReveals(dt: number, fixed: RBox[]) {
     this.reveals = this.reveals.filter((r) => r.t < r.end + 0.6 && r.wait < 4);
     // wares that land close together (a small screen) would print their names over each other. A reveal keeps its
     // offset while that stays clear of the ones before it, else takes the first free spot (up, or to a side). A new one
     // that finds none waits its turn, and the older ones in its way are hurried into their fade (after 0.7 s on show),
     // so two never print over each other at any size.
-    const placed: { r: Reveal; b: RBox }[] = [];
-    const boxes: RBox[] = [];
+    const placed: { r: Reveal; b: RBox; x: number; y: number }[] = [];
+    const boxes: RBox[] = [...fixed];
     for (const r of this.reveals) {
       const p = this.screen(r.at);
       if (r.on) r.t += dt;
@@ -439,38 +542,35 @@ export class ShopUI {
         r.end = Math.min(r.end, r.t); // the shot drifted it into a crowd: it bows out
       } else r.off = spot;
       r.on = true;
-      const ic = wareIcon(r.id);
+      const b = this.revealBox(Math.round(p.x) + r.off[0], rise(r.t) + r.off[1], BW, BH);
+      boxes.push(b);
+      placed.push({ r, b, x: Math.round(b.x + BW / 2), y: b.y + 20 });
+    }
+    return placed;
+  }
+  private drawReveals() {
+    const c = this.c;
+    for (const { r, x, y } of this.shown) {
+      const ic = wareKey(r.id, r.model);
       const t = r.t;
       // a pop with one soft overshoot, a slow rise, then up and away
       const pop = t < 0.18 ? (t / 0.18) * 1.25 : t < 0.36 ? 1.25 - ((t - 0.18) / 0.18) * 0.25 : 1;
       const out = Math.max(0, (t - r.end) / 0.6);
-      const sc = Math.max(1, Math.round(2 * pop));
-      const b = this.revealBox(Math.round(p.x) + r.off[0], rise(t) + r.off[1], BW, BH);
-      const x = Math.round(b.x + BW / 2), y = b.y + 20;
-      boxes.push(b);
-      placed.push({ r, b });
       c.globalAlpha = Math.min(1, t * 6) * (1 - out);
-      // the sparkles: eight brass pixels turning in, then out
+      // the sparkles: eight brass glints turning in, then out, twinkling
       const rad = 22 - Math.min(1, t / 0.5) * 8 + out * 10;
+      const ga = c.globalAlpha;
       for (let i = 0; i < 8; i++) {
-        const a = t * 2.6 + (i / 8) * Math.PI * 2;
-        const sx = Math.round(x + Math.cos(a) * rad), sy = Math.round(y + Math.sin(a) * rad * 0.75);
-        c.fillStyle = i % 2 ? '#fff0a6' : '#e2b24a';
-        c.fillRect(sx, sy, 1, 1);
-        if (i % 2 === 0) {
-          c.fillStyle = 'rgba(226,178,74,0.55)';
-          c.fillRect(sx - 1, sy, 1, 1);
-          c.fillRect(sx + 1, sy, 1, 1);
-          c.fillRect(sx, sy - 1, 1, 1);
-          c.fillRect(sx, sy + 1, 1, 1);
-        }
+        const an = t * 2.6 + (i / 8) * Math.PI * 2;
+        const sx = x + Math.cos(an) * rad, sy = y + Math.sin(an) * rad * 0.75;
+        const tw = 0.55 + 0.45 * Math.sin(t * 9 + i * 2.1);
+        c.globalAlpha = ga * tw;
+        glint(c, sx, sy, i % 2 ? 1.6 : 2.6, i % 2 ? '#fff0a6' : '#e8b850');
       }
+      c.globalAlpha = ga;
       if (ic) {
-        const cv = sprite(ic.def, ic.swap, ic.key);
-        const w = cv.width * sc, h = cv.height * sc;
-        c.fillStyle = 'rgba(26,14,6,0.35)';
-        c.fillRect(x - w / 2 + 2, y - h / 2 + 2, w, h * 0.15);
-        c.drawImage(cv, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+        const S = 30 * pop;
+        drawArt(c, ic, x - S / 2, y - S / 2, S, S, this.K, ga);
       }
       if (t > 0.25) {
         c.globalAlpha *= Math.min(1, (t - 0.25) * 5);
@@ -495,49 +595,57 @@ export class ShopUI {
       for (const dx of [0, -Math.round(W * 0.6), Math.round(W * 0.6), -Math.round(W * 1.05), Math.round(W * 1.05)]) if (clear(dx, dy)) return [dx, dy];
     return null;
   }
-  private drawPurse(dt: number) {
+  private purseBox(dt: number): RBox | null {
     const on = this.gold !== null;
     this.goldShown += ((on ? 1 : 0) - this.goldShown) * Math.min(1, dt * 8);
-    if (this.goldShown < 0.03) return;
+    if (this.goldShown < 0.03) return null;
     const g = this.gold ?? 0;
-    if (on && (this as unknown as { lastGold?: number }).lastGold !== g) {
-      if ((this as unknown as { lastGold?: number }).lastGold !== undefined) this.goldBump = 1;
-      (this as unknown as { lastGold?: number }).lastGold = g;
+    if (on && this.lastGold !== g) {
+      if (this.lastGold !== undefined) this.goldBump = 1;
+      this.lastGold = g;
     }
     this.goldBump = Math.max(0, this.goldBump - dt * 3);
+    const W = q4(Math.ceil(pixelTextWidth(String(g), 16)) + 36);
+    // (the PURSE label hangs under the panel: the box takes it in)
+    return { x: 8 - (1 - this.goldShown) * (W + 10), y: 8, W, H: 37 };
+  }
+  private lastGold: number | undefined;
+  private drawPurse() {
+    const B = this.purseB;
+    if (!B) return;
     const c = this.c;
-    const label = String(g);
-    const tw = Math.ceil(pixelTextWidth(label, 16));
-    const W = tw + 34, H = 20;
-    const x = Math.round(8 - (1 - this.goldShown) * (W + 10)), y = 8;
-    c.fillStyle = 'rgba(26,14,6,0.45)';
-    c.fillRect(x + 3, y + 3, W, H);
-    c.drawImage(nine(ART.nine_parch, W, H, 8), x, y);
-    const bob = Math.round(-this.goldBump * 3);
-    c.drawImage(sprite(COIN_ICON), x + 7, y + 5 + bob);
-    pixelText(c, label, x + 21, y + 1, { size: 16, color: '#7a5214', lip: '#f6e8c4' });
+    const label = String(this.gold ?? this.lastGold ?? 0);
+    const { x, y, W } = B, H = 20;
+    drawPanel(c, panel('parch', W, H, this.K, { seed: 4 }), x, y);
+    const bob = -this.goldBump * 3;
+    const S = 16 + this.goldBump * 3;
+    drawArt(c, 'model:gold_coin', x + 13 - S / 2, y + 10 - S / 2 + bob, S, S, this.K);
+    pixelText(c, label, x + 23, y + 1, { size: 16, color: '#7a5214', lip: '#f6e8c4' });
     pixelText(c, 'PURSE', x + W / 2, y + H + 1, { size: 16, color: '#fff3d6', align: 'center', outline: '#2a1408' });
   }
 
   // ---------------------------------------------------------------- the porch choices
-  private drawTalk(dt: number) {
+  private talkBox(dt: number): RBox | null {
     const on = !!this.talk;
     this.talkK += ((on ? 1 : 0) - this.talkK) * Math.min(1, dt * 9);
-    this.rows = [];
     const T = this.talk;
-    if (!T || this.talkK < 0.03) {
+    if (!T || this.talkK < 0.03) return null;
+    const tw = Math.max(...T.opts.map((o) => pixelTextWidth(o, 16)));
+    const W = Math.round(tw + 44), H = T.opts.length * 20 + 14;
+    return { x: Math.round(Math.max(8, this.w * 0.08) - (1 - this.talkK) * 40), y: Math.round(this.h * 0.5 - H / 2), W, H };
+  }
+  private drawTalk() {
+    this.rows = [];
+    const T = this.talk, B = this.talkB;
+    if (!T || !B) {
       this.talkHover = -1;
       return;
     }
     const c = this.c;
     const rowH = 20;
-    const tw = Math.max(...T.opts.map((o) => pixelTextWidth(o, 16)));
-    const W = Math.round(tw + 44), H = T.opts.length * rowH + 14;
-    const x = Math.round(Math.max(8, this.w * 0.08) - (1 - this.talkK) * 40), y = Math.round(this.h * 0.5 - H / 2);
+    const { x, y, W, H } = B;
     c.globalAlpha = Math.min(1, this.talkK * 1.3);
-    c.fillStyle = 'rgba(26,14,6,0.45)';
-    c.fillRect(x + 3, y + 3, W, H);
-    c.drawImage(nine(ART.nine_parch, W, H, 8), x, y);
+    drawPanel(c, panel('parch', q4(W), H, this.K, { seed: 6 }), x, y);
     const mx = this.input.mouseX / this.s, my = this.input.mouseY / this.s;
     let hov = -1;
     T.opts.forEach((o, i) => {
@@ -546,8 +654,8 @@ export class ShopUI {
       this.rows.push(r);
       const over = mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h;
       if (over) hov = i;
-      if (over) c.drawImage(nine(ART.nine_parch, r.w, r.h, 8, SWAP_LIT), r.x, r.y);
-      if (!this.input.touchDevice) c.drawImage(cap(String(i + 1)), x + 7, ry + 1);
+      if (over) drawPanel(c, panel('linen', r.w, r.h, this.K, { seed: 7 + i, lit: true, flat: true }), r.x, r.y);
+      if (!this.input.touchDevice) drawPanel(c, inkKey(String(i + 1), this.K, over), x + 7, ry + 1);
       pixelText(c, o, x + (this.input.touchDevice ? 12 : 30), ry + 1, { size: 16, color: T.old[i] ? SOFT : over ? RED : INK, lip: '#f6e8c4' });
     });
     if (hov !== this.talkHover && hov >= 0) this.onHover?.();
@@ -560,19 +668,19 @@ export class ShopUI {
   private hintBox() {
     const H0 = this.hint;
     if (!H0) return null;
-    const parts: { cap?: HTMLCanvasElement; text: string; col: string }[] = [];
+    const parts: { cap?: ReturnType<typeof inkKey>; text: string; col: string }[] = [];
     if (H0.gold !== undefined && this.gold === null) parts.push({ text: `${H0.gold} gold`, col: '#7a5214' });
     if (H0.extra) parts.push({ text: H0.extra, col: GREEN });
-    for (const [k, l] of H0.keys) parts.push({ cap: cap(k), text: l, col: INK });
+    for (const [k, l] of H0.keys) parts.push({ cap: inkKey(k, this.K), text: l, col: INK });
     const gap = 10;
-    const widths = parts.map((p) => (p.cap ? p.cap.width + 3 : 0) + pixelTextWidth(p.text, 16));
+    const widths = parts.map((p) => (p.cap ? p.cap.w + 3 : 0) + pixelTextWidth(p.text, 16));
     const W = Math.round(widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1) + 22);
     // a narrow screen keeps the foot's first clause (or drops it) rather than running it off both edges
     let foot = H0.foot;
     if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = foot.split('  ·  ')[0];
     if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = undefined;
     const footW = foot ? pixelTextWidth(foot, 16) + 22 : 0;
-    const PW = Math.max(W, footW), PH = foot ? 34 : 21;
+    const PW = q4(Math.max(W, footW)), PH = foot ? 34 : 21;
     // in the letterbox's lower bar, clear of the shop
     const bar = this.h * 0.11;
     const x0 = Math.round(this.w / 2 - PW / 2), y0 = Math.round(this.h - Math.max(bar, PH + 4) / 2 - PH / 2);
@@ -583,14 +691,12 @@ export class ShopUI {
     if (!B) return;
     const { foot, parts, gap, W, PW, PH, x0, y0 } = B;
     const c = this.c;
-    c.fillStyle = 'rgba(26,14,6,0.45)';
-    c.fillRect(x0 + 3, y0 + 3, PW, PH);
-    c.drawImage(nine(ART.nine_parch, PW, PH, 8), x0, y0);
+    drawPanel(c, panel('parch', PW, PH, this.K, { seed: 8 }), x0, y0);
     let x = Math.round(this.w / 2 - W / 2) + 11;
     parts.forEach((p, i) => {
       if (p.cap) {
-        c.drawImage(p.cap, x, y0 + 3);
-        x += p.cap.width + 3;
+        drawPanel(c, p.cap, x, y0 + 2.5);
+        x += p.cap.w + 3;
       }
       pixelText(c, p.text, x, y0 + 3, { size: 16, color: p.col, lip: '#f6e8c4' });
       x += pixelTextWidth(p.text, 16) + (i < parts.length - 1 ? gap : 0);
