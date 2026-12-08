@@ -15,7 +15,7 @@
      bloom, grade, paper).
    - If something truly cannot come from 3D, it must be beautiful, detailed and polished 2D art, never a mess.
    - Typography (Alagard text) is the only thing drawn directly.
-   - Exception, from the user's latest note: game UI is stylized 2D pixel art (see art direction below).
+   - Exception: game UI and item art is medium-resolution, hand-drawn-feel stylized art (see art direction below).
 3. **No 2D eyes.** Eyes are modelled, realistic eyes. Exception (user's latest note): Thoth has tiny 2D pixel dot eyes (one pixel, very cute).
 4. **Beautiful, detailed, polished, alive.** If a piece looks lazy, cheap or messy, it is wrong: redo it.
 5. **No churn — credits are precious.**
@@ -45,9 +45,13 @@
   screen's hourglass with soul particles. No lazy filler assets (random campfires and the like). Never replace those with 2D,
   but draw them low-res, flat-shaded and outlined so they read like 2D icons that still turn and move in 3D: 2-4x coarser
   chunky voxels, flat colour with one soft shade step (no specular or bloom), a crisp dark ink outline
-  (`src/game/ui/HudFlat.ts`). The rest (bounty plank, wave plaque, notes, toasts, ledger, codex card,
-  prompts) is detailed, stylized 2D pixel art that reads as UI, not photographed 3D or texture: moderate pixel
-  resolution, hand-authored pixel sprites allowed there, polished and consistent.
+  (`src/game/ui/HudFlat.ts`).
+- UI and items (newest user note, overrides older UI notes): no lazy low-res pixel art, ever. All 2D UI, consumables
+  and item art is medium-resolution, detailed, stylized art with a hand-drawn feel (inked contours with varied
+  line weight, hatching, painted shading, paper grain); never generic or "AI slop". Most items and UI are full
+  interactive 3D scenes and should impress: the ledger opens Thoth's Hall, where your soul books open on a lectern to
+  show your stats (click, flip, inspect). The shop is a much bigger scene and a bigger part of the game. Screens carry
+  far less text: show things with art and 3D, not paragraphs. The game must be super replayable.
 - All spoken dialogue and story text is floating 3D text in the world (FloatText3D), never 2D boxes or balloons.
 - Voxel models and environments carry detailed pixel-art surface textures (PixelTex), subtle and crisp.
 - World: near terrain, ruins and buildings read as big blocks with crisp pixel-art textures; procedural rock formations.
