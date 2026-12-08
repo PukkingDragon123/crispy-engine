@@ -48,7 +48,9 @@
   (`src/game/ui/HudFlat.ts`).
 - UI and items (newest user note, overrides older UI notes): no lazy low-res pixel art, ever. All 2D UI, consumables
   and item art is medium-resolution, detailed, stylized art with a hand-drawn feel (inked contours with varied
-  line weight, hatching, painted shading, paper grain); never generic or "AI slop". Most items and UI are full
+  line weight, hatching, painted shading, paper grain); never generic or "AI slop". User loves the ink effect, and
+  it must still read a little pixel art: ink and hatching laid on a visible medium pixel grid (crisp nearest-neighbour
+  pixels, about 2-3 screen px each, limited palette), never low-res or blurry. Most items and UI are full
   interactive 3D scenes and should impress: the ledger opens Thoth's Hall, where your soul books open on a lectern to
   show your stats (click, flip, inspect). The shop is a much bigger scene and a bigger part of the game. Screens carry
   far less text: show things with art and 3D, not paragraphs. The game must be super replayable.
