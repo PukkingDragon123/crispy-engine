@@ -56,6 +56,10 @@
   far less text: show things with art and 3D, not paragraphs. The game must be super replayable.
 - All spoken dialogue and story text is floating 3D text in the world (FloatText3D), never 2D boxes or balloons.
 - Voxel models and environments carry detailed pixel-art surface textures (PixelTex), subtle and crisp.
+- Voxel scale follows object size (newest user note): small things (items, creatures, faces) use fine voxels; big
+  things (buildings, ruins, rock walls, large props) use bigger voxels and get their detail from beautiful, real,
+  hand-crafted-looking pixel-art textures (bricks, planks, carvings, weathering, moss, hieroglyphs), not from more
+  geometry. Textured surfaces should look like detailed pixel art, never flat or noisy.
 - World: near terrain, ruins and buildings read as big blocks with crisp pixel-art textures; procedural rock formations.
 - Plants (latest note): super detailed voxel art, or true 3D plants built from many small 2D pixel-art leaf cards
   arranged in 3D on modelled stems and branches (cattails: 3D stems with 2D leaves). Never a single flat billboard or
