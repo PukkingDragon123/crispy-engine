@@ -194,7 +194,7 @@ export class Bazaar {
    * How the ware in your hands is lit (so paper and card art read, never a glowing slab): the key light's
    * illuminance on it whatever its distance, how far the room's sun and lamps fall back, the bloom left.
    */
-  readonly inspectLight = { key: 0.9, room: 0.45, bloom: 0.15 };
+  readonly inspectLight = { key: 1.0, room: 0.25, bloom: 0.15 };
   /** 0 the room's light, 1 the inspect light */
   private litK = 0;
   private sunI = 2.7;
