@@ -447,8 +447,9 @@ export function gltfSet(scene: THREE.Object3D): BazaarSet | null {
       console.warn('[bazaar] glTF set has no stall_' + id);
       return null;
     }
-    const slots = numbered(`slot_${id}_`).map((o, i) => {
-      const rk = named.get(`rack_${id}_${i}`);
+    const slots = numbered(`slot_${id}_`).map((o) => {
+      // the rack that goes with this slot carries the same number
+      const rk = named.get(`rack_${id}_${/(\d+)$/.exec(o.name)?.[1] ?? ''}`);
       const size = Number(o.userData?.size);
       return { at: local(o, sr), size: Number.isFinite(size) && size > 0 ? size : SLOT_SIZE[id], rack: rk ? local(rk, sr) : undefined };
     });
