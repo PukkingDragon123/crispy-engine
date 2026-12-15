@@ -1,10 +1,11 @@
 // THE BAZAAR'S SET: everything you walk among inside Gobi's shell, kept apart from the shop's
 // systems (ui/bazaar/Bazaar.ts) behind one small contract, so the set can be swapped whole.
 //
-// Today the set is the voxel stand-in built here from ui/bazaar/BazaarModels (voxelSet). The real
-// set is to be a rugged model built in Blender and exported as glTF: gltfSet() reads it by the
-// names of its empties, and nothing else in the shop changes. Point the shop at it with
-// BAZAAR_SET_URL below (or ?bazaarSet=<url> while testing).
+// The set is a rugged model built headless in Blender (tools/blender/bazaar_set.py) and exported as
+// glTF: gltfSet() reads it by the names of its empties, and nothing else in the shop changes. The
+// voxel stand-in built here from ui/bazaar/BazaarModels (voxelSet) is the fallback if it fails to
+// load. BAZAAR_SET_URL below names it; ?bazaarSet=<url> overrides it while testing (?bazaarSet=voxel
+// forces the stand-in).
 //
 // The naming contract for a glTF set (empties or meshes; metres, +y up, the door on +z):
 //   stall_<id>          one per stall (guns, tonics, counter, fortune, curios, black): its origin on the
@@ -19,8 +20,12 @@
 //   curtain_<n>         (children of stall_black) panels that draw aside when the black market trades
 //   tarp_<id>           (optional) the cover over a stall that is still shut (hidden when it opens)
 //   hall_cam, hall_look the overview of the hall; door: the doorway on the floor
-//   lamp_<n>            hanging lamps (they sway; a PointLight is added if the lamp has none)
+//   lamp_<n>            hanging lamps, their node at the hook (they sway; a PointLight is added if the
+//                       lamp has none, at its child empty named lampflame_<n> if there is one)
 //   fire_<n>            flame points (braziers); sun: an empty whose -y points along the sunlight
+//                       (extras.extent: the half-size of the ground its shadows must cover)
+//   beam_<n>            (optional) the top of a shaft of sun through a gap; extras.r its radius,
+//                       extras.len how far it runs down along the sunlight
 import * as THREE from 'three';
 import { RigInstance, buildRigGeo } from '../../../engine/voxel/Rig';
 import { buildVoxelGeometry } from '../../../engine/voxel/Mesher';
@@ -33,7 +38,7 @@ import * as BM from './BazaarModels';
 import { STALL_ORDER, type StallId } from '../../run/BazaarStock';
 
 /** the glTF set to use (null: the voxel stand-in) */
-export const BAZAAR_SET_URL: string | null = null;
+export const BAZAAR_SET_URL: string | null = 'models/bazaar/bazaar_set.glb';
 
 export type Slot = BM.Slot;
 export interface StallAnchor {
@@ -81,6 +86,8 @@ export interface BazaarSet {
   door: THREE.Vector3;
   /** toward the sun (unit, pointing down along the light) */
   sun: THREE.Vector3;
+  /** the half-size of the ground the sun's shadows must cover */
+  shadow: number;
   lamps: SetLamp[];
   beams: SetBeam[];
   fires: THREE.Vector3[];
@@ -292,7 +299,7 @@ export function voxelSet(): BazaarSet {
     root, stalls,
     hall: { pos: new THREE.Vector3(0, 3.35, 6.55), look: new THREE.Vector3(0, 1.1, -1.0), fov: 72 },
     door: new THREE.Vector3(0, 0, doorZ),
-    sun: S, lamps, beams, fires: [new THREE.Vector3(brz.x, 0.82, brz.z)],
+    sun: S, shadow: 10, lamps, beams, fires: [new THREE.Vector3(brz.x, 0.82, brz.z)],
     tarp: () => {
       const t = partsObj(BM.tarp(2.5, 2.15, 1.25));
       t.position.set(0, 0, -0.1);
@@ -426,14 +433,27 @@ export function gltfSet(scene: THREE.Object3D): BazaarSet | null {
   root.add(scene);
   root.updateMatrixWorld(true);
   const named = new Map<string, THREE.Object3D>();
+  const maps = new Set<THREE.Texture>();
   scene.traverse((o) => {
     if (o.name) named.set(o.name.toLowerCase(), o);
     const m = o as THREE.Mesh;
     if (m.isMesh) {
       m.castShadow = true;
       m.receiveShadow = true;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        const sm = mat as THREE.MeshStandardMaterial;
+        for (const t of [sm.map, sm.emissiveMap, sm.roughnessMap, sm.metalnessMap]) if (t) maps.add(t);
+      }
     }
   });
+  // the pixel-art textures as the world's own: crisp up close, no shimmer in the distance
+  for (const t of maps) {
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 4;
+    t.needsUpdate = true;
+  }
   const local = (o: THREE.Object3D, frame: THREE.Object3D) => frame.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
   const numbered = (prefix: string) =>
     [...named.entries()]
@@ -478,19 +498,33 @@ export function gltfSet(scene: THREE.Object3D): BazaarSet | null {
   const hc = named.get('hall_cam'), hl = named.get('hall_look'), dr = named.get('door'), sun = named.get('sun');
   const wp = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
   const lamps: SetLamp[] = numbered('lamp_').map((o, i) => {
+    // the flame: the lamp's own lampflame_<n> empty, else just under its node
+    const fl = o.children.find((c) => /^lampflame_\d+$/i.test(c.name));
+    const flame = fl ? fl.position.clone() : new THREE.Vector3(0, 0.05, 0);
     let light = o.getObjectByProperty('isPointLight', true) as THREE.PointLight | undefined;
     if (!light) {
       light = new THREE.PointLight(0xffa050, 6, 9, 1.6);
+      light.position.copy(flame);
       o.add(light);
     }
-    return { node: o, chain: null, light, ph: i * 1.3, flames: [new THREE.Vector3(0, 0.05, 0)] };
+    return { node: o, chain: null, light, ph: i * 1.3, flames: [flame] };
+  });
+  const S = sun ? new THREE.Vector3(0, -1, 0).applyQuaternion(sun.getWorldQuaternion(new THREE.Quaternion())).normalize() : BM.HALL.SUN.clone();
+  // the sun shafts: each from its beam_<n> point down along the light
+  const beams: SetBeam[] = numbered('beam_').map((o) => {
+    const top = wp(o);
+    const r = Number(o.userData?.r) || 0.15;
+    const len = Number(o.userData?.len) || top.y / Math.max(0.2, -S.y);
+    const b = beam(top, top.clone().addScaledVector(S, len), r);
+    root.add(b.mesh);
+    return b.beam;
   });
   return {
     root, stalls,
     hall: { pos: hc ? wp(hc) : new THREE.Vector3(0, 3.3, 6.5), look: hl ? wp(hl) : new THREE.Vector3(0, 1.1, -1), fov: 72 },
     door: dr ? wp(dr) : new THREE.Vector3(0, 0, 7.6),
-    sun: sun ? new THREE.Vector3(0, -1, 0).applyQuaternion(sun.getWorldQuaternion(new THREE.Quaternion())).normalize() : BM.HALL.SUN.clone(),
-    lamps, beams: [], fires: numbered('fire_').map(wp),
+    sun: S, shadow: Number(sun?.userData?.extent) || 12,
+    lamps, beams, fires: numbered('fire_').map(wp),
     tarp: () => {
       const t = partsObj(BM.tarp(2.5, 2.15, 1.25));
       t.position.set(0, 0, -0.1);
@@ -507,11 +541,13 @@ export async function loadBazaarSet(): Promise<BazaarSet> {
   } catch {
     /* no location (tests) */
   }
-  if (url) {
+  if (url && url !== 'voxel') {
     try {
+      const t0 = performance.now();
       const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
       const gltf = await new GLTFLoader().loadAsync(url);
       const set = gltfSet(gltf.scene);
+      console.log(`[bazaar] glTF set loaded in ${(performance.now() - t0).toFixed(0)}ms`);
       if (set) return set;
     } catch (e) {
       console.warn('[bazaar] glTF set failed, using the voxel set', e);

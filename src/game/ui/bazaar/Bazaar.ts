@@ -386,6 +386,9 @@ export class Bazaar {
     // ---- the set (the voxel stand-in, or a glTF set built in Blender: ui/bazaar/BazaarSet)
     const set = (this.set = await loadBazaarSet());
     s.add(set.root);
+    sc.left = sc.bottom = -set.shadow;
+    sc.right = sc.top = set.shadow;
+    sc.updateProjectionMatrix();
     this.lamps = set.lamps;
     this.beams = set.beams;
     this.brazier = set.fires;
