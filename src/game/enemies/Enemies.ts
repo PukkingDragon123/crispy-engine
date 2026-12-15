@@ -1,8 +1,12 @@
 // Enemy manager: spawning, AI archetypes, telegraphed attacks, expressive
 // procedural animation (anticipation, squash/stretch, recoil, jaw screams),
-// damage pipeline hookup, limb loss, ragdoll death pieces, ramming + counters.
+// damage pipeline hookup, limb loss (the maimed keep fighting: hop, crawl, no gun hand),
+// physics hit reactions and secondary motion (anim/physPose), jointed ragdoll deaths
+// (anim/ragdoll), stylized gore by family (fx/Gore), ramming + counters.
 import * as THREE from 'three';
-import { Gore, fluidFor } from '../fx/Gore';
+import { Gore, fluidFor, type Fluid } from '../fx/Gore';
+import { Ragdolls, type Ragdoll } from '../anim/ragdoll';
+import { PhysPose, kickPart, stepPhys, LOST } from '../anim/physPose';
 import type { Ctx, EnemyApi, EnemyLike, RayHit } from '../Ctx';
 import { ENEMIES, EnemyDef, AttackDef, waveScale } from './EnemyDefs';
 import { fxGate, READ } from '../run/Balance';
@@ -323,6 +327,20 @@ export class Enemy implements EnemyLike {
   spiral = rnd.next() * 10;
   /** standing on something that moves (a Nile boat's deck): it carries / re-places this enemy every frame */
   mount: { place(e: Enemy, dt: number): void; pose?(e: Enemy, dt: number): void } | null = null;
+  /** physics pose layers (anim/physPose): hit springs and secondary motion */
+  phys: PhysPose | null = null;
+  /** limbs it has lost (anim/physPose LOST), legs lost (any kind), attacks it can no longer make (bit per attack) */
+  lost = 0;
+  legsLost = 0;
+  noAtk = 0;
+  /** the last blast that caught it (centre, radius, time): a ragdoll death launches from it */
+  blastAt = new THREE.Vector3();
+  blastR = 0;
+  blastT = -99;
+  /** where the last blow landed and when (the ragdoll's killing impulse) */
+  hitP = new THREE.Vector3();
+  hitPT = -99;
+  hitDY = 0;
   constructor(public def: EnemyDef, public alpha: boolean, wave: number, render: EnemyRender) {
     const sc = waveScale(wave);
     this.scale = alpha ? 1.32 : 1;
@@ -374,7 +392,17 @@ export class Enemy implements EnemyLike {
 }
 
 /** parts that can come off */
-const SEVERABLE = /^(arm|fore|hand|thigh|shin|leg|head|tail|claw|pincer|wing|ear|jaw|horn|stinger|mandible|antenna|paw|foot)/;
+const SEVERABLE = /^(arm|fore|hand|thigh|shin|leg|head|tail|claw|pincer|chela|wing|ear|jaw|horn|stinger|mandible|antenna|paw|foot|tib)/;
+/** limbs worth taking off whole (a blast or a violent death picks from these) */
+const LIMB = /^(arm|fore|thigh|shin|leg|head|tail|claw|pincer|chela|wing|paw|tib)/;
+/** parts too small to be what a round struck */
+const FACE = /^(eye|brow|lid|pupil|iris|tongue|teeth|tooth|fuse)/;
+/** what a ragdoll is drawn with and bleeds */
+interface RagOwner {
+  batch: RigBatch;
+  fluid: Fluid;
+  lastImp: number;
+}
 /** the upper body a blast tears off the hips */
 const TORSO = /^(torso|chest|spine|belly|thorax|abdomen)/;
 /** ragdoll pieces alive at once before old ones are hurried into the sand */
@@ -400,6 +428,8 @@ export class Enemies implements EnemyApi {
   render: EnemyRender;
   proj: Projectiles;
   rag: RagPiece[] = [];
+  /** jointed ragdolls: deaths and severed limbs (anim/ragdoll) */
+  rags = new Ragdolls();
   gore: Gore;
   /** enemies playing their procedural death before turning into ragdoll pieces */
   dying: Enemy[] = [];
@@ -451,6 +481,18 @@ export class Enemies implements EnemyApi {
       if (e.hidden[part]) return false;
       out.copy(this.poseWorld(e)[part]);
       return true;
+    };
+    this.rags.groundAt = (x, z) => this.ctx.world.groundAt(x, z);
+    this.rags.onImpact = (r, k) => {
+      const o = r.owner as RagOwner;
+      if (r.t - o.lastImp < 0.3) return;
+      o.lastImp = r.t;
+      const c = r.center;
+      if (this.ctx.camera.position.distanceToSquared(c) > 40 * 40) return;
+      const g = this.ctx.world.groundAt(c.x, c.z);
+      this.ctx.fx.dust({ x: c.x, y: g + 0.1, z: c.z }, 0.35 + 0.35 * k * r.scale, P.sand0, 2);
+      this.gore.thud({ x: c.x, y: g + 0.15, z: c.z }, o.fluid, k);
+      if (k > 0.45) this.ctx.sfx(o.fluid === 'bone' ? 'skeleton_rattle' : 'board_land', c, 0.22 * k, 0.75 + rnd.next() * 0.25);
     };
     this.proj = new Projectiles(ctx, () => player as any);
     this.callouts = new SkillCallouts(ctx.scene);
@@ -575,7 +617,7 @@ export class Enemies implements EnemyApi {
       if (t < 0 || t > bestT) continue;
       const y = o.y + d.y * t;
       // knocked flat: the body lies low along the sand
-      const hgt = e.state === 'down' ? e.height * 0.45 : e.height;
+      const hgt = e.state === 'down' || ((e.lost & (LOST.LEG_L | LOST.LEG_R)) === (LOST.LEG_L | LOST.LEG_R) && e.skel === 'humanoid') ? e.height * 0.45 : e.height;
       const yb = e.pos.y - 0.1, yt = e.pos.y + hgt;
       if (y < yb || y > yt) {
         // check head sphere for shots from above
@@ -769,6 +811,25 @@ export class Enemies implements EnemyApi {
     e.hitZ = dz / dl;
     e.squash.kick(DOT.has(hit.source) ? -1.5 : -4);
     e.hitHead = !!hit.headshot;
+    if (point) {
+      e.hitP.copy(point);
+      e.hitPT = this.now;
+      e.hitDY = dir?.y ?? 0;
+    }
+    // where it landed, finer than the capsule's head / arm / leg guess (the nearest part of the
+    // pose), and the active-ragdoll kick: that joint and the ones above it spring off the pose
+    const claw = hit.source === 'melee' || hit.source === 'counter';
+    let struck = -1;
+    let pose: THREE.Matrix4[] | null = null;
+    if (!DOT.has(hit.source) && e.skel !== 'worm') {
+      pose = this.poseWorld(e);
+      const at = point ? _v2.copy(point) : _v2.set(e.pos.x, e.pos.y + e.height * 0.55, e.pos.z);
+      // the claw rakes the near side of the body
+      if (claw) at.addScaledVector(_v.set(e.hitX, 0, e.hitZ), -e.radius * 0.8);
+      struck = hit.headshot && e.part('head') >= 0 && !e.hidden[e.part('head')] ? e.part('head') : this.nearestPart(e, pose, at);
+      const power = clamp(0.35 + (amt / e.maxHp) * 2.2 + (hit.knock ?? 0) * 0.07 + (res.crit ? 0.3 : 0), 0.3, hit.source === 'explosion' ? 2.2 : 1.6);
+      kickPart(e, struck, pose, point ?? null, dir ?? { x: e.hitX, y: 0, z: e.hitZ }, power);
+    }
     // knockback
     if (hit.knock) {
       const k = (hit.knock * (e.def.ai === 'tank' ? 0.3 : 1)) / e.scale;
@@ -801,7 +862,7 @@ export class Enemies implements EnemyApi {
       if (hit.headshot) ctx.sfx('headshot', pp, 0.8);
       if (res.crit) ctx.sfx('hit_crit', pp, 0.6);
       if (hit.status?.some((s) => s.id === 'poison')) ctx.events.emit('groundMark', pp.x, pp.z, 0.35, 3);
-      else if (e.def.hitKind === 'flesh') ctx.events.emit('groundMark', pp.x + e.hitX * 0.8, pp.z + e.hitZ * 0.8, 0.4, 2);
+      else if (e.def.hitKind === 'flesh' && this.gore.on) ctx.events.emit('groundMark', pp.x + e.hitX * 0.8, pp.z + e.hitZ * 0.8, 0.4, 2);
     }
     const venom = hit.source === 'scorpion';
     const col = res.superCrit ? 0xff4a2a : res.crit ? 0xffd040 : venom ? 0xb4ff52 : hit.source === 'swarm' ? 0xd8e070 : hit.source === 'poison' ? 0x9dff3a : hit.source === 'burn' ? 0xffa040 : hit.source === 'bleed' ? 0xe04040 : 0xffffff;
@@ -826,21 +887,41 @@ export class Enemies implements EnemyApi {
     ctx.events.emit('enemyHit', e, hit, amt, res);
     // harassers chasing an escort turn on the hunter who shoots them
     if (e.focus && hit.source !== 'poison' && hit.source !== 'bleed' && hit.source !== 'burn' && rnd.chance(0.45)) e.focus = null;
-    // limb loss: killing blows always take the limb they hit, big hits usually do,
-    // crits sometimes; a headshot kill takes the head clean off
+    // limb loss (gore on): heavy blows, blasts and the claw take the limb they struck, crits sometimes,
+    // a light round's kill now and then; a headshot kill takes the head clean off, and a weak-point
+    // headshot that lands hard pops it even on the living. The maimed keep fighting (adaptLoss).
     const dot = hit.source === 'poison' || hit.source === 'bleed' || hit.source === 'burn';
-    let part = hit.tags?.[0];
+    const goreOn = this.gore.on;
+    const blastHit = hit.source === 'explosion';
+    const heavy = amt >= e.maxHp * 0.25 || (hit.knock ?? 0) >= 9;
+    const parts = e.batch.geo.parts;
+    let part = struck >= 0 ? parts[struck].name : hit.tags?.[0];
     if (hit.headshot && e.hp <= 0) part = 'head';
+    const hi = e.part('head');
+    const popHead = goreOn && !dot && weak && hit.headshot && e.hp > 0 && amt >= e.maxHp * 0.18 && hi >= 0 && !e.hidden[hi] && parts[hi].parent >= 0 && !e.sandForm;
+    if (popHead) part = 'head';
+    // a blast takes whatever limb faces it
+    if (goreOn && blastHit && (!part || !LIMB.test(part)) && pose) {
+      const k = this.limbToward(e, pose, e.blastAt);
+      if (k >= 0) part = parts[k].name;
+    }
     const pi = part ? e.part(part) : -1;
-    // a crit headshot kill (and now and then a plain one) bursts the skull instead of popping the head off
+    // a crit (or weak-point) headshot kill, and now and then a plain one, bursts the skull instead of popping the head off
     let burst = false;
-    if (!dot && hit.headshot && e.hp <= 0 && !e.sandForm && (res.crit || rnd.chance(0.3))) burst = this.burstHead(e, e.hitX, e.hitZ);
-    if (!burst && !dot && part && pi >= 0 && e.batch.geo.parts[pi].parent >= 0 && SEVERABLE.test(part)) {
-      const chance = e.hp <= 0 ? 1 : amt >= e.maxHp * 0.25 ? 0.85 : res.crit ? 0.4 : 0;
-      if (chance > 0 && rnd.chance(chance)) {
-        this.detach(e, part, e.hitX, e.hitZ);
-        // a biped that loses a leg goes down
-        if (e.hp > 0 && e.skel === 'humanoid' && /^(thigh|shin|leg)/.test(part)) e.hp = 0;
+    if (goreOn && !dot && hit.headshot && e.hp <= 0 && !e.sandForm && (res.crit || weak || rnd.chance(0.3))) burst = this.burstHead(e, e.hitX, e.hitZ);
+    if (goreOn && !burst && !dot && part && pi >= 0 && parts[pi].parent >= 0 && SEVERABLE.test(part) && !e.sandForm) {
+      const hard = heavy || res.crit || claw || blastHit;
+      const chance = popHead ? 1
+        : e.hp <= 0 ? (hard || part === 'head' ? 1 : 0.35)
+        : heavy ? 0.85
+        : blastHit ? (amt >= e.maxHp * 0.12 ? 0.55 : 0)
+        : hit.source === 'counter' ? 0.9
+        : claw ? 0.4
+        : res.crit ? 0.4
+        : 0;
+      if (chance > 0 && rnd.chance(chance) && this.detach(e, part, e.hitX, e.hitZ) && e.hp > 0) {
+        if (part === 'head') e.hp = 0;
+        else this.adaptLoss(e, part);
       }
     }
     if (e.hp <= 0) this.kill(e, hit, e.hitX, e.hitZ, res.crit, burst);
@@ -1189,39 +1270,165 @@ export class Enemies implements EnemyApi {
     if (a.proj === 'bullet' || a.proj === 'dynamite' || !a.proj) ctx.sfx('rev_hammer', at, 0.5, a.kind === 'snipe' ? 0.7 : 0.82 + rnd.next() * 0.08);
   }
 
-  /** knock a limb off and send it flying (gore / bone pop) */
+  /**
+   * Knock a limb off (gore on): it flies as its own little jointed ragdoll with a wound cap on the
+   * cut end, the stump keeps its cap and jet. False when nothing came off (gore off, gone already).
+   */
   detach(e: Enemy, partName: string, dx: number, dz: number) {
     const i = e.part(partName);
-    if (i < 0 || e.hidden[i]) return;
-    // hide this part and its children
+    if (i < 0 || e.hidden[i] || e.batch.geo.parts[i].parent < 0 || !this.gore.on) return false;
+    const W = this.poseWorld(e, true);
+    const head = partName === 'head';
+    const r = this.severInto(e, i, W, dx * 6 + (rnd.next() - 0.5) * 3, 4 + rnd.next() * 3 + (head ? 4 : 0), dz * 6 + (rnd.next() - 0.5) * 3, head);
+    if (!r) this.limbPieces(e, i, W, dx, dz, head);
+    const p = { x: e.pos.x, y: e.pos.y + e.height * (head ? 0.9 : 0.6), z: e.pos.z };
+    this.ctx.fx.hit(p, { x: dx, y: 0.6, z: dz }, e.def.hitKind === 'flesh' ? 'flesh' : 'bone', 1.4);
+    this.ctx.sfx('limb_off', p, 0.7);
+    if (head) this.ctx.events.emit('decap', e);
+    return true;
+  }
+
+  private maskBuf = new Uint8Array(64);
+  /**
+   * Part `j` and everything on it come off the body as one ragdoll (thrown with velocity v), wound
+   * caps on both cut ends; the parts are hidden on the body. Null when the ragdolls are full.
+   */
+  private severInto(e: Enemy, j: number, W: THREE.Matrix4[], vx: number, vy: number, vz: number, head: boolean, fountain = 1): Ragdoll | null {
     const parts = e.batch.geo.parts;
+    if (this.maskBuf.length < parts.length) this.maskBuf = new Uint8Array(parts.length * 2);
+    const mask = this.maskBuf;
+    mask.fill(0);
+    mask[j] = 1;
+    // parents come before children in a rig, so one pass marks the whole subtree
+    for (let k = j + 1; k < parts.length; k++) if (parts[k].parent >= 0 && mask[parts[k].parent]) mask[k] = 1;
+    const fluid = fluidFor(e.def.id, e.def.hitKind, e.alpha);
+    const r = this.rags.spawn({ geo: e.batch.geo, W, mask, hidden: e.hidden, scale: e.scale, tint: e.tint, vel: { x: vx, y: vy, z: vz }, linger: 7 + rnd.next() * 3, owner: { batch: e.batch, fluid, lastImp: -9 } as RagOwner });
+    if (!r) return null;
+    r.spin(head ? 14 : 10);
+    this.goreCut(e, j, W, r.view(j), head, null, fountain);
+    for (let k = 0; k < parts.length; k++) if (mask[k]) e.hidden[k] = 1;
+    return r;
+  }
+
+  /** the old way, when the ragdolls are full: every part of the limb its own tumbling piece */
+  private limbPieces(e: Enemy, i: number, W: THREE.Matrix4[], dx: number, dz: number, head: boolean) {
+    const parts = e.batch.geo.parts;
+    const before = new Set<number>();
+    parts.forEach((_, j) => e.hidden[j] && before.add(j));
     const hideRec = (k: number) => {
       e.hidden[k] = 1;
       parts.forEach((p, j) => {
         if (p.parent === k) hideRec(j);
       });
     };
-    // spawn ragdoll pieces for each hidden part using last world matrices
-    const before = new Set<number>();
-    parts.forEach((_, j) => e.hidden[j] && before.add(j));
-    const W = this.poseWorld(e);
     hideRec(i);
     let limbPiece: RagPiece | null = null;
     parts.forEach((_, j) => {
       if (!e.hidden[j] || before.has(j)) return;
-      const r = this.spawnPiece(e, j, dx * 6 + (rnd.next() - 0.5) * 3, 4 + rnd.next() * 3 + (partName === 'head' ? 4 : 0), dz * 6 + (rnd.next() - 0.5) * 3, W);
-      r.life += 5; // severed limbs linger, tumbling and bleeding into the sand
+      const r = this.spawnPiece(e, j, dx * 6 + (rnd.next() - 0.5) * 3, 4 + rnd.next() * 3 + (head ? 4 : 0), dz * 6 + (rnd.next() - 0.5) * 3, W);
+      r.life += 5;
       if (j === i) limbPiece = r;
     });
-    this.goreCut(e, i, W, limbPiece, partName === 'head', null);
-    const p = { x: e.pos.x, y: e.pos.y + e.height * (partName === 'head' ? 0.9 : 0.6), z: e.pos.z };
-    this.ctx.fx.hit(p, { x: dx, y: 0.6, z: dz }, e.def.hitKind === 'flesh' ? 'flesh' : 'bone', 1.4);
-    this.ctx.sfx('limb_off', p, 0.7);
-    if (partName === 'head') this.ctx.events.emit('decap', e);
+    this.goreCut(e, i, W, limbPiece, head, null);
+  }
+
+  /** the visible part of the pose nearest a point (what a blow actually struck) */
+  private nearestPart(e: Enemy, W: THREE.Matrix4[], at: THREE.Vector3) {
+    const parts = e.batch.geo.parts;
+    let best = -1, bd = 1e9;
+    for (let k = 0; k < parts.length; k++) {
+      if (e.hidden[k] || FACE.test(parts[k].name)) continue;
+      const g = parts[k].geo;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const bs = g.boundingSphere!;
+      if (!(bs.radius > 0)) continue;
+      _lv.copy(bs.center).applyMatrix4(W[k]);
+      const d = _lv.distanceTo(at) - bs.radius * e.scale * 0.35;
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  /** the visible limb nearest a point (a blast takes what faces it) */
+  private limbToward(e: Enemy, W: THREE.Matrix4[], at: THREE.Vector3) {
+    const parts = e.batch.geo.parts;
+    let best = -1, bd = 1e9;
+    for (let k = 0; k < parts.length; k++) {
+      if (e.hidden[k] || parts[k].parent < 0 || !LIMB.test(parts[k].name) || parts[k].name === 'head') continue;
+      _lv.setFromMatrixPosition(W[k]);
+      const d = _lv.distanceToSquared(at) * (0.7 + rnd.next() * 0.6);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * What a lost limb costs a fighter that lives on: no gun hand, no ranged or whip attacks; no arms,
+   * no swings; a lost leg makes a biped hop, both make it crawl; a scorpion without claws can't
+   * pinch, without its tail can't spit; a bird without a wing falls. If nothing it could do is left,
+   * a shooter turns brawler and comes on with its body.
+   */
+  private adaptLoss(e: Enemy, name: string) {
+    const m = /_[fb]?([lr])\d*$/.exec(name);
+    const left = m ? m[1] === 'l' : rnd.chance(0.5);
+    const before = e.lost;
+    if (e.skel === 'humanoid') {
+      if (/^(arm|fore|hand)/.test(name)) e.lost |= left ? LOST.ARM_L : LOST.ARM_R;
+      if (/^(thigh|shin|leg|foot)/.test(name)) e.lost |= left ? LOST.LEG_L : LOST.LEG_R;
+    } else {
+      if (/^(pincer|chela|claw|arm)/.test(name)) e.lost |= left ? LOST.CLAW_L : LOST.CLAW_R;
+      if (/^(tail|stinger)/.test(name)) e.lost |= LOST.TAIL;
+      if (/^wing/.test(name)) e.lost |= LOST.WING;
+    }
+    // a humanoid's leg counts once per side (a shin then its thigh is still one leg)
+    const legHit = /^(thigh|shin|leg|paw|foot|tib)/.test(name) && (e.skel !== 'humanoid' || e.lost !== before);
+    if (legHit) {
+      e.legsLost++;
+      // a biped hops on what is left, then crawls; many legs just slow down
+      e.spdMul *= e.skel === 'humanoid' ? (e.legsLost >= 2 ? 0.45 : 0.55) : Math.max(0.6, 0.86 - e.legsLost * 0.03);
+    }
+    if (e.lost === before && !legHit) return;
+    const armsGone = (e.lost & (LOST.ARM_L | LOST.ARM_R)) === (LOST.ARM_L | LOST.ARM_R);
+    const clawsGone = (e.lost & (LOST.CLAW_L | LOST.CLAW_R)) === (LOST.CLAW_L | LOST.CLAW_R);
+    const legless = e.skel === 'humanoid' ? e.legsLost >= 1 : e.legsLost >= 3;
+    const d = e.def;
+    d.attacks.forEach((a, k) => {
+      let off = false;
+      if (e.skel === 'humanoid') {
+        // the gun / weapon rides the right forearm (fore_r)
+        if ((e.lost & LOST.ARM_R) && (RANGED.has(a.kind) || a.kind === 'whip' || a.kind === 'lasso' || a.kind === 'music')) off = true;
+        if (armsGone && (a.kind === 'melee' || RANGED.has(a.kind))) off = true;
+      } else {
+        if (clawsGone && a.kind === 'melee' && e.skel === 'scorpion') off = true;
+        if ((e.lost & LOST.TAIL) && e.skel === 'scorpion' && RANGED.has(a.kind)) off = true;
+      }
+      if (legless && (a.kind === 'leap' || a.kind === 'charge')) off = true;
+      if (off) e.noAtk |= 1 << k;
+    });
+    // nothing left to shoot with: a shooter comes on as a brawler (contact damage), its own copy of the def
+    const usable = d.attacks.some((a, k) => !(e.noAtk & (1 << k)) && a.kind !== 'aura' && a.kind !== 'howl');
+    if (!usable && /^(ranged|sniper|lobber|support|whipper)$/.test(d.ai)) e.def = { ...d, ai: 'chaser' };
+    if (e.state === 'windup' && e.atk) {
+      const k = d.attacks.indexOf(e.atk);
+      if (k >= 0 && e.noAtk & (1 << k)) {
+        e.state = 'recover';
+        e.stateT = 0;
+        e.atk = null;
+        this.clearTelegraph(e);
+        this.warn.cancelFor(e);
+      }
+    }
+    if ((e.lost & LOST.WING) && e.skel === 'bird' && e.flying) this.knockOutOfSky(e);
   }
 
   /** wound caps, arterial jets, the splash: the satisfying part of losing a limb */
-  private goreCut(e: Enemy, j: number, W: THREE.Matrix4[], limbPiece: RagPiece | null, head: boolean, pieces: Map<number, RagPiece> | null, fountain = 1) {
+  private goreCut(e: Enemy, j: number, W: THREE.Matrix4[], limbPiece: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number; life: number } | null, head: boolean, pieces: Map<number, RagPiece> | null, fountain = 1) {
     const parts = e.batch.geo.parts;
     const p = parts[j];
     const g = p.geo;
@@ -1262,6 +1469,7 @@ export class Enemies implements EnemyApi {
   /** the Neck Slicer (and anything else that wants a head): off it comes, the body stands a beat, then drops */
   decapitate(e: Enemy, dx: number, dz: number) {
     if (!e.alive || e.part('head') < 0 || e.hidden[e.part('head')]) return false;
+    // gore off: the blow still kills, the head stays on
     this.detach(e, 'head', dx, dz);
     e.hp = 0;
     this.kill(e, null, dx * 0.3, dz * 0.3, true, true);
@@ -1314,6 +1522,73 @@ export class Enemies implements EnemyApi {
     return (6.5 + rnd.next() * 2.5) * (n > RAG_SOFT ? 0.45 : n > RAG_SOFT * 0.6 ? 0.75 : 1);
   }
 
+  /**
+   * The body drops as a ragdoll, carrying the killing blow: a round's push on the part it struck,
+   * the claw's rake, a blast's launch from its centre. A violent death (gore on) tears limbs off
+   * first, and a blast may split the body at the waist. Plain kills hold the pose a beat (a fading
+   * muscle drive) and fold; violent ones go limp at once and tumble. False: no ragdoll could be had.
+   */
+  private ragdollDeath(e: Enemy, hit: Hit | null, dx: number, dz: number, crit: boolean, violent: boolean, fluid: Fluid, c: { x: number; y: number; z: number }) {
+    const goreOn = this.gore.on;
+    const blast = hit?.source === 'explosion' && this.now - e.blastT < 0.25;
+    const rammed = hit?.source === 'board';
+    const W = this.poseWorld(e, true);
+    const parts = e.batch.geo.parts;
+    const own: RagOwner = { batch: e.batch, fluid, lastImp: -9 };
+    if (violent && goreOn) {
+      // limbs torn off (each its own ragdoll, flung harder than the body); a blast or a ram can tear the waist
+      const torso = blast || rammed ? parts.findIndex((p, j) => TORSO.test(p.name) && p.parent >= 0 && !e.hidden[j]) : -1;
+      const cuts: number[] = [];
+      for (let j = 0; j < parts.length; j++) if (parts[j].parent >= 0 && !e.hidden[j] && LIMB.test(parts[j].name) && parts[j].name !== 'head') cuts.push(j);
+      for (let k = cuts.length - 1; k > 0; k--) {
+        const r = Math.floor(rnd.next() * (k + 1));
+        [cuts[k], cuts[r]] = [cuts[r], cuts[k]];
+      }
+      const n = blast ? 1 + Math.floor(rnd.next() * 3) : crit ? 1 + Math.floor(rnd.next() * 2) : rnd.chance(0.6) ? 1 : 0;
+      const f = blast ? 7 : 5;
+      for (const j of cuts.slice(0, n)) {
+        if (e.hidden[j]) continue;
+        const up = blast ? 5 + rnd.next() * 4 : 3 + rnd.next() * 2.5;
+        this.severInto(e, j, W, dx * f * (0.6 + rnd.next() * 0.7) + (rnd.next() - 0.5) * 3, up, dz * f * (0.6 + rnd.next() * 0.7) + (rnd.next() - 0.5) * 3, false);
+      }
+      if (torso >= 0 && !e.hidden[torso] && rnd.chance(blast ? 0.4 : 0.25)) {
+        const at = new THREE.Vector3().setFromMatrixPosition(W[torso]);
+        this.severInto(e, torso, W, dx * 4 + e.vel.x * 0.4, 5 + rnd.next() * 2, dz * 4 + e.vel.z * 0.4, false);
+        this.gore.split(at, { x: dx, z: dz }, fluid, e.scale);
+      }
+      this.gore.gibs(c, fluid, blast ? 14 : 6, blast ? 1.5 : 1);
+    }
+    const flyer = e.skel === 'bird' || !!e.flying;
+    const r = this.rags.spawn({
+      geo: e.batch.geo,
+      W,
+      mask: null,
+      hidden: e.hidden,
+      scale: e.scale,
+      tint: e.tint,
+      vel: { x: e.vel.x * 0.55, y: flyer ? e.vel.y * 0.6 : Math.max(0, e.vel.y) * 0.4, z: e.vel.z * 0.55 },
+      linger: this.rags.count > 40 ? 3.5 + rnd.next() * 2 : 6 + rnd.next() * 3,
+      drive: violent ? 0 : 0.5,
+      driveT: 0.45 + rnd.next() * 0.2,
+      owner: own,
+    });
+    if (!r) return false;
+    if (blast) {
+      const k = clamp(1 - Math.hypot(e.pos.x - e.blastAt.x, e.pos.z - e.blastAt.z) / (e.blastR + e.radius + 0.5), 0.25, 1);
+      r.blast(e.blastAt, (5 + e.blastR * 1.4) * k / Math.sqrt(e.scale), (5.5 + e.blastR) * k / Math.sqrt(e.scale));
+    } else {
+      const knock = hit?.knock ?? 2;
+      const mag = clamp(1.6 + knock * 0.5 + (crit ? 1.4 : 0) + (rammed ? 3 : 0), 1.6, 9) * (violent ? 1.5 : 1) / Math.sqrt(e.scale);
+      const at = this.now - e.hitPT < 0.3 ? e.hitP : _v2.set(c.x, c.y, c.z);
+      r.impulse(at, _v.set(dx, clamp(e.hitDY, -0.5, 0.5) * 0.5 + (violent ? 0.35 : 0.12), dz).normalize(), mag, violent ? 0.55 : 0.35);
+      if (violent) r.spin(5);
+    }
+    this.gore.rehomeEnemy(e, (part) => r.view(part));
+    if (!violent) this.gore.pool(e.pos.x, e.pos.z, 0.6 + e.radius * 1.2, fluid);
+    this.gore.death(c, { x: dx, z: dz }, fluid, violent ? 1.6 : 1, e.scale);
+    return true;
+  }
+
   private spawnPiece(e: Enemy, part: number, vx: number, vy: number, vz: number, pose?: THREE.Matrix4[]) {
     const W = pose ? pose[part] : this.poseWorld(e)[part];
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -1340,8 +1615,13 @@ export class Enemies implements EnemyApi {
     const violent = !collapse && (!hit || (hit.knock ?? 0) >= 9 || hit.source === 'explosion' || hit.source === 'board' || (crit && rnd.chance(0.35)) || (headI >= 0 && e.hidden[headI] === 1));
     // eaten alive by the scarab swarm: what is left falls apart where it stood
     const picked = hit?.source === 'swarm' && e.eatenT > 0 && !e.sandForm && e.skel !== 'worm' && e.skel !== 'snake';
+    // everything else that dies on open ground goes down as a jointed ragdoll (fish and crews on
+    // their decks, burrowing worms and the rolling stone keep their own deaths)
+    const ragdoll = !picked && !e.sandForm && !e.mount && e.skel !== 'worm' && e.def.special !== 'rollingStone' && !e.anim.hidden && e.state !== 'hidden' && e.state !== 'burrow';
     if (picked) this.pickedClean(e, c);
-    else if (e.sandForm) {
+    else if (ragdoll && this.ragdollDeath(e, hit, dx, dz, crit, violent, fluid, c)) {
+      // (dropped as a ragdoll)
+    } else if (e.sandForm) {
       // a sand-form just falls apart into the dune
       ctx.fx.sandBurst(c, 1.3 * e.scale);
       ctx.fx.dust({ x: e.pos.x, y: e.pos.y + 0.3, z: e.pos.z }, 1.1 * e.scale, P.sand1, 5);
@@ -1592,7 +1872,12 @@ export class Enemies implements EnemyApi {
     this.inRadius(p, r, (e, d) => {
       const fall = 1 - clamp(d / (r + e.radius), 0, 1) * 0.6;
       const dir = new THREE.Vector3(e.pos.x - p.x, 0, e.pos.z - p.z).normalize();
-      if (e instanceof Enemy && e.def.ai === 'swarm') e.flipped = 3;
+      if (e instanceof Enemy) {
+        if (e.def.ai === 'swarm') e.flipped = 3;
+        e.blastAt.copy(p);
+        e.blastR = r;
+        e.blastT = this.now;
+      }
       this.damage(e, { base: dmg * fall, kind: 'phys', source: 'explosion', knock: 10, dirX: dir.x, dirZ: dir.z, canCrit: owner === 'player' }, undefined, dir);
     });
     const pl = this.player;
@@ -1746,6 +2031,7 @@ export class Enemies implements EnemyApi {
     this.updateHazards(dt);
     this.updateDying(dt, time);
     this.updateRag(dt);
+    this.rags.update(dt);
     this.gore.update(dt);
     this.callouts.update(dt, ctx.camera, ctx.engine.height);
     this.warn.update(dt);
@@ -1797,6 +2083,28 @@ export class Enemies implements EnemyApi {
     };
     for (const e of this.list) if (e.alive) drawE(e);
     for (const e of this.dying) drawE(e);
+    // ragdolls: the same whole-rig draw, posed from world matrices; the frozen ones dissolve at the end
+    for (const r of this.rags.list) {
+      const o = r.owner as RagOwner;
+      const c = r.center;
+      const cd = cam.distanceTo(c);
+      let seen = true;
+      if (pc.isPerspectiveCamera) {
+        _viewS.center.copy(c);
+        _viewS.radius = 2.5 * r.scale;
+        seen = _view.intersectsSphere(_viewS);
+        if (!seen && cd > 26) continue;
+      }
+      let lod: 0 | 1 | 2 = cd > 58 ? 2 : cd > 26 ? 1 : 0;
+      if (lod < 2) {
+        const px = (o.batch.vs * r.scale * pxK) / Math.max(cd, 0.01);
+        const want = px >= 0.3 ? 0 : px >= 0.134 ? 1 : 2;
+        if (want > lod) lod = want;
+      }
+      if (!seen && lod === 0) lod = 1;
+      const diss = r.frozen && r.life < 1 ? 1 - r.life : 0;
+      o.batch.pushWorld(r.mats, r.draw, lod, [0, diss, 0, 0], r.tint, cd <= 26);
+    }
     for (const h of this.drawHooks) h(this.render);
     for (const r of this.rag) {
       _s.set(r.scale, r.scale, r.scale);
@@ -2526,6 +2834,7 @@ export class Enemies implements EnemyApi {
       for (let k = 0; k < d.attacks.length; k++) {
         const a = d.attacks[k];
         if (e.cds[k] > 0) continue;
+        if (e.noAtk & (1 << k)) continue;
         if (a.alphaOnly && !e.alpha) continue;
         if (dist > range(a) || dist < (a.minRange ?? 0)) continue;
         // the pack takes turns: only token holders commit to a bite or a pounce
@@ -3207,10 +3516,12 @@ export class Enemies implements EnemyApi {
     env.playerAlive = this.player.alive;
     env.camDist = this.ctx.camera.position.distanceTo(e.pos);
     animateEnemy(e, env);
+    // physics on top of the pose: hit springs (active ragdoll) and loose gear swinging
+    stepPhys(e, dt, env.camDist);
   }
 
-  /** root transform of an enemy (yaw, flip, death tilt/roll, squash, sinks) */
-  private rootMatrix(e: Enemy, out: THREE.Matrix4) {
+  /** root transform of an enemy (yaw, flip, death tilt/roll, squash, sinks); `uniform`: no squash / puff (ragdoll seeding) */
+  private rootMatrix(e: Enemy, out: THREE.Matrix4, uniform = false) {
     const a = e.anim;
     const sq = e.squash.x;
     _q.setFromAxisAngle(UP, e.yaw);
@@ -3219,7 +3530,8 @@ export class Enemies implements EnemyApi {
     if (a.tilt) _q.multiply(_qa.setFromAxisAngle(AX, a.tilt));
     if (a.roll) _q.multiply(_qa.setFromAxisAngle(AZ, a.roll));
     const spawnSink = e.state === 'spawn' && e.emerge === 'sand' ? (1 - clamp(e.stateT / 1.1, 0, 1)) * e.height : 0;
-    _s.set(e.scale * (2 - sq) ** 0.5, e.scale * sq, e.scale * (2 - sq) ** 0.5).multiplyScalar(1 + a.puff * 0.24);
+    if (uniform) _s.setScalar(e.scale);
+    else _s.set(e.scale * (2 - sq) ** 0.5, e.scale * sq, e.scale * (2 - sq) ** 0.5).multiplyScalar(1 + a.puff * 0.24);
     out.compose(_v.set(e.pos.x, e.pos.y - spawnSink - a.sink + a.lift + (flip ? e.height * 0.4 : 0), e.pos.z), _q, _s);
     return out;
   }
@@ -3244,12 +3556,12 @@ export class Enemies implements EnemyApi {
   }
   private chain: number[] = [];
 
-  /** world matrices of every part for this enemy's current pose (ragdoll seeding) */
-  private poseWorld(e: Enemy): THREE.Matrix4[] {
+  /** world matrices of every part for this enemy's current pose (`uniform`: an even scale, for ragdoll seeding) */
+  private poseWorld(e: Enemy, uniform = false): THREE.Matrix4[] {
     const parts = e.batch.geo.parts;
     while (this.fk.length < parts.length) this.fk.push(new THREE.Matrix4());
     const W = this.fk;
-    this.rootMatrix(e, _root);
+    this.rootMatrix(e, _root, uniform);
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       _eul.set(p.rest.x + e.rot[i * 3], p.rest.y + e.rot[i * 3 + 1], p.rest.z + e.rot[i * 3 + 2]);
@@ -3310,6 +3622,7 @@ export class Enemies implements EnemyApi {
     this.dying.length = 0;
     this.wrapping = null;
     this.rag.length = 0;
+    this.rags.clear();
     this.gore.clear();
     this.hazards.length = 0;
     this.callouts.clear();

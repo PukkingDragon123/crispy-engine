@@ -14,10 +14,12 @@ export interface GameSettings {
   autoPush: boolean;
   /** false: the fast preset (no shadows, low pixel ratio, no bloom) */
   high: boolean;
+  /** stylized gore: limb loss, wound caps, bone splinters, linen, ichor and spatter (ragdolls stay) */
+  gore: boolean;
 }
 
 const KEY = 'dustup-settings';
-export const DEFAULTS: GameSettings = { master: 0.9, music: 0.55, sfx: 1, voice: 1, sens: 1, invertY: false, autoPush: false, high: true };
+export const DEFAULTS: GameSettings = { master: 0.9, music: 0.55, sfx: 1, voice: 1, sens: 1, invertY: false, autoPush: false, high: true, gore: true };
 
 let cur: GameSettings | null = null;
 

@@ -573,7 +573,8 @@ export class PauseGazette {
       for (let i = 0; i <= 10; i++) this.rule(rx + Math.round((rw * i) / 10), ry + (i % 5 ? 3 : 3), 1, i % 5 ? 1 : 2, INK2);
       this.spr(KNOB, rx + Math.round(rw * f) - 3, ry - 2 - (hov ? 1 : 0), undefined);
       this.hits.push({ x: x, y: y + 8, w, h: 13, id: 's:' + sl.key, rail: [rx, rw] });
-      y += 22;
+      // five sliders and five classifieds share the column: a little tighter than the old 22 / 21
+      y += 20;
     }
     y += 1;
     this.rule(x, y, w);
@@ -589,6 +590,7 @@ export class PauseGazette {
         ? { id: 'lesson', on: false, a: 'LESSONS IN THUMB-RIDING', b: 'Show the touch lesson again.', fn: () => resetTutor() }
         : { id: 'autoPush', on: !!eng?.input.autoPushDesktop, a: 'BOARD KICKS ITSELF ALONG', b: 'Auto push. No feet required.', fn: () => eng && setSetting(eng, 'autoPush', !eng.input.autoPushDesktop) },
       { id: 'high', on: st.high, a: 'FINE PRINT, FULL SHADOWS', b: 'High quality. Untick to ride fast.', fn: () => eng && setSetting(eng, 'high', !st.high) },
+      { id: 'gore', on: st.gore, a: 'LIMBS FLY, BONES SPLINTER', b: 'Gore. Untick for a cleaner show.', fn: () => eng && setSetting(eng, 'gore', !st.gore) },
       {
         id: 'full', on: full, a: 'WIDE SKIES, NO FRAME', b: 'Full screen. The whole desert.',
         fn: () => {
@@ -602,7 +604,7 @@ export class PauseGazette {
       },
     ];
     for (const r of rows) {
-      const hov = this.over(x, y - 1, w, 19);
+      const hov = this.over(x, y - 1, w, 16);
       const st0 = this.stamp[r.id] ?? 0;
       // the tick box, an ink X stamped in
       this.rule(x + 1, y + 1, 9, 9, hov ? '#d9c79c' : '#e6d6ae');
@@ -624,14 +626,14 @@ export class PauseGazette {
       this.text(r.a, x + 13, y, 6, hov ? RED : INK);
       this.text(r.b, x + 13, y + 8, 6, FADE);
       this.hits.push({
-        x, y: y - 1, w, h: 19, id: 'c:' + r.id,
+        x, y: y - 1, w, h: 16, id: 'c:' + r.id,
         fn: () => {
           r.fn();
           this.stamp[r.id] = this.t;
           this.sfx('ui_click', 0.5, r.on ? 0.9 : 1.15);
         },
       });
-      y += 21;
+      y += 17;
     }
   }
 

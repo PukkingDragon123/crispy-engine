@@ -209,6 +209,10 @@ export interface PlayerAnimIn {
   stunned: boolean;
   wrapped: boolean;
   hurtFlash: number;
+  /** the last blow's push direction on the ground (0,0 = from nowhere in particular) and its strength */
+  hurtDX?: number;
+  hurtDZ?: number;
+  hurtPow?: number;
   /** the gun's kick spring (velocity impulses mark shots) */
   gunKick: { x: number; v: number; update(target: number, dt: number): number };
   /** landing spring value (negative = compressed) */
@@ -270,6 +274,9 @@ export class PlayerAnim {
   yawOff = new SpringF(0, 5.5, 1);
   pitchOff = new SpringF(0, 5.5, 1);
   flinch = new SpringF(0, 5.5, 0.4);
+  /** the flinch's roll and twist: a blow from the side rocks him over and turns him away */
+  flinchR = new SpringF(0, 5, 0.38);
+  flinchY = new SpringF(0, 4.5, 0.42);
   // head
   headYaw = new SpringF(0.9, 4.2, 0.85);
   headPitch = new SpringF(0, 4.2, 0.85);
@@ -551,10 +558,26 @@ export class PlayerAnim {
     }
     // hurt flinch
     if (I.hurtFlash > this.prevHurt + 0.4) {
-      this.flinch.kick(-7);
-      this.nod.kick(-6);
-      this.handL.kick(0.4, 0.9, -0.6);
-      this.gunSway.kick(-0.3, 0.6, -0.4);
+      // the blow in his own frame: pf along his front (hit from behind > 0), pl toward his left
+      const pw = clamp(I.hurtPow ?? 1, 0.3, 1.5);
+      const dx = I.hurtDX ?? 0, dz = I.hurtDZ ?? 0;
+      const dir = dx * dx + dz * dz > 0.25;
+      const pf = dir ? -dx * f.z + dz * f.x : -1;
+      const pl = dir ? dx * f.x + dz * f.z : 0;
+      this.flinch.kick((pf * 6.5 - 1.5 * (1 - Math.abs(pf))) * pw);
+      this.flinchR.kick(pl * 5.5 * pw);
+      this.flinchY.kick(pl * 3 * pw);
+      this.nod.kick((pf > 0 ? 3 : -6) * pw);
+      this.handL.kick(0.4 * pw, 0.9 * pw, -0.6 * pw);
+      this.gunSway.kick(-0.3 * pw, 0.6 * pw, -0.4 * pw);
+      this.hatX.kick(-pf * 1.4 * pw);
+      this.hatZ.kick(pl * 1.4 * pw);
+      const tn = this.tailP.length;
+      if (tn) {
+        this.tailP[tn - 1].kick(-pf * 3 * pw);
+        this.tailY[tn - 1].kick(pl * 3.5 * pw);
+        this.tailY[Math.max(0, tn - 3)].kick(pl * 1.8 * pw);
+      }
     }
     this.prevHurt = I.hurtFlash;
 
@@ -826,11 +849,13 @@ export class PlayerAnim {
 
     // ------------------------------------------------------------------ torso
     this.flinch.step(0, dt);
+    this.flinchR.step(0, dt);
+    this.flinchY.step(0, dt);
     this.recBody.step(0, dt);
     const breathe = Math.sin(t * (1.5 + this.lowW * 1.6)) * (0.016 + this.lowW * 0.03 + this.idleW * (0.012 + 0.014 * tn));
     const tx = crouch * 0.2 + heel * 0.28 + toe * 0.05 - this.recBody.x * 0.1 + this.flinch.x * 0.12 + breathe - this.accZ.x * 0.15 + this.deadW * 0.75 + this.boostW * 0.2 + this.lowW * 0.12 - aimPitch * 0.14 * this.aimW + ab.tx + this.airW * this.grabW * 0.55 + (this.lag.x - this.lean.x) * 0.25 + this.pushBody * 0.16 + charge * 0.14 + this.manualW * 0.06 + this.wallW * 0.15 + b.bal * 0.35 * (1 - this.airW) + b.longCharge * 0.22;
-    const ty = this.yaw.x - py;
-    const tz = this.accX.x * 0.14 - pz * 0.55 + stw * 0.25 + this.stunW * Math.sin(t * 1.7) * 0.1 + ab.tz + this.recBody.x * 0.04 + shift * 0.07;
+    const ty = this.yaw.x - py + this.flinchY.x * 0.08;
+    const tz = this.flinchR.x * 0.1 + this.accX.x * 0.14 - pz * 0.55 + stw * 0.25 + this.stunW * Math.sin(t * 1.7) * 0.1 + ab.tz + this.recBody.x * 0.04 + shift * 0.07;
     const torso = n['torso'];
     if (!torso) return;
     torso.rotation.set(tx, ty, tz);

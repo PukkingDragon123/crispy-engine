@@ -152,6 +152,10 @@ export class Player {
   alive = true;
   invuln = 0;
   hurtFlash = 0;
+  /** the last blow, for the directional flinch: push direction on the ground (0,0 = none) and strength */
+  hurtDX = 0;
+  hurtDZ = 0;
+  hurtPow = 1;
   // weapon state
   ammo = 6;
   fireCd = 0;
@@ -1483,6 +1487,11 @@ export class Player {
       status: this.status,
     });
     const dealt = this.applyDamage(res.amount, hit.source, false);
+    if (from && dealt > 0) {
+      const dx = this.pos.x - from.x, dz = this.pos.z - from.z, dl = Math.hypot(dx, dz);
+      if (dl > 1e-3) { this.hurtDX = dx / dl; this.hurtDZ = dz / dl; }
+      this.hurtPow = clamp(dealt / 25 + (hit.knock ?? 0) * 0.04, 0.3, 1.5);
+    }
     // a hard hit throws him off the board (the bail keeps him safe until he is back on)
     if (this.alive && this.bail.canThrow() && hit.source !== 'thorns' && (dealt >= Math.max(12, this.maxHp * 0.14) || (hit.knock ?? 0) >= 9)) {
       const dir = from ? _v.copy(this.pos).sub(from).setY(0) : null;
@@ -1510,6 +1519,8 @@ export class Player {
     this.hp -= a;
     if (!isTick) {
       this.hurtFlash = 1;
+      this.hurtDX = this.hurtDZ = 0;
+      this.hurtPow = clamp(a / 25, 0.3, 1.5);
       this.material.userData.fx.value.x = 0.6;
       this.ctx.shake(clamp(a / 40, 0.12, 0.6));
       this.ctx.sfx('skeleton_rattle', this.pos, 0.7);
@@ -1566,6 +1577,9 @@ export class Player {
     I.stunned = this.status.stunned();
     I.wrapped = !!(this.ctx.enemies as unknown as { wrapping?: unknown }).wrapping;
     I.hurtFlash = this.hurtFlash;
+    I.hurtDX = this.hurtDX;
+    I.hurtDZ = this.hurtDZ;
+    I.hurtPow = this.hurtPow;
     I.gunKick = this.gunKick;
     I.landX = this.landS.x;
     I.forwardHeld = this.input.held('forward');

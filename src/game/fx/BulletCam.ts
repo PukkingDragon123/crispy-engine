@@ -27,6 +27,7 @@ import { VoxelModel } from '../../engine/voxel/VoxelModel';
 import type { RigInstance } from '../../engine/voxel/Rig';
 import { armIK } from '../anim/playerAnim';
 import { hash3 } from '../../engine/math/rand';
+import { getSettings } from '../ui/Settings';
 import { bulletRound, boneShard, skullStake, SKULL_SEAT, SKULL_AIM, BULLET_LEN, BULLET_R, type ShardKind } from '../models/props/bulletCam';
 
 // ------------------------------------------------------------------ host
@@ -704,8 +705,10 @@ export class BulletCam {
     const t: Target = { kind: 'enemy', e: best, head: new THREE.Vector3(), r: 0.15, body: new THREE.Vector3(), fluid: 'blood', shard: 'blood' };
     t.r = this.headOf(best, t.head);
     t.body.set(best.pos.x, best.pos.y + best.height * 0.45, best.pos.z);
-    t.fluid = fluidFor(best.def?.id ?? '', best.def?.hitKind ?? 'flesh', !!best.alpha);
-    t.shard = t.fluid;
+    // gore off (ui/Settings): the round only kicks up grit
+    t.fluid = getSettings().gore === false ? 'dust' : fluidFor(best.def?.id ?? '', best.def?.hitKind ?? 'flesh', !!best.alpha);
+    // the shard sets predate the newer gore families: bone and linen shatter like dried sand and dust, wisps like dust
+    t.shard = t.fluid === 'bone' ? 'sand' : t.fluid === 'linen' || t.fluid === 'soul' ? 'dust' : t.fluid;
     return t;
   }
 

@@ -8,16 +8,21 @@
 //  - skulls that burst on a crit headshot (bone chips, red mist, a neck fountain),
 //    exit-wound sprays through the back of a shot body, bodies torn at the waist
 //  - every count is capped so a horde can die all at once
-//  - every creature bleeds what it is made of: blood, sand, embalming dust,
-//    green ichor, acid
+//  - every creature bleeds what it is made of, stylized by family and never photoreal:
+//    undead and skeletons crack into bone splinters and dust, mummies shed linen
+//    shreds and sand, beasts throw dark red voxel spatter, bugs green ichor, spirits
+//    soul wisps; sand forms and nests spill sand, alpha lizards spit acid
+//  - the player's gore setting (ui/Settings) turns all of it off
 import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
+import type { EmitOpts } from './Particles';
+import { getSettings } from '../ui/Settings';
 import { VoxelModel, mix } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { hash2 } from '../../engine/math/rand';
 
-export type Fluid = 'blood' | 'sand' | 'dust' | 'ichor' | 'acid';
+export type Fluid = 'blood' | 'sand' | 'dust' | 'ichor' | 'acid' | 'bone' | 'linen' | 'soul';
 
 interface FluidInfo {
   cols: number[];
@@ -26,26 +31,43 @@ interface FluidInfo {
   mark: number;
   gravity: number;
   sprite: string[];
-  cap: 0 | 1 | 2;
+  /** wound cap model (0 flesh, 1 splintered bone and sand, 2 cracked chitin), -1 none (spirits) */
+  cap: -1 | 0 | 1 | 2;
   gib: number[];
+  /** how its droplets fly (linen flutters, bone chips tumble and bounce, wisps glow and rise) */
+  ex?: Partial<EmitOpts>;
 }
 
 export const FLUIDS: Record<Fluid, FluidInfo> = {
-  blood: { cols: [0xc81e1e, 0x9a1010, 0xe03a2a, 0x6a0808], mist: 0xa81414, mark: 2, gravity: 13, sprite: ['blood0', 'blood1', 'blood2', 'dot3'], cap: 0, gib: [0x8a1010, 0xb02020, 0xd85a4a, 0xf0e3c6, 0x5a0a0a] },
+  // beasts and creatures: dark red voxel spatter
+  blood: { cols: [0xb01a1a, 0x8a1010, 0xc8302a, 0x5a0808], mist: 0x8a1212, mark: 2, gravity: 13, sprite: ['blood0', 'blood1', 'blood2', 'dot3'], cap: 0, gib: [0x6a0c0c, 0x8a1414, 0xa83a2e, 0xf0e3c6, 0x3e0606] },
   sand: { cols: [0xe8c890, 0xd6a968, 0xb88a50, 0xf3dcab], mist: 0xd8bd8a, mark: -1, gravity: 15, sprite: ['dot3', 'grain0', 'grain1', 'dot4'], cap: 1, gib: [0xf0e3c6, 0xe1d0ab, 0xb88a50, 0x8a6a45] },
   dust: { cols: [0x5a4630, 0x3a2a1a, 0xd8ccb0, 0x8a7656], mist: 0x8a7656, mark: -1, gravity: 9, sprite: ['dot3', 'grain0', 'dot4'], cap: 1, gib: [0xd8ccb0, 0xc9b994, 0x5a4630, 0x3a2a1a] },
+  // bugs: green ichor
   ichor: { cols: [0x9dff3a, 0x6fbf2a, 0xd8ff9a, 0x4a8a1a], mist: 0x7fd030, mark: 3, gravity: 12, sprite: ['dot3', 'dot4', 'grain0'], cap: 2, gib: [0x3a2414, 0x5a3a1e, 0x9dff3a, 0x6fbf2a] },
   acid: { cols: [0xb8f05c, 0x9dff3a, 0xeaffb0, 0xc81e1e], mist: 0x9dff3a, mark: 3, gravity: 12, sprite: ['dot3', 'dot4', 'blood0'], cap: 0, gib: [0x8a1010, 0xb8f05c, 0x9dff3a, 0xf0e3c6] },
+  // undead and skeletons: bone splinters and bone dust, no blood
+  bone: { cols: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0xfff6e2], mist: 0xcdbd9c, mark: -1, gravity: 15, sprite: ['bone', 'pebble', 'bone', 'dot4'], cap: 1, gib: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0x8a7a66], ex: { bounce: 0.3, rot: 6, rotSpeed: 11, stretch: 0 } },
+  // mummies: linen shreds fluttering down and the sand they were packed with
+  linen: { cols: [0xe8dcc0, 0xd6c6a0, 0xb8a47a, 0xe3bd80], mist: 0xd8c4a0, mark: -1, gravity: 7, sprite: ['linen', 'linen', 'grain0', 'linen'], cap: 1, gib: [0xe8dcc0, 0xcdb88e, 0x9a8462, 0xd6a968], ex: { drag: 2.4, rot: 6, rotSpeed: 7, stretch: 0.03 } },
+  // spirits: soul wisps that glow and rise, nothing left on the sand
+  soul: { cols: [0x9dffc8, 0xb8fff0, 0x6fe8d0, 0xe8fff8], mist: 0x7fe8c8, mark: -1, gravity: -2.2, sprite: ['glow16'], cap: -1, gib: [], ex: { additive: true, ground: false, stretch: 0, drag: 1.8, alpha: 0.75 } },
 };
 
-/** what an enemy bleeds */
+/** skeleton outlaws, bone birds and dried husks: undead, whatever their hit sound */
+const UNDEAD = /^(gunslinger|outlaw|shotgunner|sharpshooter|mariachi|dungSkeleton|lassoRider|tumbleweedBandit|vulture|husk|bomberHusk|cactusHusk)$/;
+const BUGS = /scarab|scorpion|beetle|locust|ant$|wasp/i;
+
+/** what an enemy bleeds (its gore family) */
 export function fluidFor(id: string, hitKind: string, alpha = false): Fluid {
-  if (/husk/i.test(id)) return 'sand';
-  if (id === 'mummy' || id === 'bandageWhipper') return 'dust';
+  if (/ghost|spirit|wraith|phantom|shade|soul/i.test(id)) return 'soul';
+  if (id === 'mummy' || id === 'bandageWhipper' || id === 'cursePriest') return 'linen';
   if ((id === 'thornyLizard' || id === 'bellSnake') && alpha) return 'acid';
-  if (hitKind === 'chitin' || hitKind === 'armor') return 'ichor';
-  if (hitKind === 'bone' || hitKind === 'wood') return 'sand';
-  if (hitKind === 'linen') return 'dust';
+  if (UNDEAD.test(id) || /husk|skeleton/i.test(id)) return 'bone';
+  if (BUGS.test(id) || hitKind === 'chitin') return id === 'thornyLizard' ? 'blood' : 'ichor';
+  if (hitKind === 'bone') return 'bone';
+  if (hitKind === 'linen') return 'linen';
+  if (hitKind === 'wood' || hitKind === 'sand' || hitKind === 'rock') return 'sand';
   return 'blood';
 }
 
@@ -122,7 +144,7 @@ interface Holder {
 interface Cap {
   h: Holder;
   local: THREE.Matrix4;
-  kind: 0 | 1 | 2;
+  kind: -1 | 0 | 1 | 2;
 }
 
 interface Jet {
@@ -161,6 +183,8 @@ export class Gore {
   private caps: Cap[] = [];
   private jets: Jet[] = [];
   private pools: Pool[] = [];
+  /** ground-mark budget: a massacre stains the sand in splashes and trails, never one red carpet */
+  private markBudget = 24;
   private meshes: THREE.InstancedMesh[] = [];
   group = new THREE.Group();
   /** world matrix of an enemy part (false once the enemy is gone) */
@@ -183,6 +207,16 @@ export class Gore {
 
   get count() {
     return this.caps.length + this.jets.length;
+  }
+
+  /** the player's gore setting (default on): off, nothing here is spawned */
+  get on() {
+    return getSettings().gore !== false;
+  }
+
+  /** a family's droplets: the shared spray settings with the family's own flight on top */
+  private spray(F: FluidInfo, o: EmitOpts) {
+    this.ctx.particles.emit(F.ex ? Object.assign(o, F.ex) : o);
   }
 
   private holderWorld(h: Holder, out: THREE.Matrix4) {
@@ -215,6 +249,7 @@ export class Gore {
     /** stump jet strength multiplier (a burst skull pumps a fountain) */
     fountain?: number;
   }) {
+    if (!this.on) return;
     const fo = o.fountain ?? 1;
     const F = FLUIDS[o.fluid];
     const scale = Math.max(0.35, Math.min(2.6, (o.size * 1.15) / 0.22));
@@ -251,11 +286,23 @@ export class Gore {
     }
     // the burst at the moment of the cut
     const p = this.ctx.particles;
-    p.emit({ pos: o.joint, count: Math.round(22 * Math.min(1.5, scale)), vel: { x: o.dir.x * 3.6, y: 2.6, z: o.dir.z * 3.6 }, spread: 3.6, gravity: F.gravity, drag: 0.6, life: [0.45, 1.0], size: [0.065, 0.032], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.018 });
+    this.spray(F, { pos: o.joint, count: Math.round(22 * Math.min(1.5, scale)), vel: { x: o.dir.x * 3.6, y: 2.6, z: o.dir.z * 3.6 }, spread: 3.6, gravity: F.gravity, drag: 0.6, life: [0.45, 1.0], size: [0.065, 0.032], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.018 });
     p.emit({ pos: o.joint, count: 3, vel: { x: o.dir.x * 0.8, y: 0.6, z: o.dir.z * 0.8 }, spread: 0.6, life: [0.35, 0.7], size: [0.12, 0.34], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.36, drag: 2.5 });
     if (F.mark >= 0) {
-      this.ctx.events.emit('groundMark', o.joint.x + o.dir.x * 0.6, o.joint.z + o.dir.z * 0.6, 0.45 + Math.random() * 0.3, F.mark);
-      this.ctx.events.emit('groundMark', o.joint.x + o.dir.x * 1.5, o.joint.z + o.dir.z * 1.5, 0.22 + Math.random() * 0.2, F.mark);
+      this.mark(o.joint.x + o.dir.x * 0.6, o.joint.z + o.dir.z * 0.6, 0.34 + Math.random() * 0.24, F.mark);
+      this.mark(o.joint.x + o.dir.x * 1.5, o.joint.z + o.dir.z * 1.5, 0.22 + Math.random() * 0.2, F.mark);
+    }
+  }
+
+  /** move every cap / jet riding enemy `e` onto what `view(part)` returns (its ragdoll's parts) */
+  rehomeEnemy(e: any, view: (part: number) => { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number; life: number } | null) {
+    for (const c of this.caps) if (c.h.e === e) {
+      const v = view(c.h.part);
+      if (v) c.h = { e: null, part: -1, rag: v };
+    }
+    for (const j of this.jets) if (j.h.e === e) {
+      const v = view(j.h.part);
+      if (v) j.h = { e: null, part: -1, rag: v };
     }
   }
 
@@ -267,7 +314,7 @@ export class Gore {
 
   /** a pool spreading under a corpse (slow seep, soaked deep into the sand) */
   pool(x: number, z: number, r: number, fluid: Fluid) {
-    if (FLUIDS[fluid].mark < 0) return;
+    if (FLUIDS[fluid].mark < 0 || !this.on) return;
     if (this.pools.length >= MAXPOOLS) this.pools.shift();
     this.pools.push({ x, z, t: 0, r: r * 1.35, fluid, next: 0 });
   }
@@ -283,52 +330,92 @@ export class Gore {
    * behind. (The neck stump + fountain come from sever(head, fountain).)
    */
   skullBurst(at: { x: number; y: number; z: number }, dir: { x: number; z: number }, fluid: Fluid, scale = 1) {
+    if (!this.on) return;
     const F = FLUIDS[fluid];
     const P = this.ctx.particles;
     const bone = [0xf3e8cf, 0xe1d0ab, 0xc9b994];
     const wet = fluid === 'blood' || fluid === 'acid' ? [0xd88a8a, 0xb84a4a, 0x8a1010] : F.gib;
-    this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(10 * scale), 0.055 * scale, [...bone, ...wet], 6.5, 4.5);
-    this.ctx.events.emit('gibs', at.x + dir.x * 0.2, at.y, at.z + dir.z * 0.2, Math.round(6 * scale), 0.035 * scale, F.gib, 8, 3);
-    P.emit({ pos: at, count: 12, vel: { x: dir.x * 5, y: 3, z: dir.z * 5 }, spread: 5, life: [0.6, 1.2], size: [0.06, 0.05], sprite: ['bone', 'pebble'], color: bone, gravity: 15, ground: true, bounce: 0.3, rot: 6, rotSpeed: 12 });
-    P.emit({ pos: at, count: Math.round(40 * scale), vel: { x: dir.x * 5.5, y: 2.6, z: dir.z * 5.5 }, spread: 5.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.022 });
+    if (fluid !== 'soul') {
+      this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(10 * scale), 0.055 * scale, [...bone, ...wet], 6.5, 4.5);
+      this.ctx.events.emit('gibs', at.x + dir.x * 0.2, at.y, at.z + dir.z * 0.2, Math.round(6 * scale), 0.035 * scale, F.gib, 8, 3);
+      P.emit({ pos: at, count: 12, vel: { x: dir.x * 5, y: 3, z: dir.z * 5 }, spread: 5, life: [0.6, 1.2], size: [0.06, 0.05], sprite: ['bone', 'pebble'], color: bone, gravity: 15, ground: true, bounce: 0.3, rot: 6, rotSpeed: 12 });
+    }
+    this.spray(F, { pos: at, count: Math.round(40 * scale), vel: { x: dir.x * 5.5, y: 2.6, z: dir.z * 5.5 }, spread: 5.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.022 });
     P.emit({ pos: at, count: 5, vel: { x: dir.x * 1.6, y: 0.5, z: dir.z * 1.6 }, spread: 1.2, life: [0.8, 1.6], size: [0.22, 0.85 * scale], sprite: ['puff0', 'puff1', 'puff2'], color: F.mist, alpha: 0.38, drag: 2.4, rot: 6, rotSpeed: 0.8, gravity: 0.6 });
     if (F.mark >= 0)
       for (let i = 0; i < 6; i++) {
         const k = 0.6 + i * 0.55 + Math.random() * 0.4;
-        this.ctx.events.emit('groundMark', at.x + dir.x * k + (Math.random() - 0.5) * 0.8, at.z + dir.z * k + (Math.random() - 0.5) * 0.8, 0.5 - i * 0.05 + Math.random() * 0.2, F.mark);
+        this.mark(at.x + dir.x * k + (Math.random() - 0.5) * 0.8, at.z + dir.z * k + (Math.random() - 0.5) * 0.8, 0.5 - i * 0.05 + Math.random() * 0.2, F.mark);
       }
   }
 
   /** a round through and out the back: a cone of droplets and mist along the shot, painted on the sand behind */
   exitWound(at: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, fluid: Fluid, power = 1) {
+    if (!this.on) return;
     const F = FLUIDS[fluid];
     const P = this.ctx.particles;
     const s = 4.5 * power;
-    P.emit({ pos: at, count: Math.round(14 * power), vel: { x: dir.x * s, y: dir.y * s + 1.2, z: dir.z * s }, spread: 1.8, gravity: F.gravity, drag: 0.7, life: [0.35, 0.8], size: [0.055, 0.028], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
+    this.spray(F, { pos: at, count: Math.round(14 * power), vel: { x: dir.x * s, y: dir.y * s + 1.2, z: dir.z * s }, spread: 1.8, gravity: F.gravity, drag: 0.7, life: [0.35, 0.8], size: [0.055, 0.028], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
     P.emit({ pos: at, count: 1, vel: { x: dir.x * 2, y: 0.3, z: dir.z * 2 }, spread: 0.4, life: [0.3, 0.6], size: [0.1, 0.4 * power], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.3, drag: 3 });
-    if (F.mark >= 0) this.ctx.events.emit('groundMark', at.x + dir.x * (1.2 + power), at.z + dir.z * (1.2 + power), 0.22 + 0.12 * power + Math.random() * 0.12, F.mark);
+    if (F.mark >= 0) this.mark(at.x + dir.x * (1.2 + power), at.z + dir.z * (1.2 + power), 0.22 + 0.12 * power + Math.random() * 0.12, F.mark);
   }
 
   /** a body torn at the waist: a gush, strings of offal and a wide soak */
   split(at: { x: number; y: number; z: number }, dir: { x: number; z: number }, fluid: Fluid, scale = 1) {
+    if (!this.on) return;
     const F = FLUIDS[fluid];
-    const offal = fluid === 'blood' || fluid === 'acid' ? [0xc86a6a, 0xa84848, 0xe0a090, 0x7a1010, 0xd8b8a0] : F.gib;
-    this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(12 * scale), 0.06 * scale, offal, 4.5, 3.5);
-    this.ctx.particles.emit({ pos: at, count: Math.round(34 * scale), vel: { x: dir.x * 2, y: 3.2, z: dir.z * 2 }, spread: 4.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
+    const offal = fluid === 'blood' || fluid === 'acid' ? [0x8a4a44, 0x7a3030, 0xb0786a, 0x5a0c0c, 0xd8b8a0] : F.gib;
+    if (offal.length) this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(12 * scale), 0.06 * scale, offal, 4.5, 3.5);
+    this.spray(F, { pos: at, count: Math.round(34 * scale), vel: { x: dir.x * 2, y: 3.2, z: dir.z * 2 }, spread: 4.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
     this.ctx.particles.emit({ pos: at, count: 2, spread: 1.4, up: 0.6, life: [0.6, 1.2], size: [0.2, 0.6], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.3, drag: 2.2, rot: 6, rotSpeed: 0.6 });
     if (F.mark >= 0) {
-      for (let i = 0; i < 5; i++) this.ctx.events.emit('groundMark', at.x + (Math.random() - 0.5) * 2.4, at.z + (Math.random() - 0.5) * 2.4, 0.35 + Math.random() * 0.45, F.mark);
+      for (let i = 0; i < 4; i++) this.mark(at.x + (Math.random() - 0.5) * 2.4, at.z + (Math.random() - 0.5) * 2.4, 0.28 + Math.random() * 0.35, F.mark);
       this.pool(at.x, at.z, 0.9 * scale, fluid);
     }
   }
 
   /** voxel chunks for violent deaths */
   gibs(at: { x: number; y: number; z: number }, fluid: Fluid, n = 10, power = 1) {
-    this.ctx.events.emit('gibs', at.x, at.y, at.z, n, 0.07, FLUIDS[fluid].gib, 5 + power * 3, 3 + power * 2);
+    if (!this.on) return;
     const F = FLUIDS[fluid];
-    this.ctx.particles.emit({ pos: at, count: Math.round(32 * power), spread: 5.5, up: 3.4, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
+    if (F.gib.length) this.ctx.events.emit('gibs', at.x, at.y, at.z, n, 0.07, F.gib, 5 + power * 3, 3 + power * 2);
+    this.spray(F, { pos: at, count: Math.round(32 * power), spread: 5.5, up: 3.4, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
     this.ctx.particles.emit({ pos: at, count: 3, spread: 1.3, up: 0.8, life: [0.5, 1.0], size: [0.2, 0.55], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.3, drag: 2.2 });
-    if (F.mark >= 0) for (let i = 0; i < 6; i++) this.ctx.events.emit('groundMark', at.x + (Math.random() - 0.5) * 3.4, at.z + (Math.random() - 0.5) * 3.4, 0.35 + Math.random() * 0.55, F.mark);
+    if (F.mark >= 0) for (let i = 0; i < 4; i++) this.mark(at.x + (Math.random() - 0.5) * 3.4, at.z + (Math.random() - 0.5) * 3.4, 0.25 + Math.random() * 0.4, F.mark);
+  }
+
+  /**
+   * The family's signature when a body drops (no limb off): bone splinters and a puff of bone dust,
+   * linen shreds and sand, a dark red voxel spatter painted on the sand, green ichor, or soul
+   * wisps rising off the corpse. `power` ~1 a plain kill .. 2 a blast.
+   */
+  death(at: { x: number; y: number; z: number }, dir: { x: number; z: number }, fluid: Fluid, power = 1, scale = 1) {
+    if (!this.on) return;
+    const F = FLUIDS[fluid];
+    const P = this.ctx.particles;
+    const k = Math.min(2, power) * Math.min(1.6, scale);
+    if (fluid === 'soul') {
+      // the spirit leaves: wisps drift up and fade, a soft breath of light
+      this.spray(F, { pos: at, count: Math.round(16 * k), spread: 0.9, up: 1.6, jitter: 0.35 * scale, gravity: -2.2, life: [0.9, 1.9], size: [0.16, 0.04], sprite: F.sprite, color: F.cols });
+      P.emit({ pos: at, count: 3, spread: 0.5, up: 0.8, life: [0.8, 1.4], size: [0.3, 0.9 * scale], sprite: ['mist'], color: F.mist, alpha: 0.22, drag: 2, gravity: -0.8, rot: 6, rotSpeed: 0.5 });
+      return;
+    }
+    this.spray(F, { pos: at, count: Math.round(18 * k), vel: { x: dir.x * 2.4, y: 2.2, z: dir.z * 2.4 }, spread: 3, gravity: F.gravity, drag: 0.6, life: [0.45, 1.0], size: [0.07, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.016 });
+    P.emit({ pos: at, count: 2, vel: { x: dir.x * 0.6, y: 0.4, z: dir.z * 0.6 }, spread: 0.8, life: [0.5, 1.0], size: [0.16, 0.5 * scale], sprite: ['puff0', 'puff1'], color: F.mist, alpha: fluid === 'bone' || fluid === 'linen' ? 0.4 : 0.26, drag: 2.4, rot: 6, rotSpeed: 0.6 });
+    if (fluid === 'linen') this.spray(F, { pos: at, count: Math.round(5 * k), vel: { x: dir.x * 1.2, y: 1.6, z: dir.z * 1.2 }, spread: 1.6, gravity: 3, life: [0.9, 1.6], size: [0.11, 0.07], sprite: ['linen'], color: F.cols.slice(0, 3), ground: true });
+    if (F.mark >= 0) {
+      this.mark(at.x + dir.x * 0.7, at.z + dir.z * 0.7, 0.32 + Math.random() * 0.25, F.mark);
+      this.mark(at.x + dir.x * 1.4 + (Math.random() - 0.5) * 0.5, at.z + dir.z * 1.4 + (Math.random() - 0.5) * 0.5, 0.16 + Math.random() * 0.15, F.mark);
+    }
+  }
+
+  /** a body or limb hitting the sand hard: a little of what it is made of shakes loose */
+  thud(at: { x: number; y: number; z: number }, fluid: Fluid, k = 1) {
+    if (!this.on) return;
+    const F = FLUIDS[fluid];
+    if (fluid === 'soul' || Math.random() > 0.6) return;
+    this.spray(F, { pos: at, count: Math.round(4 + 6 * k), spread: 1.6, up: 1.4 * k, gravity: F.gravity, drag: 0.8, life: [0.3, 0.7], size: [0.055, 0.03], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.012 });
+    if (F.mark >= 0 && k > 0.8) this.mark(at.x, at.z, 0.14 + 0.12 * k, F.mark);
   }
 
   private capMatrix(at: THREE.Vector3, dir: THREE.Vector3, scale: number, out: THREE.Matrix4) {
@@ -340,12 +427,21 @@ export class Gore {
     return out;
   }
 
-  private addCap(h: Holder, local: THREE.Matrix4, kind: 0 | 1 | 2) {
+  private addCap(h: Holder, local: THREE.Matrix4, kind: -1 | 0 | 1 | 2) {
+    if (kind < 0) return;
     if (this.caps.length >= MAXCAP * 2) this.caps.shift();
     this.caps.push({ h, local, kind });
   }
 
+  /** a stain on the sand, within the budget (refills at 30 a second) */
+  private mark(x: number, z: number, r: number, ch: number) {
+    if (this.markBudget < 1) return;
+    this.markBudget--;
+    this.ctx.events.emit('groundMark', x, z, r, ch);
+  }
+
   update(dt: number) {
+    this.markBudget = Math.min(24, this.markBudget + dt * 30);
     const ctx = this.ctx;
     // caps
     const n = [0, 0, 0];
@@ -385,19 +481,21 @@ export class Gore {
       if (cnt > 0) {
         j.acc -= cnt;
         const sp = j.speed * (0.55 + beat * 0.6) * (0.5 + fade * 0.5);
-        P.emit({ pos: _v, count: cnt, vel: { x: _d.x * sp, y: _d.y * sp + 0.9, z: _d.z * sp }, spread: 0.45 + (1 - beat) * 0.35, gravity: F.gravity, drag: 0.35, life: [0.5, 1.0], size: [0.058 * j.size, 0.03 * j.size], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
+        this.spray(F, { pos: _v, count: cnt, vel: { x: _d.x * sp, y: _d.y * sp + 0.9, z: _d.z * sp }, spread: 0.45 + (1 - beat) * 0.35, gravity: F.gravity, drag: 0.35, life: [0.5, 1.0], size: [0.058 * j.size, 0.03 * j.size], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
         if (Math.random() < 0.05 * j.power) P.emit({ pos: _v, count: 1, vel: { x: _d.x * 1.2, y: 0.4, z: _d.z * 1.2 }, spread: 0.3, life: [0.25, 0.5], size: [0.08, 0.2], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.28, drag: 2.5 });
       }
       // where the stream lands: soak the sand
       j.markT -= dt;
       if (F.mark >= 0 && j.markT <= 0 && beat > 0.45) {
-        j.markT = 0.09;
+        const hgt = Math.max(0.05, _v.y - ctx.world.groundAt(_v.x, _v.z));
+        // a stump still flying (a limb in the air, a body mid-tumble) flicks its stream around:
+        // it marks rarely; one lying in the sand soaks its own patch
+        j.markT = hgt > 0.9 ? 0.32 : 0.2;
         const sp = j.speed * 0.9;
         const vy = _d.y * sp + 0.9;
         const g = F.gravity;
-        const hgt = Math.max(0.05, _v.y - ctx.world.groundAt(_v.x, _v.z));
         const tl = (vy + Math.sqrt(vy * vy + 2 * g * hgt)) / g;
-        ctx.events.emit('groundMark', _v.x + _d.x * sp * tl, _v.z + _d.z * sp * tl, 0.15 + Math.random() * 0.2 * Math.min(2, j.power), F.mark);
+        this.mark(_v.x + _d.x * sp * tl, _v.z + _d.z * sp * tl, (0.12 + Math.random() * 0.16 * Math.min(2, j.power)) * (hgt > 0.9 ? 0.7 : 1), F.mark);
       }
     }
     // pools
@@ -408,6 +506,7 @@ export class Gore {
       if (p.next <= 0) {
         p.next = 0.14;
         const k = 1 - Math.pow(1 - Math.min(1, p.t / 3), 2);
+        // a pool spreads over one patch (bounded by MAXPOOLS), so it stays off the budget
         ctx.events.emit('groundMark', p.x, p.z, p.r * (0.3 + 0.7 * k), FLUIDS[p.fluid].mark);
       }
       if (p.t > 3.1) this.pools.splice(i, 1);

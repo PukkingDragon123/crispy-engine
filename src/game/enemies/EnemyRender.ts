@@ -1,7 +1,8 @@
 // Instanced rig rendering for hordes: one InstancedMesh per (rig, LOD) drawing every part at
 // once (render/RigTex: the parts merged, posed per instance from a matrix texture).
-// Live enemies push a root matrix + per-part rotations; ragdoll pieces push world matrices
-// directly (one instanced mesh per loose part). LOD1/2 = 2x/4x downsampled voxel models for
+// Live enemies push a root matrix + per-part rotations; ragdolls (anim/ragdoll) push the world
+// matrices of every part into the same whole-rig draw; loose single pieces (gear, picked bones)
+// push world matrices directly (one instanced mesh per loose part). LOD1/2 = 2x/4x downsampled voxel models for
 // distance; the near level casts its shadow from the 2x parts (render/ShadowLod).
 import * as THREE from 'three';
 import { buildRigGeo, RigGeo, RigSpec } from '../../engine/voxel/Rig';
@@ -157,6 +158,24 @@ export class RigBatch {
       else W0.rt.set(k, i, W);
     }
     if (k < 0) return;
+    W0.mesh.setColorAt(k, tint);
+    W0.fx.setXYZW(k, fx[0], fx[1], fx[2], fx[3]);
+    if (cast) W0.nc++;
+    else W0.nb++;
+  }
+
+  /**
+   * push a rig posed by world matrices per part (a ragdoll): same instance slots, levels of detail
+   * and shadow casting as push. `draw[i]` 0 leaves part i out.
+   */
+  pushWorld(M: THREE.Matrix4[], draw: Uint8Array, lod: 0 | 1 | 2, fx: [number, number, number, number], tint: THREE.Color, cast = lod === 0) {
+    const W0 = this.whole[lod];
+    if (W0.nc + W0.nb >= this.cap) return;
+    const k = cast ? W0.nc : this.cap - 1 - W0.nb;
+    for (let i = 0; i < this.nParts; i++) {
+      if (!draw[i] || this.skip[i]) W0.rt.hide(k, i);
+      else W0.rt.set(k, i, M[i]);
+    }
     W0.mesh.setColorAt(k, tint);
     W0.fx.setXYZW(k, fx[0], fx[1], fx[2], fx[3]);
     if (cast) W0.nc++;

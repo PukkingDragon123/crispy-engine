@@ -103,6 +103,9 @@ export class EnemyAnim {
   stanceMask = 0;
   /** death burst fired */
   deathFx = false;
+  /** a maimed biped's hop / crawl cycle, and whether it was off the ground last frame */
+  hop = Math.random();
+  hopAir = 0;
 
   /** start the procedural death; dir: +1 fall forward, -1 fall backward */
   die(dir: number, side: number, dur: number) {
@@ -415,6 +418,8 @@ export function animateEnemy(e: Enemy, env: AnimEnv) {
       a.gait += dt * (1 + a.spd);
       if (a.dying) a.sink = easeInCubic(a.dT / a.dDur) * e.height;
   }
+  // missing legs: hop on the one left, or crawl on the arms
+  if (e.lost && e.skel === 'humanoid' && !a.dying && e.state !== 'down') amputee(e, a, env);
   // the hit shove: the whole body slides a step along the blow and springs back
   if (!a.dying && e.state !== 'down') RO(e, a.pushX.x, 0, a.pushZ.x);
   // coughing fit (stink cloud): doubled over, hacking, a hand up at the mouth
@@ -469,6 +474,57 @@ export function animateEnemy(e: Enemy, env: AnimEnv) {
   e.jaw = damp(e.jaw, scream + chatter + hack * 0.7 + (e.state === 'down' ? 0.3 : 0) + (a.low > 0.5 ? 0.12 : 0) + (a.dying ? 0.35 : 0), 14, dt);
   A(e, 'jaw', e.jaw);
   if (a.dying) a.dT += dt;
+}
+
+/** lost-limb flags (anim/physPose LOST) */
+const LEG_L = 4, LEG_R = 8;
+/**
+ * A biped short of legs keeps coming: on one leg it hops (the body springs off the good leg, leans
+ * over it, arms out for balance, a puff of sand at each landing); with none it drags itself on its
+ * arms, chest in the sand and head up, hunting.
+ */
+function amputee(e: Enemy, a: EnemyAnim, env: AnimEnv) {
+  const lL = (e.lost & LEG_L) !== 0, lR = (e.lost & LEG_R) !== 0;
+  if (!lL && !lR) return;
+  const M = metrics(e);
+  const dt = env.dt, t = env.time;
+  const moving = clamp01(a.spd / 0.45);
+  const attacking = e.state === 'windup' || e.state === 'strike';
+  a.hop += dt * (moving > 0.1 ? 1.3 + a.spd * 0.9 : 0.3);
+  const ph = a.hop % 1;
+  if (lL && lR) {
+    const pull = Math.sin(ph * TAU);
+    RR(e, 1.3, pull * 0.1 * moving, 0);
+    RO(e, 0, -M.hipY * 0.8, 0);
+    S(e, 'torso', -0.1 + Math.abs(pull) * 0.06 * moving, 0, pull * 0.08 * moving);
+    S(e, 'head', -0.95, Math.sin(t * 0.9 + e.quirk * 3) * 0.25, 0);
+    if (!attacking) {
+      S(e, 'arm_l', -2.4 - pull * 0.55 * moving, 0, 0.25);
+      S(e, 'arm_r', -2.4 + pull * 0.55 * moving, 0, -0.25);
+      S(e, 'fore_l', -0.45 - Math.max(0, pull) * 0.9 * moving, 0, 0);
+      S(e, 'fore_r', -0.45 - Math.max(0, -pull) * 0.9 * moving, 0, 0);
+    }
+    if (env.fx && env.camDist < 30 && moving > 0.4 && Math.floor(a.hop * 2) !== Math.floor((a.hop - dt * 2) * 2)) env.fx.step(e.pos.x, e.pos.y, e.pos.z, 0.4 * e.scale, 0.4, -Math.sin(e.yaw), -Math.cos(e.yaw));
+    return;
+  }
+  const gs = lL ? -1 : 1;
+  const good = lL ? 'r' : 'l';
+  const air = moving > 0.1 ? Math.max(0, Math.sin(ph * TAU)) : 0;
+  const legL = M.thigh + M.shin;
+  const comp = (1 - air) * 0.09 * moving * legL + 0.025;
+  const ik = twoBoneIK(M.thigh, M.shin, 0.03, Math.max(0.05, M.hipY - comp - 0.02), 1);
+  S(e, 'thigh_' + good, ik.upper - air * 0.25, 0, gs * 0.06);
+  S(e, 'shin_' + good, ik.lower + air * 0.35, 0, 0);
+  RO(e, gs * 0.035, -comp + air * 0.15 * moving * (M.hipY / 0.6), 0);
+  RR(e, 0.12 + air * 0.08, 0, -gs * 0.12);
+  if (!attacking) {
+    const fl = Math.sin(t * 7 + e.quirk * 4) * 0.25 * moving;
+    A(e, 'arm_l', -0.2, 0, 0.55 + fl);
+    A(e, 'arm_r', -0.2, 0, -0.55 + fl);
+  }
+  // a landing: a puff of sand off the good foot
+  if (air === 0 && a.hopAir > 0 && env.fx && env.camDist < 30) env.fx.step(e.pos.x + Math.cos(e.yaw) * gs * M.footX * e.scale, e.pos.y, e.pos.z - Math.sin(e.yaw) * gs * M.footX * e.scale, 0.45 * e.scale, 0.5, -Math.sin(e.yaw), -Math.cos(e.yaw));
+  a.hopAir = air;
 }
 
 // ============================================================= humanoid
