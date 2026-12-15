@@ -60,6 +60,11 @@
   Right-click aims: weak points light up on enemies, time slows a little, and stamina drain grows the longer you
   hold it. Guns can fire explosive bullets. Active abilities are cooler and more useful, with no cutscenes.
 - Cave (newest user note): must look hand-built and crafted, not procedural mush.
+- Cards and UI (newest user note, overrides older UI notes): every tarot card's art is remade super cool and
+  cinematic, like a movie poster: dramatic posed 3D scene, low or hero camera, rim and volumetric light, depth of
+  field, film grade, then the ink pass. All UI (main menu, HUD frames, panels, buttons, plaques, card frames,
+  pause, results, settings) is remade absolutely beautiful, with its frames and pieces modelled in Blender (headless
+  `bpy`) as rugged, ornate, hand-crafted 3D assets (glTF, crisp pixel-art textures), not flat canvas frames.
 - Shop (newest user note): a full, rugged, weathered model built in Blender (headless `bpy`, pip wheel), exported
   as glTF with crisp pixel-art textures so it matches the game's look.
 - Voxel models and environments carry detailed pixel-art surface textures (PixelTex), subtle and crisp.
