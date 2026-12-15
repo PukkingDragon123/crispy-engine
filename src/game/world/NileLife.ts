@@ -590,7 +590,7 @@ export class NileLife {
       case 'granary': {
         if (this.burned) return;
         place(M, s.x, y0 - 0.05, s.z, s.yaw);
-        this.stat('granary', () => W.granaryYard(0), M, { skin: 'adobe' });
+        this.stat('granary', () => W.granaryYard(0), M, { skin: 'mudbrick' });
         // colliders: the plinth and its three silos
         const c = this.local(st, 0, -1.6);
         this.ctx.world.colliders.box(c.x, c.z, 5.2, 2.4, -s.yaw, y0 - 0.5, y0 + 4.8, { data: { material: 'rock' } });
@@ -605,7 +605,7 @@ export class NileLife {
         if (this.burned) return;
         place(M, s.x, y0 - 0.05, s.z, s.yaw);
         this.stat('pylonWorks', () => W.pylonWorks(0), M, { skin: 'stone' });
-        this.stat('worksRamp', W.worksRamp, M, { skin: 'adobe' });
+        this.stat('worksRamp', W.worksRamp, M, { skin: 'mudbrick' });
         this.stat('worksScaffold', W.worksScaffold, M);
         const P = W.WORKS.pylon;
         const c = this.local(st, P.x, P.z);

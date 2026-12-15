@@ -15,7 +15,7 @@ import { Foliage } from './Foliage';
 import { TREE_KINDS } from './Trees';
 import { firePit } from '../models/props/menuSet';
 import { buildSkinGeometry, buildSizedSkinGeometry, type SkinHint } from './BlockSkin';
-import { pixelAtlas, PIXEL_GLSL, PIXEL_WEATHER_GLSL } from './PixelTex';
+import { pixelAtlas, PIXEL_GLSL, PIXEL_WEATHER_GLSL, PX } from './PixelTex';
 import type { World } from './World';
 import type { Anchor, ZoneDef } from './RegionGen';
 import type { Collider } from './Colliders';
@@ -297,11 +297,12 @@ const SKIN: Record<string, SkinHint | ((v: number) => SkinHint)> = {
   fence: 'wood', fenceBroken: 'wood', mineCart: 'wood',
   outpost: (v) => (v % 2 === 0 ? 'plank' : 'ashlar'),
   tent: 'cloth',
-  ruinWall: 'adobe',
-  hieroglyphWall: 'stone', stoneGate: 'stone', sphinx: 'stone', obelisk: 'stone', obeliskBroken: 'stone', column: 'stone', shrine: 'stone',
+  ruinWall: 'mudbrick',
+  // the sandstone ruins are coursed ashlar (drafted margins); monoliths and statues stay plain cut stone
+  hieroglyphWall: 'ashlar', stoneGate: 'ashlar', sphinx: 'stone', obelisk: 'stone', obeliskBroken: 'stone', column: 'ashlar', shrine: 'ashlar',
   rockArch: 'rock', hoodoo: 'rock', mesaButte: 'rock', balancedRock: 'rock', sandstoneLedge: 'rock', colossusLegs: 'rock', colossusHead: 'rock', rimStone: 'rock', rimGate: 'rock', boulder: 'rock',
   cactus: 'cactus', palm: 'bark',
-  nileColossus: 'stone', nileDock: 'wood', nileShaduf: 'adobe',
+  nileColossus: 'stone', nileDock: 'wood', nileShaduf: 'mudbrick',
 };
 /**
  * Voxel scale follows object size: these structures are re-voxelled on a grid that fits them (up to 1/5 m,
@@ -310,6 +311,14 @@ const SKIN: Record<string, SkinHint | ((v: number) => SkinHint)> = {
  * statues, the sphinx) and thin timber (windmills, water towers) keep their fine voxels.
  */
 const SIZED = new Set(['shack', 'saloonFacade', 'sheriffFacade', 'storeFacade', 'outpost']);
+/** timber buildings walled in lapped clapboard (level boards, trim boards round corners and openings) */
+const CLAPBOARD = new Set(['shack', 'saloonFacade', 'sheriffFacade', 'storeFacade', 'saloon', 'sheriffOffice']);
+/** the sheriff's jail wing is grey stone: it wears the ashlar, not the boards */
+const greyStone = (rgb: number, fl: number) => {
+  if (fl & 4) return undefined; // VF.METAL
+  const r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255, mx = Math.max(r, g, b);
+  return mx > 71 && mx < 192 && (mx - Math.min(r, g, b)) / mx < 0.15 ? PX.ASHLAR + 1 : undefined;
+};
 let skinMat: ReturnType<typeof makeVoxelMaterial> | null = null;
 let skinSwayMat: ReturnType<typeof makeVoxelMaterial> | null = null;
 /** the voxel material with the pixel-art material atlas on skinned faces (+ the foliage sway for plants) */
@@ -470,7 +479,15 @@ export class Props {
     const skin = typeof sk === 'function' ? sk(v) : sk;
     if (!skin && !/cactus|palm|bush|grass|tree|flower|reed|glass|bottle|foliage|plant/i.test(kind)) weather(sm.model, WEAR_PROP); // models/wear.ts texture pass
     const geo = skin
-      ? buildSizedSkinGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom', hint: skin, factor: SIZED.has(kind) ? undefined : 1 })
+      ? buildSizedSkinGeometry(sm.model, {
+          voxelSize: sm.voxelSize,
+          pivot: sm.pivot ?? 'bottom',
+          hint: skin,
+          factor: SIZED.has(kind) ? undefined : 1,
+          clapboard: CLAPBOARD.has(kind),
+          // the stone lookout carries a carved band of hieroglyphs round its shaft
+          frieze: kind === 'outpost' && skin === 'ashlar' ? 3 : undefined,
+        })
       : buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom' });
     geo.computeBoundingBox();
     const bb = geo.boundingBox!;
@@ -811,7 +828,9 @@ export class Props {
     if (!v) {
       // the ghost-town landmarks wear the plank skin on big voxels that fit their size (the turtle's fire pit stays as it is)
       const skin: SkinHint | undefined = sm.meta?.turtleCamp ? undefined : 'plank';
-      const geo = skin ? buildSizedSkinGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom', hint: skin }) : buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom' });
+      const geo = skin
+        ? buildSizedSkinGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom', hint: skin, clapboard: CLAPBOARD.has(type), layerOf: type === 'sheriffOffice' ? greyStone : undefined })
+        : buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: sm.pivot ?? 'bottom' });
       geo.computeBoundingBox();
       const bb = geo.boundingBox!;
       v = { sm, skin, geo, mesh: null, count: 1, cap: 1, height: bb.max.y - bb.min.y, halfX: (bb.max.x - bb.min.x) / 2, halfZ: (bb.max.z - bb.min.z) / 2 };

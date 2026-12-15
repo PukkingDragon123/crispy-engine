@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { VoxelModel, VF, unkey } from '../../engine/voxel/VoxelModel';
 import { PX } from './PixelTex';
 
-export type SkinHint = 'wood' | 'stone' | 'adobe' | 'rock' | 'cloth' | 'bark' | 'cactus' | 'glyph' | 'plank' | 'ashlar';
+export type SkinHint = 'wood' | 'stone' | 'adobe' | 'rock' | 'cloth' | 'bark' | 'cactus' | 'glyph' | 'plank' | 'ashlar' | 'mudbrick';
 
 const AO_CURVE = [0.5, 0.68, 0.84, 1.0];
 const s2l = new Float32Array(256);
@@ -28,13 +28,14 @@ const l2s = (v: number) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.00313
 /** drift sand palettes used across the props (sand piles get the sand texture) */
 const SAND = new Set([0xf0d29a, 0xd9b276, 0xfde6b8, 0xb08850, 0xeccb92, 0xf6dcaa, 0xdcb47c, 0xc9a06a, 0xe2c492, 0xe0b478, 0xf0cf98, 0xcf9f66, 0xe8c48a, 0xdcb478, 0xd0a86c]);
 /** per material: grain blur radius (voxels) and palette size (fewer tones = bigger merged faces) */
-const SKIN_BLUR: Record<SkinHint, number> = { wood: 3, stone: 3, adobe: 3, rock: 2, cloth: 3, bark: 2, cactus: 2, glyph: 2, plank: 3, ashlar: 3 };
-const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock: 4, cloth: 3, bark: 3, cactus: 3, glyph: 3, plank: 4, ashlar: 3 };
-// 'plank': the world's timber buildings (board siding with nail rows, bright tin as corrugated roofing);
-// 'ashlar': their cut-sandstone masonry (dressed blocks, chisel tooling, weather streaks)
-const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS, glyph: PX.HIERO, plank: PX.SIDING, ashlar: PX.ASHLAR };
+const SKIN_BLUR: Record<SkinHint, number> = { wood: 3, stone: 3, adobe: 3, rock: 2, cloth: 3, bark: 2, cactus: 2, glyph: 2, plank: 3, ashlar: 3, mudbrick: 3 };
+const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock: 4, cloth: 3, bark: 3, cactus: 3, glyph: 3, plank: 4, ashlar: 3, mudbrick: 3 };
+// 'plank': the world's timber buildings (lapped clapboard, bright tin as corrugated roofing);
+// 'ashlar': cut-sandstone masonry (dressed blocks in clear courses, drafted margins, chisel tooling);
+// 'mudbrick': sun-dried brick walls (the ruined enclosures, the Nile's shadufs and granaries)
+const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS, glyph: PX.HIERO, plank: PX.SIDING, ashlar: PX.ASHLAR, mudbrick: PX.MUDBRICK };
 /** layers whose pattern has a direction (planks, corrugations): turned to follow the model's own grain */
-const GRAINED = new Set<number>([PX.WOOD + 1, PX.SIDING + 1, PX.TIN + 1]);
+const GRAINED = new Set<number>([PX.WOOD + 1, PX.SIDING + 1, PX.TIN + 1, PX.TRIM + 1]);
 
 /** texture layer + 1 for a voxel colour (0 = keep the exact colour, untextured) */
 export function classify(rgb: number, flags: number, hint: SkinHint, anyHue = false): number {
@@ -66,8 +67,9 @@ export interface SkinOpts {
   tones?: number;
   /** texture mid-tone colours of any hue too (dyed cloth, painted boards), not only the warm ones */
   anyHue?: boolean;
-  /** per-colour override: texture layer + 1 (0 keeps the exact colour), undefined for the hint's own rule */
-  layerOf?: (rgb: number, flags: number) => number | undefined;
+  /** per-voxel override (its colour, flags and model coords): texture layer + 1 (0 keeps the exact colour),
+   *  undefined for the hint's own rule */
+  layerOf?: (rgb: number, flags: number, x: number, y: number, z: number) => number | undefined;
   /** the grain axis (0 x, 1 y, 2 z; -1 unknown) on a face of normal axis d of a voxel (model coords), instead of reading it from colour runs */
   grainAt?: (x: number, y: number, z: number, d: number) => number;
   /** a cell (model coords) filled by another mesh sharing this one's surface: faces toward it are hidden */
@@ -90,7 +92,7 @@ function flatten(model: VoxelModel, o: SkinOpts) {
     const [x, y, z] = unkey(k);
     const i = x - ox + sx * (y - oy + sy * (z - oz));
     vol[i] = v >>> 0;
-    cls[i] = o.layerOf?.(v & 0xffffff, v >>> 24) ?? classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
+    cls[i] = o.layerOf?.(v & 0xffffff, v >>> 24, x, y, z) ?? classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
     id[i] = m;
     vlist[m++] = i;
   }
@@ -401,17 +403,37 @@ function mergeSkin(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.Buff
   return g;
 }
 
+export interface SizedSkinOpts extends SkinOpts {
+  /** fine voxels to a big voxel's side (default: sizeScale) */
+  factor?: number;
+  /** timber walls of lapped clapboard: the boards run level on every wall (posts keep their grain upright),
+   *  and the corners, the jambs, heads and sills of the openings and the caps get trim boards */
+  clapboard?: boolean;
+  /** a carved band of hieroglyphs round the masonry at about this height (m above the base) */
+  frieze?: number;
+}
+
+/** a voxel flag the skins use: the big voxel is a trim board (PX.TRIM) */
+const F_TRIM = 32;
+/** a voxel flag the skins use: the big voxel is carved with hieroglyphs (PX.HIERO) */
+const F_GLYPH = 64;
+const tint = (rgb: number, to: number, t: number) => {
+  const ch = (s: number) => l2s(s2l[(rgb >> s) & 255] * (1 - t) + s2l[(to >> s) & 255] * t);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+
 /**
  * The big-block skin of a big structure on a voxel grid that fits its size (see sizeScale):
  * every f x f x f block of fine voxels becomes one big voxel, coloured by its dominant
  * material (the mean of that material's voxels, so planks never pick up the paint beside them)
  * and keeping that material's grain direction (planks and corrugations still run the way the
- * model built them). Blocks that show a voxel the skin leaves untextured (lettering, paint, dark
- * iron, lamps, posters) keep their fine voxels, meshed apart and merged in, so signs stay legible.
+ * model built them). Where a cluster of voxels the skin leaves untextured shows (lettering, signs,
+ * lamps), the blocks keep their fine voxels, meshed apart and merged in, so signs stay legible;
+ * stray flecks (a nail head, a fleck of peeled paint) fold into their block.
  * The silhouette is kept: a block with any voxel in it stays solid (thin boards and rails survive).
  * `geo.userData` describes the coarse grid (voxelSize, pivot, flat) for the distance LOD.
  */
-export function buildSizedSkinGeometry(model: VoxelModel, o: SkinOpts & { factor?: number }): THREE.BufferGeometry {
+export function buildSizedSkinGeometry(model: VoxelModel, o: SizedSkinOpts): THREE.BufferGeometry {
   const vs = o.voxelSize;
   const f = o.factor ?? sizeScale(model, vs);
   if (f <= 1) return buildSkinGeometry(model, o);
@@ -430,16 +452,30 @@ export function buildSizedSkinGeometry(model: VoxelModel, o: SkinOpts & { factor
         if (seen.size < fewest) (fewest = seen.size), (gx = ax), (gy = ay), (gz = az);
       }
   const cellOf = (x: number, y: number, z: number) => vkey(Math.floor((x - gx) / f), Math.floor((y - gy) / f), Math.floor((z - gz) / f));
-  const layerOf = (v: number) => o.layerOf?.(v & 0xffffff, v >>> 24) ?? classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
+  const plank = o.hint === 'plank';
+  const layerOf = (rgb: number, fl: number, x: number, y: number, z: number) => {
+    const L = o.layerOf?.(rgb, fl, x, y, z) ?? classify(rgb, fl, o.hint, o.anyHue);
+    if (L || !plank || fl & (VF.EMISSIVE | VF.GLOW | VF.METAL)) return L;
+    // on timber buildings the pale flecks of paint the weather left (round the windows, on the false fronts)
+    // are boards too: the trim boards take the paint's place
+    const r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, bl = rgb & 255;
+    const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
+    return mx >= 230 && mx <= 247 && (mx - mn) / mx < 0.2 ? PX.SIDING + 1 : 0;
+  };
+  const AX = [vkey(1, 0, 0) - vkey(0, 0, 0), vkey(0, 1, 0) - vkey(0, 0, 0), vkey(0, 0, 1) - vkey(0, 0, 0)];
   // per cell and material: linear colour sums, count, flags, a few sample voxels (for the grain)
   interface Acc { r: number; g: number; b: number; n: number; fl: number; s: number[] }
   const cells = new Map<number, Map<number, Acc>>();
-  const detail = new Set<number>();
+  const untex = new Map<number, number>();
+  const hot = new Set<number>();
   for (const [k, v] of map) {
     const x = ((k >> 20) & 1023) - 512, y = ((k >> 10) & 1023) - 512, z = (k & 1023) - 512;
-    const L = layerOf(v);
+    const L = layerOf(v & 0xffffff, v >>> 24, x, y, z);
     const ck = cellOf(x, y, z);
-    if (L === 0 && !(map.has(vkey(x + 1, y, z)) && map.has(vkey(x - 1, y, z)) && map.has(vkey(x, y + 1, z)) && map.has(vkey(x, y - 1, z)) && map.has(vkey(x, y, z + 1)) && map.has(vkey(x, y, z - 1)))) detail.add(ck);
+    if (L === 0 && !(map.has(vkey(x + 1, y, z)) && map.has(vkey(x - 1, y, z)) && map.has(vkey(x, y + 1, z)) && map.has(vkey(x, y - 1, z)) && map.has(vkey(x, y, z + 1)) && map.has(vkey(x, y, z - 1)))) {
+      untex.set(ck, (untex.get(ck) ?? 0) + 1);
+      if ((v >>> 24) & (VF.EMISSIVE | VF.GLOW)) hot.add(ck);
+    }
     let c = cells.get(ck);
     if (!c) cells.set(ck, (c = new Map()));
     let a = c.get(L);
@@ -452,10 +488,20 @@ export function buildSizedSkinGeometry(model: VoxelModel, o: SkinOpts & { factor
     a.fl |= v >>> 24;
     if (a.s.length < 8) a.s.push(k);
   }
+  // blocks keep their fine voxels where the untextured surface means something: a lamp, or a cluster of at
+  // least 10 such voxels round the block (lettering, a sign board, a poster)
+  const detail = new Set<number>();
+  for (const ck of untex.keys()) {
+    let sum = 0;
+    if (!hot.has(ck))
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += untex.get(ck + dx * AX[0] + dy * AX[1] + dz * AX[2]) ?? 0;
+    if (hot.has(ck) || sum >= 10) detail.add(ck);
+  }
   const coarse = new VoxelModel(model.name + '_x' + f);
   const fine = new VoxelModel(model.name + '_detail');
   const grain = new Map<number, Int8Array>();
-  const AX = [vkey(1, 0, 0) - vkey(0, 0, 0), vkey(0, 1, 0) - vkey(0, 0, 0), vkey(0, 0, 1) - vkey(0, 0, 0)];
+  const cl = new Map<number, number>();
   for (const [ck, c] of cells) {
     if (detail.has(ck)) continue;
     // the dominant material (untextured voxels only count when nothing else is there)
@@ -463,7 +509,8 @@ export function buildSizedSkinGeometry(model: VoxelModel, o: SkinOpts & { factor
     for (const [L, a] of c) if (!best || (L !== 0 && (bl === 0 || a.n > best.n))) (best = a), (bl = L);
     const a = best!;
     const col = (l2s(a.r / a.n) << 16) | (l2s(a.g / a.n) << 8) | l2s(a.b / a.n);
-    coarse.map.set(ck, (VoxelModel.pack(col, a.fl) | 0));
+    coarse.map.set(ck, VoxelModel.pack(col, a.fl & 0x1f) | 0);
+    cl.set(ck, bl);
     if (GRAINED.has(bl)) {
       // the grain: each of the block's voxels of that material votes as the fine skin would (its same-colour
       // runs, a tie going to the face's v axis), per face direction
@@ -486,21 +533,107 @@ export function buildSizedSkinGeometry(model: VoxelModel, o: SkinOpts & { factor
       grain.set(ck, gd);
     }
   }
+  const solid = (k: number) => coarse.map.has(k) || detail.has(k);
+  const [DX, DY, DZ] = AX;
+  const recolour = (k: number, to: number, t: number, bit: number) => {
+    const v = coarse.map.get(k)!;
+    coarse.map.set(k, VoxelModel.pack(tint(v & 0xffffff, to, t), (v >>> 24) | bit) | 0);
+  };
+  if (o.clapboard) {
+    // clapboard runs level on every wall; a free-standing post keeps its grain upright
+    const SID = PX.SIDING + 1;
+    let minCy = Infinity;
+    for (const ck of coarse.map.keys()) minCy = Math.min(minCy, (ck >> 10) & 1023);
+    const vc = new Set<number>(), hc = new Map<number, number>();
+    for (const [ck, L] of cl) {
+      if (L !== SID) continue;
+      const pX = solid(ck + DX), mX = solid(ck - DX), pZ = solid(ck + DZ), mZ = solid(ck - DZ), pY = solid(ck + DY), mY = solid(ck - DY);
+      const gd = grain.get(ck)!;
+      if (!pX && !mX && !pZ && !mZ) {
+        gd[0] = 1;
+        gd[2] = 1;
+        continue;
+      }
+      gd[0] = 2;
+      gd[2] = 0;
+      // trim candidates: the end of a wall's row (a corner, a jamb) and the edge of a wall's column (a head,
+      // a sill, the cap of a false front; not the foot of a wall, which stands in the sand)
+      const fx = !pX || !mX, fz = !pZ || !mZ;
+      if ((fx && pZ !== mZ) || (fz && pX !== mX)) vc.add(ck);
+      if (pY !== mY && ((ck >> 10) & 1023) > minCy + 1) {
+        if (fx && (pZ || mZ)) hc.set(ck, 2);
+        else if (fz && (pX || mX)) hc.set(ck, 0);
+      }
+    }
+    // straight edges only: corner boards and jambs run 3 or more blocks up; heads, sills and caps run 2 or
+    // more along and end at a corner board or a jamb (a framed opening), never along a ragged breach
+    const V = new Set<number>();
+    for (const ck of vc) {
+      if (vc.has(ck - DY)) continue;
+      const run: number[] = [];
+      for (let k = ck; vc.has(k); k += DY) run.push(k);
+      if (run.length >= 3) for (const k of run) V.add(k);
+    }
+    const H = new Map<number, number>();
+    for (const [ck, ax] of hc) {
+      const st = AX[ax];
+      if (hc.get(ck - st) === ax) continue;
+      const run: number[] = [];
+      for (let k = ck; hc.get(k) === ax; k += st) run.push(k);
+      if (run.length < 2) continue;
+      const framed = (k: number) => {
+        for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (V.has(k + p * st + q * DY)) return true;
+        return false;
+      };
+      if (framed(run[0]) && framed(run[run.length - 1])) for (const k of run) if (!V.has(k)) H.set(k, ax);
+    }
+    // trim boards are planed and a shade paler than the weathered siding
+    for (const k of V) {
+      recolour(k, 0xcfbea2, 0.35, F_TRIM);
+      grain.set(k, Int8Array.of(1, grain.get(k)![1], 1));
+    }
+    for (const [k, ax] of H) {
+      recolour(k, 0xcfbea2, 0.35, F_TRIM);
+      const gd = Int8Array.of(ax, ax, ax);
+      gd[ax] = 1;
+      grain.set(k, gd);
+    }
+  }
+  if (o.frieze !== undefined) {
+    // the band: whole big-voxel courses holding one full 0.5 m row of the glyph tile (its rows start every
+    // 0.5 m up from the base), as near the asked height as that allows; only dressed stone is carved
+    const y0 = Math.round(o.frieze / 0.5) * 0.5;
+    const cy0 = Math.floor((y0 / vs + P0[1] - gy) / f), cy1 = Math.ceil(((y0 + 0.5) / vs + P0[1] - gy) / f);
+    const ASH = PX.ASHLAR + 1;
+    for (const [ck, L] of cl) {
+      const cy = ((ck >> 10) & 1023) - 512;
+      if (L !== ASH || cy < cy0 || cy >= cy1) continue;
+      if (solid(ck + DX) && solid(ck - DX) && solid(ck + DZ) && solid(ck - DZ)) continue;
+      recolour(ck, 0xe4d6b6, 0.3, F_GLYPH);
+    }
+  }
   for (const [k, v] of map) {
     const x = ((k >> 20) & 1023) - 512, y = ((k >> 10) & 1023) - 512, z = (k & 1023) - 512;
     if (detail.has(cellOf(x, y, z))) fine.map.set(k, v);
   }
   const cp: [number, number, number] = [(P0[0] - gx) / f, (P0[1] - gy) / f, (P0[2] - gz) / f];
-  const gc = buildSkinGeometry(coarse, { ...o, voxelSize: vs * f, pivot: cp, grainAt: (x, y, z, d) => grain.get(vkey(x, y, z))?.[d] ?? -1 });
+  const gc = buildSkinGeometry(coarse, {
+    ...o,
+    voxelSize: vs * f,
+    pivot: cp,
+    // a big voxel keeps the material it was voted (its mean colour may read otherwise: drift sand, pale paint)
+    layerOf: (rgb, fl, x, y, z) => (fl & F_GLYPH ? PX.HIERO + 1 : fl & F_TRIM ? PX.TRIM + 1 : cl.get(vkey(x, y, z)) ?? layerOf(rgb, fl, x, y, z)),
+    grainAt: (x, y, z, d) => grain.get(vkey(x, y, z))?.[d] ?? -1,
+  });
   let geo = gc;
   if (fine.map.size > 0) {
-    const gf = buildSkinGeometry(fine, { ...o, pivot: P0 as [number, number, number], occludedAt: (x, y, z) => coarse.map.has(cellOf(x, y, z)) });
+    const gf = buildSkinGeometry(fine, { ...o, layerOf, pivot: P0 as [number, number, number], occludedAt: (x, y, z) => coarse.map.has(cellOf(x, y, z)) });
     geo = mergeSkin(gc, gf);
     gf.dispose();
   }
   geo.userData.voxelSize = vs * f;
   geo.userData.flat = gc.userData.flat;
   geo.userData.pivot = cp;
-  geo.userData.sized = { factor: f, cells: coarse.map.size, detail: fine.map.size };
+  geo.userData.sized = { factor: f, cells: coarse.map.size, detail: fine.map.size, trim: o.clapboard ? [...coarse.map.values()].filter((v) => (v >>> 24) & F_TRIM).length : 0 };
   return geo;
 }

@@ -43,14 +43,18 @@ export const PX = {
   CAVE_SIDE: 21,
   CAVE_TOP: 22,
   CAVE_FLAG: 23,
-  /** the world's timber buildings: board siding with nail rows at the girts, butt joints, knots, checks, flaking whitewash */
+  /** the world's timber buildings: lapped clapboard (shadow lines, staggered butt joints, warped and missing boards) */
   SIDING: 24,
   /** corrugated roofing iron: lapped 1 m sheets, screws on the purlins, dull galvanising, rust blooms and runs */
   TIN: 25,
   /** cut sandstone ashlar: drafted margins round claw-tooled or pecked faces, chipped arrises, streaks */
   ASHLAR: 26,
+  /** sun-dried mud brick in thick recessed mortar: rounded arrises, straw, rain hollows, plaster scraps */
+  MUDBRICK: 27,
+  /** planed trim boards: corner boards, window and door casings, caps */
+  TRIM: 28,
 } as const;
-export const PX_LAYERS = 27;
+export const PX_LAYERS = 29;
 
 const S = PX_SIZE;
 type RGB = [number, number, number];
@@ -617,61 +621,110 @@ function hiero(x: number, y: number): RGB {
 // The town's buildings are re-voxelled at 1/6-1/5 m (BlockSkin.buildSizedSkinGeometry): their boards, sheets
 // and stones are drawn here instead of modelled, so these tiles carry the hand-built detail.
 
-/** board widths across the tile: 12 boards of 4 texels and 16 of 5 (128), in a fixed shuffled order */
-const SIDE_W: number[] = (() => {
-  const w = [...Array(12).fill(4), ...Array(16).fill(5)];
+/** clapboard courses down the tile (texels): 26 boards of 4 (25 cm) and 8 of 3 (19 cm), in a fixed shuffled order */
+const CLAP_H: number[] = (() => {
+  const w = [...Array(26).fill(4), ...Array(8).fill(3)];
   for (let i = w.length - 1; i > 0; i--) {
     const j = Math.floor(ih(i, 3, 251) * (i + 1));
     [w[i], w[j]] = [w[j], w[i]];
   }
   return w;
 })();
-const SIDE_P = new Uint8Array(S), SIDE_L = new Uint8Array(S);
-for (let p = 0, x = 0; p < SIDE_W.length; p++) for (let l = 0; l < SIDE_W[p]; l++, x++) (SIDE_P[x] = p), (SIDE_L[x] = l);
+const CLAP_P = new Uint8Array(S), CLAP_L = new Uint8Array(S);
+for (let p = 0, x = 0; p < CLAP_H.length; p++) for (let l = 0; l < CLAP_H[p]; l++, x++) (CLAP_P[x] = p), (CLAP_L[x] = l);
 function siding(x: number, y: number): RGB {
-  // boards along v (the skin turns them to the model's own grain): a dark gap, a lit and a shaded arris,
-  // butt joints with a nail either side, a nail row at every girt (2 m), grain dashes, knots, checks
-  const p = SIDE_P[x], lx = SIDE_L[x], w = SIDE_W[p];
-  const segL = [40, 56, 72, 128][Math.floor(ih(p, 1, 252) * 4)];
+  // lapped clapboard. Boards run along v (the skin lays them level on walls), stacked across u from the top
+  // of each board (texel 0, in the shadow of the lap above) to its butt edge (lit). Long boards with
+  // staggered butt joints, grain dashes along the board, nails through the lap at the studs, a few warped
+  // boards (the gap under the lap widens toward one end) and a few missing ones (dark sheathing, studs)
+  const p = CLAP_P[x], lx = CLAP_L[x], h = CLAP_H[p];
+  const segL = 48 + 16 * Math.floor(ih(p, 1, 252) * 5); // 3-7 m boards
   const sy = wrap(y + Math.floor(ih(p, 2, 252) * S), S);
   const seg = Math.floor(sy / segL), ly = sy - seg * segL;
-  const end = segL < S && seg === Math.floor((S - 1) / segL) ? S - seg * segL : segL; // the short last board
+  const end = seg === Math.floor((S - 1) / segL) ? S - seg * segL : segL; // the short last board
   const k = ih(p, seg + 5, 253);
-  if (lx === 0) return M(0.5, 0.06);
-  if (segL < S && ly === 0) return M(0.56, 0.06);
-  let v = 0.88 + k * 0.2;
-  if (k < 0.1) v *= 0.86; // a newer, darker replacement board
-  if (lx === 1) v *= 1.1;
-  else if (lx === w - 1) v *= 0.9;
-  if (segL < S && ly === 1) v *= 1.08;
-  const mid = w >> 1;
-  // nails: at the girts and either side of a butt joint, rust bled down the grain below some
-  const gy = wrap(y, 32);
-  const girt = gy === 8 && ih(p, y >> 5, 254) > 0.12;
-  const butt = segL < S && (ly === 2 || ly === end - 3);
-  if (lx === mid && (girt || butt)) return M(0.4, -0.02);
-  if (lx === mid && ((gy === 9 && girt) || (butt && ly === 3)) && ih(p, y, 255) < 0.55) return [v * 0.98, v * 0.8, v * 0.66];
-  if (lx === mid && gy === 7 && girt) v *= 1.06; // the hammer-dented lip above the head
-  // a knot on some boards: a dark heart, a lighter ring, the grain parting round it
-  const ky = Math.floor(segL * (0.25 + 0.5 * ih(p, seg, 256)));
-  if (ih(p, seg, 257) < 0.3 && lx >= 1 && lx <= w - 2) {
-    const dy = ly - ky, dx = lx - mid;
-    if (dx === 0 && Math.abs(dy) <= 1) return dy === 0 ? M(0.5, 0.1) : M(0.66, 0.08);
-    if (Math.abs(dx) === 1 && Math.abs(dy) <= 2) v *= 0.88;
-    else if (Math.abs(dy) <= 3 && Math.abs(dy) >= 2 && dx === 0) v *= 0.9;
+  // a missing board: the sheathing behind, dark, its studs every metre, an old nail hole or two
+  if (k < 0.04) {
+    const st = wrap(y, 16);
+    if (lx === 0) return M(0.24, 0.02);
+    if (st === 0 || st === 1) return st === 0 ? M(0.5, 0.08) : M(0.4, 0.08);
+    return ih(x, y, 265) < 0.06 ? M(0.22, 0.02) : M(0.32 + 0.04 * vn(x, y, 8, 2, 266), 0.06);
   }
-  // checks: a split running in from the board's end
-  if (lx === mid + (p & 1 ? -1 : 0) && ih(p, seg, 258) < 0.35 && (ly < 3 + ih(p, seg, 259) * 6 || end - ly < 3 + ih(p, seg, 259) * 5)) return M(0.62, 0.06);
-  // grain: broken dashes along the board
-  const gd = ih(x, Math.floor((y + ih(x, 0, 260) * 16) / 5), 261);
-  if (lx > 0 && gd < 0.26) v *= 0.91;
-  else if (gd > 0.9) v *= 1.05;
-  // weathering: silvered, sun-bleached patches; flakes of an old whitewash on a few boards
+  const t = ly / Math.max(1, end - 1);
+  const warp = k > 0.94; // this board cups away from the wall toward one of its ends
+  const gap = warp && (ih(p, seg, 267) < 0.5 ? t : 1 - t) > 0.45;
+  if (lx === 0) return M(gap ? 0.3 : 0.5, 0.05); // the shadow line under the lap above
+  if (lx === 1 && gap) return M(0.62, 0.05);
+  if (ly === 0) return M(0.58, 0.05); // the butt joint
+  let v = 0.97 + (k - 0.5) * 0.08 + (warp ? 0.05 : 0);
+  if (k > 0.88 && k <= 0.94) v *= 0.93; // a newer replacement board, not yet silvered
+  // the face tilts out toward the butt edge: darker just under the lap, the lip lit
+  if (lx === 1) v *= h === 3 ? 0.9 : 0.86;
+  else if (lx === h - 1) v *= 1.12;
+  if (ly === 1 || ly === end - 1) v *= 0.95;
+  // nails through the lap at the studs (1 m), near the butt edge, a rust tear under some
+  const st = wrap(y + 3, 16);
+  if (st === 0 && lx === h - 2 && ih(p, y >> 4, 254) < 0.7) return M(0.42, -0.02);
+  if (st === 0 && lx === h - 1 && ih(p, y >> 4, 255) < 0.3) return [v * 0.98, v * 0.8, v * 0.66];
+  // grain: long and short dashes along the board, a knot now and then
+  const row = x * 7 + seg;
+  const gd = ih(row, Math.floor((y + ih(x, 0, 260) * 16) / (5 + (x % 3) * 2)), 261);
+  if (lx > 0 && lx < h - 1 && gd < 0.22) v *= 0.93;
+  else if (gd > 0.9) v *= 1.04;
+  const ky = Math.floor(end * (0.2 + 0.6 * ih(p, seg, 256)));
+  if (ih(p, seg, 257) < 0.22 && lx >= 1 && lx <= h - 2 && Math.abs(ly - ky) <= 1) return ly === ky ? M(v * 0.6, 0.1) : M(v * 0.8, 0.08);
+  // checks: a split running in from the butt joint along the lit lip
+  if (lx === h - 1 && ih(p, seg, 258) < 0.3 && ly < 3 + ih(p, seg, 259) * 9) return M(v * 0.7, 0.05);
+  // weathering: sun-silvered patches, flakes of an old whitewash on a few boards
   const b = fbm(x, y, 262, 32, 3);
-  const wh = ih(p, 9, 263) < 0.3 ? fbm(x, y, 264, 8, 3) : 0;
-  if (wh > 0.66) return wh < 0.69 ? M(v * 0.86, 0.03) : [v * 1.3, v * 1.3, v * 1.27];
-  if (b > 0.63) return [v * 1.04, v * 1.06, v * 1.11];
+  const wh = ih(p, seg + 9, 263) < 0.28 ? fbm(x, y, 264, 8, 3) : 0;
+  if (wh > 0.64 && lx > 0) return wh < 0.67 ? M(v * 0.9, 0.03) : [v * 1.18, v * 1.18, v * 1.15];
+  if (b > 0.64) return [v * 1.03, v * 1.05, v * 1.09];
   return M(v, 0.025);
+}
+/** trim boards (corner boards, window and door casings, the false front's cap): plain, planed, a little proud */
+function trimBoard(x: number, y: number): RGB {
+  // a seamless planed board along v: long grain streaks, a nail pair every metre, a few dents and checks
+  let v = 1.0;
+  const gs = ih(x, Math.floor((y + ih(x, 1, 291) * 32) / 9), 292);
+  if (gs < 0.2) v *= 0.94;
+  else if (gs > 0.88) v *= 1.04;
+  v *= 0.97 + 0.06 * vn(x, y, 4, 32, 293);
+  const st = wrap(y + 5, 16);
+  if (st === 0 && (x & 3) === 1 && ih(x >> 2, y >> 4, 294) < 0.6) return M(0.48, -0.02);
+  if (st === 1 && (x & 3) === 1 && ih(x >> 2, y >> 4, 295) < 0.3) return [v * 0.96, v * 0.82, v * 0.7];
+  if (ih(x, y, 296) < 0.012) return M(v * 0.78, 0.04);
+  const wh = fbm(x, y, 297, 16, 3);
+  if (wh > 0.68) return [v * 1.12, v * 1.12, v * 1.1];
+  return M(v, 0.02);
+}
+/** sun-dried mud brick: soft-edged bricks in thick recessed mud mortar, straw, rain erosion, plaster scraps */
+function mudBrick(x: number, y: number): RGB {
+  // 3-texel courses (about 19 cm) of 7-texel bricks (stretchers) with a header course every fourth; mortar a
+  // full texel, recessed and dark; the brick arrises rounded off by rain (corner texels sink into the joint);
+  // eroded bricks hollowed, slumped ones darker; flecks of straw; a few scraps of the old mud plaster
+  const course = Math.floor(y / 3);
+  const hdr = course % 4 === 3;
+  const c = coursed(x, y, 3, hdr ? 4 : 7, hdr ? 0 : 1, hdr ? 178 : 179);
+  const L = c.L, lx = c.lx, ly = c.ly;
+  const k = ih(c.id, 1, 180);
+  const pl = fbm(x, y, 181, 32, 3);
+  if (pl > 0.7) {
+    // a scrap of plaster bridging the joints, its broken lip shaded
+    if (pl < 0.72) return M(0.78, 0.03);
+    return M((ih(x, y, 182) < 0.05 ? 0.94 : 1.08) * (0.98 + 0.04 * vn(x, y, 8, 8, 183)), -0.005);
+  }
+  if (ly === 0 || lx === 0) return M(ih(x, y, 184) < 0.2 ? 0.58 : 0.64, 0.03);
+  if ((lx === 1 || lx === L - 1) && (ly === 1 || ly === 2) && ih(c.id, lx + ly * 7, 185) < 0.45) return M(0.74, 0.03); // a rounded corner
+  let v = 0.93 + k * 0.12;
+  if (ly === 1) v *= 1.07; // the top arris catches the light
+  else if (ly === 2) v *= 0.95;
+  if (lx === 1) v *= 1.03;
+  const ero = fbm(x, y, 186, 8, 2);
+  if (k < 0.15 && ero < 0.5) v *= 0.84; // a rain-hollowed brick
+  if (ero < 0.22) v *= 0.88;
+  if (ih(x, y, 187) < 0.045) return [v * 1.2, v * 1.12, v * 0.78]; // straw
+  return M(v, 0.03);
 }
 function tinSheet(x: number, y: number): RGB {
   // 1 m sheets with a 4-texel corrugation (lit crest, flank, shaded trough), side laps, end laps every 4 m,
@@ -707,13 +760,15 @@ function ashlar(x: number, y: number): RGB {
   const c = coursed(x, y, 8, 20, 7, 281);
   const L = c.L, lx = c.lx, ly = c.ly, H = 8;
   const k = ih(c.id, 1, 281);
-  if (ly === 0 || lx === 0) return M(0.6, 0.03);
+  if (ly === 0 || lx === 0) return M(ly === 0 && ih(x, c.course, 289) < 0.15 ? 0.44 : 0.5, 0.03);
   const rim = lx === 1 || ly === 1 || lx === L - 1 || ly === H - 1;
-  if (rim && ih(c.id, Math.floor((lx + ly * 5) / 3), 282) < 0.07) return M(0.7, 0.03);
+  if (rim && ih(c.id, Math.floor((lx + ly * 5) / 3), 282) < 0.07) return M(0.68, 0.03);
   let v = 0.9 + k * 0.16;
-  if (ly === 1 || lx === 1) v *= 1.1;
-  else if (ly === H - 1 || lx === L - 1) v *= 0.88;
+  // the drafted margin: a smooth chiselled band round every face, lit along the top and left arrises
+  if (ly === 1 || lx === 1) v *= 1.12;
+  else if (ly === H - 1 || lx === L - 1) v *= 0.86;
   else {
+    v *= 0.95;
     const tool = Math.floor(ih(c.id, 2, 283) * 4);
     if (tool < 3) {
       const t = tool === 0 ? lx + ly : tool === 1 ? lx - ly + 64 : lx;
@@ -979,6 +1034,8 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   tiles[PX.SIDING] = fromMul(siding);
   tiles[PX.TIN] = fromMul(tinSheet);
   tiles[PX.ASHLAR] = fromMul(ashlar);
+  tiles[PX.MUDBRICK] = fromMul(mudBrick);
+  tiles[PX.TRIM] = fromMul(trimBoard);
   // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
   // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
   const GAIN: Record<number, number> = {
@@ -986,7 +1043,7 @@ export function pixelAtlas(): THREE.DataArrayTexture {
     [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
     [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
     [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1, [PX.HIERO]: 1.2, [PX.CAVE_SIDE]: 1.15, [PX.CAVE_TOP]: 1.15, [PX.CAVE_FLAG]: 1.1,
-    [PX.SIDING]: 1.15, [PX.TIN]: 1.1, [PX.ASHLAR]: 1.2,
+    [PX.SIDING]: 1.12, [PX.TIN]: 1.1, [PX.ASHLAR]: 1.3, [PX.MUDBRICK]: 1.3, [PX.TRIM]: 1.1,
   };
   for (let l = 0; l < PX_LAYERS; l++) {
     const t = tiles[l], g = GAIN[l] ?? 1;
@@ -1051,8 +1108,10 @@ vec3 pxSampleG(vec2 uv, vec2 gx, vec2 gy, float layer) {
 /**
  * GLSL (props' building skins; with PIXEL_GLSL): the foot of a wall, in pixels on the same texel grid.
  * Object space y 0 is the model's base. Splash-back grime rises to a ragged edge 0.45-0.95 m up (dithered
- * on its top texel), and sand is banked into the lowest few texels. Roofs, floors and the other layers
- * (rock, cactus, canvas, bark) are left alone.
+ * on its top texel); sand is banked against the wall in low drifts (now and then a deeper one, up to half a
+ * metre); sparse crusts of lichen (pale sage, now and then rust-orange) and a little dark moss cling in
+ * the grime band, thicker on stone. Roofs, floors and the other layers (rock, cactus, canvas, bark) are
+ * left alone.
  */
 export const PIXEL_WEATHER_GLSL = /* glsl */ `
 #define PX_WEATHER
@@ -1060,14 +1119,27 @@ float pxWH(float a, float b) { return fract(sin(a * 127.1 + b * 311.7) * 43758.5
 vec3 pxWeather(vec3 col, vec3 p, vec3 n, float layer) {
   vec3 a = abs(n);
   if (a.y > 0.5) return col;
-  bool bld = layer == ${PX.SIDING}.0 || layer == ${PX.ASHLAR}.0 || layer == ${PX.ADOBE}.0 || layer == ${PX.BRICK}.0 || layer == ${PX.HIERO}.0;
+  bool stone = layer == ${PX.ASHLAR}.0 || layer == ${PX.BRICK}.0 || layer == ${PX.HIERO}.0;
+  bool bld = stone || layer == ${PX.SIDING}.0 || layer == ${PX.TRIM}.0 || layer == ${PX.ADOBE}.0 || layer == ${PX.MUDBRICK}.0;
   if (!bld) return col;
   float u = floor((a.x > a.z ? p.z : p.x) * ${PX_PER_M}.0);
   float h = floor(p.y * ${PX_PER_M}.0);
   float e = 7.0 + floor(pxWH(floor(u / 3.0), 7.0) * 3.0) + floor(pxWH(floor(u / 11.0), 3.0) * 6.0);
-  if (h >= e) return col;
+  if (h >= e + 4.0) return col;
+  // drifts: a low bank everywhere, a deeper rounded drift on some stretches of wall
   float sd = 1.0 + floor(pxWH(floor(u / 4.0), 11.0) * 2.0) + floor(sin(u * 0.13) * 1.5 + 1.5);
-  if (h < sd) return mix(col, vec3(0.74, 0.47, 0.22) * (0.9 + 0.2 * pxWH(u, h)), h < sd - 1.0 ? 0.62 : mod(u, 2.0) < 1.0 ? 0.62 : 0.3);
+  float dc = floor(u / 24.0), dk = pxWH(dc, 19.0);
+  if (dk < 0.35) { float t = (u - dc * 24.0) / 23.0; sd += floor(sin(t * 3.14159) * (3.0 + dk * 12.0)); }
+  if (h < sd) return mix(col, vec3(0.74, 0.47, 0.22) * (0.9 + 0.2 * pxWH(u, h)), h < sd - 1.0 ? 0.66 : mod(u, 2.0) < 1.0 ? 0.62 : 0.3);
+  // lichen and moss: clumps of 2x2 texel cells, ragged at their texel edges, thinning out with height
+  float lc = pxWH(floor(u / 2.0) + 5.0, floor(h / 2.0) + 37.0);
+  float lt = (stone ? 0.16 : 0.06) * (1.0 - h / (e + 4.0));
+  if (lc < lt && pxWH(u + 3.0, h + 9.0) < 0.78) {
+    float kind = pxWH(floor(u / 6.0), floor(h / 6.0) + 51.0);
+    vec3 lic = kind < 0.16 ? vec3(0.7, 0.42, 0.17) : kind < 0.3 && h < e ? vec3(0.24, 0.27, 0.15) : vec3(0.58, 0.62, 0.47);
+    return mix(col, lic * (0.92 + 0.16 * pxWH(u, h + 3.0)), 0.7);
+  }
+  if (h >= e) return col;
   vec3 g = col * vec3(0.82, 0.77, 0.7);
   return h >= e - 1.0 && mod(u + h, 2.0) < 1.0 ? col : g;
 }
