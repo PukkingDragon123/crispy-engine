@@ -3,6 +3,7 @@ import type { ModelEntry } from './registryCharacters';
 import * as Pr from './props';
 import * as Hx from './props/hideout';
 import * as Ws from './props/workshop';
+import * as LG from './characters/longguns';
 import * as Hud from './props/hud';
 import { weatherEntry } from './wear';
 
@@ -28,6 +29,12 @@ export const PROP_MODELS: Record<string, ModelEntry> = {
   // --- Wild West props
   ...seeds('crate', 4, (i) => Pr.crate(i)),
   ...seeds('tnt_crate', 2, (i) => Pr.tntCrate(i)),
+  ...seeds('cartridge_box', 3, (i) => Pr.cartridgeBox(i - 1)),
+  // gun parts as bazaar wares: the guns worker's own part models where there is one, else a tied parcel
+  ...seeds('gun_parcel', 3, (i) => Pr.gunParcel(i - 1)),
+  gunpart_laser: () => LG.revolverLaserModel('hd'),
+  gunpart_speedloader: () => Ws.moonClip(),
+  gunpart_drum: () => LG.tommyDrumModel(true, 'hd'),
   ...seeds('barrel', 2, (i) => Pr.barrel(i)),
   ...seeds('whiskey_barrel', 2, (i) => Pr.whiskeyBarrel(i)),
   fence_4m: () => Pr.fence(4, 1),

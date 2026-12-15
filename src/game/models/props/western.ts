@@ -1716,3 +1716,232 @@ export function generalStoreFacade(seed = 0): StaticModel & { meta: FacadeMeta }
 }
 
 export { barrelBody, wheelModel, crateBody };
+
+/** a pasteboard carton of fifty rounds with its tuck lid thrown back (bazaar ware for a gun-round upgrade): a
+ *  printed label in fine type (the count, a big calibre, the load), little printed rounds either side, a partition
+ *  of rounds standing nose up, three gone. seed: 0 red (hot loads), 1 green, 2 blue (plain
+ *  lead). 1/256 so the print stays a fine grid even in the inspect view. Front +Z, bottom pivot. */
+export function cartridgeBox(seed = 0): StaticModel {
+  const m = new VoxelModel('cartridge_box');
+  const k = mod(seed, 3);
+  const C = [
+    { base: 0x8e2c20, shade: 0x6a1e16, hi: 0xb0483a, bullet: 0xb8683a, tip: 0xd0402a, load: 'EXTRA POWDER' },
+    { base: 0x2e5a3a, shade: 0x1e4028, hi: 0x4a7a54, bullet: 0xb8683a, tip: 0x5a9a4a, load: 'SMOKELESS' },
+    { base: 0x2a3e6a, shade: 0x1c2a4a, hi: 0x44609a, bullet: 0x8a8c94, tip: 0x6a6c74, load: 'SOFT LEAD' },
+  ][k];
+  const PAPER = 0xeadfc4, PAPER_S = 0xcfc09e, BOARD = 0x9c8462, BOARD_S = 0x7e6a4c, BOARD_HI = 0xb49c76, BOARD_IN = 0x8a7050, INK = 0x2a1a14;
+  const BRASS = { base: 0xc89a3a, shade: 0x9a7228, hi: 0xecc868, neck: 0xb48a30 };
+  const X0 = -40, X1 = 39, Y1 = 32, Z0 = -24, Z1 = 23;
+  const h = (x: number, y: number, z: number) => hash3(x * 3 + seed, y * 5 - seed, z * 7 + 11);
+  // ---- the tray: pasteboard, its corners and rims rubbed through to the raw board
+  for (let x = X0; x <= X1; x++)
+    for (let y = 0; y <= Y1; y++)
+      for (let z = Z0; z <= Z1; z++) {
+        if (!(x === X0 || x === X1 || z === Z0 || z === Z1 || y === 0)) continue;
+        const edges = +(x === X0 || x === X1) + +(z === Z0 || z === Z1) + +(y === 0 || y === Y1);
+        let c = y >= Y1 - 1 ? C.hi : y <= 2 ? C.shade : C.base;
+        if (edges >= 2 && h(x, y, z) < 0.5) c = h(z, x, y) < 0.5 ? BOARD_HI : BOARD;
+        else if (h(x >> 2, y >> 2, z >> 2) < 0.05) c = C.shade; // a scuff
+        m.set(x, y, z, c);
+      }
+  // the inside walls are raw board
+  for (let x = X0 + 1; x < X1; x++) for (let y = 1; y <= Y1; y++) for (const z of [Z0 + 1, Z1 - 1]) m.set(x, y, z, h(x, y, z) < 0.2 ? BOARD_S : BOARD);
+  for (let z = Z0 + 1; z < Z1; z++) for (let y = 1; y <= Y1; y++) for (const x of [X0 + 1, X1 - 1]) m.set(x, y, z, h(x, y, z) < 0.2 ? BOARD_S : BOARD);
+  // ---- the label: cream paper, a ruled border with corner pips, three lines of type, printed rounds
+  const LX0 = X0 + 3, LX1 = X1 - 3, LY0 = 2, LY1 = Y1 - 2;
+  for (let x = LX0; x <= LX1; x++)
+    for (let y = LY0; y <= LY1; y++) {
+      const torn = x > LX1 - 7 && y > LY1 - 7 && x - (LX1 - 7) + (y - (LY1 - 7)) > 6 + Math.floor(h(x, y, 1) * 2);
+      if (torn) continue;
+      const rule = ((x === LX0 + 2 || x === LX1 - 2) && y >= LY0 + 2 && y <= LY1 - 2) || ((y === LY0 + 2 || y === LY1 - 2) && x >= LX0 + 2 && x <= LX1 - 2);
+      const pip = (Math.abs(x - (LX0 + 5)) + Math.abs(y - (LY0 + 5)) <= 1) || (Math.abs(x - (LX1 - 5)) + Math.abs(y - (LY0 + 5)) <= 1) ||
+        (Math.abs(x - (LX0 + 5)) + Math.abs(y - (LY1 - 5)) <= 1) || (Math.abs(x - (LX1 - 5)) + Math.abs(y - (LY1 - 5)) <= 1);
+      let c = rule || pip ? C.base : PAPER;
+      if (!rule && !pip && h(x, y, 2) < 0.06) c = PAPER_S;
+      m.set(x, y, Z1, c);
+    }
+  const line = (text: string, yTop: number, color: number, scale = 1) =>
+    stampText(m, 'z+', text, -Math.floor(textWidth(text, 1, scale) / 2), yTop, Z1 + 1, { color, scale });
+  line('50 CARTRIDGES', 27, INK);
+  line('44-40', 20, C.base, 2);
+  line(C.load, 8, INK);
+  // a little printed round either side of the calibre, lying along x
+  for (const sx of [-1, 1]) {
+    const x0 = sx < 0 ? -34 : 22;
+    for (let t = 0; t <= 12; t++)
+      for (let b = -2; b <= 2; b++) {
+        const r = t < 7 ? 2 : t < 8 ? 1.6 : 2 * Math.sqrt(Math.max(0, 1 - ((t - 8) / 5) ** 2 * 0.95));
+        if (Math.abs(b) > r) continue;
+        m.set(x0 + t, 15 + b, Z1, t < 8 ? (b > 0 ? BRASS.hi : BRASS.base) : C.bullet);
+      }
+  }
+  // the type rubbed through in places
+  for (let x = LX0; x <= LX1; x++) for (let y = LY0; y <= LY1; y++) if (((m.get(x, y, Z1) ?? 0) & 0xffffff) === INK && h(x, y, 3) < 0.1) m.set(x, y, Z1, PAPER_S);
+  // the count on both ends, in cream
+  stampText(m, 'x+', '50', 3, 22, X1 + 1, { color: PAPER });
+  stampText(m, 'x-', '50', -3, 22, X0 - 1, { color: PAPER });
+  // ---- the tuck lid thrown well back from the back rim: raw board inside, the carton's colour outside
+  const dir = [-0.62, 0.785], nIn = [0.785, 0.62];
+  const LL = Z1 - Z0;
+  for (let s = 0; s <= LL + 7; s += 0.5)
+    for (let x = X0; x <= X1; x++) {
+      const z = Z0 + dir[0] * s, y = Y1 + dir[1] * s;
+      const flap = s > LL;
+      const edge = x === X0 || x === X1 || s >= LL + 6.5;
+      m.set(x, y - nIn[1] * 0.5, z - nIn[0] * 0.5, flap ? BOARD : edge && h(x, 9, Math.round(s)) < 0.45 ? BOARD_HI : C.base);
+      // inside: raw board with the maker's instructions printed small (rows of grey type)
+      const typ = !flap && s > 6 && s < LL - 6 && x > X0 + 6 && x < X1 - 6 && mod(Math.round(s), 4) === 0 && h(x, Math.round(s), 12) > 0.35 && mod(x, 9) !== 0;
+      m.set(x, y + nIn[1] * 0.5, z + nIn[0] * 0.5, flap || Math.abs(s - LL) < 1 ? BOARD_S : typ ? 0x5e4e3a : h(x >> 1, Math.round(s) >> 1, 4) < 0.06 ? BOARD_S : BOARD_IN);
+    }
+  // ---- the partition and the rounds standing in it (three already used)
+  const cols = [-32, -19, -6, 6, 19, 31], rows = [-16, -5, 5, 15];
+  const gone = new Set(['5,0', '4,0', '5,1']);
+  const R = 5.2, yp = Y1 - 5;
+  for (let x = X0 + 2; x < X1 - 1; x++)
+    for (let z = Z0 + 2; z < Z1 - 1; z++) {
+      let hole = false;
+      for (const cx of cols) for (const cz of rows) if ((x - cx) ** 2 + (z - cz) ** 2 <= (R + 0.4) ** 2) hole = true;
+      if (!hole) m.set(x, yp, z, h(x, yp, z) < 0.15 ? BOARD_S : BOARD);
+    }
+  /** one cartridge standing nose up, its head at y0 */
+  const round = (cx: number, cz: number, y0: number) => {
+    const L = 44;
+    for (let t = 0; t <= L; t++) {
+      let r: number;
+      let col: (s: number) => number;
+      if (t <= 26) {
+        r = t <= 1 ? R + 0.6 : t === 2 ? R - 0.4 : R;
+        col = (s) => (s > 0.45 ? BRASS.hi : s < -0.55 ? BRASS.shade : t <= 1 ? BRASS.neck : BRASS.base);
+      } else if (t <= 32) {
+        r = t <= 28 ? R - 0.5 : R - 1.1;
+        col = (s) => (s > 0.45 ? BRASS.hi : BRASS.neck);
+      } else {
+        const u = (t - 32) / (L - 32);
+        r = (R - 1.0) * Math.sqrt(Math.max(0, 1 - u * u * 0.94));
+        col = (s) => (t >= L - 3 ? C.tip : s > 0.45 ? mixRGB(C.bullet, 0xffffff, 0.25) : s < -0.5 ? mixRGB(C.bullet, 0x000000, 0.2) : C.bullet);
+      }
+      const RR = Math.ceil(r);
+      for (let a = -RR; a <= RR; a++)
+        for (let b = -RR; b <= RR; b++) {
+          if (!inCircle(a, b, r)) continue;
+          const s = (a + b) / Math.max(1, r * 1.4);
+          m.set(cx + a, y0 + t, cz + b, col(s), VF.METAL);
+        }
+    }
+  };
+  cols.forEach((cx, i) => rows.forEach((cz, j) => {
+    if (!gone.has(`${i},${j}`)) round(cx, cz, 3);
+  }));
+  return S(m, 1 / 256);
+}
+
+/** a gunsmith's parcel of parts (bazaar ware for a gun part with no model of its own): oiled kraft paper
+ *  folded over the part, tied with twine in a cross and a bow, the gun's name rubber-stamped in red in a ruled
+ *  box on its front, a hand-written tag on top, one corner torn to show the blued muzzle inside.
+ *  seed: 0 shotgun, 1 tommy, 2 revolver. 1/256, front +Z, bottom pivot. */
+export function gunParcel(seed = 0): StaticModel {
+  const m = new VoxelModel('gun_parcel');
+  const k = mod(seed, 3);
+  const name = ['SHOTGUN', 'TOMMY', 'SIX-GUN'][k];
+  const K = { base: 0xa47a48, shade: 0x86603a, hi: 0xbe9660, oil: 0x7c5a36, fold: 0x6e4e2e, fibre: 0xd8c08e, inner: 0x5e4228 };
+  const TW = [0xd8c08a, 0xb89c64], INK = 0x9a2a20, TAG = 0xeadfc4, PEN = 0x2a2030;
+  const STEEL = { base: 0x3a3e48, hi: 0x6a7080, bore: 0x141418 };
+  const X = 36, Z = 16;
+  const h = (x: number, y: number, z: number) => hash3(x * 7 + seed * 13, y * 3 + 5, z * 11 - seed);
+  const top = (x: number, z: number) => Math.round(18 + 2.4 * (1 - (x / X) ** 2) * (1 - (z / Z) ** 2));
+  // ---- the parcel: a soft, rounded block of paper, a little domed over what is inside
+  for (let x = -X; x <= X; x++)
+    for (let z = -Z; z <= Z; z++) {
+      const T = top(x, z);
+      for (let y = 0; y <= T; y++) {
+        const ex = Math.max(0, Math.abs(x) - (X - 5)), ez = Math.max(0, Math.abs(z) - (Z - 5)), ey = Math.max(0, y - (T - 4));
+        if (ex * ex + ez * ez + ey * ey > 26) continue;
+        let c = y >= T - 1 ? K.hi : y <= 2 ? K.shade : K.base;
+        const oil = noiseField.n3(x * 0.09 + seed * 5, y * 0.13, z * 0.09) + (h(x, y, z) - 0.5) * 0.25;
+        if (oil > 0.42) c = oil > 0.62 ? K.fold : K.oil; // grease soaked through in soft blots
+        else if (h(x, y, z) < 0.05) c = y >= T - 1 ? K.base : K.hi;
+        m.set(x, y, z, c);
+      }
+    }
+  // the folded ends: the paper's diagonal folds on both x faces
+  for (const sx of [-1, 1])
+    for (let z = -Z; z <= Z; z++)
+      for (let y = 2; y <= 18; y++) {
+        const xs = sx * X;
+        if (!m.has(xs, y, z)) continue;
+        if (Math.abs(Math.abs(z) / Z - Math.abs(y - 10) / 10) < 0.07 || (y === 10 && Math.abs(z) < 6)) m.set(xs, y, z, K.fold);
+      }
+  // creases across the top
+  for (let n = 0; n < 5; n++) {
+    const z0 = -Z + 4 + Math.floor(h(n, 1, 2) * (2 * Z - 8)), slope = (h(n, 2, 3) - 0.5) * 0.5;
+    for (let x = -X + 5; x <= X - 5; x++) {
+      const z = Math.round(z0 + x * slope);
+      if (Math.abs(z) >= Z - 2) continue;
+      m.set(x, top(x, z), z, K.base);
+      m.set(x, top(x, z + 1), z + 1, K.fibre);
+    }
+  }
+  // ---- the gun's name rubber-stamped on the front in red, a ruled box round it, the ink patchy
+  const tw = textWidth(name);
+  const sx0 = -Math.floor(tw / 2) - 8;
+  stampText(m, 'z+', name, sx0, 12, Z + 1, { color: INK });
+  const bx0 = sx0 - 3, bx1 = sx0 + tw + 2;
+  for (let x = bx0; x <= bx1; x++) for (const y of [5, 15]) if (m.has(x, y, Z) && h(x, y, 4) > 0.2) m.set(x, y, Z, INK);
+  for (let y = 5; y <= 15; y++) for (const x of [bx0, bx1]) if (m.has(x, y, Z) && h(x, y, 5) > 0.2) m.set(x, y, Z, INK);
+  for (let x = bx0; x <= bx1; x++) for (let y = 5; y <= 15; y++) if (((m.get(x, y, Z) ?? 0) & 0xffffff) === INK && h(x, y, 6) < 0.15) m.set(x, y, Z, K.base);
+  // ---- one corner torn open: fibrous paper rim, the wadding, and the blued muzzle of the part inside
+  const tear = (x: number, y: number, z: number) => x - 22 + (z - 4) + (y - 8) * 0.6 > 18 + h(x, y, z) * 4;
+  for (let x = 16; x <= X; x++)
+    for (let z = 0; z <= Z; z++)
+      for (let y = 4; y <= 22; y++) {
+        if (!m.has(x, y, z) || !tear(x, y, z)) continue;
+        const r = Math.hypot(y - 11, z - 9);
+        if (r < 5.2) m.set(x, y, z, r < 2.2 && x >= X - 2 ? STEEL.bore : r > 3.8 && y > 11 ? STEEL.hi : STEEL.base, VF.METAL);
+        else if (x === X || z === Z || y >= top(x, z)) m.del(x, y, z);
+        else m.set(x, y, z, K.inner);
+      }
+  for (let x = 16; x <= X; x++)
+    for (let z = 0; z <= Z; z++)
+      for (let y = 4; y <= 22; y++)
+        if (m.has(x, y, z) && !tear(x, y, z) && (tear(x + 1, y, z) || tear(x, y, z + 1) || tear(x, y + 1, z)) && ((m.get(x, y, z) ?? 0) & 0xffffff) !== INK) m.set(x, y, z, K.fibre);
+  // ---- the twine: once round the long way, once round the short way, knotted in a bow
+  const KX = -10, KZ = 2;
+  const twine = (x: number, y: number, z: number) => m.set(x, y, z, TW[mod(x + y + z, 2)]);
+  for (let x = -X - 1; x <= X + 1; x++) {
+    if (Math.abs(x) <= X) {
+      if (!tear(x, top(x, KZ), KZ)) twine(x, top(x, KZ) + 1, KZ);
+    } else for (let y = 0; y <= top(Math.sign(x) * X, KZ); y++) if (!tear(Math.sign(x) * X, y, KZ)) twine(x, y, KZ);
+  }
+  for (let z = -Z - 1; z <= Z + 1; z++) {
+    if (Math.abs(z) <= Z) twine(KX, top(KX, z) + 1, z);
+    else for (let y = 0; y <= top(KX, Math.sign(z) * Z); y++) twine(KX, y, z);
+  }
+  const ky = top(KX, KZ) + 2;
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (let c = 0; c <= 1; c++) if (a * a + b * b + c * c * 2 <= 4) twine(KX + a, ky + c, KZ + b);
+  for (const sx of [-1, 1])
+    for (let t = 0; t < 24; t++) {
+      const an = (t / 24) * Math.PI * 2;
+      twine(KX + sx * (6 + Math.round(4.2 * Math.cos(an))), ky + Math.round(1 + Math.sin(an) * 1.2), KZ + Math.round(3 * Math.sin(an)));
+    }
+  for (let t = 1; t <= 10; t++) {
+    twine(KX - 2 - Math.round(t * 0.4), top(KX - 2, KZ + 2 + t) + 1, KZ + 2 + t);
+    twine(KX + 2 + Math.round(t * 0.5), top(KX + 2, KZ + 2 + t) + 1, KZ + 2 + t);
+  }
+  // ---- the tag on top, tied to the knot: cream card, a clipped corner, a punched hole, pen strokes
+  const TX0 = 4, TX1 = 26, TZ0 = -13, TZ1 = -2;
+  for (let x = TX0; x <= TX1; x++)
+    for (let z = TZ0; z <= TZ1; z++) {
+      if (x - TX0 + Math.min(z - TZ0, TZ1 - z) < 3) continue;
+      const y = top(x, z) + 1;
+      let c = TAG;
+      if (Math.hypot(x - (TX0 + 4), z - (TZ0 + TZ1) / 2) < 1.6) c = 0x8a7a5a;
+      else if (x >= TX0 + 8 && x <= TX1 - 2 && (z === TZ0 + 3 || z === TZ0 + 6 || (z === TZ0 + 9 && x < TX1 - 8)) && h(x, z, 7) > 0.25) c = PEN;
+      else if (h(x, z, 8) < 0.08) c = 0xd4c6a6;
+      m.set(x, y, z, c);
+    }
+  for (let t = 0; t <= 14; t++) {
+    const x = Math.round(KX + 2 + (TX0 + 4 - KX - 2) * (t / 14)), z = Math.round(KZ + ((TZ0 + TZ1) / 2 - KZ) * (t / 14));
+    twine(x, top(x, z) + 1, z);
+  }
+  return S(m, 1 / 256);
+}

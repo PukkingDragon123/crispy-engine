@@ -2,7 +2,8 @@
 """THE BAZAAR SET (dustUP): Ozymandias's caravanserai, built headless in Blender and exported as glTF.
 
   python3.13 tools/blender/bazaar_set.py            -> public/models/bazaar/bazaar_set.glb
-  python3.13 tools/blender/bazaar_set.py --tex-only -> just the pixel-art textures (for a look)
+  python3.13 tools/blender/bazaar_set.py --tex-only DIR -> just the pixel-art textures (for a look)
+  python3.13 tools/blender/bazaar_set.py --glyphs FONT  -> rebuild glyphs.png from Noto Sans Egyptian Hieroglyphs
 
 Needs the pip Blender wheel for Python 3.13 (pip install --user bpy==5.3.1), numpy and Pillow.
 
@@ -13,15 +14,17 @@ stalls (src/game/ui/bazaar/BazaarSet.ts reads the set by the names of its emptie
   guns     a hewn-timber gun stall: plank rack wall with iron peg pairs, longhorn skull, scarred bench,
            vise, grindstone, rusty tin over the awning
   tonics   a teal apothecary: a wall of little labelled drawers, shelves of glass, an alembic, herbs drying
-  counter  Ozymandias's own: a sandstone counter cut with signs under a thick timber top, Maat's balance,
+  counter  Ozymandias's own: a carved, painted relief front (his cartouche, Anubis on his shrines) under a
+           thick timber top, Maat's balance,
            his coin tray and ledger, a tall shelf of jars behind him, chests, a bell
   fortune  a purple star awning, velvet drapes tied back, a gold-hemmed round table, a crystal ball on brass
            claws, tarot cards, candles, an armillary sphere
   curios   sandstone offering stands, a shelf of relics, a dried crocodile hung from the beam, a gong
   black    a dark timber alcove behind two velvet curtains, a draped table, an hourglass, a red lantern
 Each stall but the black market also carries its own roped canvas tarp (shown while it is shut).
-Big surfaces carry crisp, limited-palette pixel-art textures (16-48 texels a metre, nearest-filtered),
-small things share one atlas of material swatches. Geometry is hewn, chamfered, sagging and worn:
+Big surfaces carry crisp, limited-palette pixel-art textures (32-64 texels a metre; the carved, painted reliefs
+of the frieze and the counter 128-192, cut from real hieroglyph forms kept in tools/blender/glyphs.png),
+all nearest-filtered; small things share one atlas of material swatches. Geometry is hewn, chamfered, sagging and worn:
 nothing is a plain primitive. Metres, +y up in the game (Blender +z), the door on the game's +z.
 """
 import sys, os, math, argparse, time
@@ -199,6 +202,14 @@ def tex_floor():
     g = hsh(x, y, 15)
     t -= (g < 0.025).astype(int)
     t += (g > 0.985).astype(int)
+    # the way worn in from the gate to the middle (x = 0, z = row / 32 m for rows 0-306): flags polished paler
+    sx = ((x + 256) % 512) - 256
+    zero = np.zeros_like(y)
+    cen = (fbm(zero, y, 64, 26, 2) - 0.5) * 20
+    half = 17 + 7 * fbm(zero, y, 48, 27, 2)
+    wk = np.clip(1.2 - np.abs(sx - cen) / half, 0, 1) * np.clip(y / 24, 0, 1) * np.clip((310 - y) / 30, 0, 1)
+    worn = hsh(x, y, 28) < wk * 0.85
+    t += (worn & (t < 5) & (st <= 0.66)).astype(int)
     t = np.clip(t, 1, 6)
     joint = (lx == 0) | (ly == 0)
     # chipped corners
@@ -224,71 +235,138 @@ def tex_floor():
     # the thin edge of a drift: sand caught in the stone's pits
     rim = (m + dith > 0.55) & ~sand & (hsh(x, y, 25) < 0.45)
     img[rim] = S[2]
+    # on the worn way: boot scuffs, sand tracked in, and the drag of a crate from the gate to where it fell
+    rng = np.random.default_rng(29)
+    for _ in range(90):
+        r0 = int(rng.integers(10, 300))
+        c0 = int(cen[r0, 0] + rng.normal(0, 9))
+        a = rng.uniform(-0.6, 0.6) + (math.pi / 2 if rng.random() < 0.3 else 0)
+        for k in range(int(rng.integers(3, 8))):
+            rr, cc = int(round(r0 + math.cos(a) * k)), int(round(c0 + math.sin(a) * k + 0.08 * k * k))
+            if 0 <= rr < H and not joint[rr, cc % W]:
+                img[rr, cc % W] = P[2] if hsh(rr, cc, 30) < 0.75 else P[1]
+    tr = (wk > 0.4) & (hsh(x, y, 31) < 0.06 * wk) & ~sand
+    img[tr] = S[1]
+    for c0 in (40, 51):
+        for r in range(84, 230):
+            c = c0 + int(round((fbm(0, r, 40, 32 + c0, 2) - 0.5) * 6))
+            if hsh(r, c, 33) < 0.72 and not joint[r, c]:
+                img[r, c] = P[np.clip(t[r, c] - 1, 1, 6)]
+                if hsh(r, c, 34) < 0.3:
+                    img[r, c + 1] = P[np.clip(t[r, c + 1] - 1, 1, 6)]
     return img
 
 
 def tex_adobe():
-    """lime-mud plaster over mud brick: chipped patches, cracks, rain streaks, rising damp; the top
-    64 rows are wind-rippled sand for the drifts against the walls. v = height (row 255 = floor)."""
-    W, H = 256, 320
+    """lime-mud plaster over mud brick, 64 texels a metre: trowel sweeps, crazing, rain streaks, rising damp
+    with a salt tide line; where it has fallen, a ragged break (a lifting, lit lip and a hairline crack ahead
+    of it, a shadow under its upper edge), the brown render coat in a rim and the mud-brick courses behind,
+    loose flakes gone round the edges. The top 96 rows are wind-rippled sand for the drifts.
+    v = height (the bottom row is the floor)."""
+    W, H = 512, 544
     y, x = np.mgrid[0:H, 0:W]
-    h = (H - 1 - y) / 32.0  # metres up the wall
-    PL = ramp(0x6e4e36, 0xa47a56, 0xbc9068, 0xcca27a, 0xdab48c, 0xe6c6a0, 0xf0d6b4)
-    MB = ramp(0x4e3426, 0x6e4a34, 0x86593e, 0x9a6a4a, 0xac7c58, 0xbc8c66)
-    n = fbm(x, y, 24, 31, 4, W, None)
-    tone = 3 + (n > 0.58).astype(int) + (n > 0.7).astype(int) - (n < 0.36).astype(int)
-    # trowel sweeps: long soft arcs in the wash
-    sw = np.sin(x * 0.11 + np.sin(y * 0.05) * 3 + fbm(x, y, 32, 32, 2, W, None) * 6)
-    tone += (sw > 0.86).astype(int)
-    # rain streaks running down from the top
-    rs = vn(x, y, 3, 64, 33, W, None)
-    tone -= ((rs > 0.72) & (hsh(x, y // 4, 34) > 0.3)).astype(int)
-    # rising damp: a darker band at the foot with a wavy tide line and salt bloom on it
-    tide = 0.85 + (fbm(x, 0, 24, 35, 3, W) - 0.5) * 0.5
+    h = (H - 1 - y) / 64.0  # metres up the wall
+    PL = ramp(0x6e4e36, 0x9c7452, 0xb08664, 0xc29872, 0xd0a882, 0xdcb892, 0xe8c8a4, 0xf2d8b8)
+    MB = ramp(0x3a281c, 0x58402e, 0x6e5038, 0x826044, 0x947050, 0xa8805c, 0xba926a)
+    RC = ramp(0x5e4430, 0x7c5c40, 0x92704e, 0xa4805a)
+    n = fbm(x, y, 48, 31, 5, W, None)
+    tone = 4 + (n > 0.6).astype(int) + (n > 0.72).astype(int) - (n < 0.36).astype(int)
+    # trowel sweeps: long soft arcs in the wash, and the odd hard ridge where the float lifted
+    sw = np.sin(x * 0.055 + np.sin(y * 0.025) * 3 + fbm(x, y, 64, 32, 2, W, None) * 6)
+    tone += (sw > 0.88).astype(int)
+    tone -= ((sw < -0.97) & (hsh(x // 3, y // 2, 46) < 0.6)).astype(int)
+    g = hsh(x, y, 47)
+    tone += (g > 0.95).astype(int) - (g < 0.04).astype(int)
+    # rain streaks running down from the top, darkest just under the frieze
+    rs = vn(x, y, 4, 120, 33, W, None)
+    tone -= ((rs > 0.7) & (hsh(x, y // 6, 34) > 0.25) & (h > 1.2)).astype(int)
+    tone -= ((h > 3.6) & (fbm(x, y, 16, 48, 2, W, None) < 0.42)).astype(int)
+    # rising damp: a darker foot under a wavy tide line, salt blooming white along it
+    tide = 0.85 + (fbm(x, 0, 48, 35, 3, W) - 0.5) * 0.5
     damp = h < tide
     tone -= damp.astype(int)
-    salt = (np.abs(h - tide) < 0.05) & (hsh(x, y, 36) < 0.5)
-    tone = np.clip(tone, 1, 6)
+    tone -= (h < tide * 0.45).astype(int) * (hsh(x, y, 49) < 0.5)
+    salt = (np.abs(h - tide) < 0.06 + 0.03 * fbm(x, y, 8, 36, 2, W, None)) & (hsh(x, y, 36) < 0.45)
+    tone = np.clip(tone, 1, 7)
     img = PL[tone]
-    img[salt] = PL[6]
-    # where the plaster has fallen: mud brick courses (12 x 4) in dark mortar, straw in the brick
-    loss = fbm(x, y, 40, 37, 4, W, None) + np.clip(1.2 - h, 0, 1) * 0.12
-    bare = loss > 0.6
-    sid, lx, ly, L, Hh = courses(W, H, [4], [11, 12, 13], 38)  # (320 = 80 courses of 4)
-    bt = 2 + np.floor(hsh(sid, 1, 39) * 2.5).astype(int)
-    bt += (ly == 1).astype(int) - (ly == 3).astype(int)
-    bt -= (fbm(x, y, 4, 40, 2, W, None) < 0.3).astype(int)
-    bt = np.clip(bt, 1, 5)
-    bt[(lx == 0) | (ly == 0)] = 0
+    img[salt] = PL[7]
+    # crazing: a fine net of hairline cracks in the wash, in patches
+    cz = fbm(x, y, 96, 50, 3, W, None) > 0.58
+    cell = np.minimum(np.abs(np.sin(x * 0.29 + vn(x, y, 12, 12, 51, W, None) * 3)), np.abs(np.sin(y * 0.33 + vn(x, y, 12, 12, 52, W, None) * 3)))
+    craze = cz & (cell < 0.07) & (hsh(x, y, 53) < 0.8)
+    img[craze] = PL[np.clip(tone[craze] - 2, 0, 7)]
+    # where the plaster has fallen: a ragged edge (noise down to single texels)
+    loss = fbm(x, y, 88, 37, 6, W, None) + np.clip(1.3 - h, 0, 1) * 0.1 + np.clip(h - 3.7, 0, 1) * 0.06
+    loss = loss + (vn(x, y, 3, 3, 54, W, None) - 0.5) * 0.035
+    bare = loss > 0.685
+    brick = loss > 0.705
+    # mud brick in courses of 6 (about 9 cm) with stretchers and the odd header, mud mortar between
+    sid, lx, ly, L, Hh = courses(W, H, [6], [22, 23, 24, 25, 26, 12], 38)
+    bt = 2 + np.floor(hsh(sid, 1, 39) * 3).astype(int)
+    bt += (ly == 1).astype(int) - (ly == Hh - 1).astype(int)
+    bt -= (fbm(x, y, 5, 40, 2, W, None) < 0.3).astype(int)
+    bt -= (hsh(sid, 2, 55) < 0.12).astype(int)  # a soft brick, weathered back
+    bt = np.clip(bt, 1, 6)
+    round_ = ((lx == 1) | (lx == L - 1)) & ((ly == 1) | (ly == Hh - 1)) & (hsh(x, y, 56) < 0.7)
+    mortar = (lx == 0) | (ly == 0) | round_
+    bt[mortar] = 0
+    bt[(ly == 0) & (hsh(x, sid, 57) < 0.3)] = 1
     bimg = MB[bt]
-    straw = (hsh(x, y, 41) < 0.05) & (bt > 1)
-    bimg[straw] = hexc(0xd0a868)
-    img[bare] = bimg[bare]
-    # the plaster's broken lip: a dark shadow under its upper edge, a lit edge above its lower one
-    lip_dn = bare & ~np.roll(bare, 1, axis=0)
-    lip_up = ~bare & np.roll(bare, 1, axis=0)
-    img[lip_dn] = MB[0]
-    img[lip_up & (hsh(x, y, 42) < 0.8)] = PL[6]
-    # long cracks through the plaster
-    t2 = np.full((H, W), -1)
+    straw = (hsh(x // 2, y, 41) < 0.035) & (bt > 1)
+    bimg[straw] = hexc(0xc8a060)
+    pit = (hsh(x, y, 58) < 0.03) & (bt > 1)
+    bimg[pit] = MB[1]
+    # the brown render coat left round the hole's rim, scored for the plaster's key
+    rc = RC[np.clip(2 + (hsh(x, y, 59) > 0.7).astype(int) - (hsh(x, y, 60) < 0.2).astype(int) - (np.abs(np.sin((x - y) * 0.9)) < 0.12).astype(int), 0, 3)]
+    img[bare] = rc[bare]
+    img[brick] = bimg[brick]
+    # the break: a shadow under its upper edge (the plaster's thickness), a lit broken edge along its
+    # lower one, a darker left cheek; the coat's own little step down to the brick
+    def above(m, k=1):
+        o = np.roll(m, k, axis=0)
+        o[:k] = False
+        return o
+
+    def below(m, k=1):
+        o = np.roll(m, -k, axis=0)
+        o[-k:] = False
+        return o
+    img[bare & ~above(bare)] = MB[0]
+    img[bare & above(bare) & ~above(bare, 2)] = RC[0]
+    img[~bare & above(bare) & (hsh(x, y, 42) < 0.85)] = PL[7]
+    img[bare & ~np.roll(bare, 1, axis=1)] = RC[0]
+    img[~bare & np.roll(bare, 1, axis=1) & (hsh(x, y, 61) < 0.6)] = PL[6]
+    img[brick & ~above(brick)] = MB[0]
+    # plaster lifting just ahead of the break: a curled, lit lip, a hairline crack round it
+    lift = ~bare & (loss > 0.662) & (fbm(x, y, 10, 62, 2, W, None) > 0.5)
+    img[lift] = PL[np.clip(tone[lift] + 2, 0, 7)]
+    img[below(lift) & ~lift & ~bare] = PL[1]
+    ring = lift & ~(above(lift) & below(lift) & np.roll(lift, 1, 1) & np.roll(lift, -1, 1))
+    img[ring & ~below(bare) & (hsh(x, y, 63) < 0.5)] = PL[1]
+    # loose flakes already gone round the edges: small islands of coat with a shadow at their top
+    fl = ~bare & (loss > 0.615) & (vn(x, y, 3, 2, 64, W, None) > 0.8) & (hsh(x // 2, y // 2, 65) < 0.5)
+    img[fl] = RC[1]
+    img[fl & ~above(fl)] = MB[0]
+    # long cracks through the plaster, a lit lip on their right
+    t2 = np.zeros((H, W), bool)
     rng = np.random.default_rng(43)
-    for _ in range(14):
-        cx, cy = rng.integers(W), rng.integers(H)
-        for _ in range(rng.integers(20, 70)):
-            t2[cy % H, cx % W] = 1
+    for _ in range(22):
+        cx, cy = int(rng.integers(W)), int(rng.integers(96, H))
+        for _ in range(int(rng.integers(40, 150))):
+            t2[cy % H, cx % W] = True
             cy += 1
             r = rng.random()
-            cx += 1 if r < .35 else (-1 if r < .7 else 0)
-            if rng.random() < 0.06:
-                cx += rng.integers(-3, 4)
-    cr = (t2 == 1) & ~bare
+            cx += 1 if r < .3 else (-1 if r < .6 else 0)
+            if rng.random() < 0.04:
+                cx += int(rng.integers(-3, 4))
+    cr = t2 & ~bare
     img[cr] = PL[0]
     img[np.roll(cr, 1, axis=1) & ~cr & ~bare] = PL[2]
-    # the top 64 rows: drift sand with ripples
+    # the top 96 rows: drift sand with ripples
     S = ramp(0xb08658, 0xc79a68, 0xd6aa76, 0xe2b986, 0xedc898)
-    top = y < 64
-    rip = np.sin(x * 0.5 + y * 0.12 + fbm(x, y, 32, 44, 2, W, None) * 8)
-    sidx = np.where(rip > 0.5, 3, np.where(rip < -0.55, 1, 2)) + (hsh(x, y, 45) > 0.97).astype(int)
+    top = y < 96
+    rip = np.sin(x * 0.25 + y * 0.06 + fbm(x, y, 64, 44, 2, W, None) * 8)
+    sidx = np.where(rip > 0.5, 3, np.where(rip < -0.55, 1, 2)) + (hsh(x, y, 45) > 0.97).astype(int) - (hsh(x, y, 66) < 0.03).astype(int)
     img[top] = S[np.clip(sidx, 0, 4)][top]
     return img
 
@@ -334,134 +412,445 @@ def tex_stone():
     return img
 
 
-# hieroglyphs for the frieze, ~10-16 wide x 18 tall ('#' is a cut stroke); a few Wild West strays
-GLY = {
-    'ankh': ['...####...', '..##..##..', '.##....##.', '.##....##.', '.##....##.', '..##..##..', '...####...', '##########', '##########', '....##....', '....##....', '....##....', '....##....', '....##....', '....##....', '....##....', '...####...', '...####...'],
-    'djed': ['.########.', '.########.', '..........', '##########', '##########', '..........', '##########', '##########', '..........', '##########', '..######..', '...####...', '...####...', '...####...', '...####...', '...####...', '..######..', '.########.'],
-    'was': ['.###....', '####....', '#..##...', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '....##..', '...####.', '..##..##', '.##....#'],
-    'maat': ['.....##.', '....####', '...#####', '...####.', '..#####.', '..####..', '..####..', '.#####..', '.####...', '.####...', '.####...', '.###....', '.###....', '.##.....', '.##.....', '##......', '#.......', '#.......'],
-    'scarab': ['.....####.....', '....######....', '.##..####..##.', '..##.####.##..', '...########...', '..##########..', '.############.', '.#####..#####.', '.####....####.', '.#####..#####.', '.############.', '..##########..', '...########...', '..##..##..##..', '.##...##...##.', '##....##....##', '..............', '..............'],
-    'sun': ['..............', '.....####.....', '...########...', '..###....###..', '.##........##.', '.##...##...##.', '##...####...##', '##...####...##', '.##...##...##.', '.##........##.', '..###....###..', '...########...', '.....####.....', '..............', '..............', '..............', '..............', '..............'],
-    'water': ['..............', '..............', '#...#...#...#.', '##.###.###.###', '.###.###.###.#', '..#...#...#...', '..............', '#...#...#...#.', '##.###.###.###', '.###.###.###.#', '..#...#...#...', '..............', '#...#...#...#.', '##.###.###.###', '.###.###.###.#', '..#...#...#...', '..............', '..............'],
-    'reed': ['....#.....', '...###....', '...###....', '..####....', '..##.#....', '..##.#....', '..##......', '..##......', '..##......', '..##......', '..##......', '..##......', '..##......', '..##......', '.###......', '.##.......', '##........', '##........'],
-    'owl': ['..####....', '.######...', '##.##.##..', '########..', '.######...', '.#######..', '.########.', '.########.', '.#########', '..########', '..#######.', '...#####..', '...####...', '...##.##..', '..##...##.', '..........', '..........', '..........'],
-    'ibis': ['.........###.', '........#####', '.......##.###', '......##...##', '.....##...###', '....##....###', '...##....####', '..##...######', '.##...#######', '##...########', '.....########', '......######.', '.......####..', '.......#..#..', '.......#..#..', '.......#..#..', '......##..##.', '.............'],
-    'viper': ['..............', '..............', '.##...........', '####..........', '.##...........', '.##.......##..', '.##......####.', '..##....##..##', '..##...##...##', '...######...##', '....####....##', '...........##.', '..........##..', '.........##...', '..............', '..............', '..............', '..............'],
-    'loaf': ['..............', '..............', '..............', '..............', '..............', '..............', '..............', '.....####.....', '...########...', '..##########..', '.############.', '##############', '##############', '..............', '..............', '..............', '..............', '..............'],
-    'lotus': ['......##......', '.....####.....', '.#...####...#.', '.##..####..##.', '.###.####.###.', '..##.####.##..', '..##########..', '...########...', '....######....', '.....####.....', '......##......', '......##......', '......##......', '......##......', '......##......', '......##......', '.....####.....', '....##..##....'],
-    'jackal': ['.##...............', '.##...............', '####..............', '#####.............', '######............', '.#####............', '..####............', '..#####...........', '...################', '...################', '...###############.', '..#################', '.##################', '#####........######', '..................#', '..................#', '..................#', '.................##'],
-    # the strays: a revolver, a hat, a horseshoe, and Gobi the tortoise
-    'gun': ['................', '................', '................', '................', '.##.............', '################', '################', '.##########.....', '.##.#..#........', '.##..##.........', '.###............', '.####...........', '..####..........', '..####..........', '...###..........', '................', '................', '................'],
-    'hat': ['..............', '..............', '..............', '..............', '..............', '..............', '....######....', '...########...', '...###..###...', '...########...', '...########...', '##############', '.############.', '..............', '..............', '..............', '..............', '..............'],
-    'tortoise': ['................', '................', '................', '................', '................', '.....######.....', '...##########...', '..###.####.###..', '.####.####.####.', '.##############.##', '################.#', '################..', '.##...........##.', '.##...........##.', '................', '................', '................', '................'],
-}
+# =============================================================================== carved, painted relief
+# Real hieroglyph forms: Gardiner signs from Noto Sans Egyptian Hieroglyphs (SIL Open Font License), filled in
+# and kept with their inner drawing lines as masks in tools/blender/glyphs.png (red: the sign, green: its
+# inner lines). `--glyphs FONT` rebuilds that sheet from the font file.
+GLYPH_PNG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'glyphs.png')
+GLYPHS = [
+    ('ankh', 0x132F9), ('djed', 0x132BD), ('was', 0x13300), ('maat', 0x13184), ('reed', 0x131CB), ('sedge', 0x131D3),
+    ('nefer', 0x13124), ('cobra', 0x13193), ('god', 0x1302D), ('owl', 0x13153), ('vulture', 0x1313F), ('chick', 0x13171),
+    ('duck', 0x1316D), ('ibis', 0x1315D), ('falcon', 0x13143), ('jackal', 0x130E2), ('lion', 0x130ED), ('scarab', 0x131A3),
+    ('bee', 0x131A4), ('viper', 0x13191), ('water', 0x13216), ('loaf', 0x133CF), ('mouth', 0x1308B), ('hand', 0x130A7),
+    ('neb', 0x1339F), ('basket', 0x133A1), ('sun', 0x131F3), ('shen', 0x13376), ('eye', 0x13080), ('star', 0x131FC),
+    ('sky', 0x131EF), ('house', 0x13250)]
+GCELL, GCOLS = 128, 8
+# the faded mineral palette, (shadow, mid, light): Egyptian blue gone grey-green, malachite, red and yellow
+# ochre, carbon black, gypsum white
+PIGS = [None, ramp(0x34566e, 0x4f7a92, 0x7aa0b0), ramp(0x3e6450, 0x5c886a, 0x88ac8a), ramp(0x7a3424, 0xa0503a, 0xc07658),
+        ramp(0x98703a, 0xc29a52, 0xdcbc78), ramp(0x2a2420, 0x3c3430, 0x585048), ramp(0xb8b0a0, 0xd8d0bc, 0xece6d6)]
+BLU, GRN, RED, YEL, BLK, WHT = 1, 2, 3, 4, 5, 6
+GCOL = dict(ankh=BLU, djed=BLU, was=GRN, maat=BLU, reed=GRN, sedge=GRN, nefer=RED, cobra=GRN, god=YEL, owl=YEL, vulture=BLU,
+            chick=YEL, duck=GRN, ibis=WHT, falcon=BLU, jackal=BLK, lion=YEL, scarab=BLU, bee=YEL, viper=YEL, water=BLU, loaf=BLU,
+            mouth=RED, hand=RED, neb=GRN, basket=YEL, sun=RED, shen=RED, eye=BLU, star=YEL, sky=BLU, house=RED)
+LIME = ramp(0x5c4834, 0x8a7254, 0xa48a68, 0xb89e7c, 0xc8b08c, 0xd6c09c, 0xe2d0b0, 0xeee0c6)
+
+
+def _dil(m, k=3):
+    from PIL import ImageFilter
+    return np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(k))) > 0
+
+
+def _glyph_masks(font, cp, size=300):
+    """a sign's fill (the regions an odd number of lines in from outside, with their lines) and its inner lines"""
+    from PIL import ImageDraw as D_
+    im = Image.new('L', (size * 2, size * 2), 255)
+    D_.Draw(im).text((size // 2, size // 3), chr(cp), font=font, fill=0)
+    ink = np.asarray(im) < 128
+    ys, xs = np.nonzero(ink)
+    ink = ink[ys.min() - 4:ys.max() + 5, xs.min() - 4:xs.max() + 5]
+    lab = np.zeros(ink.shape, np.int64)
+    fim = Image.fromarray(np.where(ink, -1, 0).astype(np.int32), 'I')
+    n, todo = 0, ~ink
+    while todo.any():
+        ys, xs = np.nonzero(todo)
+        n += 1
+        D_.floodfill(fim, (int(xs[0]), int(ys[0])), n)
+        m = np.asarray(fim) == n
+        lab[m] = n
+        todo = todo & ~m
+    # neighbours across a line: grow each region through the ink only
+    adj = {i: set() for i in range(1, n + 1)}
+    for i in range(1, n + 1):
+        g = lab == i
+        for _ in range(12):
+            g = g | (_dil(g) & ink)
+        for j in np.unique(lab[_dil(g) & (lab > 0)]):
+            if j != i:
+                adj[i].add(int(j))
+                adj[int(j)].add(i)
+    depth, q = {int(lab[0, 0]): 0}, [int(lab[0, 0])]
+    while q:
+        i = q.pop(0)
+        for j in adj[i]:
+            if j not in depth:
+                depth[j] = depth[i] + 1
+                q.append(j)
+    odd = np.isin(lab, [i for i, d in depth.items() if d % 2])
+    even = (lab > 0) & ~odd
+    return odd | (ink & _dil(odd, 13)), ink & ~_dil(even, 15)
+
+
+def build_glyph_sheet(font_path, out=GLYPH_PNG):
+    font = ImageFont.truetype(font_path, 300)
+    rows = (len(GLYPHS) + GCOLS - 1) // GCOLS
+    sheet = np.zeros((rows * GCELL, GCOLS * GCELL, 3), np.uint8)
+    for k, (nm, cp) in enumerate(GLYPHS):
+        f, d = _glyph_masks(font, cp)
+        s = (GCELL - 4) / max(f.shape)
+        sz = (max(1, round(f.shape[1] * s)), max(1, round(f.shape[0] * s)))
+        r, c = divmod(k, GCOLS)
+        oy, ox = r * GCELL + (GCELL - sz[1]) // 2, c * GCELL + (GCELL - sz[0]) // 2
+        for ch, m in ((0, f), (1, d)):
+            sheet[oy:oy + sz[1], ox:ox + sz[0], ch] = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).resize(sz, Image.LANCZOS))
+    Image.fromarray(sheet).save(out, optimize=True)
+    print('glyph sheet:', out)
+
+
+_GL = {}
+
+
+def glyph(name, h=None, w=None, flip=False):
+    """a sign's (fill, inner lines) masks, h texels tall, or w wide, or fitted inside h x w"""
+    if not _GL:
+        a = np.asarray(Image.open(GLYPH_PNG).convert('RGB'))
+        for k, (nm, _) in enumerate(GLYPHS):
+            r, c = divmod(k, GCOLS)
+            cell = a[r * GCELL:(r + 1) * GCELL, c * GCELL:(c + 1) * GCELL]
+            ys, xs = np.nonzero(cell[..., 0] > 60)
+            _GL[nm] = cell[ys.min():ys.max() + 1, xs.min():xs.max() + 1, :2].copy()
+    g = _GL[name]
+    gh, gw = g.shape[:2]
+    s = min(h / gh if h else 1e9, w / gw if w else 1e9)
+    sz = (max(1, round(gw * s)), max(1, round(gh * s)))
+    F = np.asarray(Image.fromarray(g[..., 0]).resize(sz, Image.LANCZOS)) > 100
+    L = np.asarray(Image.fromarray(g[..., 1]).resize(sz, Image.LANCZOS)) > 84
+    if flip:
+        F, L = F[:, ::-1], L[:, ::-1]
+    return F, L & F
+
+
+def ring_mask(w, h, band, r=None):
+    """a rounded loop (a cartouche's rope), band texels thick, drawn 4x and brought down"""
+    from PIL import ImageDraw as D_
+    S = 4
+    im = Image.new('L', (w * S, h * S), 0)
+    D_.Draw(im).rounded_rectangle((0, 0, w * S - 1, h * S - 1), radius=(r or min(w, h) // 2) * S, outline=255, width=band * S)
+    return np.asarray(im.resize((w, h), Image.BOX)) > 110
+
+
+class Relief:
+    """a stone face to cut: sunk shapes (F) painted with a pigment (pg), and their painted inner lines (L, ln)"""
+
+    def __init__(s, H, W, wrap=False):
+        s.H, s.W, s.wrap = H, W, wrap
+        s.F = np.zeros((H, W), bool)
+        s.L = np.zeros((H, W), bool)
+        s.pg = np.zeros((H, W), np.int64)
+        s.ln = np.zeros((H, W), np.int64)
+
+    def put(s, F, x, y, pig, L=None, lpig=BLK):
+        ys, xs = np.nonzero(F)
+        Y, X = ys + int(y), xs + int(x)
+        if s.wrap:
+            X = X % s.W
+        ok = (Y >= 0) & (Y < s.H) & (X >= 0) & (X < s.W)
+        s.F[Y[ok], X[ok]] = True
+        s.pg[Y[ok], X[ok]] = pig
+        if L is not None:
+            ys, xs = np.nonzero(L)
+            Y, X = ys + int(y), xs + int(x)
+            if s.wrap:
+                X = X % s.W
+            ok = (Y >= 0) & (Y < s.H) & (X >= 0) & (X < s.W)
+            s.L[Y[ok], X[ok]] = True
+            s.ln[Y[ok], X[ok]] = lpig
+
+    def rect(s, x, y, w, h, pig):
+        s.put(np.ones((h, w), bool), x, y, pig)
+
+    def sign(s, name, x, yb, h=None, w=None, flip=False, pig=None, cx=False):
+        """a sign standing on the line yb, its left edge at x (or centred on x)"""
+        F, L = glyph(name, h, w, flip)
+        p = pig or GCOL[name]
+        x0 = x - F.shape[1] // 2 if cx else x
+        s.put(F, x0, yb - F.shape[0], p, L, YEL if p == BLK else BLK)
+        return F.shape[1], F.shape[0]
+
+    def cut(s, img, seed):
+        """sunk relief lit from above: the cut's upper wall in shadow, its lower wall lit, the floor modelled
+        and painted in faded, flaking pigment; then chips, cracks and grime over the whole face"""
+        H, W = s.H, s.W
+        y, x = np.mgrid[0:H, 0:W]
+        Wt = W if s.wrap else None
+        F = s.F
+
+        def sh(m, dy, dx):  # out[y, x] = m[y - dy, x - dx], outside the face reads False
+            o = np.roll(m, (dy, dx), (0, 1))
+            if dy > 0:
+                o[:dy] = False
+            elif dy < 0:
+                o[dy:] = False
+            if not s.wrap:
+                if dx > 0:
+                    o[:, :dx] = False
+                elif dx < 0:
+                    o[:, dx:] = False
+            return o
+        up1, up2, up3 = sh(F, 1, 0), sh(F, 2, 0), sh(F, 3, 0)
+        dn1, dn2 = sh(F, -1, 0), sh(F, -2, 0)
+        lf1, rt1 = sh(F, 0, 1), sh(F, 0, -1)
+        top1, top2, top3 = F & ~up1, F & up1 & ~up2, F & up2 & ~up3
+        bot1, bot2 = F & ~dn1, F & dn1 & ~dn2
+        left1, right1 = F & ~lf1, F & ~rt1
+        inner = F & up1 & dn1 & lf1 & rt1
+        inner2 = inner & sh(inner, 1, 0) & sh(inner, -1, 0) & sh(inner, 0, 1) & sh(inner, 0, -1)
+        out = img.copy()
+        # the sunk floor, rounded: lit on its upper slope, dark in the crease at its foot
+        k = np.full((H, W), 0.84) + 0.05 * inner2 + 0.06 * top3 - 0.07 * bot2
+        out[F] = img[F] * k[F][:, None]
+        # the paint: kept in the hollows, flaking off in patches, faded toward the stone
+        keep = (fbm(x, y, 7, seed + 1, 3, Wt) + hsh(x, y, seed + 2) * 0.16) > 0.42
+        keep &= ~(top1 & (hsh(x, y, seed + 3) < 0.6))
+        tone = np.ones((H, W), np.int64) + (top3 | (inner2 & (hsh(x // 2, y // 2, seed + 4) < 0.25))) - (bot2 | left1)
+        tone = np.clip(tone, 0, 2)
+        fade = 0.22 + 0.22 * fbm(x, y, 24, seed + 5, 2, Wt)
+        for p in range(1, len(PIGS)):
+            m = F & keep & (s.pg == p)
+            if m.any():
+                c = PIGS[p][tone[m]].astype(float)
+                out[m] = c * (1 - fade[m][:, None]) + out[m] * fade[m][:, None]
+        # inner lines in black (or ochre over black), a little worn; scratched in where the paint has gone
+        lm = s.L & F & ~top1 & ~bot1
+        lkeep = lm & (hsh(x, y, seed + 6) > 0.14) & (fbm(x, y, 9, seed + 7, 2, Wt) > 0.3)
+        for p in range(1, len(PIGS)):
+            m = lkeep & (s.ln == p)
+            out[m] = PIGS[p][0].astype(float) * 0.85 + out[m] * 0.15
+        out[lm & ~lkeep] *= 0.72
+        # the cut outline all round, its upper and left walls in shadow, its lower and right walls lit
+        edge = top1 | bot1 | left1 | right1
+        out[edge] *= 0.64
+        out[top1] = img[top1] * 0.44
+        m = left1 & ~top1
+        out[m] *= 0.84
+        m = (top2 | (F & ~left1 & ~sh(F, 0, 2))) & ~edge
+        out[m] *= 0.76
+        m = F & ~edge & (~sh(F, -2, 0) | ~sh(F, 0, -2))
+        out[m] = np.minimum(255, out[m] * 1.12 + 6)
+        # the arris over a cut catches the light (chipped here and there)
+        ar = ~F & dn1 & (hsh(x, y, seed + 8) < 0.75)
+        out[ar] = np.minimum(255, out[ar] * 1.1 + 4)
+        # chips knocked out of the face: fresh, paler stone with a shadowed upper rim
+        rng = np.random.default_rng(seed + 9)
+        ch = np.zeros((H, W), bool)
+        n = int(H * W / 1500)
+        for i in range(n):
+            cy = int(rng.integers(0, H)) if rng.random() < 0.45 else int(rng.choice([rng.integers(0, 5), rng.integers(H - 5, H)]))
+            cx_ = int(rng.integers(0, W))
+            r = 1.2 + rng.random() ** 2 * 4.5
+            R = int(r) + 2
+            yy, xx = np.mgrid[-R:R + 1, -R:R + 1]
+            blob = np.hypot(yy * (1.0 + rng.random() * 0.6), xx) < r * (0.75 + 0.5 * hsh(xx + cx_, yy + cy, seed + 10))
+            Y, X = yy[blob] + cy, xx[blob] + cx_
+            if s.wrap:
+                X = X % W
+            ok = (Y >= 0) & (Y < H) & (X >= 0) & (X < W)
+            ch[Y[ok], X[ok]] = True
+        fresh = LIME[np.clip(5 + (hsh(x, y, seed + 11) > 0.6).astype(int) - (hsh(x, y, seed + 12) < 0.15).astype(int), 0, 7)].astype(float)
+        out[ch] = fresh[ch]
+        crim = ch & ~sh(ch, 1, 0)
+        out[crim] = img[crim] * 0.55
+        crim = ch & ~sh(ch, 0, 1) & ~crim
+        out[crim] *= 0.8
+        # hairline cracks wandering down the face
+        cr = np.zeros((H, W), bool)
+        for i in range(max(2, W // 300)):
+            xx, yy = int(rng.integers(0, W)), int(rng.integers(0, H // 3))
+            for _ in range(int(rng.integers(H // 2, H))):
+                if 0 <= yy < H:
+                    cr[yy, xx % W] = True
+                yy += 1
+                xx += int(rng.choice([-1, 0, 0, 1]))
+        out[cr] *= 0.58
+        m = sh(cr, 0, 1) & ~cr
+        out[m] = np.minimum(255, out[m] * 1.08)
+        # grime: rain-washed streaks down the face, darker at its foot
+        st = (vn(x, y, 3, 40, seed + 13, Wt) > 0.7) & (hsh(x, y // 3, seed + 14) > 0.25)
+        out[st] *= 0.92
+        out *= (1 - 0.1 * np.clip((y / H - 0.75) * 4, 0, 1))[..., None]
+        return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def stone_face(H, W, seed, wrap=False):
+    """weathered fine limestone at the relief's texel: soft mottling, grain, pores, faint claw-chisel tooling"""
+    y, x = np.mgrid[0:H, 0:W]
+    Wt = W if wrap else None
+    n = fbm(x, y, 22, seed, 4, Wt)
+    t = 5 + (n > 0.66).astype(int) - (n < 0.34).astype(int) - (n < 0.22).astype(int)
+    g = hsh(x, y, seed + 1)
+    t += (g > 0.94).astype(int) - (g < 0.05).astype(int)
+    tool = np.sin((x + y * 0.55) * 1.25 + fbm(x, y, 9, seed + 2, 2, Wt) * 4)
+    t -= ((tool > 0.92) & (hsh(x // 3, y // 3, seed + 3) < 0.45)).astype(int)
+    t -= 2 * (hsh(x, y, seed + 4) < 0.01)
+    return LIME[np.clip(t, 1, 7)].astype(float)
+
+
+def relief_band(W, H, seed):
+    """the frieze round the hall (tiles along u): a block border, a register of signs in quadrats with
+    a king's cartouche now and then, banded rules under it"""
+    R = Relief(H, W, wrap=True)
+    cyc = [BLU, RED, GRN, YEL]
+    R.rect(0, 1, W, 1, BLK)
+    for bx in range(0, W, 8):
+        R.rect(bx + 1, 4, 6, 9, cyc[(bx // 8) % 4])
+    R.rect(0, 16, W, 2, RED)
+    R.rect(0, 103, W, 2, RED)
+    R.rect(0, 108, W, 3, YEL)
+    R.rect(0, 113, W, 5, BLU)
+    R.rect(0, 121, W, 1, BLK)
+    YB, HT = 98, 66
+    rng = np.random.default_rng(seed)
+    TALL = ['ankh', 'djed', 'was', 'maat', 'reed', 'sedge', 'nefer', 'cobra']
+    BIG = ['owl', 'vulture', 'chick', 'duck', 'ibis', 'falcon', 'god', 'scarab', 'bee']
+    FLAT = ['water', 'mouth', 'hand', 'neb', 'basket', 'viper', 'sky', 'eye', 'loaf']
+    SMALL = ['sun', 'shen', 'house', 'star']
+
+    def quad(kind):
+        """-> (width, [(name, dx, yb, h, w)])"""
+        if kind == 'T':
+            nm = rng.choice(TALL)
+            F, _ = glyph(nm, HT, 40)
+            return F.shape[1], [(nm, 0, YB, HT, 40)]
+        if kind == 'B':
+            nm = rng.choice(BIG)
+            F, _ = glyph(nm, HT - 2, 60)
+            return F.shape[1], [(nm, 0, YB, HT - 2, 60)]
+        if kind == 'TT':
+            a, b = rng.choice(TALL, 2)
+            wa, wb = glyph(a, HT, 30)[0].shape[1], glyph(b, HT, 30)[0].shape[1]
+            return wa + 4 + wb, [(a, 0, YB, HT, 30), (b, wa + 4, YB, HT, 30)]
+        if kind in ('FF', 'SF'):
+            top = rng.choice(SMALL if kind == 'SF' else FLAT)
+            bot = rng.choice(FLAT)
+            ft = glyph(top, 28 if kind == 'SF' else 26, 34 if kind == 'SF' else 56)[0]
+            fb = glyph(bot, 26, 56)[0]
+            w = max(ft.shape[1], fb.shape[1])
+            return w, [(top, (w - ft.shape[1]) // 2, YB - 36, 28 if kind == 'SF' else 26, 34 if kind == 'SF' else 56), (bot, (w - fb.shape[1]) // 2, YB - max(0, (26 - fb.shape[0]) // 2), 26, 56)]
+        if kind == 'W':
+            nm = rng.choice(['jackal', 'lion'])
+            fa = glyph(nm, 40, 84)[0]
+            fs = glyph('sky', 16, 70)[0]
+            w = max(fa.shape[1], fs.shape[1])
+            return w, [('sky', (w - fs.shape[1]) // 2, YB - 46, 16, 70), (nm, (w - fa.shape[1]) // 2, YB, 40, 84)]
+        if kind == 'title':  # nswt-bjtj, King of Upper and Lower Egypt: sedge and bee, a loaf under each
+            ws = glyph('sedge', 34, 26)[0].shape[1]
+            wb = glyph('bee', 30, 30)[0].shape[1]
+            return ws + 4 + wb, [('sedge', 0, YB - 22, 34, 26), ('bee', ws + 4, YB - 22, 30, 30), ('loaf', (ws - 18) // 2, YB - 4, 12, 18), ('loaf', ws + 4 + (wb - 18) // 2, YB - 4, 12, 18)]
+        raise ValueError(kind)
+    x, k = 6, 0
+    order = ['T', 'B', 'FF', 'title', 'CART', 'B', 'T', 'W', 'SF', 'TT', 'B', 'FF', 'T', 'title', 'CART', 'B', 'SF', 'W', 'T', 'B', 'FF', 'TT', 'B', 'SF', 'T', 'B', 'FF']
+    while True:
+        kind = order[k] if k < len(order) else rng.choice(['T', 'B', 'FF', 'SF', 'TT', 'B'])
+        if kind == 'CART':  # the cartouche: Usermaatre (Ramesses), sun, was and Maat, in a rope loop tied at its end
+            wc = 92
+            if x + wc + 8 > W - 6:
+                break
+            R.put(ring_mask(wc, 68, 4, 30), x, YB - 66, RED)
+            R.rect(x + wc + 2, YB - 56, 4, 46, RED)
+            R.sign('sun', x + 22, YB - 22, 22, 22, cx=True)
+            R.sign('was', x + 44, YB - 8, 50, 16, cx=True)
+            R.sign('maat', x + 66, YB - 8, 48, 20, cx=True)
+            x += wc + 14
+            k += 1
+            continue
+        w, items = quad(kind)
+        if x + w > W - 6:
+            # close the loop with whatever narrow sign still fits
+            for _ in range(16):
+                w, items = quad(rng.choice(['T', 'T', 'FF', 'SF']))
+                if x + w <= W - 6:
+                    break
+            else:
+                break
+            if W - 6 - x - w > 40:
+                for (nm, dx, yb, h, ww) in items:
+                    R.sign(nm, x + dx, yb, h, ww)
+                x += w + 7
+                continue
+            items = [(nm, dx + (W - 6 - x - w) // 2, yb, h, ww) for (nm, dx, yb, h, ww) in items]
+            for (nm, dx, yb, h, ww) in items:
+                R.sign(nm, x + dx, yb, h, ww)
+            break
+        for (nm, dx, yb, h, ww) in items:
+            R.sign(nm, x + dx, yb, h, ww)
+        x += w + 7 + int(rng.integers(0, 4))
+        k += 1
+    return R.cut(stone_face(H, W, seed + 100, True), seed + 200)
+
+
+def relief_panel(W, H, seed, pw=492, ph=175):
+    """Ozymandias's counter front (pw x ph of the tile): a block border and banded dado round a register
+    with his cartouche in the middle (sedge and bee over it, an ankh either side), columns of signs facing
+    it, and a recumbent Anubis on his shrine at each end, its name written over it"""
+    R = Relief(H, W)
+    cyc = [BLU, RED, GRN, YEL]
+    R.rect(0, 1, pw, 1, BLK)
+    for bx in range(2, pw - 8, 8):
+        R.rect(bx + 1, 4, 6, 10, cyc[(bx // 8) % 4])
+    R.rect(2, 17, pw - 4, 2, RED)
+    R.rect(2, 150, pw - 4, 2, RED)
+    R.rect(2, 155, pw - 4, 3, YEL)
+    R.rect(2, 161, pw - 4, 6, BLU)
+    R.rect(2, 170, pw - 4, 1, BLK)
+    mid = pw // 2
+    # the cartouche: Usermaatre, upright, the tie bar under it
+    cw, chh, cy0 = 56, 98, 38
+    R.put(ring_mask(cw, chh, 4, 26), mid - cw // 2, cy0, RED)
+    R.rect(mid - 20, cy0 + chh + 3, 40, 4, RED)
+    R.sign('sun', mid, cy0 + 30, 22, 22, cx=True)
+    R.sign('was', mid - 9, cy0 + chh - 9, 54, 16, cx=True)
+    R.sign('maat', mid + 10, cy0 + chh - 9, 52, 18, cx=True)
+    R.sign('sedge', mid - 13, 35, 15, 18, cx=True)
+    R.sign('bee', mid + 13, 35, 14, 18, cx=True)
+    for sd in (-1, 1):
+        R.sign('ankh', mid + sd * 46, 140, 74, 28, cx=True)
+    # the columns of signs, cut between incised dividers, each sign facing the king
+    rng = np.random.default_rng(seed)
+    COL = ['reed', 'water', 'loaf', 'owl', 'chick', 'mouth', 'hand', 'neb', 'djed', 'was', 'ankh', 'sun', 'basket', 'viper', 'duck', 'house', 'shen', 'nefer', 'vulture', 'eye']
+    for sd in (-1, 1):
+        R.rect(mid + sd * 64, 24, 1, 122, BLK)
+    cols_x = [mid + sd * (78 + 28 * j) for sd in (-1, 1) for j in range(3)]
+    for c in cols_x:
+        sd = 1 if c > mid else -1
+        flip = sd < 0
+        R.rect(c + 14 * sd, 24, 1, 122, BLK)
+        yb, top = 28, 146
+        picks = []
+        while True:
+            nm = rng.choice(COL)
+            F, _ = glyph(nm, 30, 22)
+            if yb + F.shape[0] + 3 > top:
+                break
+            picks.append((nm, F.shape[0]))
+            yb += F.shape[0] + 4
+        slack = (top - yb) // max(1, len(picks))
+        yy = 28 + slack // 2
+        for nm, hh in picks:
+            yy += hh
+            R.sign(nm, c, yy, 30, 22, flip=flip, cx=True)
+            yy += 4 + slack
+    # Anubis on his shrine at each end, facing in, his name (reed, water, chick) over him
+    for sd in (-1, 1):
+        cx_ = mid + sd * (mid - 50)
+        flip = sd < 0
+        R.put(ring_mask(80, 30, 2, 3), cx_ - 40, 112, YEL)
+        R.rect(cx_ - 42, 110, 84, 3, YEL)
+        for j in range(3):
+            R.rect(cx_ - 26 + j * 26, 116, 2, 22, YEL)
+        R.sign('jackal', cx_, 108, 44, 80, flip=flip, cx=True)
+        xs = [-22, 0, 22] if not flip else [22, 0, -22]
+        for nm, dx, hh in zip(('reed', 'water', 'chick'), xs, (30, 10, 28)):
+            R.sign(nm, cx_ + dx, 60, hh, 24 if nm != 'water' else 30, flip=flip, cx=True)
+    return R.cut(stone_face(H, W, seed + 100), seed + 200)
 
 
 def tex_frieze():
-    """a painted limestone frieze: block border on top, a register of sunken-relief hieroglyphs with
-    flakes of blue, red, ochre and green, cartouches, a zig-zag band under it; weathered, chipped"""
-    W, H = 512, 64
-    y, x = np.mgrid[0:H, 0:W]
-    LS = ramp(0x6a5640, 0x9c8668, 0xb8a27e, 0xcab490, 0xd8c4a0, 0xe6d4b4, 0xf0e2c8)
-    n = fbm(x, y, 12, 71, 3, W)
-    t = 4 + (n > 0.62).astype(int) - (n < 0.34).astype(int)
-    t = np.clip(t, 2, 6)
-    img = LS[t]
-    BLUE, RED, OCH, GRN, DK = hexc(0x2f5a8a), hexc(0xa8402e), hexc(0xd09a3a), hexc(0x4a7a5a), hexc(0x2a1e16)
-    # the top: a dark rule, then a band of coloured blocks between thin rules (the Egyptian block border)
-    img[0] = DK
-    img[1] = LS[6]
-    blk = (x // 7) % 4
-    band = (y >= 3) & (y <= 7)
-    cols = np.array([BLUE, RED, GRN, OCH])
-    img[band] = cols[blk][band]
-    img[band & (x % 7 == 0)] = DK
-    img[2] = DK
-    img[8] = DK
-    # the bottom: rules round a zig-zag band
-    img[63] = DK
-    img[56] = DK
-    zz = (y >= 57) & (y <= 62)
-    tri = np.abs(((x % 8) - 3.5)) < (y - 56) * 0.75
-    img[zz & tri] = BLUE
-    img[zz & ~tri] = OCH
-    # the register: glyphs in sunken relief, lit from above (the upper wall of a cut is in shadow)
-    cut = np.zeros((H, W), np.int64)  # 0 none, 1 stroke, 2 cartouche line
-    pig = np.zeros((H, W), np.int64)
-    names = [k for k in GLY if k not in ('gun', 'hat', 'tortoise')]
-    rng = np.random.default_rng(72)
-    cx = 4
-    k = 0
-    cart_left = None
-    while cx < W - 30:
-        if rng.random() < 0.14 and cart_left is None and cx < W - 110:
-            cart_left = cx
-            cx += 5
-            continue
-        nm = rng.choice(names) if k not in (5, 11) else ('gun' if k == 5 else 'tortoise')
-        g = GLY[nm]
-        gw = len(g[0]) * 2
-        if cx + gw > W - 8:
-            break
-        col = int(rng.integers(0, 4))
-        # each glyph pixel is cut 2 x 2: chunky signs that still read from across the court
-        for r, row in enumerate(g):
-            for c, ch in enumerate(row):
-                if ch == '#':
-                    for a in (0, 1):
-                        for b in (0, 1):
-                            Y, X = 13 + r * 2 + a, cx + c * 2 + b
-                            if Y < 53:
-                                cut[Y, X] = 1
-                                pig[Y, X] = col + 1
-        cx += gw + 5
-        k += 1
-        if cart_left is not None and (cx - cart_left > 70 or rng.random() < 0.25):
-            # a cartouche round the last signs: a rounded loop and its tie bar
-            x0, x1, y0, y1 = cart_left - 2, cx - 3, 10, 52
-            for xx in range(x0 + 3, x1 - 2):
-                cut[y0, xx] = cut[y1, xx] = 2
-            for yy in range(y0 + 3, y1 - 2):
-                cut[yy, x0] = cut[yy, x1] = 2
-            for (a, b) in ((x0 + 1, y0 + 1), (x1 - 1, y0 + 1), (x0 + 1, y1 - 1), (x1 - 1, y1 - 1), (x0 + 2, y0 + 1), (x1 - 2, y0 + 1), (x0 + 1, y0 + 2), (x1 - 1, y0 + 2),
-                           (x0 + 2, y1 - 1), (x1 - 2, y1 - 1), (x0 + 1, y1 - 2), (x1 - 1, y1 - 2)):
-                cut[b, a] = 2
-            for yy in range(y0 + 6, y1 - 5):
-                cut[yy, x1 + 3] = 2
-                cut[yy, x1 + 4] = 2
-            cx += 7
-            cart_left = None
-    wear = fbm(x, y, 20, 73, 3, W)
-    up = np.roll(cut, 1, axis=0)
-    left = np.roll(cut, 1, axis=1)
-    reg = (y > 9) & (y < 55)
-    s = (cut > 0) & reg & (wear < 0.72)
-    shade = np.where(up == 0, 0.55, np.where(left == 0, 0.68, 0.78))
-    base = img.astype(float)
-    pcol = np.array([BLUE, RED, OCH, GRN], float)
-    flake = fbm(x, y, 6, 74, 2, W) > 0.4
-    pc = np.where((pig > 0) & flake & (cut == 1), 1, 0)
-    for i in range(4):
-        m = s & (pc == 1) & (pig == i + 1)
-        base[m] = pcol[i] * (shade[m][:, None] + 0.25)
-    m = s & ~((pc == 1) & (pig > 0))
-    base[m] = base[m] * shade[m][:, None]
-    img = np.clip(base, 0, 255).astype(np.uint8)
-    lip = reg & (cut == 0) & (up > 0) & (wear < 0.72)
-    img[lip] = LS[6]
-    # weathering: pitted, worn patches, chips off the edges, a crack or two
-    pit = (wear > 0.72) & (hsh(x // 2, y // 2, 75) < 0.25)
-    img[pit] = LS[1]
-    chip = ((y < 3) | (y > 60)) & (fbm(x, 0, 6, 76, 2, W) > 0.68)
-    img[chip] = LS[2]
-    t2 = np.zeros((H, W), bool)
-    for c0 in rng.integers(0, W, 3):
-        xx = int(c0)
-        for yy in range(int(rng.integers(0, 20)), int(rng.integers(36, H))):
-            t2[yy, xx % W] = True
-            xx += int(rng.integers(-1, 2))
-    img[t2] = LS[0]
-    return img
+    """the carved and painted limestone: the frieze band round the hall (rows 0-127, 128 texels a metre,
+    tiling along u) and the counter's relief panel under it (rows 128-319, cut at 192 texels a metre)"""
+    out = np.zeros((320, 1024, 3), np.uint8)
+    out[:128] = relief_band(1024, 128, 71)
+    out[128:] = relief_panel(1024, 192, 81)
+    return out
 
 
 def tex_wood():
@@ -846,7 +1235,8 @@ def build_props():
     lg[hole & (np.abs(lx) + np.abs(ly) < 2.5)] = hexc(0xfff0c8)
     lg[~hole & (np.roll(hole, 1, 0) | np.roll(hole, 1, 1))] = BR[4]
     em = np.zeros((CIN, CIN, 3))
-    em[hole] = np.array([1.0, 0.78, 0.45])
+    em[hole] = np.array([0.6, 0.4, 0.19])
+    em[hole & (np.abs(lx) + np.abs(ly) < 2.5)] = np.array([0.78, 0.55, 0.28])
     S['lampglass'] = (lg, 0.5, 0.4, em)
     rl = np.zeros((CIN, CIN, 3), np.uint8)
     rl[:] = hexc(0xff3a4a)
@@ -897,8 +1287,9 @@ def build_props():
     WD = ramp(0x1a0e08, 0x2a1810, 0x3e2418, 0x523020, 0x663e2a, 0x7c4e36)
     S['wooddark'] = (WD[np.clip(2 + (vn(x, y * 6, 16, 1, 373, CIN, CIN) > 0.58).astype(int) - (vn(x, y * 6, 16, 1, 374, CIN, CIN) < 0.32).astype(int), 0, 5)], 0.6, 0.0, None)
     for nm, P_, sd in (('powder_red', ramp(0x5a1a10, 0x8a2a18, 0xa83a22, 0xc04a2a, 0xd8643a, 0xe88050), 381), ('powder_yel', ramp(0x7a5a10, 0xa87a18, 0xc8962a, 0xdcb03a, 0xecc850, 0xf8e080), 382),
-                       ('powder_grn', ramp(0x1e3a1a, 0x2e5226, 0x3e6a32, 0x528042, 0x689a56, 0x86b06e), 383)):
-        S[nm] = (sw_simple(P_, sd, 4, 0.1), 0.95, 0.0, None)
+                       ('powder_grn', ramp(0x1e3a1a, 0x2e5226, 0x3e6a32, 0x528042, 0x689a56, 0x86b06e), 383),
+                       ('grain', ramp(0x4a3218, 0x7a5a2e, 0x9c7a40, 0xb89452, 0xd0ae6a, 0xe4c88a), 384)):
+        S[nm] = (sw_simple(P_, sd, 2 if nm == 'grain' else 4, 0.16 if nm == 'grain' else 0.1), 0.95, 0.0, None)
     S['linen'] = (sw_simple(ramp(0x8a7c64, 0xb4a688, 0xcabc9e, 0xdacdb0, 0xe8dcc4, 0xf2e8d6), 391, 8, 0.02), 0.95, 0.0, None)
     rc = sw_simple(ramp(0x3a0e0a, 0x5a1612, 0x7a201a, 0x962a22, 0xae3a2c, 0xc44e3a), 392, 8, 0.02)
     rc[(x + y) % 2 == 0] = (rc[(x + y) % 2 == 0] * 0.92).astype(np.uint8)
@@ -1064,9 +1455,9 @@ def write_textures(d):
 # atlas coordinates. Static pieces merge into one mesh per material; the moving ones are own objects.
 MAT = {
     'floor': dict(W=512, H=512, d=32),
-    'adobe': dict(W=256, H=320, d=32, strips=dict(sand=(0, 64))),
+    'adobe': dict(W=512, H=544, d=64, strips=dict(sand=(0, 96))),
     'stone': dict(W=256, H=256, d=32),
-    'frieze': dict(W=512, H=64, d=64),
+    'frieze': dict(W=1024, H=320, d=128, strips=dict(band=(0, 128), panel=(128, 192))),
     'wood': dict(W=512, H=576, d=40, strips=dict(plank=(0, 128), beam=(128, 64), dark=(192, 64), teal=(256, 64), red=(320, 64), end=(384, 64), bark=(448, 64), board=(512, 64))),
     'cloth': dict(W=512, H=1024, d=40, strips=dict(canvas=(0, 256), aw_red=(256, 96), aw_teal=(352, 96), aw_blue=(448, 96), aw_purple=(544, 96), aw_ochre=(640, 96),
                                                   velvet=(736, 96), rope=(832, 32), burlap=(864, 64), kilim=(928, 96))),
@@ -1549,7 +1940,7 @@ def build_hall():
     # ---- the adobe wall, the frieze band on it, the parapet over the cornice
     ys = [0.3, 0.75, 1.2, 1.65, 2.1, 2.55, DOOR_H, 3.45, 3.9, FR0]
     wall_strip(ys, ADOBE, skip='door')
-    wall_strip([FR0, (FR0 + FR1) / 2, FR1], Mp('frieze', 'rep'), proud=0.035, vfn=lambda y: y - FR0)
+    wall_strip([FR0, (FR0 + FR1) / 2, FR1], Mp('frieze', 'strip', 'band'), proud=0.035, vfn=lambda y: FR1 - y)
     # the parapet: rounded, eroded merlons
     def ptop(i):
         a = arc[i]
@@ -1779,7 +2170,7 @@ def door():
     rest = [f for f in F if f not in front]
     with at(ctr):
         emit(V, rest, boxuv(V, rest), STONE)
-        emit(V, front, [tuple((-q[0] + 5.0, q[1] + 0.5) for q in V[list(f)]) for f in front], Mp('frieze', 'rep'))
+        emit(V, front, [tuple((-q[0] + 5.0, 0.5 - q[1]) for q in V[list(f)]) for f in front], Mp('frieze', 'strip', 'band'))
     # the door's own gorge cornice
     prof = [(0.0, 0), (0.06, 0.02), (0.05, 0.08), (0.1, 0.2), (0.22, 0.3), (0.36, 0.36), (0.38, 0.41), (0.0, 0.41)]
     xs = np.linspace(-DOOR_W - 0.75, DOOR_W + 0.75, 9)
@@ -1947,7 +2338,8 @@ TEARS = []
 
 
 def lamp(i, hook, chain):
-    """a pierced brass lantern on a twisted chain: its node is the hook (it swings from there)"""
+    """a pierced brass lantern on a twisted chain, its cage open on alternate sides so the little oil flame
+    inside shows: its node is the hook (it swings from there)"""
     with obj('lamp_%d' % i, None, hook):
         P = np.array([(0, -t, 0) for t in np.linspace(0, chain, 8)])
         tube(P, 0.011, P_('blackiron'), n=4, caps=(False, False), twist=18.0)
@@ -1956,15 +2348,40 @@ def lamp(i, hook, chain):
         y0 = -chain
         cap = [(0.004, y0 + 0.02), (0.018, y0 - 0.01), (0.012, y0 - 0.04), (0.03, y0 - 0.07), (0.085, y0 - 0.13), (0.14, y0 - 0.2), (0.175, y0 - 0.25), (0.19, y0 - 0.27), (0.17, y0 - 0.28)]
         lathe(cap, P_('brass'), n=8, caps=(False, True))
-        body = [(0.165, y0 - 0.28), (0.19, y0 - 0.36), (0.2, y0 - 0.44), (0.19, y0 - 0.52), (0.165, y0 - 0.58)]
-        lathe(body, P_('lampglass', 1.4), n=8, caps=(False, False))
+        # a pierced collar under the cap, then the cage: pierced panels between the ribs, every other one open
+        lathe([(0.165, y0 - 0.28), (0.18, y0 - 0.31), (0.19, y0 - 0.34)], P_('lampglass', 1.4), n=8, caps=(False, False))
+        prof = [(0.19, y0 - 0.34), (0.2, y0 - 0.44), (0.19, y0 - 0.52), (0.165, y0 - 0.58)]
+        for k in range(0, 8, 2):
+            a0, a1 = k / 8 * 2 * math.pi, (k + 1) / 8 * 2 * math.pi
+            V = np.array([(r * math.cos(a), y, -r * math.sin(a)) for r, y in prof for a in (a0, a1)])
+            out, inn, uo, ui = [], [], [], []
+            vm = 0.0
+            for j in range(len(prof) - 1):
+                f = (2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2)
+                am = (a0 + a1) / 2
+                if np.dot(face_normal(V, f), (math.cos(am), 0, -math.sin(am))) < 0:
+                    f = f[::-1]
+                dv = float(np.linalg.norm(V[2 * j + 2] - V[2 * j]))
+                w0, w1 = float(np.linalg.norm(V[2 * j + 1] - V[2 * j])), float(np.linalg.norm(V[2 * j + 3] - V[2 * j + 2]))
+                uvd = {2 * j: (0.0, vm), 2 * j + 1: (w0, vm), 2 * j + 2: (0.0, vm + dv), 2 * j + 3: (w1, vm + dv)}
+                out.append(f)
+                uo.append(tuple(uvd[q] for q in f))
+                inn.append(f[::-1])
+                ui.append(tuple(uvd[q] for q in f[::-1]))
+                vm += dv
+            emit(V, out, uo, P_('lampglass', 1.4))
+            emit(V, inn, ui, P_('lampglass', 1.4))
         foot = [(0.17, y0 - 0.58), (0.175, y0 - 0.6), (0.12, y0 - 0.66), (0.06, y0 - 0.71), (0.025, y0 - 0.74), (0.03, y0 - 0.78), (0.012, y0 - 0.83), (0.0, y0 - 0.86)]
         lathe(foot, P_('brass'), n=8, caps=(True, False))
         for k in range(8):  # the frame's ribs at the facet edges
-            a = (k + 0.5) / 8 * 2 * math.pi
-            rib = np.array([(r * math.cos(a), y, -r * math.sin(a)) for r, y in ((0.172, y0 - 0.28), (0.198, y0 - 0.36), (0.207, y0 - 0.44), (0.198, y0 - 0.52), (0.172, y0 - 0.58))])
+            a = k / 8 * 2 * math.pi
+            rib = np.array([(r * math.cos(a), y, -r * math.sin(a)) for r, y in ((0.172, y0 - 0.28), (0.198, y0 - 0.34), (0.207, y0 - 0.44), (0.198, y0 - 0.52), (0.172, y0 - 0.58))])
             tube(rib, 0.008, P_('brass'), n=4, caps=(False, False))
-    empty('lampflame_%d' % i, 'lamp_%d' % i, (0, -chain - 0.43, 0))
+        # inside: a little brass oil cup, its wick and its flame
+        lathe([(0.0, 0.0), (0.04, 0.003), (0.048, 0.022), (0.05, 0.03), (0.04, 0.034), (0.012, 0.03), (0.0, 0.03)], P_('brass'), n=8, c=(0, y0 - 0.58, 0), caps=(False, False))
+        tube(np.array([(0, y0 - 0.552, 0), (0.002, y0 - 0.538, 0)]), 0.004, P_('blackiron'), n=4, caps=(False, True))
+        lathe([(0.0, 0.0), (0.012, 0.01), (0.019, 0.028), (0.017, 0.048), (0.01, 0.068), (0.004, 0.082), (0.0, 0.09)], P_('flame'), n=8, c=(0, y0 - 0.54, 0), caps=(False, False))
+    empty('lampflame_%d' % i, 'lamp_%d' % i, (0, -chain - 0.5, 0))
 
 
 def brazier(k, pos):
@@ -2568,13 +2985,15 @@ def stall_counter(sid='counter'):
     hw, zb, zf, hb, hf = 1.6, -1.18, 0.62, 2.96, 2.56
     booth(hw, zb, zf, hb, hf, 'aw_blue', 23, sign=(2, 1.8, 0.45))
     top = 0.99
-    # the counter's sandstone front (a band of signs cut into it), ends of chunky blocks
-    V, F = cbox(1.28, (top - 0.08) / 2, 0.24, 0.03, 0.008, 2400, segs=2)
+    # the counter's front: a carved and painted limestone relief (his cartouche, Anubis on his shrines),
+    # ends of chunky sandstone blocks
+    hy = (top - 0.08) / 2
+    V, F = cbox(1.28, hy, 0.24, 0.03, 0.008, 2400, segs=2)
     front = [f for f in F if face_normal(V, f)[2] > 0.9]
     rest = [f for f in F if f not in front]
-    with at((0, (top - 0.08) / 2, 0.04)):
+    with at((0, hy, 0.04)):
         emit(V, rest, boxuv(V, rest), STONE)
-        emit(V, front, [tuple((q[0] + 2.3, (q[1] + (top - 0.08) / 2) * 1.05) for q in V[list(f)]) for f in front], Mp('frieze', 'rep'))
+        emit(V, front, [tuple((q[0] + 1.28, hy - q[1]) for q in V[list(f)]) for f in front], Mp('frieze', 'strip', 'panel', k=1.5))
     for sx in (-1, 1):
         block((sx * 1.36, 0.47, 0.04), 0.1, 0.47, 0.29, STONE, c=0.04, jit=0.012, seed=2401 + sx)
     # the thick top, its front edge gilt with a brass band
@@ -3063,6 +3482,43 @@ def clutter():
         cactus_pot((sx * 2.25, 0, APO - 0.55), 1920 + k)
 
 
+def near_floor():
+    """the near floor of the court, kept off the keeper's ring: a tongue of sand blown in from the gate, the
+    crate that was dragged in and dropped (its lid board sprung, a smaller one tipped over), a split sack
+    spilling grain"""
+    def tongue(U, Vv):
+        z = 9.2 - U * 6.8
+        cx = -0.3 - 0.55 * U ** 1.4 + 0.22 * np.sin(U * 5.0)
+        w = 0.8 * (1 - U) ** 0.8 + 0.07
+        x = cx + (Vv - 0.5) * 2 * w * (1 + 0.15 * np.sin(U * 13 + Vv * 3))
+        q = np.stack([x, np.zeros_like(x), z], -1).reshape(-1, 3)
+        edge = np.clip(1 - np.abs(Vv - 0.5) * 2, 0, 1) ** 0.7
+        hh = (0.045 * (1 - U) ** 0.6 + 0.007) * edge * (1 + 0.35 * n3(q, 0.5, 541).reshape(x.shape)) + 0.004
+        return np.stack([x, hh, z], -1)
+    sheet(30, 6, tongue, Mp('adobe', 'strip', 'sand'), uvfn=lambda U, Vv, Pp: (Pp[..., 0], Pp[..., 2] * 0.3 % 1.5), flip=True)
+    # the dropped load (its drag marks run back toward the gate in the floor)
+    crate((1.52, 0, 2.62), 0.56, 0.46, 0.46, 1940, yaw=0.55)
+    with at((2.05, 0.2, 2.08), 1.15, roll=math.pi / 2):
+        crate((0, 0, 0), 0.4, 0.34, 0.38, 1941)
+    timber([(1.02, 0.012, 3.02), (1.62, 0.014, 3.28)], 0.13, 0.022, W_('board'), c=0.005, jit=0.004, seed=1942)
+    timber([(1.06, 0.03, 2.3), (1.22, 0.43, 2.4)], 0.12, 0.02, W_('plank', (2.0, 0.2)), c=0.005, jit=0.003, seed=1943, up=(0.9, 0.2, 0.3))
+    # the split sack, fallen on its side, its grain run out in a fan with strays round it
+    with at((-1.62, 0.22, 2.32), 2.3, roll=1.42):
+        sack((0, 0, 0), 1950, 0.82, 0.0)
+
+    def heap(U, Vv):
+        a = U * 2 * math.pi
+        x, z = -1.18 + np.cos(a) * Vv * 0.42, 2.06 + np.sin(a) * Vv * 0.3
+        q = np.stack([x, np.zeros_like(x), z], -1).reshape(-1, 3)
+        hh = 0.06 * np.clip(1 - Vv ** 2, 0, 1) ** 1.5 * (1 + 0.3 * n3(q, 0.12, 1951).reshape(x.shape)) + 0.003
+        return np.stack([x, hh, z], -1)
+    sheet(14, 4, heap, P_('grain'), uvfn=lambda U, Vv, Pp: (Pp[..., 0], Pp[..., 2]))
+    for k in range(14):
+        a, r = hsh(k, 1, 1952) * 6.28, 0.32 + hsh(k, 2, 1952) * 0.35
+        c = (-1.18 + math.cos(a) * r * 1.2, 0.0, 2.06 + math.sin(a) * r * 0.8)
+        lathe([(0.0, 0.0), (0.022, 0.003), (0.03, 0.009), (0.012, 0.016), (0.0, 0.017)], P_('grain'), n=5, c=c, caps=(False, False), seed=1953 + k, jit=0.004)
+
+
 def hall_marks():
     """the hall's anchors: the overview camera, the door, the sun, the sun shafts"""
     empty('hall_cam', None, (0, 3.2, 7.0))
@@ -3109,6 +3565,7 @@ def build_scene():
     sky()
     stalls()
     court()
+    near_floor()
     clutter()
     hall_marks()
 
@@ -3252,8 +3709,12 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'public', 'models', 'bazaar', 'bazaar_set.glb'))
     ap.add_argument('--tex-only', metavar='DIR', help='write the textures to DIR and stop')
     ap.add_argument('--count', action='store_true', help='build the geometry and print triangle counts (no Blender)')
+    ap.add_argument('--glyphs', metavar='FONT', help='rebuild the hieroglyph mask sheet from a Noto Sans Egyptian Hieroglyphs font file and stop')
     a = ap.parse_args()
     t0 = time.time()
+    if a.glyphs:
+        build_glyph_sheet(a.glyphs)
+        return
     if a.tex_only:
         write_textures(a.tex_only)
         print('textures in', a.tex_only, '%.1fs' % (time.time() - t0))

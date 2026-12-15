@@ -1356,10 +1356,10 @@ export class Bazaar {
       const ch = l.chain, lp = l.node;
       ch?.rotation.set(Math.sin(t * 0.37 + l.ph) * 0.012, 0, Math.sin(t * 0.29 + l.ph * 2) * 0.014);
       lp.rotation.set(Math.sin(t * 0.9 + l.ph) * 0.03, Math.sin(t * 0.2 + l.ph) * 0.2, Math.sin(t * 0.77 + l.ph) * 0.03);
-      l.light.intensity = (this.night ? 8 : 5.5) * room * (1 + Math.sin(t * 9.1 + l.ph) * 0.05 + Math.sin(t * 23.7 + l.ph) * 0.03);
+      l.light.intensity = (this.night ? 6.5 : 4.2) * room * (1 + Math.sin(t * 9.1 + l.ph) * 0.05 + Math.sin(t * 23.7 + l.ph) * 0.03);
       if (rnd.next() < h * 6 && l.flames.length) {
         const f = l.flames[Math.floor(rnd.next() * l.flames.length)];
-        this.particles.emit({ pos: lp.localToWorld(_v.copy(f)), count: 1, spread: 0.02, up: 0.12, life: [0.25, 0.45], size: [0.06, 0.02], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], color: 0xffb050, additive: true, animate: true });
+        this.particles.emit({ pos: lp.localToWorld(_v.copy(f)), count: 1, spread: 0.015, up: 0.08, life: [0.2, 0.35], size: [0.035, 0.012], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], color: 0xe89040, additive: true, animate: true });
       }
     }
     this.redLight.intensity = this.host.book.black && Patron.isOpen('black') ? 1.6 * (1 + Math.sin(t * 7.3) * 0.06) : 0.25;

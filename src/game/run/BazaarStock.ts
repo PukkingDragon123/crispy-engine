@@ -30,7 +30,7 @@ import type { Inventory } from '../player/Items';
 import { ITEMS, type ItemId } from '../player/Items';
 import { GEAR, SLOT_INFO, type Equipment, type GearId, type GearRarity } from '../player/Equipment';
 import { Unlocks } from '../meta/Unlocks';
-import { Blueprints, blueprint, GUNS } from '../meta/Blueprints';
+import { Blueprints, blueprint, GUNS, WEAPON_UPGRADES } from '../meta/Blueprints';
 import { loadSave, writeSave } from '../meta/Save';
 import { itemWare, rareWare, planWare, RARE_KEYS } from './UnlockWares';
 import { dayOf, slotOf, firstWaveOfDay } from './Days';
@@ -202,13 +202,27 @@ function arcanaWare(key: string, d: BazaarDeps, mul = 1): Ware | null {
 }
 
 // ================================================================== the gunsmith's plans
+/** the carton a round upgrade comes in, by its bullets' painted tip: red for hot or red tips, green for
+ *  green ones, else the blue box of plain lead */
+/** a gun part's ware model: the part itself where the guns worker modelled one, else its gun's tied parcel */
+const PART_MODEL: Record<string, string> = { rev_laser: 'gunpart_laser', sg_laser: 'gunpart_laser', tm_laser: 'gunpart_laser', rev_speedloader: 'gunpart_speedloader', tm_drum100: 'gunpart_drum' };
+function partFor(id: string, gun?: string): string {
+  return PART_MODEL[id] ?? 'gun_parcel_' + (gun === 'tommy' ? 2 : gun === 'revolver' ? 3 : 1);
+}
+
+function cartonFor(id: string): string {
+  const t = WEAPON_UPGRADES[id as keyof typeof WEAPON_UPGRADES]?.tip ?? 0x8a8c94;
+  const r = (t >> 16) & 255, g = (t >> 8) & 255;
+  return 'cartridge_box_' + (g > r ? 2 : r > g * 1.4 ? 1 : 3);
+}
 const BP_PRICE: Record<string, number> = { common: 90, uncommon: 120, rare: 170, epic: 240, legendary: 320 };
 function blueprintWare(id: string, d: BazaarDeps, mul = 1): Ware | null {
   const b = blueprint(id);
   if (!b || Blueprints.known(id) || (b.kind !== 'attachment' && b.kind !== 'upgrade')) return null;
   return {
     id: 'bp:' + id, name: b.name, desc: `${b.desc} Kept forever.`, short: b.kind === 'upgrade' ? 'gun rounds, kept' : 'gun part, kept', price: Math.round((BP_PRICE[b.rarity] ?? 150) * scaleOf(d.ctx) * mul),
-    model: b.kind === 'upgrade' ? 'rite_scroll_gold' : 'rite_scroll_blue', display: b.kind === 'upgrade' ? 'scroll:gold' : 'scroll:blue',
+    // a gun-round upgrade comes as a carton of the rounds themselves; a gun part as the part, or wrapped
+    ...(b.kind === 'upgrade' ? { model: cartonFor(id) } : { model: partFor(id, b.gun) }),
     buy: () => {
       if (!Blueprints.learn(id)) return false;
       d.ctx.events.emit('blueprintFound', id);
