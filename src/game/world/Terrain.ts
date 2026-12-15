@@ -104,7 +104,8 @@ export function makeTerrainDepthMaterial(sand: SandWaves) {
 const blackHF = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType);
 blackHF.needsUpdate = true;
 
-export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWaves = NO_SAND) {
+/** cave: 0 open ground, 1 a cave floor, 2 a cave vault (raw sedimentary rock and irregular flagstones, no courses) */
+export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWaves = NO_SAND, cave: 0 | 1 | 2 = 0) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
   const uWind = { value: new THREE.Vector2(wind.x, wind.z) };
   const uMarks = { value: blackTex as THREE.Texture };
@@ -328,10 +329,10 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               jit += (fract(vWP.y * 4.0) < 0.25 ? -0.04 : 0.0);
             }
           } else if (m == 3.0 || m == 4.0) {
-            float band = fract(vWP.y * 0.9 + th(floor(vWP.xz * 0.2)) * 0.3);
+            ${cave ? '' : `float band = fract(vWP.y * 0.9 + th(floor(vWP.xz * 0.2)) * 0.3);
             jit += band < 0.08 ? -0.12 : (band > 0.92 ? 0.06 : 0.0);
-            if (!top) { float cr = th(floor(vec2(tp.x * 2.0, vWP.y * 0.5))); jit += cr > 0.93 ? -0.15 : 0.0; }
-          } else if (m == 5.0 && pxK < 0.99) {
+            if (!top) { float cr = th(floor(vec2(tp.x * 2.0, vWP.y * 0.5))); jit += cr > 0.93 ? -0.15 : 0.0; }`}
+          } else if (m == 5.0 && pxK < 0.99${cave ? ' && false' : ''}) {
             vec2 g = fract(vWP.xz * 0.5 + 0.02);
             vec2 g2 = fract(vec2(vWP.x * 0.5 + floor(vWP.z * 0.5) * 0.5, vWP.z * 0.5));
             if (top && (g.y < 0.05 || g2.x < 0.04)) jit -= 0.2;
@@ -361,8 +362,8 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             // sand tops keep the tile's mottling soft so the sunlit ripples lead
             if (m == 0.0 || m == 2.0) { layer = gTop ? ${PX.SAND}.0 : ${PX.SAND_SIDE}.0; amt = gTop ? 0.62 : 0.9; }
             else if (m == 1.0) { layer = gTop ? ${PX.PACKED}.0 : ${PX.SAND_SIDE}.0; amt = 0.85; }
-            else if (m == 3.0 || m == 4.0) layer = gTop ? ${PX.ROCK_TOP}.0 : ${PX.ROCK_SIDE}.0;
-            else if (m == 5.0) layer = gTop ? ${PX.TILE_TOP}.0 : ${PX.TILE_SIDE}.0;
+            else if (m == 3.0 || m == 4.0) layer = gTop ? ${cave ? PX.CAVE_TOP : PX.ROCK_TOP}.0 : ${cave ? PX.CAVE_SIDE : PX.ROCK_SIDE}.0;
+            else if (m == 5.0) layer = gTop ? ${cave ? PX.CAVE_FLAG : PX.TILE_TOP}.0 : ${cave ? PX.CAVE_SIDE : PX.TILE_SIDE}.0;
             else if (m == 6.0) layer = gTop ? ${PX.DIRT_TOP}.0 : ${PX.DIRT_SIDE}.0;
             else if (m == 7.0) layer = gTop ? ${PX.GRASS_TOP}.0 : ${PX.GRASS_SIDE}.0;
             diffuseColor.rgb *= mix(vec3(1.0), pxSampleG(puv, pgx, pgy, layer), pxK * amt);
@@ -379,6 +380,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             }
           }
           diffuseColor.rgb *= 1.0 + jit;
+          ${cave === 1 ? 'if ((m == 3.0 || m == 4.0) && !top) diffuseColor.rgb *= mix(vec3(0.58, 0.58, 0.62), vec3(1.0), smoothstep(-0.3, 1.6, vWP.y)); // damp up from the floor' : ''}
           // sand sits a touch lower on the tone curve so its grain and ripples survive the sun
           if (m <= 2.0) diffuseColor.rgb *= 0.9;
           // Ra's fire (the Nile): charred ground, glowing crack nets, the racing fire front
@@ -477,7 +479,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
       );
     celify(sh);
   };
-  m.customProgramCacheKey = () => 'terrain-v10sand';
+  m.customProgramCacheKey = () => 'terrain-v10sand' + (cave ? '-cave' + cave : '');
   (m as any).userData = { uWind, uMarks, uMarkArea, uMarkClock, uHF, uHFInfo, uShC };
   return m;
 }
@@ -522,8 +524,8 @@ export class Terrain {
   private hfDirty: number[] | null = null;
   private hfLast = 0;
 
-  constructor(public field: Heightfield, wind: { x: number; z: number }, sand?: SandWaves) {
-    this.material = makeTerrainMaterial(wind, sand);
+  constructor(public field: Heightfield, wind: { x: number; z: number }, sand?: SandWaves, cave: 0 | 1 | 2 = 0) {
+    this.material = makeTerrainMaterial(wind, sand, cave);
     this.depthMaterial = makeTerrainDepthMaterial(sand ?? NO_SAND);
     this.nC = Math.ceil(field.size / CHUNK);
     for (let j = 0; j < this.nC; j++)

@@ -245,6 +245,8 @@ export function tombDoor(): SetModel {
       // the inscribed jambs, lintel and door reveals
       if (jamb(x, y, z) || (openF(x, y, z) > -vs * 1.2 && openF(x, y, z) < vs * 1.4 && z < 0.1 && z > -1.25 && y > 0.3)) {
         if (n[1] > 0.7) return tone(LIME, n, 0.1);
+        // a few glyphs still hold their gold leaf: they glint across the hall
+        if (n[2] > 0.6 && z > 0.3 && hash3(Math.floor(x / vs), Math.floor(y / vs), 11) < 0.016) return GOLDP;
         const c = tone(GLY, n, 0.06);
         // a chipped corner, a crack down the right jamb
         if (x > 1.5 && x < 2.0 && Math.abs(x - 1.75 - 0.08 * Math.sin(y * 3) - y * 0.03) < vs * 0.6 && y < 3.4) return GLY.dk;
@@ -259,7 +261,7 @@ export function tombDoor(): SetModel {
       const dressed = Math.abs(x) < 3.5 && y < 6.9 && n[2] > 0.6 && z > -0.2;
       if (dressed) return tone(LIME, n, -0.1);
       return rockPaint(Math.floor(y / 1.3) % 2 ? ROCK_B : ROCK_A, vs, 3)(x, y, z, n);
-    });
+    }, (c) => (c === GOLDP ? VF.EMISSIVE : 0));
     // the worn threshold: a shallow hollow trodden into the middle
     carve(s, [[-0.8, 0.2, -1], [0.8, 0.4, 0.6]], (x, y) => y - 0.26 - 0.06 * (Math.abs(x) / 0.8) ** 2);
     wetGlints(s, 0.004, 0xfff4e0, 3, (_x, y) => y * vs < 1);
@@ -645,6 +647,55 @@ export function mineSet(variant: number): SetModel & { hook: V } {
     return { model: s.m, voxelSize: vs, hook: [0.62, H - 0.03, 0.24] as V };
   }) as SetModel & { hook: V };
 }
+/**
+ * The drift's wooden wagonway (runs along Z, centred, `len` long): two hewn rails pegged to sleepers,
+ * their tops polished pale by the wheels, a few sleepers rotted or gone, one rail length broken and
+ * kicked askew at the far end.
+ */
+export function mineRails(len = 14.4): SetModel {
+  return once('rails' + len, () => {
+    const vs = 1 / 20;
+    const s = new Sc(new VoxelModel('cave_mine_rails'), vs);
+    const G = 0.48, L2 = len / 2;
+    type P = { b: Beam; kind: 'rail' | 'sleeper'; rot?: boolean };
+    const parts: P[] = [];
+    for (let k = 0, z = -L2 + 0.3; z < L2 - 0.2; k++, z += 0.72 + (hash3(k, 3, 1) - 0.5) * 0.14) {
+      const h = hash3(k, 3, 2);
+      if (h < 0.1) continue;
+      const half = 0.72 + (hash3(k, 3, 3) - 0.5) * 0.16;
+      const skew = (hash3(k, 3, 4) - 0.5) * 0.08;
+      parts.push({ b: beam([-half, 0.045, z - skew], [half, 0.045 + (hash3(k, 3, 5) - 0.5) * 0.02, z + skew], 0.075, 0.045, 0.012), kind: 'sleeper', rot: h > 0.88 });
+    }
+    for (const sx of [-1, 1])
+      for (let z = -L2, k = 0; z < L2 - 0.3; k++) {
+        const segL = 2.3 + hash3(k, sx, 6) * 0.5;
+        const z1 = Math.min(L2, z + segL - 0.03);
+        const broken = sx > 0 && z1 >= L2 - 0.01;
+        if (broken) {
+          // the last length snapped and kicked aside
+          parts.push({ b: beam([sx * G + 0.05, 0.13, z + 0.05], [sx * G + 0.42, 0.06, z1 - 0.3], 0.055, 0.05, 0.012), kind: 'rail' });
+        } else parts.push({ b: beam([sx * G, 0.135, z], [sx * G + (hash3(k, sx, 7) - 0.5) * 0.03, 0.135, z1], 0.055, 0.045, 0.012), kind: 'rail' });
+        z = z1 + 0.03;
+      }
+    for (const p of parts) {
+      const [lo, hi] = p.b.box;
+      rast(s, [[lo[0], Math.max(lo[1], 0), lo[2]], hi], (x, y, z) => Math.max(p.b.f(x, y, z), -y), (x, y, z, n) => {
+        const [u, sd, vv] = p.b.loc(x, y, z);
+        if (Math.abs(u) > p.b.L / 2 - vs * 1.2) return WOOD.sh; // end grain
+        if (p.kind === 'rail') {
+          // the tread polished pale by the iron-shod wheels, the spike heads where it crosses a sleeper
+          if (n[1] > 0.6) return frac(u / 0.72 + 0.31) < 0.05 && Math.abs(sd) < 0.02 ? 0x3a302a : frac(u * 3.1) < 0.5 ? WOOD.hi : WOOD.lt;
+          return noise.n3(u * 0.6, sd * 9, vv * 9) > 0.45 ? tex(WOOD, tone(WOOD, n), 1) : tone(WOOD, n);
+        }
+        // sleepers: grey, weathered, the rotted ones dark and crumbling
+        if (p.rot) return noise.n3(x * 6, y * 6, z * 6) > 0.1 ? WOOD.dk : WOOD.sh;
+        const c = tone(WOOD, n, -0.08);
+        return noise.n3(u * 0.8, sd * 12, vv * 12) > 0.5 ? tex(WOOD, c, 2) : c;
+      });
+    }
+    return { model: s.m, voxelSize: vs };
+  });
+}
 /** a tin lantern on a short chain (origin = the hook it hangs from; the flame at `flame`) */
 export function mineLantern(): SetModel & { flame: V } {
   return once('lantern', () => {
@@ -683,35 +734,54 @@ export function mineLantern(): SetModel & { flame: V } {
 /** a rimstone dam round a still pool of radius r (origin = pool centre on the ground); dips to y = -1.1 inside */
 export function poolRim(r: number, seed = 0): SetModel {
   return once('pool' + r + '_' + seed, () => {
-    const vs = 1 / 10;
+    const vs = 1 / 12;
     const s = new Sc(new VoxelModel('cave_pool_rim'), vs);
+    // the dam's line wanders in lobes; the gour terraces outside it scallop in their own rhythm
     const Ra = (a: number) => r * (1 + 0.07 * Math.sin(a * 3 + 1 + seed) + 0.04 * Math.sin(a * 5 + 2) + 0.02 * Math.sin(a * 9 - seed));
-    const nS = Math.round((r * Math.PI * 2) / 0.55);
-    const crest = (a: number) => 0.36 + 0.07 * (1 - Math.abs(Math.sin(a * nS * 0.5))) + 0.06 * Math.sin(a * 2 + seed);
-    const hAt = (rho: number, a: number) => {
-      const R = Ra(a), c = crest(a);
-      const dr = rho - R;
-      if (dr < -0.18) return c - (-0.18 - dr) * 5.5; // the steep inner face down into the water
-      if (dr < 0.1) return c - 0.02 * Math.cos((dr / 0.28) * Math.PI) - 0.02;
-      // the apron: terraced micro-dams stepping out and down to the floor
-      const o = dr - 0.1;
-      const steps = Math.floor(o / 0.3);
-      const fo = o - steps * 0.3;
-      return c - steps * 0.11 - fo * 0.55 - 0.02 + (fo > 0.24 ? 0.03 : 0);
+    const crest = (a: number) => 0.42 + 0.05 * Math.sin(a * 2 + seed) + 0.02 * Math.sin(a * 7 + 1);
+    const T = 3, STEP = 0.13;
+    const Rk = (a: number, k: number) => Ra(a) + 0.3 + (k + 1) * 0.5 + 0.13 * Math.sin(a * (5 + k * 2) + seed + k * 1.7) + 0.05 * Math.sin(a * (11 + k * 3) - k);
+    /** surface height and which part it is: -1 the main dam, 0..T-1 a terrace, T the foot */
+    const surf = (rho: number, a: number): [number, number] => {
+      const R = Ra(a), c = crest(a), dr = rho - R;
+      if (dr < 0.24) {
+        if (dr < -0.16) return [c - 0.06 - (-0.16 - dr) * 4.5, -1]; // the steep inner face down into the water
+        return [c - 1.5 * (dr - 0.03) ** 2, -1]; // the rounded crest
+      }
+      for (let k = 0; k < T; k++) {
+        const rk = Rk(a, k);
+        if (rho < rk) {
+          // a shallow gour pool, its rounded lip raised along the outer edge
+          const u = rk - rho;
+          return [c - STEP * (k + 1) + 0.075 * Math.exp(-(((u - 0.08) / 0.08) ** 2)) + (u > 0.3 ? -0.015 : 0), k];
+        }
+      }
+      return [c - STEP * T - (rho - Rk(a, T - 1)) * 1.4, T];
     };
-    const R0 = r * 1.15 + 1.2;
+    const R0 = r * 1.15 + 2.4;
     rast(s, [[-R0, -1.15, -R0], [R0, 0.6, R0]], (x, y, z) => {
       const rho = Math.hypot(x, z), a = Math.atan2(z, x);
       const R = Ra(a);
-      if (rho < R - 0.45) return 1;
-      return Math.max(y - hAt(rho, a), -1.1 - y, rho > R + 0.1 ? -y - 0.05 : -9);
+      if (rho < R - 0.5) return 1;
+      // solid down to the basin floor under the dam, down to the ground under the terraces
+      return Math.max(y - surf(rho, a)[0], -1.1 - y, rho > R + 0.6 ? -y - 0.05 : -9);
     }, (x, y, z, n) => {
       const rho = Math.hypot(x, z), a = Math.atan2(z, x), R = Ra(a);
       if (y < -0.4 && rho < R) return tex(FLOW, tone(FLOW, n, -0.2), 1); // below the waterline: dark, wet
-      if (rho > R - 0.12 && rho < R + 0.12 && n[1] > 0.4) return FLOW.hi; // the pale crest
-      const o = rho - R - 0.1;
-      if (o > 0 && frac(o / 0.3) > 0.8 && n[1] > 0.3) return FLOW.hi; // the dams' lips
-      return tone(FLOW, n, 0.05);
+      const [h, part] = surf(rho, a);
+      const up = n[1] > 0.45 && y > h - vs * 1.5;
+      if (up) {
+        if (part === -1) return rho > R - 0.12 && rho < R + 0.14 ? FLOW.hi : FLOW.lt; // the pale crest
+        if (part < T) {
+          const u = Rk(a, part) - rho;
+          if (u < 0.17) return FLOW.hi; // each terrace's lip
+          return noise.n2(x * 3, z * 3) > 0.1 ? tone(FLOW, n, -0.12) : FLOW.base; // damp gour floors
+        }
+        return tone(FLOW, n, -0.05);
+      }
+      // the faces: calcite laid down in thin layers, cream and ochre
+      const band = frac(y / 0.05 + 0.25 * noise.n2(a * 3, y * 2));
+      return band < 0.34 ? tone(FLOW, n, 0.08) : band < 0.6 ? mix(tone(FLOW, n), 0xb08a5c, 0.28) : tone(FLOW, n, -0.04);
     });
     wetGlints(s, 0.02, 0xffffff, seed + 3, (_x, y) => y * vs > -0.5);
     return { model: s.m, voxelSize: vs, layerOf: layers([[FLOW, 0]]) };
@@ -740,7 +810,7 @@ export function strataStack(variant: number): SetModel {
       const shrink = Math.pow(1 - (k / n) * 0.35, 1) * (soft ? 0.86 : 1);
       const lean = v === 2 ? k * 0.12 : 0;
       const c: V = [(hash3(k, seed, 2) - 0.5) * 0.3 + lean, y + th / 2, (hash3(k, seed, 3) - 0.5) * 0.25 - (soft ? 0.12 : 0)];
-      const f = slabF(c, th / 2, W * shrink * (0.9 + hash3(k, seed, 4) * 0.2), D * shrink * (0.9 + hash3(k, seed, 5) * 0.2), (hash3(k, seed, 6) - 0.5) * 0.25, 3.2 + hash3(k, seed, 7) * 2, soft ? 0.18 : 0.08, [(hash3(k, seed, 8) - 0.5) * 0.06, 0.02]);
+      const f = slabF(c, th / 2, W * shrink * (0.9 + hash3(k, seed, 4) * 0.2), D * shrink * (0.9 + hash3(k, seed, 5) * 0.2), (hash3(k, seed, 6) - 0.5) * 0.25, 2.3 + hash3(k, seed, 7) * 0.9, soft ? 0.22 : 0.14, [(hash3(k, seed, 8) - 0.5) * 0.06, 0.02]);
       slabs.push({ f: chipped(f, 0.55 + hash3(k, seed, 9) * 0.3, vs), band: k });
       y += th;
     }
@@ -759,7 +829,7 @@ export function strataStack(variant: number): SetModel {
         if (d < bd) (bd = d), (band = sl.band);
       }
       // sand lies in a sheet on every tread (air above it), not in specks on the chipped faces
-      if (nn[1] > 0.35 && all(x, yy + vs * 1.5, z) > 0) return tone(DUST, nn, 0);
+      if (nn[1] > 0.78 && all(x, yy + vs * 1.5, z) > 0 && noise.n2(x * 2.5, z * 2.5) > -0.2) return tone(DUST, nn, -0.1);
       const r = band % 2 ? ROCK_B : ROCK_A;
       if (nn[1] < -0.55) return r.dk; // the shadowed undercut
       return rockPaint(r, vs, seed)(x, yy, z, nn);

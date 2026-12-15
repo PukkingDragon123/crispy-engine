@@ -30,7 +30,7 @@ import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import type { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { modelEntry } from '../models/lookup';
 import { caveColumn } from '../models/cave/props';
-import { tombDoor, fallenColumn, rootCurtain, shrineNiche, shrineOfferings, mineSet, mineLantern, poolRim, strataStack, rubblePile, type SetModel } from '../models/cave/set';
+import { tombDoor, fallenColumn, rootCurtain, shrineNiche, shrineOfferings, mineSet, mineLantern, mineRails, poolRim, strataStack, rubblePile, type SetModel } from '../models/cave/set';
 import { buildSkinGeometry, type SkinHint } from './BlockSkin';
 import { pixelAtlas, PIXEL_GLSL } from './PixelTex';
 
@@ -102,7 +102,7 @@ export function caveSunDir() {
 }
 
 export interface CaveSetPiece {
-  kind: 'tomb' | 'column' | 'shrine' | 'pool' | 'mine' | 'roots' | 'strata' | 'rubble';
+  kind: 'tomb' | 'column' | 'shrine' | 'pool' | 'mine' | 'rails' | 'roots' | 'strata' | 'rubble';
   x: number;
   z: number;
   y: number;
@@ -276,6 +276,8 @@ export function generateCave(seed = 1): CaveLayout {
     const [nx, nz] = inward(w.x, w.z);
     set.push({ kind: 'tomb', x: w.x, z: w.z, y: 0.4, rot: yawTo(nx, nz) });
     pads.push({ x: w.x + nx * 1.4, z: w.z + nz * 1.4, r: 5.5, y: 0.4 });
+    // a faint warm spill over the threshold and up the jambs, so the portal reads across the hall
+    keys.push({ x: w.x + nx * 2.6, y: 3.1, z: w.z + nz * 2.6, color: 0xffa860, intensity: 15, range: 17 });
   }
   // the shrine at the ledge's end, cut into the wall behind the landing
   {
@@ -301,6 +303,8 @@ export function generateCave(seed = 1): CaveLayout {
   set.push({ kind: 'pool', x: pool.x, z: pool.z, y: 0, rot: 0.4 });
   // the timbered drift: three sets along it, the lantern on the first
   const drift = rooms[5];
+  // the wagonway down the drift's packed-dirt floor, under the timbers
+  set.push({ kind: 'rails', x: drift.x, z: drift.z, y: 0.15, rot: Math.PI / 2 });
   for (let k = 0; k < 3; k++) set.push({ kind: 'mine', x: drift.x + 5.5 - k * 4, z: drift.z + (k === 1 ? 0.05 : 0), y: 0.15, rot: Math.PI / 2 + (k - 1) * 0.03, v: k });
   keys.push({ x: drift.x + 5.5 + 0.24, y: 0.15 + 4.2, z: drift.z - 0.62, color: 0xff9a48, intensity: 42, range: 17, flame: true });
   // root curtains: out of the vault round the chute's mouth and along the open cracks
@@ -354,8 +358,13 @@ export function generateCave(seed = 1): CaveLayout {
       if (s < 0) {
         const st = strata(x, z, -s);
         h = st.y;
-        // dark and pale beds alternate; the drift's walls stay one clean bed round its timbers
-        m = st.k % 2 && roomSd(drift, x, z) < -3 ? MAT.DARK_ROCK : MAT.ROCK;
+        // dark and pale beds alternate
+        m = st.k % 2 ? MAT.DARK_ROCK : MAT.ROCK;
+        if (roomSd(drift, x, z) > -3.5 && Math.abs(x - drift.x) < drift.rx + 2) {
+          // the drift is hewn: raw, pick-scarred rock straight up to its roof, no terraces
+          h = 0.15 - s * 3.2 + 0.45 * noise.n2(x * 0.9 + so, z * 0.9) + 0.25 * noise.n2(x * 2.1, z * 2.1 - so);
+          m = MAT.ROCK;
+        }
       } else if (s < 6.5) {
         // sand drifted against the wall foot in lobes; aprons of spalled rock in between
         const q = 1 - s / 6.5;
@@ -387,6 +396,8 @@ export function generateCave(seed = 1): CaveLayout {
           if (top > h) {
             h = top - (ld.d > 2.35 && land > 3.1 ? 0.12 : 0);
             m = ld.d > 2.35 && land > 3.1 ? MAT.DARK_ROCK : MAT.ROCK;
+            // worn flagstones laid on the landing before the shrine
+            if (land < 3.1) m = MAT.TILE;
           }
         }
       }
@@ -422,15 +433,15 @@ export function generateCave(seed = 1): CaveLayout {
       const dp = Math.hypot(x - pool.x, z - pool.z) / pool.r;
       if (dp < 1.6) {
         const flat = lerp(h, 0.05, smoothstep(1.6, 1.25, dp));
-        if (dp < 0.92) h = -1.55 + 0.55 * dp * dp;
-        else if (dp < 1.05) h = 0.38;
-        else h = lerp(0.38, flat, smoothstep(1.05, 1.3, dp));
-        if (dp < 1.3) m = dp < 0.92 ? MAT.MUD : MAT.ROCK;
+        // the rimstone set piece holds the water; the ground under its dams and terraces lies low and soft
+        if (dp < 1.0) h = -1.55 + 0.55 * dp * dp;
+        else h = lerp(-0.05, flat, smoothstep(1.42, 1.6, dp));
+        if (dp < 1.5) m = dp < 0.92 ? MAT.MUD : MAT.SAND_DARK;
       }
       // the drift's floor: packed and level under the timbers
       if (Math.abs(x - drift.x) < drift.rx + 1 && Math.abs(z - drift.z) < drift.rz - 0.3 && s > -0.3) {
         h = 0.15;
-        m = MAT.SAND_DARK;
+        m = MAT.DIRT;
       }
       field.base[i + j * n] = h;
       field.baseMat[i + j * n] = m;
@@ -438,7 +449,7 @@ export function generateCave(seed = 1): CaveLayout {
   field.finalize();
 
   // ------------------------------------------------------------ ceiling (stores -height)
-  const ceilingRaw = (x: number, z: number) => {
+  const domeAt = (x: number, z: number) => {
     let y = -1e3;
     for (const r of rooms) {
       const sr = roomSd(r, x, z);
@@ -454,8 +465,62 @@ export function generateCave(seed = 1): CaveLayout {
         const sr = roomSd(r, x, z);
         if (sr > 0) y += (Math.min(y, r.vault) - y) * clamp(sr / 1.5, 0, 1);
       }
-    // the vault steps up in beds like the walls (a little wander on each step's line)
-    if (y > 13) y = 13 + Math.floor((y - 13) / 2.4 + 0.35 * noise.n2(x * 0.05 + so, z * 0.05)) * 2.4 + (y - 13) * 0.08;
+    return y;
+  };
+  // the vault is no smooth dome and no stack of shelves: it breaks into irregular panels (bedding
+  // planes) each hung at its own level, pendant lips along some of their broken edges, and bosses
+  // where the stalactites root
+  const PANEL = 7.5;
+  const panel = (x: number, z: number) => {
+    const ix = Math.floor(x / PANEL), iz = Math.floor(z / PANEL);
+    let f1 = 1e9, f2 = 1e9, id = 0, id2 = 0, sx = 0, sz = 0;
+    for (let j = -1; j <= 1; j++)
+      for (let i = -1; i <= 1; i++) {
+        const k = (ix + i) * 733 + (iz + j) * 37;
+        const px = (ix + i + 0.12 + 0.76 * h01(k + 0.31)) * PANEL, pz = (iz + j + 0.12 + 0.76 * h01(k + 0.67)) * PANEL;
+        const d = Math.hypot(x - px, z - pz);
+        if (d < f1) {
+          f2 = f1;
+          id2 = id;
+          f1 = d;
+          id = k;
+          sx = px;
+          sz = pz;
+        } else if (d < f2) {
+          f2 = d;
+          id2 = k;
+        }
+      }
+    return { e: (f2 - f1) / 2, id, id2, sx, sz };
+  };
+  const brng = new RNG(seed * 31 + 7);
+  const bosses: { x: number; z: number; r: number; d: number }[] = [];
+  for (let tries = 0; bosses.length < 56 && tries < 1500; tries++) {
+    const x = C + brng.range(-70, 70), z = C + brng.range(-75, 75);
+    if (sdf(x, z) < 4 || domeAt(x, z) < 11) continue;
+    if (cracks.some((k) => inCrack(x, z, k, 3) < 1) || Math.hypot(x - chute.x, z - chute.z) < 7) continue;
+    if (bosses.some((o) => Math.hypot(o.x - x, o.z - z) < 5)) continue;
+    bosses.push({ x, z, r: brng.range(2.2, 3.4), d: brng.range(0.6, 1.4) });
+  }
+  const ceilingRaw = (x: number, z: number) => {
+    const y0 = domeAt(x, z);
+    // the low alcoves, the drift and the wall junctions keep their dome; the high vault breaks up
+    const A = clamp((y0 - 6.5) / 8, 0, 1);
+    if (A <= 0) return y0;
+    const p = panel(x, z);
+    const a = h01(p.id + 0.11) * 6.283;
+    let lvl = domeAt(p.sx, p.sz) + (h01(p.id + 0.47) - 0.5) * 2.4 + ((x - p.sx) * Math.cos(a) + (z - p.sz) * Math.sin(a)) * 0.07;
+    lvl = clamp(lvl, y0 - 3, y0 + 2.5);
+    // a pendant lip where one bed's broken edge hangs over the next
+    if (p.e < 1.4 && h01(Math.min(p.id, p.id2) * 1.7 + Math.max(p.id, p.id2) * 0.3) < 0.6) {
+      const q = p.e / 1.4;
+      lvl -= (0.7 + 1.1 * h01(p.id + p.id2 + 0.9)) * (1 - q * q);
+    }
+    let y = lerp(y0, lvl, A);
+    for (const b of bosses) {
+      const d = Math.hypot(x - b.x, z - b.z);
+      if (d < b.r) y -= b.d * A * (1 - (d / b.r) ** 2) ** 2;
+    }
     return y;
   };
   const ceilingAt = (x: number, z: number) => {
@@ -469,7 +534,8 @@ export function generateCave(seed = 1): CaveLayout {
       const x = i * RES, z = j * RES;
       const y = ceilingAt(x, z);
       ceil.base[i + j * n] = -y;
-      ceil.baseMat[i + j * n] = Math.floor((y - 13) / 2.4) % 2 ? MAT.DARK_ROCK : MAT.ROCK;
+      // each panel its own bed of stone, dark or pale
+      ceil.baseMat[i + j * n] = y > 8 && h01(panel(x, z).id + 0.83) < 0.45 ? MAT.DARK_ROCK : MAT.ROCK;
     }
   ceil.finalize();
 
@@ -578,12 +644,14 @@ export function generateCave(seed = 1): CaveLayout {
   }
   const stalactites: CaveSpot[] = [{ x: pool.x + 0.4, z: pool.z - 0.3, y: ceilingRaw(pool.x, pool.z), r: 1, rot: 0.7, scale: 1.1, key: 'stalactite_1' }];
   for (let tries = 0; stalactites.length < 64 && tries < 2000; tries++) {
-    const x = C + rng.range(-70, 70), z = C + rng.range(-75, 75);
+    // the vault's bosses first (each stalactite grows from one), then the scattered rest
+    const bo = tries < bosses.length ? bosses[tries] : null;
+    const x = bo ? bo.x : C + rng.range(-70, 70), z = bo ? bo.z : C + rng.range(-75, 75);
     const s = sdf(x, z);
     if (s < 1 || !crackFree(x, z, 3) || Math.hypot(x - chute.x, z - chute.z) < 6) continue;
     if (!clearOf(x, z, 2.5, stalactites) || !clearOf(x, z, 3, rootSpots)) continue;
     const near = s < 18;
-    if (!near && rng.chance(0.6)) continue;
+    if (!bo && !near && rng.chance(0.6)) continue;
     const v = rng.int(0, 5);
     const key = v >= 4 ? `stalactite_curtain_${v - 4}` : `stalactite_${v}`;
     // shorter ones in the low alcoves
@@ -831,8 +899,8 @@ export class CaveWorld {
     ATMO.u[11] = 0.3;
     scene.background = new THREE.Color(0x05080c);
     // ---- floor + mirrored ceiling
-    this.terrain = new Terrain(L.field, this.sa.wind, this.sand);
-    this.ceiling = new Terrain(L.ceil, this.sa.wind);
+    this.terrain = new Terrain(L.field, this.sa.wind, this.sand, 1);
+    this.ceiling = new Terrain(L.ceil, this.sa.wind, undefined, 2);
     this.ceiling.group.scale.y = -1;
     // the vault is cool, dark rock (no sun reaches it): tint the ceiling's strata down
     this.ceiling.material.color.setRGB(0.42, 0.42, 0.5);
@@ -1077,6 +1145,7 @@ export class CaveWorld {
       mine0: { sm: () => mineSet(0), skin: 'wood', extra: [{ sm: mineLantern, off: mineSet(0).hook as [number, number, number] }] },
       mine1: { sm: () => mineSet(1), skin: 'wood' },
       mine2: { sm: () => mineSet(2), skin: 'wood' },
+      rails: { sm: () => mineRails(), skin: 'wood' },
       roots0: { sm: () => rootCurtain(0) },
       roots1: { sm: () => rootCurtain(1) },
       roots2: { sm: () => rootCurtain(2) },

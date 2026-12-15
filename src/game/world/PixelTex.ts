@@ -39,8 +39,12 @@ export const PX = {
   CACTUS: 19,
   /** rock-cut limestone inscribed with sunken-relief hieroglyph columns (tombs, shrines, columns) */
   HIERO: 20,
+  /** the cave's raw sedimentary rock: walls (beds that pinch out, offset joints), floors and vault, flagstones */
+  CAVE_SIDE: 21,
+  CAVE_TOP: 22,
+  CAVE_FLAG: 23,
 } as const;
-export const PX_LAYERS = 21;
+export const PX_LAYERS = 24;
 
 const S = PX_SIZE;
 type RGB = [number, number, number];
@@ -603,6 +607,203 @@ function hiero(x: number, y: number): RGB {
   return M(v, 0.02);
 }
 
+// ------------------------------------------------------------------ the cave's own rock
+// Raw sedimentary rock for the cave (walls, floor rock and vault) and the worn flagstones of its
+// processional ways: no courses and no grid anywhere. Authored as sRGB hex against the terrain palette.
+const CV = [0x46301f, 0x664632, 0x855f43, 0xa27652, 0xba8c62, 0xcc9e72, 0xdcb286, 0xeac9a0];
+const CV_OX = [0x7a4430, 0x965a3a];
+const CV_CAL = [0xc8b89c, 0xdccdb2];
+const CV_LI = [0x5e6846, 0x7c865a, 0x989a66, 0xb2ae78];
+const CV_DU = [0xc49e70, 0xd4b284];
+const cv = (i: number) => CV[Math.max(0, Math.min(7, i))];
+/** bed boundaries (texels, relative to the first) down one texel column: uneven beds, lenses pinching out */
+const BEDS = 9;
+const bedMemo: Float32Array[] = [];
+function bedsAt(x: number): Float32Array {
+  const hit = bedMemo[x];
+  if (hit) return hit;
+  const g: number[] = [];
+  for (let k = 0; k < BEDS; k++) {
+    const T = 5 + ih(k, 0, 303) * 19;
+    const lens = ih(k, 1, 304) < 0.34;
+    g.push(T * (lens ? Math.max(0, Math.min(1.5, (vn(x, 0, 64, S, 305 + k) - 0.38) * 3.2)) : 0.7 + 0.6 * vn(x, 0, 32, S, 315 + k)));
+  }
+  const tot = g.reduce((a, v) => a + v, 0);
+  const b = new Float32Array(BEDS + 2);
+  // the whole stack dips and sags gently along the wall
+  b[BEDS + 1] = (vn(x, 0, 64, S, 301) - 0.5) * 12 + (vn(x, 0, 16, S, 302) - 0.5) * 3;
+  let cum = 0;
+  for (let k = 0; k <= BEDS; k++) {
+    b[k] = (cum / tot) * S;
+    if (k < BEDS) cum += g[k];
+  }
+  bedMemo[x] = b;
+  return b;
+}
+const bedHard = (k: number) => ih(((k % BEDS) + BEDS) % BEDS, 2, 306) > 0.4;
+function caveSide(x: number, y: number): number {
+  const B = bedsAt(x);
+  const Y = wrap(y - B[BEDS + 1], S);
+  let k = 0;
+  while (k < BEDS - 1 && Y >= B[k + 1]) k++;
+  const th = B[k + 1] - B[k], t = Y - B[k];
+  // a pinched-out lens: only a dark parting is left
+  if (th < 1.6) return t < th * 0.5 ? CV[1] : CV[2];
+  const hard = bedHard(k), aboveHard = bedHard(k - 1);
+  let i = hard ? 4 + (ih(k, 3, 307) > 0.6 ? 1 : 0) : 3 - (ih(k, 3, 307) > 0.7 ? 1 : 0);
+  const mo = fbm(x, y, 308, 16, 3);
+  if (mo > 0.66) i++;
+  else if (mo < 0.3) i--;
+  if (hard) {
+    // a hard bed stands proud: its top edge rounded over and lit, its underside rounded into shade
+    if (t < 1) {
+      if (!aboveHard) return CV[7];
+      if (vn(x, k * 7, 8, 4, 309) > 0.5) return CV[1]; // a hairline parting, broken, never a mortar line
+    }
+    if (t < 2 && !aboveHard) i++;
+    if (th - t < 1.5) i--;
+    // cross-bedding: slanted laminae, a different set angle per bed
+    const sl = (0.3 + ih(k, 4, 310) * 0.7) * (ih(k, 5, 310) < 0.5 ? -1 : 1);
+    if ((((t - x * sl * 0.3 + vn(x, y, 8, 8, 311) * 2.5) % 5) + 5) % 5 < 0.9 && vn(x, y, 32, 16, 312 + k) > 0.5) i--;
+  } else {
+    // a soft bed is undercut beneath the hard one above and sits in its shadow
+    if (aboveHard && t < 2.6 - vn(x, k * 5, 8, 4, 313) * 1.6) return t < 1 ? CV[0] : CV[1];
+    // fine laminae, and tafoni: the honeycomb hollows wind and damp eat into soft stone
+    if (Math.floor(t) % 3 === 0 && vn(x, y, 8, 4, 314 + k) > 0.42) i--;
+    const pc = cell(x, y, 8, 315 + k);
+    if (ih(pc.id, 1, 316) < 0.3) {
+      if (pc.f1 < 1.1) return CV[1];
+      if (pc.f1 < 2 && pc.dy > 0) i++;
+    }
+  }
+  // joints: irregular fractures, each bed its own set, offset bed to bed (now and then running on
+  // through a pair), wandering, with one lip catching the light
+  for (let j = 0; j < 4; j++) {
+    const kk = ih(k, 40 + j, 320) < 0.25 ? k - (k % 2) : k;
+    if (ih(kk, 20 + j, 321) > (th > 10 ? 0.62 : 0.45)) continue;
+    const jx = ih(kk, 10 + j, 322) * S;
+    const slant = (ih(kk, 30 + j, 323) - 0.5) * 0.6;
+    const wob = (vn(j * 23 + kk * 5, y, 4, 4, 324) - 0.5) * 2.8;
+    const dx = wrap(x - (jx + slant * t + wob) + S / 2, S) - S / 2;
+    if (Math.abs(dx) < 0.5) return t > 0.5 && t < th - 0.5 ? CV[0] : CV[1];
+    if (dx >= 0.5 && dx < 1.5) i += 2;
+    else if (dx <= -0.5 && dx > -1.5) i--;
+  }
+  // mineral streaks bled down the face from the partings: iron oxide and calcite
+  for (let q = 0; q < 12; q++) {
+    const len = 12 + ih(q, 2, 332) * 44;
+    const dy = wrap(y - ih(q, 1, 331) * S, S);
+    if (dy > len) continue;
+    const xw = ih(q, 0, 330) * S + (vn(q * 9, y, 4, 8, 333) - 0.5) * 3 + dy * 0.03;
+    const dx = wrap(x - xw + S / 2, S) - S / 2;
+    const w = (ih(q, 3, 334) < 0.4 ? 1.5 : 0.8) * (1 - (dy / len) * 0.5);
+    if (Math.abs(dx) < w && ih(x, y, 335 + q) < 1.1 - dy / len) {
+      const pal = ih(q, 4, 336) < 0.6 ? CV_OX : CV_CAL;
+      return pal[dy < len * 0.35 ? 1 : 0];
+    }
+  }
+  // sparse lichen on the hard beds: ragged rosettes, a darker rim
+  if (hard) {
+    const lc = cell(x, y, 16, 340);
+    if (ih(lc.id, 1, 340) < 0.1) {
+      const rr = 1.6 + ih(lc.id, 2, 341) * 2.4 + (vn(x, y, 2, 2, 342) - 0.5) * 2.2;
+      if (lc.f1 < rr) return lc.f1 > rr - 0.8 ? CV_LI[0] : CV_LI[1 + Math.floor(ih(x, y, 343) * 3)];
+    }
+  }
+  const gr = ih(x, y, 350);
+  if (gr < 0.035) i--;
+  else if (gr > 0.975) i++;
+  return cv(i);
+}
+function caveTop(x: number, y: number): number {
+  // broken bedding-plane slabs: fracture lines that wander and die out, never a grid
+  const wx = x + (vn(x, y, 32, 32, 360) - 0.5) * 12 + (vn(x, y, 8, 8, 356) - 0.5) * 3;
+  const wy = y + (vn(x, y, 32, 32, 361) - 0.5) * 12 + (vn(x, y, 8, 8, 357) - 0.5) * 3;
+  const sl = irrCell(wx, wy, 32, 362, 0.5);
+  const edge = sl.f2 - sl.f1;
+  let i = 3 + Math.floor(ih(sl.id, 1, 363) * 1.7);
+  const mo = fbm(x, y, 364, 16, 3);
+  if (mo > 0.68) i++;
+  else if (mo < 0.32) i--;
+  if (edge < 1.7 && vn(x, y, 32, 32, 365) > 0.46) {
+    if (edge < 0.7) return CV[0];
+    i += sl.dx + sl.dy < 0 ? 2 : -2; // the rounded lip, lit on one side
+  }
+  // fossil ripple marks on a few slabs
+  if (ih(sl.id, 3, 366) < 0.22) {
+    const r = (x * 0.8 + y * 0.35 + vn(x, y, 16, 16, 367) * 6) % 5.5;
+    if (r < 1) i--;
+    else if (r < 2) i++;
+  }
+  // drip spots: calcite rings round a wet centre (pocks under the vault's drips, crusts on it)
+  const dp = cell(x, y, 32, 368);
+  if (ih(dp.id, 1, 368) < 0.28) {
+    if (dp.f1 < 1) return CV[2];
+    if (dp.f1 < 2) return CV_CAL[ih(x, y, 369) < 0.5 ? 0 : 1];
+  }
+  const pk = cell(x, y, 8, 370);
+  if (ih(pk.id, 1, 370) < 0.4) {
+    if (pk.f1 < 0.8) return CV[1];
+    if (pk.f1 < 1.6 && pk.dx + pk.dy > 0) i++;
+  }
+  // grit gathered in the hollows
+  if (mo < 0.31 && ih(x, y, 371) < 0.5) return CV_DU[ih(x, y, 372) < 0.6 ? 0 : 1];
+  const gr = ih(x, y, 373);
+  if (gr < 0.035) i--;
+  else if (gr > 0.975) i++;
+  return cv(i);
+}
+/**
+ * Irregular cells for laid and broken stone: one site anywhere in each lattice cell, a second one in
+ * some (so stones come in mixed sizes), nearest / second-nearest distance and the owner (periodic)
+ */
+function irrCell(x: number, y: number, c: number, seed: number, extra: number) {
+  const p = S / c;
+  const ix = Math.floor(x / c), iy = Math.floor(y / c);
+  let f1 = 1e9, f2 = 1e9, id = 0, fx = 0, fy = 0;
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const cx = ix + i, cy = iy + j, wx = wrap(cx, p), wy = wrap(cy, p);
+      const n = ih(wx, wy, seed + 2) < extra ? 2 : 1;
+      for (let q = 0; q < n; q++) {
+        const px = (cx + 0.05 + 0.9 * ih(wx, wy, seed + q * 5)) * c, py = (cy + 0.05 + 0.9 * ih(wx, wy, seed + 1 + q * 5)) * c;
+        const d = Math.hypot(x + 0.5 - px, y + 0.5 - py);
+        if (d < f1) {
+          f2 = f1;
+          f1 = d;
+          id = wx + wy * 977 + q * 131;
+          fx = x + 0.5 - px;
+          fy = y + 0.5 - py;
+        } else if (d < f2) f2 = d;
+      }
+    }
+  return { f1, f2, id, dx: fx, dy: fy };
+}
+const FL = [0x84664a, 0xa4865e, 0xc0a276, 0xd6b88a, 0xe6cc9e, 0xf2dcb4];
+function caveFlag(x: number, y: number): number {
+  // irregular flagstones, each its own shape, grit packed in the joints, the arrises worn round
+  const wx = x + (vn(x, y, 32, 32, 380) - 0.5) * 6 + (vn(x, y, 8, 8, 376) - 0.5) * 2;
+  const wy = y + (vn(x, y, 32, 32, 381) - 0.5) * 6 + (vn(x, y, 8, 8, 377) - 0.5) * 2;
+  const c = irrCell(wx, wy, 32, 382, 0.8);
+  const e = c.f2 - c.f1;
+  if (e < 1.3) return ih(x, y, 383) < 0.6 ? 0x7e624a : 0xa88a64;
+  const k = ih(c.id, 1, 384);
+  let i = 2 + Math.floor(k * 2.4);
+  if (e < 2.6) i += c.dx + c.dy < 0 ? -1 : 1;
+  else if (fbm(x, y, 385, 8, 2) > 0.52) i++; // trodden smooth and pale in the middle
+  if (k > 0.8) {
+    const a = ih(c.id, 2, 386) * Math.PI;
+    if (Math.abs(c.dx * Math.cos(a) + c.dy * Math.sin(a) + (vn(x, y, 4, 4, 387) - 0.5) * 2) < 0.5) return FL[0];
+  }
+  if (fbm(x, y, 388, 16, 3) < 0.3) i--;
+  const pk = cell(x, y, 8, 390);
+  if (ih(pk.id, 1, 390) < 0.3 && pk.f1 < 0.75) return FL[1];
+  const g = ih(x, y, 389);
+  if (g < 0.04) i--;
+  else if (g > 0.975) i++;
+  return FL[Math.max(0, Math.min(5, i))];
+}
+
 // ------------------------------------------------------------------ atlas
 /** reference colours the terrain tiles are normalised against (the terrain palette) */
 export const PX_REF = {
@@ -647,13 +848,16 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   tiles[PX.BARK] = fromMul(bark);
   tiles[PX.CACTUS] = fromMul(cactus);
   tiles[PX.HIERO] = fromMul(hiero);
+  tiles[PX.CAVE_SIDE] = fromHex(caveSide, PX_REF.rock);
+  tiles[PX.CAVE_TOP] = fromHex(caveTop, PX_REF.rock);
+  tiles[PX.CAVE_FLAG] = fromHex(caveFlag, PX_REF.tile);
   // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
   // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
   const GAIN: Record<number, number> = {
     [PX.SAND]: 1.6, [PX.SAND_SIDE]: 1.6, [PX.PACKED]: 1.55, [PX.ROCK_TOP]: 1.45, [PX.ROCK_SIDE]: 1.45,
     [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
     [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
-    [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1, [PX.HIERO]: 1.2,
+    [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1, [PX.HIERO]: 1.2, [PX.CAVE_SIDE]: 1.15, [PX.CAVE_TOP]: 1.15, [PX.CAVE_FLAG]: 1.1,
   };
   for (let l = 0; l < PX_LAYERS; l++) {
     const t = tiles[l], g = GAIN[l] ?? 1;
