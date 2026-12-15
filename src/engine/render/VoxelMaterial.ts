@@ -346,6 +346,9 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
           if (vPxl.y > 0.5) { puv = puv.yx; pgx = pgx.yx; pgy = pgy.yx; }
           float pk = 1.0 - smoothstep(${(px.near ?? 48).toFixed(1)}, ${(px.far ?? 86).toFixed(1)}, length(vViewPosition));
           diffuseColor.rgb *= mix(vec3(1.0), pxSampleG(puv, pgx, pgy, vPxl.x - 1.0), pk);
+          #ifdef PX_WEATHER
+          diffuseColor.rgb = mix(diffuseColor.rgb, pxWeather(diffuseColor.rgb, vOP, vON, vPxl.x - 1.0), pk);
+          #endif
         }`
             : ''
         }
