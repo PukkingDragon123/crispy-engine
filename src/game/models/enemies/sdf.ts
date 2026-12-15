@@ -410,7 +410,7 @@ export function hammer(r: Ramp, c: number, x: number, y: number, z: number, n: V
   return c;
 }
 // hieroglyphs, 5 x 7 (top row first): ankh, reed, water, djed, sun, vulture, feather, was, eye, loaf, owl, horned viper
-const GLYPHS = [
+export const GLYPHS = [
   // ankh
   ['.###.', '#...#', '#...#', '.###.', '#####', '..#..', '..#..'].join(''),
   // reed

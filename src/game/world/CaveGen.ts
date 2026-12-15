@@ -23,11 +23,16 @@ import { Colliders } from './Colliders';
 import { SandWaves } from './SandWaves';
 import type { SurfaceInfo } from '../player/Board';
 import { RNG, noise, clamp, smoothstep, lerp } from '../../engine/math/rand';
+const frac = (v: number) => v - Math.floor(v);
+const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 import { ATMO, globalUniforms, atmoFogUniforms, makeVoxelMaterial, sharedVoxelMaterial, ensureInstFx } from '../../engine/render/VoxelMaterial';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import type { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { modelEntry } from '../models/lookup';
 import { caveColumn } from '../models/cave/props';
+import { tombDoor, fallenColumn, rootCurtain, shrineNiche, shrineOfferings, mineSet, mineLantern, poolRim, strataStack, rubblePile, type SetModel } from '../models/cave/set';
+import { buildSkinGeometry, type SkinHint } from './BlockSkin';
+import { pixelAtlas, PIXEL_GLSL } from './PixelTex';
 
 // ============================================================================ layout
 export const CAVE_SIZE = 176;
@@ -78,6 +83,14 @@ export interface CaveLayout {
   stalactites: CaveSpot[];
   stalagmites: CaveSpot[];
   mushrooms: CaveSpot[];
+  /** the hand-placed set pieces (models/cave/set.ts) */
+  set: CaveSetPiece[];
+  /** one key light per area */
+  keys: CaveKey[];
+  /** the still pool (a water surface at CAVE_WATER inside a rimstone lip) */
+  pool: { x: number; z: number; r: number };
+  /** the raised rock ledge's centre line */
+  ledge: [number, number][];
 }
 
 /** sun (sky light through the cracks): steep, so the shafts slant only a little */
@@ -88,10 +101,46 @@ export function caveSunDir() {
   return new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
 }
 
+export interface CaveSetPiece {
+  kind: 'tomb' | 'column' | 'shrine' | 'pool' | 'mine' | 'roots' | 'strata' | 'rubble';
+  x: number;
+  z: number;
+  y: number;
+  /** yaw: the model's +Z (its front) faces (sin rot, cos rot) */
+  rot: number;
+  v?: number;
+}
+/** a key light: one per area (a lamp, a lantern, a crystal), placed with its set piece */
+export interface CaveKey {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  intensity: number;
+  range: number;
+  flame?: boolean;
+}
+/** an authored chamber: an ellipse faceted into a polygon (or a box for a drift), its vault */
+interface Room {
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+  rot: number;
+  /** vault height at the crown, ceiling height where the walls meet it */
+  vault: number;
+  edge: number;
+  box?: boolean;
+  /** polygon: vertex angles and radii (local frame) */
+  pa?: number[];
+  pr?: number[];
+}
+
 export function generateCave(seed = 1): CaveLayout {
   const rng = new RNG(seed * 7919 + 13);
   const S = CAVE_SIZE, C = S / 2;
   const so = seed * 3.17;
+  const h01 = (k: number) => frac(Math.sin(k * 127.1 + so * 3.3) * 43758.5453);
   const lake = { x: C + 8, z: C + 40, r: 21 };
   const start = { x: C - 6, z: C - 52, heading: 0.1 };
   const chute = { x: start.x, z: start.z - 1.5, r: 1.7, top: 44 };
@@ -106,14 +155,61 @@ export function generateCave(seed = 1): CaveLayout {
     { x: lake.x - 1, z: lake.z + 1, hl: 7.5, hw: 2.8, rot: 1.15, exit: true },
   ];
 
-  // ------------------------------------------------------------ boundary
+  // ------------------------------------------------------------ the rooms (authored, not noise)
+  // the fall (the entry hall under the chute), the hub, the lake hall, the mine alcove and its timbered
+  // drift, the crystal alcove: each a faceted chamber; smooth unions make the necks between them
+  const rooms: Room[] = [
+    { x: C - 6, z: C - 54, rx: 22, rz: 18, rot: 0.12, vault: 22, edge: 13 },
+    { x: C, z: C - 6, rx: 42, rz: 32, rot: -0.06, vault: 34, edge: 15 },
+    { x: C + 8, z: C + 42, rx: 35, rz: 30, rot: 0.08, vault: 40, edge: 16 },
+    { x: C - 42, z: C - 18, rx: 13, rz: 10.5, rot: 0.15, vault: 10, edge: 8 },
+    { x: C + 40, z: C + 16, rx: 12.5, rz: 11, rot: -0.4, vault: 13, edge: 9.5 },
+    { x: C - 60, z: C - 18, rx: 7.6, rz: 2.55, rot: 0, vault: 5.15, edge: 5.15, box: true },
+  ];
+  for (const [ri, r] of rooms.entries()) {
+    if (r.box) continue;
+    // facet the ellipse: a vertex every ~7 m of wall, radii and angles nudged so the planes differ
+    const per = Math.PI * (3 * (r.rx + r.rz) - Math.sqrt((3 * r.rx + r.rz) * (r.rx + 3 * r.rz)));
+    const N = clamp(Math.round(per / 7), 8, 22);
+    r.pa = [];
+    r.pr = [];
+    for (let k = 0; k < N; k++) {
+      const a = ((k + (h01(ri * 50 + k) - 0.5) * 0.4) / N) * Math.PI * 2;
+      const er = 1 / Math.sqrt((Math.cos(a) / r.rx) ** 2 + (Math.sin(a) / r.rz) ** 2);
+      r.pa.push(a);
+      r.pr.push(er * (1 + (h01(ri * 50 + k + 25) - 0.5) * 0.12));
+    }
+  }
+  const roomSd = (r: Room, x: number, z: number) => {
+    const dx = x - r.x, dz = z - r.z, c = Math.cos(r.rot), s = Math.sin(r.rot);
+    const u = dx * c + dz * s, v = -dx * s + dz * c;
+    if (r.box) {
+      const qx = Math.abs(u) - r.rx + 1, qz = Math.abs(v) - r.rz + 1;
+      return -(Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 1);
+    }
+    const rho = Math.hypot(u, v) || 1e-6;
+    let a = Math.atan2(v, u);
+    if (a < 0) a += Math.PI * 2;
+    const pa = r.pa!, pr = r.pr!, N = pa.length;
+    let k = N - 1;
+    for (let i = 0; i < N; i++) if (pa[i] <= a) k = i;
+    const k2 = (k + 1) % N;
+    const ax = Math.cos(pa[k]) * pr[k], az = Math.sin(pa[k]) * pr[k];
+    const bx = Math.cos(pa[k2]) * pr[k2], bz = Math.sin(pa[k2]) * pr[k2];
+    // the ray from the centre through (u, v) meets the facet a-b at R
+    const ex = bx - ax, ez = bz - az, du = u / rho, dv = v / rho;
+    const den = du * ez - dv * ex;
+    const R = Math.abs(den) > 1e-6 ? (ax * ez - az * ex) / den : pr[k];
+    return R - rho;
+  };
+  const smaxK = (a: number, b: number, k: number) => {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.max(a, b) + h * h * k * 0.25;
+  };
   const sdf = (x: number, z: number) => {
-    const dx = x - C, dz = z - C;
-    const rho = Math.hypot(dx, dz) || 1e-6;
-    const c = dx / rho, s = dz / rho;
-    const re = 1 / Math.sqrt((c / 62) ** 2 + (s / 72) ** 2);
-    const wob = 1 + 0.11 * noise.n2(c * 1.3 + so, s * 1.3) + 0.05 * noise.n2(c * 3.7 - so, s * 3.7 + 2) + 0.02 * noise.n2(c * 9 + so, s * 9);
-    return re * wob - rho;
+    let s = -1e3;
+    for (const r of rooms) s = smaxK(s, roomSd(r, x, z), 6);
+    return s;
   };
   const lakeD = (x: number, z: number) => {
     const dx = x - lake.x, dz = z - lake.z;
@@ -127,8 +223,121 @@ export function generateCave(seed = 1): CaveLayout {
     const jag = 1 + 0.25 * noise.n2(u * 0.9 + k.x, v * 0.9);
     return (u / (k.hl + pad)) ** 2 + (v / ((k.hw + pad) * jag)) ** 2;
   };
+  /** the inward wall normal (sdf gradient) */
+  const inward = (x: number, z: number): [number, number] => {
+    const e = 0.6, gx = sdf(x + e, z) - sdf(x - e, z), gz = sdf(x, z + e) - sdf(x, z - e);
+    const l = Math.hypot(gx, gz) || 1;
+    return [gx / l, gz / l];
+  };
+  /** march from (x, z) along (dx, dz) to the wall foot (sdf down to `at`) */
+  const toWall = (x: number, z: number, dx: number, dz: number, at = 0.5) => {
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    for (let t = 0; t < 90; t += 0.25) if (sdf(x + dx * t, z + dz * t) < at) return { x: x + dx * t, z: z + dz * t };
+    return { x, z };
+  };
+  const yawTo = (nx: number, nz: number) => Math.atan2(nx, nz);
+  /** distance to a polyline, and the arc length along it */
+  const polyD = (pts: [number, number][], x: number, z: number) => {
+    let best = 1e9, at = 0, acc = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      const ex = bx - ax, ez = bz - az, L = Math.hypot(ex, ez) || 1e-6;
+      const t = clamp(((x - ax) * ex + (z - az) * ez) / (L * L), 0, 1);
+      const d = Math.hypot(x - ax - ex * t, z - az - ez * t);
+      if (d < best) (best = d), (at = acc + t * L);
+      acc += L;
+    }
+    return { d: best, at, len: acc };
+  };
+
+  // ------------------------------------------------------------ the routes
+  // the worn path: down off the chute mound, through the neck, across the hub to the lake shore, with
+  // branches to the mine and the crystal alcove; the ledge: a raised bed of rock along the west walls
+  // from the entry hall round the neck's shoulder to the shrine
+  const paths: { pts: [number, number][]; w: number; paved: boolean }[] = [
+    { pts: [[C - 6, C - 47], [C - 3, C - 38], [C + 2, C - 26], [C + 6, C - 12], [C + 5, C + 4], [C + 4, C + 15]], w: 2.6, paved: true },
+    { pts: [[C + 2, C - 16], [C - 16, C - 18], [C - 32, C - 18], [C - 46, C - 18], [C - 64, C - 18]], w: 1.9, paved: false },
+    { pts: [[C + 6, C + 2], [C + 22, C + 6], [C + 36, C + 13]], w: 1.8, paved: false },
+  ];
+  const LEDGE: [number, number][] = [[C - 22, C - 63], [C - 21.5, C - 50], [C - 17.5, C - 40], [C - 21, C - 31], [C - 29, C - 27]];
+  const LEDGE_H = 2.6;
+  const ledgeLen = polyD(LEDGE, LEDGE[0][0], LEDGE[0][1]).len;
+  const ledgeEnd = LEDGE[LEDGE.length - 1];
+
+  // ------------------------------------------------------------ the set pieces (placed before the floor: they flatten their pads)
+  const set: CaveSetPiece[] = [];
+  const keys: CaveKey[] = [];
+  const pads: { x: number; z: number; r: number; y: number; hard?: boolean }[] = [];
+  // the tomb portal in the lake hall's west wall, facing the water
+  {
+    const w = toWall(C - 14, C + 44, -1, 0.05, 0.9);
+    const [nx, nz] = inward(w.x, w.z);
+    set.push({ kind: 'tomb', x: w.x, z: w.z, y: 0.4, rot: yawTo(nx, nz) });
+    pads.push({ x: w.x + nx * 1.4, z: w.z + nz * 1.4, r: 5.5, y: 0.4 });
+  }
+  // the shrine at the ledge's end, cut into the wall behind the landing
+  {
+    const [lx, lz] = ledgeEnd;
+    const [nx, nz] = inward(lx, lz);
+    const w = toWall(lx, lz, -nx, -nz, 0.35);
+    const [mx, mz] = inward(w.x, w.z);
+    set.push({ kind: 'shrine', x: w.x, z: w.z, y: LEDGE_H, rot: yawTo(mx, mz) });
+    const c = Math.cos(yawTo(mx, mz)), s = Math.sin(yawTo(mx, mz));
+    // the lamps on the shelf and the table (shrineOfferings: x across, z out of the wall)
+    const lp = (lx2: number, ly: number, lz2: number) => ({ x: w.x + lx2 * c + lz2 * s, y: LEDGE_H + ly, z: w.z - lx2 * s + lz2 * c });
+    const k = lp(0, 1.7, 1.6);
+    keys.push({ ...k, color: 0xffa452, intensity: 13, range: 13, flame: true });
+  }
+  // the fallen column across the hub, under the skylight crack's beam
+  {
+    const x = C + 15, z = C - 14;
+    set.push({ kind: 'column', x, z, y: 0.3, rot: -0.64 });
+    for (let t = -1; t <= 10; t += 1.5) pads.push({ x: x + Math.cos(-0.64) * t, z: z - Math.sin(-0.64) * t, r: 2.6, y: 0.3 });
+  }
+  // the still pool under the west crack's beam
+  const pool = { x: C - 19, z: C + 13, r: 4.2 };
+  set.push({ kind: 'pool', x: pool.x, z: pool.z, y: 0, rot: 0.4 });
+  // the timbered drift: three sets along it, the lantern on the first
+  const drift = rooms[5];
+  for (let k = 0; k < 3; k++) set.push({ kind: 'mine', x: drift.x + 5.5 - k * 4, z: drift.z + (k === 1 ? 0.05 : 0), y: 0.15, rot: Math.PI / 2 + (k - 1) * 0.03, v: k });
+  keys.push({ x: drift.x + 5.5 + 0.24, y: 0.15 + 4.2, z: drift.z - 0.62, color: 0xff9a48, intensity: 42, range: 17, flame: true });
+  // root curtains: out of the vault round the chute's mouth and along the open cracks
+  const rootSpots: { x: number; z: number; v: number; rot: number }[] = [
+    { x: chute.x - 3.2, z: chute.z + 0.5, v: 0, rot: 1.4 },
+    { x: chute.x + 3.0, z: chute.z + 1.6, v: 2, rot: -1.2 },
+    { x: chute.x + 0.4, z: chute.z - 3.1, v: 1, rot: 0.1 },
+  ];
+  for (const [ci, k] of cracks.entries()) {
+    if (k.exit) continue;
+    for (const sd of [-1, 1]) {
+      const off = k.hw + 1.1;
+      rootSpots.push({ x: k.x - Math.sin(k.rot) * off * sd + Math.cos(k.rot) * sd * 1.5, z: k.z + Math.cos(k.rot) * off * sd + Math.sin(k.rot) * sd * 1.5, v: (ci + (sd > 0 ? 1 : 0)) % 3, rot: k.rot });
+    }
+  }
+  // the neck between the entry hall and the hub framed by two tall strata pillars
+  const strataAt: { x: number; z: number; r: number }[] = [];
+  for (const sd of [-1, 1]) {
+    const w = toWall(C - 1, C - 35, sd, 0.15, 0.6);
+    const [nx, nz] = inward(w.x, w.z);
+    set.push({ kind: 'strata', x: w.x - nx * 0.5, z: w.z - nz * 0.5, y: 0, rot: yawTo(nx, nz), v: 0 });
+    strataAt.push({ x: w.x, z: w.z, r: 2 });
+  }
 
   // ------------------------------------------------------------ floor
+  const RISERS = Array.from({ length: 18 }, (_, k) => 1.7 + 1.5 * h01(k * 7 + 3));
+  /** the walls: horizontal beds dipping gently east, each tread wandering in and out along the wall */
+  const strata = (x: number, z: number, d: number) => {
+    let y = 0.5 + (x - C) * 0.02 + (z - C) * 0.01, acc = 0, k = 0;
+    for (; k < 17; k++) {
+      y += RISERS[k];
+      const tread = 0.9 + 1.7 * (0.5 + 0.5 * noise.n2(x * 0.045 + k * 3.7 + so, z * 0.045 - k * 2.3));
+      if (d < acc + tread) break;
+      acc += tread;
+    }
+    return { y: Math.min(y, 70), k };
+  };
   const field = new Heightfield(S, RES);
   field.waterLevel = CAVE_WATER;
   const n = field.n;
@@ -136,43 +345,92 @@ export function generateCave(seed = 1): CaveLayout {
     for (let i = 0; i < n; i++) {
       const x = i * RES, z = j * RES;
       const s = sdf(x, z);
-      // rippled dunes: long transverse swells and small ripples, calmer toward the walls
-      const dn = noise.fbm2(x * 0.018 + so, z * 0.018, 3) * 1.4 + noise.n2(x * 0.06, z * 0.045 - so) * 0.35;
+      // calm dunes: long transverse swells to ride, a gentle ripple, quieter toward the walls
+      const dn = noise.fbm2(x * 0.018 + so, z * 0.018, 3) * 1.0 + noise.n2(x * 0.06, z * 0.045 - so) * 0.22;
       const swell = 2.2 * Math.exp(-((((z - (C - 14)) + Math.sin(x * 0.05) * 8) / 7) ** 2)) * smoothstep(8, 30, s);
       const swell2 = 1.6 * Math.exp(-((((x - (C + 22)) + Math.sin(z * 0.07) * 6) / 6) ** 2)) * smoothstep(8, 30, s) * smoothstep(C + 20, C - 10, z);
       let h = dn + swell + swell2;
-      let m: number = noise.n2(x * 0.04 + 7, z * 0.04) > 0.25 ? MAT.SAND_DARK : MAT.SAND;
-      // rocky talus climbing to the walls
-      if (s < 14) {
-        const t = 14 - Math.max(0, s);
-        h += t * t * 0.03 + Math.max(0, noise.ridged2(x * 0.08 + so, z * 0.08, 3) - 0.4) * t * 0.18;
-        if (s < 7 && noise.n2(x * 0.11, z * 0.11 + so) > -0.2) m = MAT.DARK_ROCK;
-      }
-      // the walls: sheer strata cliffs
+      let m: number = MAT.SAND;
       if (s < 0) {
-        h = 5.9 + (-s) * 5.5 + noise.fbm2(x * 0.05, z * 0.05 + so, 3) * 4;
-        h = Math.min(h, 70);
-        m = noise.n2(x * 0.03 + so, z * 0.03) > 0.1 ? MAT.ROCK : MAT.DARK_ROCK;
-        if (noise.ridged2(x * 0.05 - so, z * 0.05, 2) > 0.82) m = MAT.CRYSTAL;
+        const st = strata(x, z, -s);
+        h = st.y;
+        // dark and pale beds alternate; the drift's walls stay one clean bed round its timbers
+        m = st.k % 2 && roomSd(drift, x, z) < -3 ? MAT.DARK_ROCK : MAT.ROCK;
+      } else if (s < 6.5) {
+        // sand drifted against the wall foot in lobes; aprons of spalled rock in between
+        const q = 1 - s / 6.5;
+        h += 1.5 * q * q * (0.5 + 0.5 * noise.n2(x * 0.09 + so, z * 0.09));
+        if (s < 3.4 && noise.n2(x * 0.05 - so, z * 0.05 + 3) > 0.3) {
+          m = MAT.DARK_ROCK;
+          h += 0.3 * q;
+        }
       }
-      // the lake basin with a damp sand beach
+      // the worn path: trodden flat and packed, old flagstones showing through on the processional way
+      if (s > 0.8) {
+        for (const p of paths) {
+          const pd = polyD(p.pts, x, z);
+          if (pd.d > p.w + 2) continue;
+          const k = smoothstep(p.w + 2, p.w * 0.5, pd.d);
+          h = lerp(h, dn * 0.35 + swell + swell2 - 0.12, k * 0.85);
+          if (pd.d < p.w) {
+            m = MAT.SAND_DARK;
+            if (p.paved && pd.d < p.w - 0.5 && noise.fbm2(x * 0.09 + so, z * 0.09, 2) > 0.02) m = MAT.TILE;
+          }
+        }
+      }
+      // the ledge: a raised bed of rock along the west walls, a ramp up at its start, a landing at the shrine
+      if (s > -0.6) {
+        const ld = polyD(LEDGE, x, z);
+        const land = Math.hypot(x - ledgeEnd[0], z - ledgeEnd[1]);
+        if (ld.d < 2.7 || land < 3.4) {
+          const top = LEDGE_H * smoothstep(0, 9, land < 3.4 ? ledgeLen : ld.at);
+          if (top > h) {
+            h = top - (ld.d > 2.35 && land > 3.1 ? 0.12 : 0);
+            m = ld.d > 2.35 && land > 3.1 ? MAT.DARK_ROCK : MAT.ROCK;
+          }
+        }
+      }
+      // the lake basin: a damp sand beach on its near shore, a rock shelf dropping sheer into the water
+      // round the far side (the pit's edge)
       const ld = lakeD(x, z);
       if (ld < 1.45) {
         const bed = -0.35 - 4.4 * Math.max(0, 1 - ld * ld) + noise.n2(x * 0.2, z * 0.2) * 0.2;
-        const k = smoothstep(0.92, 1.45, ld);
-        h = lerp(bed, h, k);
-        if (ld < 1.22) m = h < CAVE_WATER ? MAT.MUD : MAT.SAND_DARK;
+        const a = Math.atan2(z - lake.z, x - lake.x);
+        const beach = smoothstep(0.55, 0.25, Math.abs(wrapA(a + 1.0)) - 1.25);
+        const shelf = ld < 0.93 ? bed : lerp(0.55 + noise.n2(x * 0.3, z * 0.3) * 0.05, h, smoothstep(1.22, 1.42, ld));
+        const sandy = lerp(bed, h, smoothstep(0.92, 1.45, ld));
+        h = lerp(shelf, sandy, beach);
+        if (ld < 1.22) m = h < CAVE_WATER ? MAT.MUD : beach > 0.5 ? MAT.SAND_DARK : MAT.DARK_ROCK;
       }
       // the mound of sand poured down the chute (the wake-up spot)
       const ds = Math.hypot(x - chute.x, z - chute.z);
       if (ds < 9) h += 2.4 * (1 - ds / 9) ** 2;
-      // the flowstone columns' feet (the columns themselves are sculpted models): rubble mounds
+      // the flowstone columns' feet: rubble mounds
       for (const c of columns) {
         const d = Math.hypot(x - c.x, z - c.z);
         if (d < c.r + 6) {
           h += (c.r + 6 - d) ** 2 * 0.05;
           if (d < c.r + 3) m = MAT.DARK_ROCK;
         }
+      }
+      // the set pieces' pads
+      for (const p of pads) {
+        const d = Math.hypot(x - p.x, z - p.z);
+        if (d < p.r + 1.5) h = lerp(h, p.y, smoothstep(p.r + 1.5, p.r * 0.6, d));
+      }
+      // the still pool: a rimstone lip, a deep still basin inside it
+      const dp = Math.hypot(x - pool.x, z - pool.z) / pool.r;
+      if (dp < 1.6) {
+        const flat = lerp(h, 0.05, smoothstep(1.6, 1.25, dp));
+        if (dp < 0.92) h = -1.55 + 0.55 * dp * dp;
+        else if (dp < 1.05) h = 0.38;
+        else h = lerp(0.38, flat, smoothstep(1.05, 1.3, dp));
+        if (dp < 1.3) m = dp < 0.92 ? MAT.MUD : MAT.ROCK;
+      }
+      // the drift's floor: packed and level under the timbers
+      if (Math.abs(x - drift.x) < drift.rx + 1 && Math.abs(z - drift.z) < drift.rz - 0.3 && s > -0.3) {
+        h = 0.15;
+        m = MAT.SAND_DARK;
       }
       field.base[i + j * n] = h;
       field.baseMat[i + j * n] = m;
@@ -181,13 +439,23 @@ export function generateCave(seed = 1): CaveLayout {
 
   // ------------------------------------------------------------ ceiling (stores -height)
   const ceilingRaw = (x: number, z: number) => {
-    const s = sdf(x, z);
-    let y = 15 + 22 * smoothstep(-6, 42, s) + noise.fbm2(x * 0.035 + so, z * 0.035, 3) * 4;
-    // flowstone ridges hanging down
-    y -= Math.max(0, noise.ridged2(x * 0.045, z * 0.045 + so, 3) - 0.55) * 9;
-    // the lake vault is higher
-    const ld = lakeD(x, z);
-    if (ld < 1.6) y += 7 * (1 - smoothstep(0.6, 1.6, ld));
+    let y = -1e3;
+    for (const r of rooms) {
+      const sr = roomSd(r, x, z);
+      const R = Math.min(r.rx, r.rz);
+      const t = clamp(sr / (R * 0.8), 0, 1);
+      // the dome rises from where the walls meet it; outside the room it stays up a while (sheer walls), then drops
+      const yr = sr >= 0 ? r.edge + (r.vault - r.edge) * (1 - (1 - t) ** 2) : r.edge + Math.min(0, sr + 6) * 1.6;
+      y = smaxK(y, yr, 3);
+    }
+    // the drift keeps its own low roof (the alcove's dome would otherwise run on over the bracing)
+    for (const r of rooms)
+      if (r.box) {
+        const sr = roomSd(r, x, z);
+        if (sr > 0) y += (Math.min(y, r.vault) - y) * clamp(sr / 1.5, 0, 1);
+      }
+    // the vault steps up in beds like the walls (a little wander on each step's line)
+    if (y > 13) y = 13 + Math.floor((y - 13) / 2.4 + 0.35 * noise.n2(x * 0.05 + so, z * 0.05)) * 2.4 + (y - 13) * 0.08;
     return y;
   };
   const ceilingAt = (x: number, z: number) => {
@@ -201,30 +469,98 @@ export function generateCave(seed = 1): CaveLayout {
       const x = i * RES, z = j * RES;
       const y = ceilingAt(x, z);
       ceil.base[i + j * n] = -y;
-      let m: number = noise.n2(x * 0.05 - so, z * 0.05) > 0.2 ? MAT.ROCK : MAT.DARK_ROCK;
-      if (noise.ridged2(x * 0.04 + so, z * 0.04, 2) > 0.86) m = MAT.CRYSTAL;
-      ceil.baseMat[i + j * n] = m;
+      ceil.baseMat[i + j * n] = Math.floor((y - 13) / 2.4) % 2 ? MAT.DARK_ROCK : MAT.ROCK;
     }
   ceil.finalize();
 
-  // ------------------------------------------------------------ spots
+  // ------------------------------------------------------------ the dressing round the set pieces
   const floorAt = (x: number, z: number) => field.heightAt(x, z);
+  for (const r of rootSpots) set.push({ kind: 'roots', x: r.x, z: r.z, y: ceilingRaw(r.x, r.z) + 0.3, rot: r.rot, v: r.v });
+  const keep: { x: number; z: number; r?: number }[] = [
+    ...set.filter((p) => p.kind !== 'roots').map((p) => ({ x: p.x, z: p.z, r: p.kind === 'tomb' ? 7 : p.kind === 'column' ? 4 : 4 })),
+    { x: C + 15 + Math.cos(-0.64) * 5, z: C - 14 - Math.sin(-0.64) * 5, r: 4 },
+    { x: C + 15 + Math.cos(-0.64) * 9, z: C - 14 - Math.sin(-0.64) * 9, r: 3 },
+    { x: pool.x, z: pool.z, r: pool.r + 1.5 },
+    { x: chute.x, z: chute.z, r: 8 },
+    { x: drift.x, z: drift.z, r: 9 },
+    ...columns.map((c) => ({ x: c.x, z: c.z, r: c.r + 3 })),
+  ];
   const clearOf = (x: number, z: number, r: number, list: { x: number; z: number; r?: number }[]) => list.every((o) => Math.hypot(o.x - x, o.z - z) > r + (o.r ?? 1));
+  const onPath = (x: number, z: number, pad: number) => paths.some((p) => polyD(p.pts, x, z).d < p.w + pad) || polyD(LEDGE, x, z).d < 3 + pad;
+  // strata buttresses and rubble spills along every wall foot, a few metres apart, never in front of a set piece
   const blockers: { x: number; z: number; r?: number }[] = [...columns.map((c) => ({ x: c.x, z: c.z, r: c.r + 4 })), { x: chute.x, z: chute.z, r: 10 }];
-  const crackFree = (x: number, z: number, pad: number) => cracks.every((k) => inCrack(x, z, k, pad) > 1);
+  for (const [ri, r] of rooms.entries()) {
+    if (r.box) continue;
+    const per = Math.PI * (r.rx + r.rz);
+    const N = Math.round(per / 11);
+    for (let k = 0; k < N; k++) {
+      const a = ((k + h01(ri * 90 + k) * 0.5) / N) * Math.PI * 2;
+      const dx = Math.cos(a + r.rot), dz = Math.sin(a + r.rot);
+      const w = toWall(r.x, r.z, dx, dz, 0.4);
+      if (sdf(w.x, w.z) > 1.2 || Math.hypot(w.x - r.x, w.z - r.z) < 4) continue;
+      if (!clearOf(w.x, w.z, 4.5, [...keep, ...strataAt]) || inCrack(w.x, w.z, cracks[2], 3) < 1 || lakeD(w.x, w.z) < 1.3 || onPath(w.x, w.z, 1.5)) continue;
+      const [nx, nz] = inward(w.x, w.z);
+      const pick = h01(ri * 13 + k * 5);
+      const kind = pick < 0.55 ? 'strata' : 'rubble';
+      const v = kind === 'strata' ? (pick < 0.18 ? 0 : pick < 0.4 ? 1 : 2) : k % 2;
+      const back = kind === 'strata' ? 0.7 : -0.6;
+      const x = w.x - nx * back, z = w.z - nz * back;
+      set.push({ kind, x, z, y: floorAt(x, z) - 0.15, rot: yawTo(nx, nz) + (h01(k * 3 + ri) - 0.5) * 0.3, v });
+      strataAt.push({ x, z, r: kind === 'strata' ? 2.4 : 1.6 });
+    }
+  }
 
+  // ------------------------------------------------------------ spots
+  const crackFree = (x: number, z: number, pad: number) => cracks.every((k) => inCrack(x, z, k, pad) > 1);
   const crystals: CaveSpot[] = [];
-  const tones: ('cyan' | 'violet' | 'teal')[] = ['cyan', 'violet', 'cyan', 'violet', 'teal'];
-  for (let tries = 0; crystals.length < 22 && tries < 900; tries++) {
-    const a = rng.next() * Math.PI * 2, r = rng.range(20, 80);
-    const x = C + Math.cos(a) * r, z = C + Math.sin(a) * r;
-    const s = sdf(x, z);
-    const big = crystals.length < 9;
-    if (s < (big ? 1.5 : 3) || s > (big ? 9 : 26) || lakeD(x, z) < 1.25) continue;
-    if (!clearOf(x, z, big ? 6 : 3.5, [...blockers, ...crystals])) continue;
-    const size = big ? 'l' : rng.chance(0.6) ? 'm' : 's';
-    const tone = tones[crystals.length % tones.length];
-    crystals.push({ x, z, y: floorAt(x, z), r: size === 'l' ? 2.2 : size === 'm' ? 1.1 : 0.5, rot: rng.next() * 6.28, scale: rng.range(0.85, 1.25), key: `cave_crystal_${tone === 'teal' && size !== 'm' ? 'cyan' : tone}_${size}`, tone });
+  const cry = (x: number, z: number, tone: 'cyan' | 'violet' | 'teal', size: 's' | 'm' | 'l', sc = 1) => {
+    crystals.push({ x, z, y: floorAt(x, z), r: size === 'l' ? 2.2 : size === 'm' ? 1.1 : 0.5, rot: h01(crystals.length * 7 + 1) * 6.28, scale: sc, key: `cave_crystal_${tone === 'teal' && size !== 'm' ? 'cyan' : tone}_${size}`, tone });
+  };
+  // the crystal alcove: one great cluster against its back wall (its glow is the alcove's key), two more
+  {
+    const r = rooms[4];
+    const w = toWall(r.x, r.z, Math.cos(r.rot + 0.2), Math.sin(r.rot + 0.2), 2.6);
+    cry(w.x, w.z, 'cyan', 'l', 1.15);
+    keys.push({ x: w.x, y: floorAt(w.x, w.z) + 2.8, z: w.z, color: 0x58e6ff, intensity: 140, range: 42 });
+    const w2 = toWall(r.x, r.z, Math.cos(r.rot + 1.3), Math.sin(r.rot + 1.3), 2.2);
+    cry(w2.x, w2.z, 'teal', 'm', 1.2);
+    const w3 = toWall(r.x, r.z, Math.cos(r.rot - 0.9), Math.sin(r.rot - 0.9), 2.0);
+    cry(w3.x, w3.z, 'violet', 'm', 1.0);
+  }
+  // crystals grown along the ledge's outer edge: the entry hall's violet glow
+  {
+    const at = (t: number) => {
+      let acc = 0;
+      for (let i = 0; i < LEDGE.length - 1; i++) {
+        const [ax, az] = LEDGE[i], [bx, bz] = LEDGE[i + 1];
+        const L = Math.hypot(bx - ax, bz - az);
+        if (t <= acc + L) {
+          const f = (t - acc) / L;
+          const px = ax + (bx - ax) * f, pz = az + (bz - az) * f;
+          const [nx, nz] = inward(px, pz);
+          return { x: px + nx * 1.4, z: pz + nz * 1.4 };
+        }
+        acc += L;
+      }
+      return { x: ledgeEnd[0], z: ledgeEnd[1] };
+    };
+    const a = at(ledgeLen * 0.46), b = at(ledgeLen * 0.62), c = at(ledgeLen * 0.3);
+    cry(a.x, a.z, 'violet', 'l', 0.9);
+    cry(b.x, b.z, 'violet', 'm', 1.1);
+    cry(c.x, c.z, 'cyan', 's', 1.3);
+    keys.push({ x: a.x, y: floorAt(a.x, a.z) + 1.9, z: a.z, color: 0xb576ff, intensity: 72, range: 26 });
+  }
+  // crystals on the wall treads of the hub and the lake hall (a few, in pairs)
+  for (let tries = 0, got = 0; got < 10 && tries < 400; tries++) {
+    const r = rooms[tries % 2 ? 1 : 2];
+    const a = rng.next() * Math.PI * 2;
+    const w = toWall(r.x, r.z, Math.cos(a), Math.sin(a), -1.6);
+    if (!clearOf(w.x, w.z, 6, [...keep, ...crystals, ...strataAt]) || inCrack(w.x, w.z, cracks[2], 2) < 1) continue;
+    const ft = floorAt(w.x, w.z);
+    if (ft > 9 || ft < 2) continue;
+    const tone = (['cyan', 'violet', 'teal'] as const)[got % 3];
+    cry(w.x, w.z, tone, got % 3 === 2 ? 's' : 'm', rng.range(0.85, 1.2));
+    got++;
   }
   // clusters around the lake shore glow over the water
   for (let k = 0; k < 6; k++) {
@@ -233,47 +569,65 @@ export function generateCave(seed = 1): CaveLayout {
     if (sdf(x, z) < 2) continue;
     crystals.push({ x, z, y: floorAt(x, z), r: 1.1, rot: a, scale: rng.range(0.9, 1.3), key: k % 2 ? 'cave_crystal_teal_m' : 'cave_crystal_cyan_m', tone: k % 2 ? 'teal' : 'cyan' });
   }
-  // crystals hanging from the ceiling
+  // crystals hanging from the vault
   const hanging: CaveSpot[] = [];
   for (let tries = 0; hanging.length < 7 && tries < 300; tries++) {
     const x = C + rng.range(-50, 50), z = C + rng.range(-55, 55);
-    if (sdf(x, z) < 8 || !crackFree(x, z, 4) || !clearOf(x, z, 10, hanging)) continue;
+    if (sdf(x, z) < 8 || !crackFree(x, z, 4) || !clearOf(x, z, 10, hanging) || !clearOf(x, z, 4, rootSpots)) continue;
     hanging.push({ x, z, y: ceilingRaw(x, z), r: 1, rot: rng.next() * 6.28, scale: rng.range(0.8, 1.2), key: rng.chance(0.5) ? 'cave_crystal_violet_m' : 'cave_crystal_cyan_m', tone: 'violet' });
   }
-  const stalactites: CaveSpot[] = [];
-  for (let tries = 0; stalactites.length < 70 && tries < 2000; tries++) {
+  const stalactites: CaveSpot[] = [{ x: pool.x + 0.4, z: pool.z - 0.3, y: ceilingRaw(pool.x, pool.z), r: 1, rot: 0.7, scale: 1.1, key: 'stalactite_1' }];
+  for (let tries = 0; stalactites.length < 64 && tries < 2000; tries++) {
     const x = C + rng.range(-70, 70), z = C + rng.range(-75, 75);
     const s = sdf(x, z);
     if (s < 1 || !crackFree(x, z, 3) || Math.hypot(x - chute.x, z - chute.z) < 6) continue;
-    if (!clearOf(x, z, 2.5, stalactites)) continue;
-    const near = s < 22;
-    if (!near && rng.chance(0.55)) continue;
+    if (!clearOf(x, z, 2.5, stalactites) || !clearOf(x, z, 3, rootSpots)) continue;
+    const near = s < 18;
+    if (!near && rng.chance(0.6)) continue;
     const v = rng.int(0, 5);
     const key = v >= 4 ? `stalactite_curtain_${v - 4}` : `stalactite_${v}`;
-    stalactites.push({ x, z, y: ceilingRaw(x, z), r: 1, rot: rng.next() * 6.28, scale: rng.range(0.7, 1.35) * (near ? 1 : 0.85), key });
+    // shorter ones in the low alcoves
+    const sc = rng.range(0.7, 1.35) * (near ? 1 : 0.85) * clamp((ceilingRaw(x, z) - 4) / 14, 0.45, 1);
+    stalactites.push({ x, z, y: ceilingRaw(x, z), r: 1, rot: rng.next() * 6.28, scale: sc, key });
   }
+  // stalagmites stand in groups near the walls and the columns, never on the paths
   const stalagmites: CaveSpot[] = [];
-  for (let tries = 0; stalagmites.length < 34 && tries < 1500; tries++) {
-    const a = rng.next() * Math.PI * 2, r = rng.range(14, 82);
-    const x = C + Math.cos(a) * r, z = C + Math.sin(a) * r;
+  for (let tries = 0; stalagmites.length < 34 && tries < 2500; tries++) {
+    const g = stalagmites.length % 3 === 0 || !stalagmites.length;
+    let x: number, z: number;
+    if (g) {
+      const a = rng.next() * Math.PI * 2, r = rng.range(14, 82);
+      x = C + Math.cos(a) * r;
+      z = C + Math.sin(a) * r;
+    } else {
+      const last = stalagmites[stalagmites.length - 1];
+      const a = rng.next() * Math.PI * 2, r = rng.range(1.8, 3.6);
+      x = last.x + Math.cos(a) * r;
+      z = last.z + Math.sin(a) * r;
+    }
     const s = sdf(x, z);
-    if (s < 1 || s > 20 || lakeD(x, z) < 1.25) continue;
-    if (!clearOf(x, z, 3, [...blockers, ...stalagmites, ...crystals])) continue;
+    if (s < 1.5 || s > 11 || lakeD(x, z) < 1.25 || onPath(x, z, 1)) continue;
+    if (!clearOf(x, z, g ? 3 : 1.2, [...blockers, ...keep, ...stalagmites, ...crystals, ...strataAt])) continue;
     const v = rng.int(0, 3);
-    const sc = rng.range(0.7, 1.3);
+    const sc = rng.range(0.7, 1.3) * (g ? 1 : 0.75);
     stalagmites.push({ x, z, y: floorAt(x, z), r: [0.55, 0.85, 1.15, 0.7][v] * sc, rot: rng.next() * 6.28, scale: sc, key: `stalagmite_${v}` });
   }
   const mushrooms: CaveSpot[] = [];
-  for (let tries = 0; mushrooms.length < 30 && tries < 900; tries++) {
-    const nearLake = mushrooms.length < 14;
-    const a = rng.next() * Math.PI * 2;
-    const x = nearLake ? lake.x + Math.cos(a) * lake.r * rng.range(1.15, 1.6) : C + Math.cos(a) * rng.range(20, 80);
-    const z = nearLake ? lake.z + Math.sin(a) * lake.r * rng.range(1.15, 1.6) : C + Math.sin(a) * rng.range(20, 80);
-    const s = sdf(x, z);
-    if (s < 1 || (!nearLake && s > 14) || lakeD(x, z) < 1.12) continue;
-    if (!clearOf(x, z, 1.4, [...blockers, ...mushrooms, ...stalagmites])) continue;
-    mushrooms.push({ x, z, y: floorAt(x, z), r: 0.3, rot: rng.next() * 6.28, scale: rng.range(0.9, 1.8), key: `cave_mushrooms_${rng.int(0, 2)}` });
-  }
+  const shroomAt = (cx: number, cz: number, r0: number, r1: number, n: number) => {
+    for (let tries = 0, got = 0; got < n && tries < 200; tries++) {
+      const a = rng.next() * Math.PI * 2, rr = rng.range(r0, r1);
+      const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+      const s = sdf(x, z);
+      if (s < 0.8 || lakeD(x, z) < 1.12 || onPath(x, z, 0.3) || Math.hypot(x - pool.x, z - pool.z) < pool.r * 1.3) continue;
+      if (!clearOf(x, z, 1.4, [...blockers, ...mushrooms, ...stalagmites])) continue;
+      mushrooms.push({ x, z, y: floorAt(x, z), r: 0.3, rot: rng.next() * 6.28, scale: rng.range(0.9, 1.8), key: `cave_mushrooms_${rng.int(0, 2)}` });
+      got++;
+    }
+  };
+  shroomAt(lake.x, lake.z, lake.r * 1.15, lake.r * 1.6, 13);
+  shroomAt(pool.x, pool.z, pool.r * 1.35, pool.r * 2.4, 7);
+  shroomAt(rooms[3].x, rooms[3].z, 4, 11, 5);
+  shroomAt(rooms[4].x, rooms[4].z, 3, 10, 4);
   // bat roosts: a colony hanging from the vault over the middle of the cave
   const roosts: CaveSpot[] = [];
   for (let tries = 0; roosts.length < 9 && tries < 400; tries++) {
@@ -293,6 +647,7 @@ export function generateCave(seed = 1): CaveLayout {
   return {
     seed, size: S, cx: C, cz: C, field, ceil, ceilingAt, sdf, lake, start, chute,
     exit: { x: lake.x, z: lake.z }, cracks, columns, roosts, dens, crabBeds, crystals, hanging, stalactites, stalagmites, mushrooms,
+    set, keys, pool, ledge: LEDGE,
   };
 }
 
@@ -433,7 +788,7 @@ export class CaveWorld {
   lights: THREE.PointLight[] = [];
   /** a light reserved for the boss (dark until the Olm surfaces; allocated up front so the light count never changes) */
   bossLight = new THREE.PointLight(0xdce8ff, 0, 24, 1.6);
-  crystalLights: { light: THREE.PointLight; base: number; phase: number }[] = [];
+  crystalLights: { light: THREE.PointLight; base: number; phase: number; flame: boolean }[] = [];
   shafts: { mesh: THREE.Mesh; O: THREE.Vector3; U: THREE.Vector3; V: THREE.Vector3; L: THREE.Vector3; exit: boolean }[] = [];
   /** the lake: drip ripples (x, z, start time, strength) and how stirred it is (the Olm) */
   ripples: THREE.Vector4[] = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0));
@@ -442,6 +797,9 @@ export class CaveWorld {
   private batches: Batch[] = [];
   private columnMeshes: THREE.Mesh[] = [];
   private crystalMat = makeVoxelMaterial({ emissiveStrength: 2.6 });
+  /** the big set pieces wear the pixel-art material skin (BlockSkin) */
+  private skinMat = makeVoxelMaterial({ pixel: { tex: pixelAtlas(), glsl: PIXEL_GLSL, near: 62, far: 110 } });
+  private setMeshes: THREE.Mesh[] = [];
   private drops: { x: number; z: number; t: number; y: number; land: number }[] = [];
   private dripT = 0.5;
   private chuteT = 0;
@@ -704,6 +1062,114 @@ export class CaveWorld {
       this.columnMeshes.push(mesh);
       this.colliders.circle(c.x, c.z, c.r * 0.62 * 0.75 + 0.4, -5, 80, { tag: 'cave', bullets: true, solid: true, data: { material: 'rock' } });
     });
+    this.dressSet();
+  }
+
+  /** the hand-placed set pieces (generateCave lays them out), their colliders and the still pool's water */
+  private dressSet() {
+    const L = this.layout;
+    type Def = { sm: () => SetModel; skin?: SkinHint; shadow?: boolean; extra?: { sm: () => SetModel; off?: [number, number, number] }[] };
+    const DEF: Record<string, Def> = {
+      tomb: { sm: tombDoor, skin: 'glyph' },
+      column: { sm: fallenColumn, skin: 'glyph' },
+      shrine: { sm: shrineNiche, skin: 'glyph', extra: [{ sm: shrineOfferings }] },
+      pool: { sm: () => poolRim(L.pool.r), skin: 'rock' },
+      mine0: { sm: () => mineSet(0), skin: 'wood', extra: [{ sm: mineLantern, off: mineSet(0).hook as [number, number, number] }] },
+      mine1: { sm: () => mineSet(1), skin: 'wood' },
+      mine2: { sm: () => mineSet(2), skin: 'wood' },
+      roots0: { sm: () => rootCurtain(0) },
+      roots1: { sm: () => rootCurtain(1) },
+      roots2: { sm: () => rootCurtain(2) },
+      strata0: { sm: () => strataStack(0), skin: 'rock' },
+      strata1: { sm: () => strataStack(1), skin: 'rock' },
+      strata2: { sm: () => strataStack(2), skin: 'rock' },
+      rubble0: { sm: () => rubblePile(0), skin: 'rock' },
+      rubble1: { sm: () => rubblePile(1), skin: 'rock' },
+    };
+    const groups = new Map<string, CaveSetPiece[]>();
+    for (const p of L.set) {
+      const k = p.kind === 'mine' || p.kind === 'roots' || p.kind === 'strata' || p.kind === 'rubble' ? p.kind + (p.v ?? 0) : p.kind;
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = []));
+      g.push(p);
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    const place = (sm: SetModel, skin: SkinHint | undefined, list: CaveSetPiece[], off: [number, number, number] = [0, 0, 0], shadow = true) => {
+      const geo = skin
+        ? buildSkinGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: [0, 0, 0], hint: skin, layerOf: sm.layerOf })
+        : buildVoxelGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: [0, 0, 0] });
+      if (off[0] || off[1] || off[2]) geo.translate(off[0], off[1], off[2]);
+      const mat = skin ? this.skinMat : sharedVoxelMaterial;
+      let mesh: THREE.Mesh;
+      if (list.length === 1) {
+        mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(list[0].x, list[0].y, list[0].z);
+        mesh.rotation.y = list[0].rot;
+      } else {
+        const im = new THREE.InstancedMesh(geo, mat, list.length);
+        ensureInstFx(im);
+        list.forEach((p, i) => {
+          q.setFromAxisAngle(Y, p.rot);
+          m4.compose(pos.set(p.x, p.y, p.z), q, one);
+          im.setMatrixAt(i, m4);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+        mesh = im;
+      }
+      mesh.castShadow = shadow;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.setMeshes.push(mesh);
+    };
+    for (const [k, list] of groups) {
+      const d = DEF[k];
+      if (!d) continue;
+      place(d.sm(), d.skin, list, [0, 0, 0], d.shadow ?? true);
+      for (const e of d.extra ?? []) place(e.sm(), undefined, list, e.off ?? [0, 0, 0], true);
+    }
+    // colliders: in each piece's own frame (x across, z out of its front), circles on the ground
+    const solid = (p: CaveSetPiece, lx: number, lz: number, r: number, h: number, material = 'rock') => {
+      const c = Math.cos(p.rot), s = Math.sin(p.rot);
+      this.colliders.circle(p.x + lx * c + lz * s, p.z - lx * s + lz * c, r, p.y - 0.5, p.y + h, { tag: 'cave', bullets: true, solid: true, data: { material } });
+    };
+    for (const p of L.set) {
+      if (p.kind === 'tomb') {
+        for (const lx of [-4.6, -3.4, -2.2, 2.2, 3.4, 4.6]) solid(p, lx, -0.8, 1.0, 8);
+        solid(p, 0, -1.9, 1.0, 5);
+        solid(p, 3.75, 1.55, 0.8, 1);
+      } else if (p.kind === 'column') {
+        solid(p, 0, 0, 1.1, 2.9);
+        for (let t = 1.4; t <= 4.6; t += 0.8) solid(p, t, 0.25 + ((t - 1) / 3.7) * 0.7, 0.72, 1.45);
+        solid(p, 5.7, 1.65, 0.75, 1.4);
+        solid(p, 7.9, 0.62, 1.05, 2.1);
+      } else if (p.kind === 'shrine') {
+        solid(p, 0, 0.55, 0.95, 0.9);
+        for (const lx of [-1.6, 0, 1.6]) solid(p, lx, -1.0, 0.9, 4.4);
+      } else if (p.kind === 'mine') {
+        for (const lx of [-2.12, 2.12]) solid(p, lx, 0, 0.3, 4.6, 'wood');
+      } else if (p.kind === 'strata') {
+        solid(p, 0, 0, [1.7, 2.6, 1.9][p.v ?? 0], [9, 3.2, 6][p.v ?? 0]);
+        if (p.v === 1) for (const lx of [-2.2, 2.2]) solid(p, lx, 0, 1.4, 3);
+      } else if (p.kind === 'rubble') solid(p, 0, 0, 1.2, 1.1);
+    }
+    // the still pool: the lake's water (same shader, same drips) in the rimstone basin
+    const pl = L.pool;
+    const shape = new THREE.Shape();
+    for (let k = 0; k <= 40; k++) {
+      const a = (k / 40) * Math.PI * 2;
+      const r = pl.r * 0.97 * (1 + 0.07 * Math.sin(a * 3 + 1) + 0.04 * Math.sin(a * 5 + 2) + 0.02 * Math.sin(a * 9));
+      // (x, -z) in the shape: rotateX(-90deg) turns it back to the rim's own (x, z) frame, facing up
+      if (k === 0) shape.moveTo(Math.cos(a) * r, -Math.sin(a) * r);
+      else shape.lineTo(Math.cos(a) * r, -Math.sin(a) * r);
+    }
+    const pg = new THREE.ShapeGeometry(shape, 1).rotateX(-Math.PI / 2);
+    const pw = new THREE.Mesh(pg, this.water.material);
+    pw.position.set(pl.x, CAVE_WATER, pl.z);
+    pw.rotation.y = L.set.find((p) => p.kind === 'pool')?.rot ?? 0;
+    pw.renderOrder = 3;
+    this.group.add(pw);
+    this.setMeshes.push(pw);
   }
 
   private makeShafts() {
@@ -731,16 +1197,13 @@ export class CaveWorld {
     const L = this.layout;
     this.bossLight.position.set(L.lake.x, 4, L.lake.z);
     this.group.add(this.bossLight);
-    const toneCol = { cyan: 0x58e6ff, violet: 0xb576ff, teal: 0x5cf0c8 };
-    // the big clusters each light their part of the cave (a couple of medium ones by the lake too)
-    const lit = L.crystals.filter((c) => c.key?.endsWith('_l')).slice(0, 4);
-    for (const c of lit) {
-      const big = c.key!.endsWith('_l');
-      // glow pools: the clusters throw their colour well out over the nearby rock and sand
-      const light = new THREE.PointLight(toneCol[c.tone ?? 'cyan'], big ? 140 : 40, big ? 42 : 24, 1.6);
-      light.position.set(c.x, (c.y ?? 0) + (big ? 2.4 : 1.2) * (c.scale ?? 1), c.z);
+    // one key per area, set with its set piece: the shrine's lamps, the drift's lantern, the crystal
+    // alcove's great cluster, the ledge's violet crystals (the shafts and the lake light the rest)
+    for (const k of L.keys) {
+      const light = new THREE.PointLight(k.color, k.intensity, k.range, 1.6);
+      light.position.set(k.x, k.y, k.z);
       this.group.add(light);
-      this.crystalLights.push({ light, base: light.intensity, phase: Math.random() * 6.28 });
+      this.crystalLights.push({ light, base: light.intensity, phase: Math.random() * 6.28, flame: !!k.flame });
     }
     // warm pools: the sunlit sand under each sky crack throws amber light back out over the floor, the walls
     // and whoever rides through it (a GI-like bounce, so the shafts light their surroundings, not just a spot)
@@ -767,7 +1230,8 @@ export class CaveWorld {
     this.env.update(this.center, dt, time);
     ATMO.u[13] = -1;
     // crystals breathe
-    for (const c of this.crystalLights) c.light.intensity = c.base * (0.86 + 0.14 * Math.sin(time * 0.9 + c.phase));
+    for (const c of this.crystalLights)
+      c.light.intensity = c.flame ? c.base * (0.86 + 0.08 * Math.sin(time * 11 + c.phase) + 0.06 * Math.sin(time * 23.7 + c.phase * 2)) : c.base * (0.86 + 0.14 * Math.sin(time * 0.9 + c.phase));
     // the lake: stir decays
     this.stir = Math.max(0, this.stir - dt * 0.25);
     (this.water.material as THREE.ShaderMaterial).uniforms.uStir.value = this.stir;
@@ -839,6 +1303,8 @@ export class CaveWorld {
     this.ceiling.dispose();
     for (const b of this.batches) b.mesh.geometry.dispose();
     for (const m of this.columnMeshes) m.geometry.dispose();
+    for (const m of this.setMeshes) if (m !== this.water) m.geometry.dispose();
+    this.skinMat.dispose();
     for (const s of this.shafts) {
       s.mesh.geometry.dispose();
       (s.mesh.material as THREE.Material).dispose();

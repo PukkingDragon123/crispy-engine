@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { VoxelModel, VF, unkey } from '../../engine/voxel/VoxelModel';
 import { PX } from './PixelTex';
 
-export type SkinHint = 'wood' | 'stone' | 'adobe' | 'rock' | 'cloth' | 'bark' | 'cactus';
+export type SkinHint = 'wood' | 'stone' | 'adobe' | 'rock' | 'cloth' | 'bark' | 'cactus' | 'glyph';
 
 const AO_CURVE = [0.5, 0.68, 0.84, 1.0];
 const s2l = new Float32Array(256);
@@ -28,9 +28,9 @@ const l2s = (v: number) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.00313
 /** drift sand palettes used across the props (sand piles get the sand texture) */
 const SAND = new Set([0xf0d29a, 0xd9b276, 0xfde6b8, 0xb08850, 0xeccb92, 0xf6dcaa, 0xdcb47c, 0xc9a06a, 0xe2c492, 0xe0b478, 0xf0cf98, 0xcf9f66, 0xe8c48a, 0xdcb478, 0xd0a86c]);
 /** per material: grain blur radius (voxels) and palette size (fewer tones = bigger merged faces) */
-const SKIN_BLUR: Record<SkinHint, number> = { wood: 3, stone: 3, adobe: 3, rock: 2, cloth: 3, bark: 2, cactus: 2 };
-const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock: 4, cloth: 3, bark: 3, cactus: 3 };
-const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS };
+const SKIN_BLUR: Record<SkinHint, number> = { wood: 3, stone: 3, adobe: 3, rock: 2, cloth: 3, bark: 2, cactus: 2, glyph: 2 };
+const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock: 4, cloth: 3, bark: 3, cactus: 3, glyph: 3 };
+const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS, glyph: PX.HIERO };
 
 /** texture layer + 1 for a voxel colour (0 = keep the exact colour, untextured) */
 function classify(rgb: number, flags: number, hint: SkinHint, anyHue = false): number {
@@ -61,6 +61,8 @@ export interface SkinOpts {
   tones?: number;
   /** texture mid-tone colours of any hue too (dyed cloth, painted boards), not only the warm ones */
   anyHue?: boolean;
+  /** per-colour override: texture layer + 1 (0 keeps the exact colour), undefined for the hint's own rule */
+  layerOf?: (rgb: number, flags: number) => number | undefined;
 }
 
 /** classify + flatten a model's colours (per-voxel arrays; the dense grid only holds indices) */
@@ -79,7 +81,7 @@ function flatten(model: VoxelModel, o: SkinOpts) {
     const [x, y, z] = unkey(k);
     const i = x - ox + sx * (y - oy + sy * (z - oz));
     vol[i] = v >>> 0;
-    cls[i] = classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
+    cls[i] = o.layerOf?.(v & 0xffffff, v >>> 24) ?? classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
     id[i] = m;
     vlist[m++] = i;
   }

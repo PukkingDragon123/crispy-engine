@@ -10,6 +10,7 @@
 // strata, patches, paint) by the ratio, so one texture serves every tint of a
 // material and the hand-placed colour of a model survives underneath.
 import * as THREE from 'three';
+import { GLYPHS } from '../models/enemies/sdf';
 
 export const PX_SIZE = 128;
 export const PX_PER_M = 16;
@@ -36,8 +37,10 @@ export const PX = {
   CLOTH: 17,
   BARK: 18,
   CACTUS: 19,
+  /** rock-cut limestone inscribed with sunken-relief hieroglyph columns (tombs, shrines, columns) */
+  HIERO: 20,
 } as const;
-export const PX_LAYERS = 20;
+export const PX_LAYERS = 21;
 
 const S = PX_SIZE;
 type RGB = [number, number, number];
@@ -533,6 +536,73 @@ function cactus(x: number, y: number): RGB {
   return [v * 0.98, v, v * 0.96];
 }
 
+/**
+ * Rock-cut limestone inscribed in sunken relief: dressed courses, columns of hieroglyphs between
+ * incised rules (8 texels a column, a glyph every 8 rows), now and then a cartouche round three signs,
+ * flakes of the old blue and red pigment left in the cuts, and eroded patches where the signs are gone.
+ * The cuts are lit from above: the upper wall of each stroke throws a shadow into it, its lower lip
+ * catches the light.
+ */
+const glyphAt = (x: number, y: number): number => {
+  // 0 plain, 1 stroke, 2 rule / cartouche line
+  const X = wrap(x, S), Y = wrap(y, S);
+  const ci = X >> 3, cx = X & 7, row = Y >> 3, ry = Y & 7;
+  if (cx === 0) return 2;
+  const cart = ih(ci, 0, 233) < 0.3;
+  const r0 = Math.floor(ih(ci, 1, 233) * 13);
+  const rr = wrap(row - r0, 16);
+  if (cart && rr <= 2) {
+    // the cartouche: an oval loop one texel inside the column, a tie bar under it
+    const top = rr === 0 && ry === 0, bot = rr === 2 && ry === 7;
+    if ((cx === 1 || cx === 7) && !(rr === 0 && ry === 0) && !(rr === 2 && ry === 7)) return 2;
+    if ((top || bot) && cx >= 2 && cx <= 6) return 2;
+    if (rr === 2 && ry === 7) return 0;
+  }
+  if (ry === 7 || cx < 2 || cx > 6) return 0;
+  if (ih(ci, row, 234) < 0.08) return 0; // a gap in the text
+  const g = GLYPHS[Math.floor(ih(ci, row, 235) * GLYPHS.length) % GLYPHS.length];
+  return g[ry * 5 + (cx - 2)] === '#' ? 1 : 0;
+};
+function hiero(x: number, y: number): RGB {
+  const c = coursed(x, y, 24, 44, 12, 231);
+  const k = ih(c.id, 1, 231);
+  let v = 0.95 + k * 0.09;
+  const wear = fbm(x, y, 232, 32, 3);
+  const n = fbm(x, y, 236, 8, 2);
+  v *= n > 0.64 ? 1.03 : n < 0.32 ? 0.97 : 1;
+  // the joints between the dressed blocks: a dark hairline, its lower edge catching the light
+  if (c.ly === 0 || c.lx === 0) return M(0.64, 0.02);
+  if (c.ly === 1) v *= 1.05;
+  // eroded patches: the signs are worn away, the stone pitted
+  if (wear > 0.7) {
+    const pit = cell(x, y, 5, 237);
+    if (pit.f1 < 0.8 && ih(pit.id, 1, 237) < 0.5) return M(v * 0.74, 0.03);
+    return M(v * (wear > 0.76 ? 0.95 : 0.98), 0.025);
+  }
+  const g = glyphAt(x, y);
+  const up = glyphAt(x, y - 1), left = glyphAt(x - 1, y);
+  if (g) {
+    let d = g === 2 ? 0.72 : 0.78;
+    if (!up) d = 0.56; // the upper wall's shadow
+    else if (!left) d = 0.66;
+    // flakes of the old pigment in the cuts
+    const ci = wrap(x, S) >> 3, row = wrap(y, S) >> 3;
+    const pg = ih(ci, row, 238);
+    if (g === 1 && fbm(x, y, 239, 16, 2) > 0.42) {
+      if (pg < 0.34) return [v * d * 0.62, v * d * 0.86, v * d * 1.32];
+      if (pg < 0.52) return [v * d * 1.24, v * d * 0.74, v * d * 0.6];
+      if (pg < 0.58) return [v * d * 0.78, v * d * 1.04, v * d * 0.86];
+    }
+    return M(v * d, 0.03);
+  }
+  // the lit lower lip under a stroke
+  if (up) return M(v * 1.1, 0.01);
+  // hairline cracks running down the blocks
+  const cr = cell(x, y, 40, 240);
+  if (ih(cr.id, 1, 240) < 0.3 && Math.abs(cr.dx + (vn(x, y, 4, 4, 241) - 0.5) * 3) < 0.5 && Math.abs(cr.dy) < 14) return M(v * 0.7, 0.03);
+  return M(v, 0.02);
+}
+
 // ------------------------------------------------------------------ atlas
 /** reference colours the terrain tiles are normalised against (the terrain palette) */
 export const PX_REF = {
@@ -576,13 +646,14 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   tiles[PX.CLOTH] = fromMul(cloth);
   tiles[PX.BARK] = fromMul(bark);
   tiles[PX.CACTUS] = fromMul(cactus);
+  tiles[PX.HIERO] = fromMul(hiero);
   // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
   // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
   const GAIN: Record<number, number> = {
     [PX.SAND]: 1.6, [PX.SAND_SIDE]: 1.6, [PX.PACKED]: 1.55, [PX.ROCK_TOP]: 1.45, [PX.ROCK_SIDE]: 1.45,
     [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
     [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
-    [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1,
+    [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1, [PX.HIERO]: 1.2,
   };
   for (let l = 0; l < PX_LAYERS; l++) {
     const t = tiles[l], g = GAIN[l] ?? 1;
