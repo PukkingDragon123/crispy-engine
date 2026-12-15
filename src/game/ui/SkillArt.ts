@@ -76,124 +76,152 @@ interface Look {
 }
 
 const LOOKS: Record<string, Look> = {
+  // warm sun on bone and sand, a deep blue sky in the shade
   day: {
-    sky: { zenith: 0x1a62c4, mid: 0x5aa2e6, horizon: 0xd2e6ee, ground: 0xe8c890, sunDir: [-0.3, 0.42, -1], sunColor: 0xfff0c0, sunSize: 0.04, sunGlow: 0.35, clouds: 0.32, cloudLit: 0xffffff, cloudShade: 0xb0c4e4, cloudScale: 1.3, seed: 3, gain: 0.85 },
-    key: { dir: [-0.6, 0.75, 0.6], color: 0xfff4e0, intensity: 2.9 },
-    hemi: { sky: 0xa8d0ff, ground: 0xc09060, intensity: 0.75 },
-    rim: { dir: [0.45, 0.45, -1], color: 0xffe0b0, intensity: 2.8 },
-    kicker: { dir: [-0.9, 0.2, -0.5], color: 0xa8d4ff, intensity: 1.2 },
-    grade: { sat: 1.14, contrast: 1.1, vignette: 0.5, highTint: 0xfff4e6 },
-    cine: { teal: 0.55, rays: { strength: 0.55 }, haze: { density: 0.016 } },
+    sky: { zenith: 0x0a3c9a, mid: 0x3a86d8, horizon: 0xa6cce6, ground: 0xd8b07a, sunDir: [-0.3, 0.42, -1], sunColor: 0xfff0c0, sunSize: 0.04, sunGlow: 0.3, clouds: 0.3, cloudLit: 0xfff8ee, cloudShade: 0x6a86c0, cloudScale: 1.3, seed: 3, gain: 0.78 },
+    key: { dir: [-0.6, 0.65, 0.6], color: 0xffe4b8, intensity: 3.3 },
+    hemi: { sky: 0x4a6aa8, ground: 0x8a6040, intensity: 0.7 },
+    rim: { dir: [0.45, 0.4, -1], color: 0xffe0b0, intensity: 3.0 },
+    kicker: { dir: [-0.9, 0.2, -0.5], color: 0x6aa0ff, intensity: 1.3 },
+    grade: { sat: 1.12, contrast: 1.2, vignette: 0.55, shadowTint: 0xc0d0ff, highTint: 0xfff0dc },
+    cine: { teal: 0.75, rays: { strength: 0.6 } },
   },
+  // the low gold sun against a cooling blue-green sky
   gold: {
-    sky: { zenith: 0xd8800c, mid: 0xf0aa1a, horizon: 0xfcd65a, ground: 0xe8b060, sunDir: [0.25, 0.12, -1], sunColor: 0xfff0a8, sunSize: 0.045, sunGlow: 0.36, sunGain: 1.25, clouds: 0.22, cloudLit: 0xfff2c8, cloudShade: 0xd88a30, cloudScale: 1.3, seed: 2, gain: 0.8 },
-    key: { dir: [-0.6, 0.55, 0.8], color: 0xffe8c8, intensity: 2.5 },
-    hemi: { sky: 0xffe0a0, ground: 0x8a5a30, intensity: 0.72 },
-    rim: { dir: [0.3, 0.3, -1], color: 0xffc870, intensity: 3.6 },
-    kicker: { dir: [-0.85, 0.15, -0.55], color: 0xffd8a0, intensity: 1.0 },
-    grade: { sat: 1.16, contrast: 1.12, vignette: 0.55 },
-    cine: { teal: 0.5, rays: { strength: 1.1 } },
+    sky: { zenith: 0x0e2444, mid: 0x46566e, horizon: 0xffb848, ground: 0x9a6a3a, sunDir: [0.25, 0.1, -1], sunColor: 0xfff0a8, sunSize: 0.045, sunGlow: 0.22, sunGain: 1.2, clouds: 0.22, cloudLit: 0xffe0a0, cloudShade: 0x3a4a6a, cloudScale: 1.3, seed: 2, gain: 0.76 },
+    key: { dir: [-0.6, 0.45, 0.8], color: 0xffd8a0, intensity: 2.9 },
+    hemi: { sky: 0x3a5a8a, ground: 0x5a3a22, intensity: 0.55 },
+    rim: { dir: [0.3, 0.25, -1], color: 0xffc060, intensity: 4.0 },
+    kicker: { dir: [-0.85, 0.15, -0.55], color: 0x6a9adf, intensity: 1.2 },
+    grade: { sat: 1.14, contrast: 1.22, vignette: 0.58, shadowTint: 0xb8ccff, highTint: 0xfff0d0 },
+    cine: { teal: 0.75, rays: { strength: 1.1 } },
   },
+  // orange sun on the horizon, violet-blue above and in the shade
   sunset: {
-    sky: { zenith: 0x22144a, mid: 0x8a3a5a, horizon: 0xf8963c, ground: 0x7a4a4a, sunDir: [0.18, 0.06, -1], sunColor: 0xffb060, sunSize: 0.06, sunGlow: 0.32, sunGain: 1.3, clouds: 0.3, cloudLit: 0xffa060, cloudShade: 0x4a2440, seed: 7, gain: 0.82 },
-    key: { dir: [-0.6, 0.45, 0.75], color: 0xffc8a0, intensity: 2.2 },
-    hemi: { sky: 0x7a5a9a, ground: 0x3a2028, intensity: 0.68 },
-    rim: { dir: [0.2, 0.25, -1], color: 0xff8a40, intensity: 3.8 },
-    kicker: { dir: [-0.85, 0.12, -0.5], color: 0x8a86ff, intensity: 1.2 },
-    grade: { sat: 1.16, contrast: 1.12, vignette: 0.58 },
-    cine: { teal: 0.45, rays: { strength: 1.2 } },
+    sky: { zenith: 0x0e0c34, mid: 0x3a2a5e, horizon: 0xff8a30, ground: 0x3a2a34, sunDir: [0.18, 0.06, -1], sunColor: 0xffb060, sunSize: 0.06, sunGlow: 0.3, sunGain: 1.25, clouds: 0.3, cloudLit: 0xff9a50, cloudShade: 0x2a1a40, seed: 7, gain: 0.78 },
+    key: { dir: [-0.6, 0.4, 0.75], color: 0xffc090, intensity: 2.5 },
+    hemi: { sky: 0x4a4a9a, ground: 0x2a1a28, intensity: 0.6 },
+    rim: { dir: [0.2, 0.25, -1], color: 0xff8a40, intensity: 4.2 },
+    kicker: { dir: [-0.85, 0.12, -0.5], color: 0x7a86ff, intensity: 1.4 },
+    grade: { sat: 1.14, contrast: 1.2, vignette: 0.6, shadowTint: 0xb8bcff, highTint: 0xffecd8 },
+    cine: { teal: 0.6, rays: { strength: 1.2 } },
   },
+  // cold moonlight, a warm lamp or fire picking out the near side
   night: {
-    sky: { zenith: 0x050914, mid: 0x0e1834, horizon: 0x2c3a5e, ground: 0x141824, sunDir: [0.3, 0.3, -1], sunColor: 0xd8e6ff, sunSize: 0.06, sunGlow: 0.22, sunGain: 1.1, clouds: 0.25, cloudLit: 0x4a5a84, cloudShade: 0x0c1020, stars: 0.8, seed: 5, gain: 0.9 },
-    key: { dir: [0.45, 0.7, 0.6], color: 0xb4c8ff, intensity: 1.9 },
-    hemi: { sky: 0x2a3a66, ground: 0x141018, intensity: 0.55 },
-    rim: { dir: [0.3, 0.35, -1], color: 0xa8c8ff, intensity: 3.0 },
-    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xff9a5a, intensity: 0.9 },
-    grade: { sat: 1.08, contrast: 1.12, vignette: 0.6, shadowTint: 0xd0d8ff },
-    cine: { teal: 0.3, rays: { strength: 0.75, color: 0xa8c8ff, threshold: 0.9 } },
+    sky: { zenith: 0x02050e, mid: 0x0a1430, horizon: 0x24345a, ground: 0x0e121c, sunDir: [0.3, 0.3, -1], sunColor: 0xe0eaff, sunSize: 0.06, sunGlow: 0.2, sunGain: 1.1, clouds: 0.25, cloudLit: 0x3a4a78, cloudShade: 0x080c18, stars: 0.8, seed: 5, gain: 0.9 },
+    key: { dir: [0.45, 0.65, 0.6], color: 0xb4c8ff, intensity: 2.0 },
+    hemi: { sky: 0x1a2a5a, ground: 0x100c10, intensity: 0.55 },
+    rim: { dir: [0.3, 0.35, -1], color: 0xc0d8ff, intensity: 3.4 },
+    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xff9a4a, intensity: 1.4 },
+    grade: { sat: 1.1, contrast: 1.2, vignette: 0.62, shadowTint: 0xc8d4ff, highTint: 0xfff0e0 },
+    cine: { teal: 0.35, rays: { strength: 0.75, color: 0xa8c8ff, threshold: 0.9 } },
     env: 0.3,
   },
+  // poison dusk: an amber key on the figures, the venom green only in the sky's glow, the glass and the rim
   venom: {
-    sky: { zenith: 0x06120e, mid: 0x18382a, horizon: 0x86c85a, ground: 0x23331c, sunDir: [0.25, 0.08, -1], sunColor: 0xc8ff8a, sunSize: 0.05, sunGlow: 0.4, sunGain: 1.2, clouds: 0.3, cloudLit: 0x6aa05a, cloudShade: 0x14241a, stars: 0.35, seed: 8, gain: 0.85 },
-    key: { dir: [-0.5, 0.6, 0.7], color: 0xe0ffd8, intensity: 2.0 },
-    hemi: { sky: 0x3a6a4a, ground: 0x1a2a1a, intensity: 0.6 },
-    rim: { dir: [0.3, 0.35, -1], color: 0x9dff3a, intensity: 3.2 },
-    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xffb060, intensity: 0.9 },
-    grade: { sat: 1.14, contrast: 1.12, vignette: 0.6 },
-    cine: { teal: 0.2, rays: { strength: 1.0, color: 0xb8ff7a } },
+    sky: { zenith: 0x03050c, mid: 0x0c1428, horizon: 0x3a6a3a, ground: 0x14140e, sunDir: [0.25, 0.06, -1], sunColor: 0xd8ff9a, sunSize: 0.04, sunGlow: 0.2, sunGain: 0.8, clouds: 0.3, cloudLit: 0x3a4a5a, cloudShade: 0x06080e, stars: 0.5, seed: 8, gain: 0.82 },
+    key: { dir: [-0.55, 0.5, 0.7], color: 0xffc890, intensity: 2.6 },
+    hemi: { sky: 0x1a3a4a, ground: 0x1a140e, intensity: 0.5 },
+    rim: { dir: [0.3, 0.35, -1], color: 0x9dff3a, intensity: 3.4 },
+    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xffa050, intensity: 1.2 },
+    grade: { sat: 1.08, contrast: 1.22, vignette: 0.62, shadowTint: 0xb0d8e0, highTint: 0xffe8cc },
+    cine: { teal: 0.5, rays: { strength: 0.9, color: 0xb8ff7a } },
+    env: 0.12,
   },
+  // the goddess's night: deep teal shade, the figures lit warm gold, jade only in the rim and the crystals
   jade: {
-    sky: { zenith: 0x041814, mid: 0x0e3a34, horizon: 0x5ad0a0, ground: 0x10241e, sunDir: [0.08, 0.22, -1], sunColor: 0xa8ffd0, sunSize: 0, sunGlow: 0.42, sunGain: 1.3, clouds: 0.22, cloudLit: 0x4aa080, cloudShade: 0x0a2420, stars: 0.6, seed: 21, gain: 0.85 },
-    key: { dir: [-0.5, 0.6, 0.7], color: 0xd8fff0, intensity: 1.8 },
-    hemi: { sky: 0x2a6a5a, ground: 0x102018, intensity: 0.6 },
-    rim: { dir: [0.2, 0.4, -1], color: 0x7affc0, intensity: 3.2 },
-    kicker: { dir: [-0.8, 0.2, -0.4], color: 0xffb070, intensity: 0.9 },
-    grade: { sat: 1.12, contrast: 1.12, vignette: 0.6 },
-    cine: { teal: 0.15, rays: { strength: 1.3, color: 0x9affd0 } },
+    sky: { zenith: 0x04040e, mid: 0x12163a, horizon: 0x1e3458, ground: 0x0c1218, sunDir: [0.08, 0.22, -1], sunColor: 0xa8c4ff, sunSize: 0, sunGlow: 0.18, sunGain: 0.9, clouds: 0.22, cloudLit: 0x3a4a7a, cloudShade: 0x060818, stars: 0.7, seed: 21, gain: 0.82 },
+    key: { dir: [-0.5, 0.55, 0.7], color: 0xffd8a0, intensity: 2.4 },
+    hemi: { sky: 0x1a2a52, ground: 0x0e1014, intensity: 0.5 },
+    rim: { dir: [0.2, 0.4, -1], color: 0x7affc0, intensity: 3.6 },
+    kicker: { dir: [-0.8, 0.2, -0.4], color: 0xffb070, intensity: 1.2 },
+    grade: { sat: 1.1, contrast: 1.22, vignette: 0.62, shadowTint: 0xb4c0ff, highTint: 0xfff0d8 },
+    cine: { teal: 0.6, rays: { strength: 0.8, color: 0xa8c8ff } },
+    env: 0.12,
   },
+  // a red moon behind, cold white light on the face
   blood: {
-    sky: { zenith: 0x12060a, mid: 0x4a1018, horizon: 0xd84a28, ground: 0x3a1414, sunDir: [-0.12, 0.16, -1], sunColor: 0xff5a32, sunSize: 0.13, sunGlow: 0.34, sunGain: 1.2, clouds: 0.28, cloudLit: 0xff7a4a, cloudShade: 0x2a0a10, seed: 11, gain: 0.85 },
-    key: { dir: [-0.55, 0.5, 0.7], color: 0xffa890, intensity: 1.9 },
-    hemi: { sky: 0x5a2a3a, ground: 0x2a1010, intensity: 0.55 },
-    rim: { dir: [0.1, 0.3, -1], color: 0xff5a2a, intensity: 3.8 },
-    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x6a8aff, intensity: 0.8 },
-    grade: { sat: 1.12, contrast: 1.14, vignette: 0.62 },
-    cine: { teal: 0.25, rays: { strength: 1.1 } },
+    sky: { zenith: 0x06040c, mid: 0x2a0a18, horizon: 0xb03a22, ground: 0x1a0c10, sunDir: [-0.12, 0.16, -1], sunColor: 0xff5a32, sunSize: 0.13, sunGlow: 0.3, sunGain: 1.1, clouds: 0.28, cloudLit: 0xd05a3a, cloudShade: 0x14060c, seed: 11, gain: 0.82 },
+    key: { dir: [-0.55, 0.5, 0.7], color: 0xd0dcff, intensity: 2.2 },
+    hemi: { sky: 0x2a2a4a, ground: 0x1a0c0c, intensity: 0.5 },
+    rim: { dir: [0.1, 0.3, -1], color: 0xff4a22, intensity: 4.4 },
+    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x6a8aff, intensity: 1.2 },
+    grade: { sat: 1.1, contrast: 1.22, vignette: 0.64, shadowTint: 0xc0c8ff, highTint: 0xffe0d0 },
+    cine: { teal: 0.4, rays: { strength: 1.0 } },
+    env: 0.12,
   },
+  // firelight from behind and below, a cold blue night in the shade
   fire: {
-    sky: { zenith: 0x0c0608, mid: 0x3a120e, horizon: 0xe8641c, ground: 0x2a1410, sunDir: [0, 0.1, -1], sunColor: 0xff8a3a, sunSize: 0, sunGlow: 0.45, sunGain: 1.1, clouds: 0.45, cloudLit: 0xff7a3a, cloudShade: 0x1a0a0a, seed: 13, gain: 0.85 },
-    key: { dir: [-0.4, 0.5, 0.8], color: 0xffc090, intensity: 1.8 },
-    hemi: { sky: 0x5a2a20, ground: 0x2a1410, intensity: 0.55 },
-    rim: { dir: [0.2, 0.35, -1], color: 0xff7a2a, intensity: 3.8 },
-    kicker: { dir: [-0.8, 0.2, -0.5], color: 0x6aa0ff, intensity: 0.9 },
-    grade: { sat: 1.14, contrast: 1.12, vignette: 0.6, bloom: [0.45, 0.5, 1.7] },
-    cine: { teal: 0.55, rays: { strength: 1.0 } },
+    sky: { zenith: 0x04060e, mid: 0x1a1020, horizon: 0xc8541c, ground: 0x1a1010, sunDir: [0, 0.1, -1], sunColor: 0xff8a3a, sunSize: 0, sunGlow: 0.4, sunGain: 1.0, clouds: 0.45, cloudLit: 0xd8642a, cloudShade: 0x0a0a14, seed: 13, gain: 0.82 },
+    key: { dir: [-0.4, 0.45, 0.8], color: 0xffb880, intensity: 2.2 },
+    hemi: { sky: 0x1a2a4a, ground: 0x1a1010, intensity: 0.5 },
+    rim: { dir: [0.2, 0.3, -1], color: 0xff7a2a, intensity: 4.4 },
+    kicker: { dir: [-0.8, 0.2, -0.5], color: 0x5a90ff, intensity: 1.4 },
+    grade: { sat: 1.12, contrast: 1.22, vignette: 0.62, shadowTint: 0xb0c0ff, highTint: 0xffe8d0, bloom: [0.45, 0.5, 1.7] },
+    cine: { teal: 0.7, rays: { strength: 1.0 } },
+    env: 0.12,
   },
+  // a cold night key on the figure, the fire only behind and in the rim: blue against orange
+  brazier: {
+    sky: { zenith: 0x03050e, mid: 0x0e1430, horizon: 0x8a3a1a, ground: 0x10101a, sunDir: [0, 0.1, -1], sunColor: 0xff8a3a, sunSize: 0, sunGlow: 0.35, sunGain: 0.8, clouds: 0.4, cloudLit: 0x6a3a2a, cloudShade: 0x060810, stars: 0.4, seed: 13, gain: 0.85 },
+    key: { dir: [-0.45, 0.6, 0.75], color: 0xa8c0ff, intensity: 2.1 },
+    hemi: { sky: 0x1a2650, ground: 0x140e0c, intensity: 0.5 },
+    rim: { dir: [0.2, 0.3, -1], color: 0xff7a2a, intensity: 4.6 },
+    kicker: { dir: [-0.8, 0.2, -0.5], color: 0xffa050, intensity: 1.6 },
+    grade: { sat: 1.12, contrast: 1.22, vignette: 0.64, shadowTint: 0xbcc8ff, highTint: 0xffe8d0, bloom: [0.32, 0.4, 2.2] },
+    cine: { teal: 0.5, rays: { strength: 0.8, threshold: 1.4 } },
+    env: 0.1,
+  },
+  // god-light: white-gold sun over a deep blue zenith
   divine: {
-    sky: { zenith: 0xd0a040, mid: 0xf4dca0, horizon: 0xfff4dc, ground: 0xe8d0a0, sunDir: [0, 0.3, -1], sunColor: 0xfff8e0, sunSize: 0, sunGlow: 0.5, sunGain: 1.4, clouds: 0.36, cloudLit: 0xffffff, cloudShade: 0xf0c880, seed: 4, gain: 0.8 },
-    key: { dir: [-0.5, 0.7, 0.8], color: 0xfff8e8, intensity: 2.6 },
-    hemi: { sky: 0xfff0d0, ground: 0xc0a070, intensity: 0.85 },
-    rim: { dir: [0.25, 0.45, -1], color: 0xffe0a0, intensity: 3.4 },
-    kicker: { dir: [-0.8, 0.2, -0.5], color: 0xffd8a0, intensity: 1.0 },
-    grade: { sat: 1.12, contrast: 1.1, vignette: 0.5 },
-    cine: { teal: 0.3, rays: { strength: 1.4 } },
+    sky: { zenith: 0x1a4a9a, mid: 0x8ab0d8, horizon: 0xffe8b0, ground: 0xd0b080, sunDir: [0, 0.3, -1], sunColor: 0xfff4d0, sunSize: 0, sunGlow: 0.45, sunGain: 1.3, clouds: 0.36, cloudLit: 0xfff8e8, cloudShade: 0x6a80b0, seed: 4, gain: 0.78 },
+    key: { dir: [-0.5, 0.6, 0.8], color: 0xfff0d0, intensity: 3.1 },
+    hemi: { sky: 0x5a7ab0, ground: 0x8a6a40, intensity: 0.7 },
+    rim: { dir: [0.25, 0.4, -1], color: 0xffe0a0, intensity: 3.8 },
+    kicker: { dir: [-0.8, 0.2, -0.5], color: 0x7aa8ff, intensity: 1.2 },
+    grade: { sat: 1.12, contrast: 1.2, vignette: 0.55, shadowTint: 0xc0d0ff, highTint: 0xfff2dc },
+    cine: { teal: 0.6, rays: { strength: 1.3 } },
   },
+  // lamplight in a dark room, moonlight at the window
   saloon: {
-    sky: { zenith: 0x120a0a, mid: 0x2e1a14, horizon: 0x7a4428, ground: 0x2a1a12, sunDir: [0.3, 0.25, -1], sunColor: 0xffb070, sunSize: 0, sunGlow: 0.5, sunGain: 0.8, clouds: 0, seed: 1, gain: 0.85 },
-    key: { dir: [-0.5, 0.75, 0.6], color: 0xffd8a8, intensity: 2.6 },
-    hemi: { sky: 0x6a4a3a, ground: 0x2a1a10, intensity: 0.65 },
-    rim: { dir: [0.4, 0.4, -1], color: 0xffa860, intensity: 3.0 },
-    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x7aa8ff, intensity: 0.9 },
-    grade: { sat: 1.12, contrast: 1.14, vignette: 0.62 },
-    cine: { teal: 0.5, haze: { density: 0.03, falloff: 5, start: 2.5 } },
+    sky: { zenith: 0x06060c, mid: 0x14101a, horizon: 0x3a2a28, ground: 0x140e0c, sunDir: [0.3, 0.25, -1], sunColor: 0xffb070, sunSize: 0, sunGlow: 0.4, sunGain: 0.6, clouds: 0, seed: 1, gain: 0.85 },
+    key: { dir: [-0.5, 0.7, 0.6], color: 0xffcc90, intensity: 2.8 },
+    hemi: { sky: 0x2a3050, ground: 0x1a120c, intensity: 0.55 },
+    rim: { dir: [0.4, 0.4, -1], color: 0xffa860, intensity: 3.4 },
+    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x6a9aff, intensity: 1.3 },
+    grade: { sat: 1.1, contrast: 1.22, vignette: 0.66, shadowTint: 0xb8c4ff, highTint: 0xffe8cc },
+    cine: { teal: 0.6 },
+    env: 0.1,
   },
   lamp: {
-    sky: { zenith: 0x0e0a14, mid: 0x2a1a24, horizon: 0x6a3a30, ground: 0x1a1210, sunDir: [0.2, 0.6, -1], sunColor: 0xffc890, sunSize: 0, sunGlow: 0.5, sunGain: 0.7, clouds: 0, stars: 0.2, seed: 6, gain: 0.85 },
-    key: { dir: [-0.5, 0.7, 0.6], color: 0xffe0b0, intensity: 1.8 },
-    hemi: { sky: 0x4a3a4a, ground: 0x1a1210, intensity: 0.5 },
-    rim: { dir: [0.3, 0.4, -1], color: 0xffb070, intensity: 2.8 },
-    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x8a9aff, intensity: 0.9 },
-    grade: { sat: 1.12, contrast: 1.14, vignette: 0.62 },
-    cine: { teal: 0.45, haze: { density: 0.025, falloff: 5, start: 2.5 } },
+    sky: { zenith: 0x06060e, mid: 0x14101e, horizon: 0x3a2a30, ground: 0x100c0c, sunDir: [0.2, 0.6, -1], sunColor: 0xffc890, sunSize: 0, sunGlow: 0.4, sunGain: 0.6, clouds: 0, stars: 0.2, seed: 6, gain: 0.85 },
+    key: { dir: [-0.5, 0.7, 0.6], color: 0xffd8a0, intensity: 2.2 },
+    hemi: { sky: 0x2a2a4a, ground: 0x100c0c, intensity: 0.5 },
+    rim: { dir: [0.3, 0.4, -1], color: 0xffb070, intensity: 3.2 },
+    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x7a90ff, intensity: 1.2 },
+    grade: { sat: 1.1, contrast: 1.22, vignette: 0.66, shadowTint: 0xb8c0ff, highTint: 0xffeacc },
+    cine: { teal: 0.55 },
+    env: 0.1,
   },
   storm: {
-    sky: { zenith: 0x0a0e1c, mid: 0x1e2844, horizon: 0x56688a, ground: 0x1a1e2a, sunDir: [0.2, 0.5, -1], sunColor: 0xd8e8ff, sunSize: 0, sunGlow: 0.3, sunGain: 0.8, clouds: 0.75, cloudLit: 0x6a7aa0, cloudShade: 0x101420, cloudScale: 0.9, seed: 9, gain: 0.9 },
-    key: { dir: [0.4, 0.8, 0.5], color: 0xc8d8ff, intensity: 2.0 },
-    hemi: { sky: 0x2c3356, ground: 0x1a1014, intensity: 0.55 },
-    rim: { dir: [0.2, 0.5, -1], color: 0xbfe0ff, intensity: 3.0 },
-    kicker: { dir: [-0.8, 0.1, -0.4], color: 0xffa060, intensity: 0.9 },
-    grade: { sat: 1.1, contrast: 1.14, vignette: 0.62, bloom: [0.5, 0.45, 1.6] },
+    sky: { zenith: 0x04060e, mid: 0x141c34, horizon: 0x3a4a6a, ground: 0x10121a, sunDir: [0.2, 0.5, -1], sunColor: 0xd8e8ff, sunSize: 0, sunGlow: 0.3, sunGain: 0.8, clouds: 0.75, cloudLit: 0x5a6a90, cloudShade: 0x080a14, cloudScale: 0.9, seed: 9, gain: 0.88 },
+    key: { dir: [0.4, 0.8, 0.5], color: 0xc8d8ff, intensity: 2.2 },
+    hemi: { sky: 0x1c2446, ground: 0x120c10, intensity: 0.5 },
+    rim: { dir: [0.2, 0.5, -1], color: 0xbfe0ff, intensity: 3.4 },
+    kicker: { dir: [-0.8, 0.1, -0.4], color: 0xffa060, intensity: 1.3 },
+    grade: { sat: 1.08, contrast: 1.22, vignette: 0.64, shadowTint: 0xc8d0ff, highTint: 0xfff0e0, bloom: [0.5, 0.45, 1.6] },
     cine: { teal: 0.4 },
-    env: 0.3,
+    env: 0.2,
   },
+  // the sandstorm: a dark bruised sky, the hot sun burning through, cool shade
   dust: {
-    sky: { zenith: 0x8a5a30, mid: 0xc8904a, horizon: 0xf0c07a, ground: 0xd0a060, sunDir: [0.2, 0.25, -1], sunColor: 0xfff0c0, sunSize: 0.05, sunGlow: 0.5, sunGain: 1.2, clouds: 0.2, cloudLit: 0xffe0b0, cloudShade: 0xa06a3a, seed: 14, gain: 0.82 },
-    key: { dir: [-0.5, 0.6, 0.7], color: 0xffe8c8, intensity: 2.3 },
-    hemi: { sky: 0xe0b080, ground: 0x8a5a30, intensity: 0.7 },
-    rim: { dir: [0.25, 0.35, -1], color: 0xffd090, intensity: 3.2 },
-    kicker: { dir: [-0.8, 0.2, -0.4], color: 0xa0b8ff, intensity: 0.8 },
-    grade: { sat: 1.1, contrast: 1.1, vignette: 0.55 },
-    cine: { teal: 0.45, rays: { strength: 1.1 }, haze: { density: 0.018, falloff: 4, start: 3 } },
+    sky: { zenith: 0x1e1a2e, mid: 0x6a4a3a, horizon: 0xe8a860, ground: 0x9a6a40, sunDir: [0.2, 0.25, -1], sunColor: 0xfff0c0, sunSize: 0.05, sunGlow: 0.42, sunGain: 1.2, clouds: 0.35, cloudLit: 0xe0a070, cloudShade: 0x2a2232, seed: 14, gain: 0.78 },
+    key: { dir: [-0.5, 0.55, 0.7], color: 0xffdcb0, intensity: 2.8 },
+    hemi: { sky: 0x4a5a8a, ground: 0x5a3a20, intensity: 0.6 },
+    rim: { dir: [0.25, 0.35, -1], color: 0xffd090, intensity: 3.8 },
+    kicker: { dir: [-0.8, 0.2, -0.4], color: 0x7a9aff, intensity: 1.2 },
+    grade: { sat: 1.12, contrast: 1.22, vignette: 0.6, shadowTint: 0xbcc8ff, highTint: 0xffecd4 },
+    cine: { teal: 0.65, rays: { strength: 1.1 } },
   },
 };
 
@@ -325,10 +353,18 @@ const POSES: Record<PoseId, (p: Poser) => void> = {
 
 // ------------------------------------------------------------------ staging
 
+/** how much of Sundown the lens takes: extreme close-up (the skull), close-up, waist-up, cowboy (mid-thigh up), full figure */
+type Frame = 'ecu' | 'cu' | 'mcu' | 'cowboy' | 'full';
+const FRAME_TOP: Record<Frame, number> = { ecu: 0.2, cu: 0.36, mcu: 0.56, cowboy: 0.76, full: 1 };
+
 interface Poster {
   root: THREE.Object3D;
-  /** what the lens frames */
+  /** what the lens frames (ignored for the hero when `frame` is given) */
   focus: THREE.Object3D[];
+  /** frame the hero this tight (the top of his box down to this fraction of his height) */
+  frame?: Frame;
+  /** more things the frame must hold */
+  with?: (THREE.Object3D | null | undefined)[];
   /** Sundown, when he is in the picture (the lens focuses on his chest unless `sharp` says otherwise) */
   hero?: RigInstance | null;
   sharp?: THREE.Object3D | V3 | null;
@@ -476,6 +512,28 @@ function barrelBottles(k: Kit, n: number) {
   return g;
 }
 
+/** the muzzle flash at the end of his iron: a hot tongue of flame along the barrel and a spit of sparks */
+function muzzle(k: Kit, root: THREE.Object3D, h: { rig: RigInstance; pose: Poser } | null, size = 0.34) {
+  if (!h) return null;
+  root.updateMatrixWorld(true);
+  const fore = h.rig.nodes['fore_r'];
+  if (!fore) return null;
+  const hand = h.pose.socket('hand_r');
+  const dir = hand.clone().sub(fore.getWorldPosition(new THREE.Vector3())).normalize();
+  const g = new THREE.Group();
+  put(k.mesh(TP.flames(31, size * 0.6), 0.7, k.glowMat(1.4)), g, [0, 0, 0]);
+  put(k.mesh(TP.embers(33, 7, size, size * 1.4), 1, k.glowMat(1.2)), g, [0, size * 0.4, 0]);
+  g.position.copy(hand).addScaledVector(dir, 0.3);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  root.add(g);
+  return g;
+}
+
+/** sand kicked up at (x, z), thrown along dir */
+function kick(k: Kit, root: THREE.Object3D, x: number, z: number, dir: V3, seed: number, n = 50, len = 0.8) {
+  return put(k.mesh(TP.dustSpray(seed, n, dir, 0.6, len)), root, [x, hAt(root)(x, z) + 0.04, z]);
+}
+
 /** a burning brazier */
 function brazier(k: Kit) {
   const g = new THREE.Group();
@@ -487,7 +545,8 @@ function brazier(k: Kit) {
 
 /** a dimensional fire: a few flame tongues, a glow */
 function blaze(k: Kit, root: THREE.Object3D, x: number, z: number, h: number, seed: number) {
-  const m = k.glowMat(1.5);
+  const m = k.glowMat(0.85);
+  m.userData.tint.value.setRGB(1.0, 0.74, 0.42); // orange flame, never pink-white
   put(k.mesh(TP.flames(seed, h), 1.4, m), root, [x, hAt(root)(x, z) - 0.05, z], seed * 0.7);
   put(k.mesh(TP.flames(seed + 3, h * 0.7), 1.4, m), root, [x + 0.35, hAt(root)(x + 0.35, z + 0.2) - 0.05, z + 0.2], seed);
 }
@@ -504,23 +563,24 @@ const POSTERS: Record<string, PosterFn> = {
     put(k.mesh('wheel_chandelier', 1.1, k.glowMat(0.5)), root, [0.3, 2.5, -0.6]);
     yield;
     const h = sundown(k, root, 0.55, -0.35, 'fire', -0.55);
-    creature(k, root, 'gunslinger', 1, -1.4, -2.0, face([-1.4, -2.0], [0.55, -0.35]), gunman);
+    creature(k, root, 'gunslinger', 1, -1.4, -2.4, face([-1.4, -2.4], [0.55, -0.35]), recoil);
     ground(k.mesh('table_cards', 1), root, -0.25, 0.75, 0.3);
     ground(k.mesh('chair_tipped', 1), root, 1.4, 0.4, 1.1);
+    muzzle(k, root, h, 0.38);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.25, pitch: -0.16, fov: 38, fill: 0.84, sx: 0.2, sy: 0.02, roll: 0.05 },
+      root, hero: h?.rig, focus: [], frame: 'cowboy',
+      lens: { yaw: 0.2, pitch: -0.32, fov: 44, fill: 0.9, sx: 0.14, roll: 0.1 },
       look: 'saloon',
-      fg: [{ src: () => barrelBottles(k, 2), u: -1.0, v: -1, d: 1.4, ground: true, ry: 0.4, s: 0.65 }, { src: 'hanging_lantern', u: 0.92, v: 0.7, d: 1.2, mat: k.glowMat(0.9) }],
+      fg: [{ src: 'hanging_lantern', u: 0.95, v: 0.75, d: 1.2, mat: k.glowMat(0.9) }],
       rays: { at: [0.3, 2.4, -0.6], strength: 1.2, color: 0xffc070, threshold: 0.9 },
-      lamps: [{ pos: [0.3, 2.2, -0.6], color: 0xffb060, intensity: 9, distance: 6 }, { pos: [-1.5, 1.8, -2.6], color: 0x9ac0ff, intensity: 4, distance: 4 }],
+      lamps: [{ pos: [0.3, 2.4, -0.9], color: 0xffb060, intensity: 4.5, distance: 6 }, { pos: [-1.5, 1.8, -2.6], color: 0x9ac0ff, intensity: 4, distance: 4 }],
     };
   },
   // SIX-GUN STORM: from the dirt, looking straight up the iron into the storm; venom rounds spiral round him, the bolt answers
   *gunstorm(k) {
     const root = new THREE.Group();
-    yield* sand(k, root, 3, 0x5a6a8a);
+    yield* sand(k, root, 3, 0x2a3040);
     const h = sundown(k, root, 0, 0, 'sky', -0.25);
     const ring: THREE.Object3D[] = [];
     for (let i = 0; i < 16; i++) {
@@ -531,12 +591,14 @@ const POSTERS: Record<string, PosterFn> = {
     put(k.mesh(TP.stormCloud(3, 12), 1, k.material([0.5, 0.52, 0.66])), root, [0.5, 7.4, -5]);
     put(k.mesh(TP.lightningBolt(5, 4.4), 1.2, k.glow), root, [1.7, 5.6, -2.6], 0, 0, 0.18);
     put(k.mesh(TP.embers(6, 16, 2.4, 2.4), 1, k.glow), root, [0.2, 1.6, 0.2]);
+    muzzle(k, root, h, 0.42);
+    kick(k, root, 0, 0, [0.6, 0.3, 0.4], 7, 70, 1.1);
+    kick(k, root, 0, 0, [-0.6, 0.3, -0.3], 8, 70, 1.1);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, ...ring].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.25, pitch: -0.4, fov: 46, fill: 0.86, sy: -0.04, roll: -0.12 },
-      look: 'storm',
-      fg: [{ src: 'rock_small_1', u: 1.0, v: -1, d: 1.1, ground: true, ry: 0.8 }, { src: 'rock_small_2', u: -1.0, v: -1, d: 1.0, ground: true }],
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: -0.65, pitch: -0.3, fov: 42, fill: 0.9, sx: 0.04, roll: -0.14 },
+      look: 'storm', sunYaw: 0.3,
       rays: { at: [1.7, 4.2, -2.6], strength: 1.2, color: 0xbfe0ff, threshold: 1.2 },
       lamps: [{ pos: [0.8, 2.6, -0.6], color: 0xbfe0ff, intensity: 5, distance: 5 }, { pos: [0, 1.2, 0.6], color: 0x9dff3a, intensity: 3, distance: 3 }],
     };
@@ -553,10 +615,9 @@ const POSTERS: Record<string, PosterFn> = {
     ground(k.mesh('att_locust_bandolier', 2), root, -0.3, 0.6, 0.4);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.12, pitch: -0.14, fov: 36, fill: 0.82, sx: 0.26, roll: -0.04 },
-      look: 'gold', sunYaw: -0.35,
-      fg: [{ src: 'wagon_wheel_1', u: -1.05, v: -0.5, d: 1.5, ground: true, ry: 1.2, rz: 0.15, s: 0.6 }, { src: 'cartridge_box_2', u: 1.0, v: -1, d: 0.9, ground: true }],
+      root, hero: h?.rig, focus: [], frame: 'cu',
+      lens: { yaw: 0.8, pitch: -0.2, fov: 34, fill: 0.88, sx: -0.12, roll: -0.08 },
+      look: 'sunset', sunYaw: -0.05, grade: { exposure: 0.88 },
     };
   },
   // VENOM ROUNDS: a toxic dusk; crouched over the tank, Pinch on the valve, two of Set's giant scorpions on the ridge
@@ -569,22 +630,23 @@ const POSTERS: Record<string, PosterFn> = {
     if (p) put(p.root, root, [0.4, hAt(root)(0.4, 0.3) + 0.42, 0.3], 0.9);
     for (let i = 0; i < 5; i++) ground(round(k, 'venom', 0.13), root, -0.1 + i * 0.16, 0.8 - (i % 2) * 0.12, i);
     yield;
-    creature(k, root, 'giant_scorpion', 1.3, 2.2, -4.2, -0.5);
-    creature(k, root, 'giant_scorpion', 1.0, 3.9, -5.6, -0.8);
+    creature(k, root, 'giant_scorpion', 1.4, -2.8, -3.6, 0.9);
+    creature(k, root, 'giant_scorpion', 1.1, -4.4, -4.8, 1.1);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, p?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.32, pitch: -0.16, fov: 38, fill: 0.74, sx: -0.16, roll: 0.07 },
-      look: 'venom', sunYaw: 0.15,
-      fg: [{ src: () => round(k, 'venom', 0.2), u: 0.95, v: -1, d: 0.7, ground: true }, { src: 'dry_bush_2', u: -1.05, v: -1, d: 1.2, ground: true, s: 0.5 }],
-      lamps: [{ pos: [0.3, 0.9, 0.9], color: 0x9dff3a, intensity: 5, distance: 3 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu', with: [p?.root],
+      lens: { yaw: 0.85, pitch: -0.3, fov: 40, fill: 0.88, sx: -0.06, roll: 0.09 },
+      look: 'venom', sunYaw: 0.1,
+      fg: [{ src: () => round(k, 'venom', 0.18), u: 0.95, v: -1, d: 0.7, ground: true, lit: true }],
+      lamps: [{ pos: [0.3, 0.9, 0.9], color: 0x9dff3a, intensity: 2.5, distance: 2.5 }],
     };
   },
   // RICOCHET: past the bottles on the barrel, Sundown takes aim from the far side; the first one bursts
   *bottles(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 6, 0, 14, 18);
-    const h = sundown(k, root, 0.6, -1.4, 'aim', face([0.6, -1.4], [-0.6, 1.4]));
+    const h = sundown(k, root, 0, -1.4, 'aim', -0.2);
+    muzzle(k, root, h, 0.4);
     ground(k.mesh('fence_broken_1', 1), root, -1.6, -2.6, 0.2);
     ground(k.mesh('cactus_saguaro_2', 1), root, 2.6, -4.2, 0.5);
     yield;
@@ -600,35 +662,35 @@ const POSTERS: Record<string, PosterFn> = {
       return g;
     };
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.3, pitch: -0.1, fov: 36, fill: 0.66, sx: 0.26, sy: 0.04, roll: 0.04 },
-      look: 'sunset',
-      fg: [{ src: barrel, u: -0.72, v: -1, d: 1.6, ground: true, ry: 0.3, s: 0.7 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: 0.05, pitch: -0.08, fov: 34, fill: 0.8, sx: 0.12, roll: -0.05 },
+      look: 'sunset', sunYaw: -0.3,
+      fg: [{ src: barrel, u: -0.82, v: -1, d: 1.3, ground: true, ry: 0.3, s: 0.62 }],
     };
   },
   // DEADEYE: the falcon of Horus stoops out of the sun over a long kneeling shot
   *horus(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 7, 0, 14, 18);
-    const h = sundown(k, root, 0, 0, 'snipe', -1.25);
-    const f = k.rig('ra_falcon', 0.55);
-    if (f) put(f.root, root, [0.4, 2.9, -1.6], 0.9, 0.45, -0.3);
+    const h = sundown(k, root, 0, 0, 'snipe', -0.7);
+    const f = k.rig('ra_falcon', 0.5);
+    if (f) put(f.root, root, [0.7, 2.3, -1.2], -0.9, 0.6, -0.3);
+    muzzle(k, root, h, 0.3);
     ground(k.mesh('obelisk', 0.8), root, -3.6, -9, 0.2);
     ground(k.mesh('obelisk_broken', 0.8), root, 3.4, -10, -0.4);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, f?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.05, pitch: -0.24, fov: 40, fill: 0.86, sx: -0.1, roll: -0.06 },
-      look: 'gold', sunYaw: 0.12,
-      fg: [{ src: 'rock_small_3', u: 1.0, v: -1, d: 1.1, ground: true }],
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: -0.1, pitch: -0.26, fov: 42, fill: 0.72, sx: -0.1, sy: -0.14, roll: -0.08, minH: 0.35 },
+      look: 'gold', sky: { sunDir: [0.3, 0.42, -1], sunSize: 0.045 },
       rays: { strength: 1.3 },
     };
   },
   // SERKET: the goddess of jade light rises behind her kneeling champion
   *serket(k) {
     const root = new THREE.Group();
-    yield* sand(k, root, 8, 0x3a6a5a);
-    const h = sundown(k, root, 0.35, 0.9, 'kneel', 0.15);
+    yield* sand(k, root, 8, 0x262630);
+    const h = sundown(k, root, 0.3, 0.7, 'kneel', Math.PI + 0.15);
     const sg = creature(k, root, 'serket_girl', 1.35, -0.35, -1.1, 0.1, (r) => {
       const p = new Poser(r);
       p.aim('arm_l', [0.8, 0.35, 0.4]).aim('fore_l', [0.7, 0.55, 0.45]);
@@ -638,11 +700,11 @@ const POSTERS: Record<string, PosterFn> = {
     creature(k, root, 'pinch', 0.8, 1.0, 1.4, -0.4);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, sg?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.18, pitch: -0.3, fov: 40, fill: 0.92, sy: 0.02, roll: 0.05 },
+      root, hero: h?.rig, sharp: sg?.nodes['head'] ?? sg?.root ?? null, focus: [h?.rig.root, sg?.root].filter(Boolean) as THREE.Object3D[],
+      lens: { yaw: -0.2, pitch: -0.5, fov: 50, fill: 0.96, sy: 0.04, roll: 0.07, minH: 0.12 },
       look: 'jade',
-      fg: [{ src: 'cave_crystal_teal_m', u: -1.0, v: -1, d: 1.2, ground: true, s: 0.4, mat: k.glowMat(0.9) }, { src: 'cave_crystal_cyan_s', u: 1.0, v: -1, d: 1.0, ground: true, s: 0.6, mat: k.glowMat(0.9) }],
-      lamps: [{ pos: [-0.3, 2.6, 0.4], color: 0x7affc0, intensity: 4, distance: 5 }],
+      fg: [{ src: 'cave_crystal_cyan_s', u: 1.0, v: -1, d: 1.0, ground: true, s: 0.45, mat: k.glowMat(0.9) }],
+      lamps: [{ pos: [-0.3, 2.6, 0.4], color: 0x7affc0, intensity: 3, distance: 4 }, { pos: [1.2, 0.9, 1.6], color: 0xffa860, intensity: 2.6, distance: 3 }],
     };
   },
   // JUDGEMENT: Anubis looms with the scales; Sundown stands his ground in the moonlight
@@ -655,9 +717,9 @@ const POSTERS: Record<string, PosterFn> = {
     const h = sundown(k, root, -0.35, 0.7, 'hip', 0.25);
     return {
       root, hero: h?.rig, focus: [h?.rig.root, an?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.06, pitch: -0.3, fov: 42, fill: 0.92, sx: -0.04, roll: -0.04 },
-      look: 'night', sunYaw: 0.16, sky: { sunSize: 0.045, sunGain: 0.6 },
-      fg: [{ src: () => brazier(k), u: -1.0, v: -1, d: 1.4, ground: true, s: 0.7 }],
+      lens: { yaw: 0.06, pitch: -0.42, fov: 44, fill: 0.95, sx: -0.04, roll: -0.05 },
+      look: 'night', sky: { sunSize: 0.07, sunGain: 0.7, sunDir: [0.12, 0.42, -1] },
+      fg: [{ src: () => brazier(k), u: -1.0, v: -1, d: 1.6, ground: true, s: 0.55, lit: true }],
       lamps: [{ pos: [-1.2, 1.4, 1.6], color: 0xff9a4a, intensity: 6, distance: 4 }],
     };
   },
@@ -681,14 +743,14 @@ const POSTERS: Record<string, PosterFn> = {
     }
     ground(k.mesh('book', 1), root, 0.35, 0.6, 0.4);
     ground(k.mesh('myth_book', 1.5), root, -0.9, 0.5, 1.2);
-    const h = sundown(k, root, 0.85, 0.35, 'hip', -0.75);
-    if (h) h.pose.rot('head', -0.35, -0.3, 0);
+    const h = sundown(k, root, 0.45, 0.3, 'hip', -0.6);
+    if (h) h.pose.rot('head', -0.2, -0.45, 0);
     yield;
     return {
-      root, hero: h?.rig, sharp: th?.root, focus: [lec, th?.root, h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.22, pitch: -0.22, fov: 38, fill: 0.86, sy: 0.02, roll: 0.04 },
+      root, hero: h?.rig, sharp: th?.root, focus: [], frame: 'mcu', with: [th?.root],
+      lens: { yaw: -0.3, pitch: -0.18, fov: 36, fill: 0.9, sy: 0.02, roll: 0.05 },
       look: 'lamp',
-      fg: [{ src: 'book', u: -1.0, v: -1, d: 0.8, ground: true, s: 0.5 }, { src: 'rite_candle', u: 0.95, v: -1, d: 0.9, ground: true, s: 1.2, mat: k.glowMat(1.2) }],
+      fg: [{ src: 'rite_candle', u: 0.95, v: -1, d: 0.9, ground: true, s: 1.0, mat: k.glowMat(1.2) }],
       rays: { at: [-0.2, 2.5, -1.2], strength: 1.1, color: 0xffc880, threshold: 0.9 },
       lamps: [{ pos: [-0.2, 2.2, 0.4], color: 0xffc070, intensity: 8, distance: 5 }, { pos: [0.9, 0.5, 1.2], color: 0xff9a4a, intensity: 3, distance: 2.5 }],
     };
@@ -697,20 +759,20 @@ const POSTERS: Record<string, PosterFn> = {
   *bastet(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 11, 0x5a5a7a);
-    ground(k.mesh('statue_bastet', 1.05), root, -0.6, -3.6, 0.25);
-    const li = creature(k, root, 'cleo_lioness', 1, -0.8, 0.4, 1.35, (r) => {
-      r.nodes['neck']?.rotation.set(0.2, 0.3, 0);
-      r.nodes['head']?.rotation.set(0.1, 0.35, 0);
+    ground(k.mesh('statue_bastet', 0.8), root, -3.2, -8.5, 0.25);
+    const li = creature(k, root, 'cleo_lioness', 1, -0.55, 0, Math.PI / 2, (r) => {
+      r.nodes['neck']?.rotation.set(-0.15, 0, 0);
+      r.nodes['head']?.rotation.set(-0.1, 0, 0);
     });
     yield;
-    const h = sundown(k, root, 0.9, -0.5, 'salute', -0.2);
-    put(k.mesh('lantern', 1.2, k.glowMat(1.2)), root, [1.35, hAt(root)(1.35, -0.3) + 0.02, -0.3]);
+    const h = sundown(k, root, 0.75, 0, 'crouch', -Math.PI / 2);
+    put(k.mesh('lantern', 1.2, k.glowMat(1.2)), root, [1.2, hAt(root)(1.2, 0.3) + 0.02, 0.3]);
     return {
       root, hero: h?.rig, focus: [h?.rig.root, li?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.25, pitch: -0.18, fov: 38, fill: 0.8, sx: 0.05, roll: -0.05 },
-      look: 'night', sunYaw: -0.12, sky: { sunSize: 0.045 },
-      fg: [{ src: 'pot_2', u: 1.0, v: -1, d: 1.1, ground: true, s: 0.55 }, { src: 'grass_tuft_2', u: -1.0, v: -1, d: 0.9, ground: true }],
-      lamps: [{ pos: [1.35, 0.7, -0.1], color: 0xffb060, intensity: 5, distance: 3.5 }],
+      lens: { yaw: 0, pitch: -0.1, fov: 32, fill: 0.94, sy: -0.06, minH: 0.14 },
+      look: 'night', sky: { sunSize: 0.15, sunDir: [0.02, 0.16, -1], sunGain: 0.36, sunGlow: 0.08 },
+      rays: false,
+      lamps: [{ pos: [1.2, 0.7, 0.4], color: 0xffb060, intensity: 4, distance: 3 }],
     };
   },
   // RA: seen from behind, walking down an avenue of columns into the noon god's face
@@ -719,43 +781,42 @@ const POSTERS: Record<string, PosterFn> = {
     yield* sand(k, root, 12, 0, 14, 22);
     const sunMat = k.glowMat(0.7);
     sunMat.userData.tint.value.setRGB(0.8, 0.74, 0.62);
-    const sf = put(k.mesh(TP.sunFace(), 1.05, sunMat), root, [0, 4.6, -9.5]);
+    const sf = put(k.mesh(TP.sunFace(), 1.05, sunMat), root, [0.3, 3.9, -9.5]);
     for (const [x, z, key] of [[-1.7, -1.6, 'column'], [1.8, -3.2, 'column'], [-1.9, -4.8, 'column_broken'], [1.9, -6.4, 'column']] as [number, number, string][]) ground(k.mesh(key, 0.9), root, x, z, x);
     ground(k.mesh('statue_ra', 1), root, -2.8, -7.5, 0.4);
     yield;
     const h = sundown(k, root, 0.1, 0.2, 'stride', Math.PI - 0.15);
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.02, pitch: -0.14, fov: 40, fill: 0.5, sy: -0.22 },
+      root, hero: h?.rig, focus: [], frame: 'cowboy',
+      lens: { yaw: 0.04, pitch: -0.2, fov: 40, fill: 0.74, sx: -0.2, sy: -0.16 },
       look: 'divine',
-      fg: [{ src: 'column_broken', u: 1.05, v: -1, d: 2.0, ground: true, ry: 1.2, s: 0.45 }],
-      rays: sf ? { at: [0, 4.6, -9.5], strength: 1.3, threshold: 1.1 } : undefined,
-      cine: { haze: { density: 0.006 } },
+      rays: sf ? { at: [0.3, 3.9, -9.5], strength: 1.4, threshold: 1.0 } : undefined,
+      cine: { haze: { density: 0.005, start: 6 } },
     };
   },
   // SEKHMET: the lion of the goddess roars at the claw; braziers burn under her statue
   *sekhmet(k) {
     const root = new THREE.Group();
-    yield* sand(k, root, 13, 0x8a4a3a);
+    yield* sand(k, root, 13, 0x26262e);
     ground(k.mesh('statue_sekhmet', 1.05), root, 0.2, -4.2, 0);
     for (const x of [-2.0, 2.2]) {
       ground(k.mesh('rite_brazier', 1.2), root, x, -2.2, 0);
       put(k.mesh(TP.flames(x > 0 ? 3 : 8, 0.7), 1.2, k.glowMat(2.4)), root, [x, hAt(root)(x, -2.2) + 1.0, -2.2]);
     }
     yield;
-    const li = creature(k, root, 'cleo_lion', 1, -1.0, 0.1, 1.2, (r) => {
-      r.nodes['jaw']?.rotation.set(0.55, 0, 0);
-      r.nodes['head']?.rotation.set(-0.25, 0.2, 0);
-      r.nodes['neck']?.rotation.set(-0.2, 0, 0);
+    const li = creature(k, root, 'cleo_lion', 1, -0.1, 0.5, 0.15, (r) => {
+      r.nodes['jaw']?.rotation.set(0.6, 0, 0);
+      r.nodes['head']?.rotation.set(-0.3, 0.15, 0);
+      r.nodes['neck']?.rotation.set(-0.25, 0, 0);
     });
-    const h = sundown(k, root, 1.0, -0.1, 'shield', face([1.0, -0.1], [-1.0, 0.1]) - 0.5);
+    const h = sundown(k, root, 1.4, -1.3, 'shield', face([1.4, -1.3], [-0.1, 0.5]));
+    const lh = li?.nodes['head'] ?? li?.root;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, li?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.02, pitch: -0.18, fov: 38, fill: 0.84, sy: 0.04, roll: 0.06 },
-      look: 'fire',
-      fg: [{ src: () => k.mesh(TP.flames(5, 0.5), 1, k.glowMat(1.8)), u: -1.0, v: -1, d: 1.0, ground: true }],
+      root, hero: h?.rig, sharp: lh ?? null, focus: [lh].filter(Boolean) as THREE.Object3D[],
+      lens: { yaw: 0.55, pitch: -0.2, fov: 38, fill: 0.7, sy: 0.02, roll: 0.07 },
+      look: 'brazier', sunYaw: -0.4,
       rays: { at: [0.2, 3.6, -4.2], strength: 1.0 },
-      lamps: [{ pos: [-2, 1.6, -2], color: 0xff8a3a, intensity: 5, distance: 5 }, { pos: [2.2, 1.6, -2], color: 0xff8a3a, intensity: 5, distance: 5 }],
+      lamps: [{ pos: [-2, 1.6, -2], color: 0xff8a3a, intensity: 4, distance: 5 }, { pos: [2.2, 1.6, -2], color: 0xff8a3a, intensity: 4, distance: 5 }, { pos: [1.0, 1.4, 2.0], color: 0xffb070, intensity: 7, distance: 4 }],
     };
   },
   // BROOD MOTHER: Pinch in her true size rears over the dune behind him, her brood boiling round his boots
@@ -774,6 +835,7 @@ const POSTERS: Record<string, PosterFn> = {
     }
     yield;
     const h = sundown(k, root, 0, 0.4, 'stride', 0.1);
+    kick(k, root, 0, 0.6, [0.2, 0.5, 1], 14, 50, 0.7);
     const kids: THREE.Object3D[] = [];
     for (let i = 0; i < 6; i++) {
       const a = -1.2 + i * 0.5;
@@ -782,9 +844,8 @@ const POSTERS: Record<string, PosterFn> = {
     }
     return {
       root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.1, pitch: -0.3, fov: 46, fill: 0.5, sy: -0.32, roll: -0.05 },
+      lens: { yaw: 0.15, pitch: -0.3, fov: 62, fill: 0.9, dist: 2.5, sy: -0.24, roll: -0.06, minH: 0.12 },
       look: 'sunset', sunYaw: 0.06,
-      fg: [{ src: 'skull_cow', u: 1.0, v: -1, d: 1.1, ground: true, s: 0.35, ry: 2 }],
     };
   },
   // PINCH: macro on the little goddess on her rock; Sundown kneels behind, out of focus, his claw held out
@@ -815,19 +876,18 @@ const POSTERS: Record<string, PosterFn> = {
     const sc = k.rig('scarab', 0.3);
     const fl: THREE.Object3D[] = [];
     if (sc) {
-      for (let i = 0; i < 44; i++) {
-        const a = i * 2.39996, y = 0.35 + i * 0.072, r = 0.5 + y * 0.34;
-        const r2 = flier(k, sc.geo, 0.3 + (i % 3) * 0.07);
+      for (let i = 0; i < 40; i++) {
+        const a = i * 2.39996, y = 0.8 + i * 0.045, r = 0.42 + (y - 0.8) * 0.32;
+        const r2 = flier(k, sc.geo, 0.26 + (i % 3) * 0.06);
         fl.push(put(r2.root, root, [Math.cos(a) * r, y, Math.sin(a) * r * 0.8], a + 1.5, -0.4, Math.sin(a) * 0.4)!);
       }
     }
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, ...fl].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.1, pitch: -0.4, fov: 46, fill: 0.98, roll: 0.08, sy: 0.04 },
-      look: 'dust', sunYaw: 0.1, cine: { haze: { density: 0.01 } },
-      fg: [{ src: 'dry_bush_1', u: 1.05, v: -1, d: 1.0, ground: true, s: 0.45 }],
-      rays: { strength: 1.4, occluded: 0.15 },
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: 0.1, pitch: -0.36, fov: 44, fill: 0.86, roll: 0.1, sy: -0.02 },
+      look: 'dust', sunYaw: 0.18,
+      rays: { strength: 1.3, occluded: 0.15 },
     };
   },
   // HELLFIRE: he walks out of the fire at the lens, burning scarabs falling around him
@@ -835,7 +895,7 @@ const POSTERS: Record<string, PosterFn> = {
     const root = new THREE.Group();
     yield* sand(k, root, 17, 0x6a3a2a);
     for (let i = 0; i < 6; i++) blaze(k, root, -2.4 + i * 0.95, -1.6 - (i % 2) * 0.8, 1.1 + (i % 3) * 0.5, i + 2);
-    put(k.mesh(TP.embers(9, 40, 5, 3.5), 1, k.glowMat(1.8)), root, [0, 1.8, -0.8]);
+    put(k.mesh(TP.embers(9, 40, 5, 3.5), 1, k.glowMat(1.2)), root, [0, 1.8, -0.8]);
     yield;
     const sc = k.rig('scarab', 0.3);
     if (sc)
@@ -848,29 +908,30 @@ const POSTERS: Record<string, PosterFn> = {
     const h = sundown(k, root, 0, 0.6, 'stride', 0);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.0, pitch: -0.18, fov: 38, fill: 0.84, sx: 0.1, sy: -0.02 },
-      look: 'fire',
-      fg: [{ src: () => k.mesh(TP.embers(3, 10, 0.8, 0.6), 1, k.glowMat(2)), u: -0.75, v: 0.35, d: 1.2 }],
+      root, hero: h?.rig, focus: [], frame: 'cowboy',
+      lens: { yaw: 0.0, pitch: -0.3, fov: 32, fill: 0.92, sx: 0.06, roll: -0.04 },
+      look: 'brazier',
+      fg: [{ src: () => k.mesh(TP.embers(3, 10, 0.8, 0.6), 1, k.glowMat(2)), u: -0.75, v: 0.35, d: 1.2, lit: true }],
       rays: { at: [0, 1.0, -2.0], strength: 1.0, threshold: 1.3 },
-      lamps: [{ pos: [0, 1.0, -1.2], color: 0xff7a2a, intensity: 7, distance: 6 }],
+      lamps: [{ pos: [0, 1.0, -1.2], color: 0xff7a2a, intensity: 4, distance: 6 }],
+      grade: { exposure: 0.85 },
     };
   },
   // DUNG BOMB: the throw; the ball hangs at the top of its arc over two husks who know what comes next
   *dung(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 18);
-    const h = sundown(k, root, -1.0, 0.2, 'throw', 1.15);
-    put(k.mesh('dung_bomb', 2.0), root, [0.35, 1.9, -0.2], 0.4, 0.3);
+    const h = sundown(k, root, -1.0, 0.2, 'throw', 2.06);
+    put(k.mesh('dung_bomb', 2.0), root, [0.1, 2.3, -0.5], 0.4, 0.3);
+    kick(k, root, -1.0, 0.2, [-0.6, 0.4, 0.5], 18, 50, 0.7);
     creature(k, root, 'dumb_scarab', 1.0, -1.4, 0.9, 0.6);
     yield;
     const a = creature(k, root, 'husk', 1, 1.6, -1.2, -1.1, recoil);
     const b = creature(k, root, 'husk_v1', 1, 2.5, -2.2, -0.9, recoil);
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, a?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.05, pitch: -0.18, fov: 40, fill: 0.78, sy: 0.04, roll: -0.08 },
-      look: 'day',
-      fg: [{ src: 'dung_ball', u: 1.0, v: -1, d: 0.9, ground: true, s: 0.4 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: 2.06 + Math.PI + 0.6, pitch: -0.16, fov: 46, fill: 0.9, sx: -0.4, roll: -0.08 },
+      look: 'day', sunYaw: -0.3,
     };
   },
   // DUNG CROWN: at the beetle's eye level; the little king on his ball wearing the bone crown, Sundown bowing behind
@@ -897,53 +958,46 @@ const POSTERS: Record<string, PosterFn> = {
   *sunroller(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 20, 0, 14, 22);
-    const ball = ground(k.mesh('dung_ball', 1.5), root, 0.35, -4.0, 0.5);
-    const ds = creature(k, root, 'dumb_scarab', 1.4, -0.4, -3.9, 1.4);
-    const h = sundown(k, root, -1.6, -2.6, 'hip', Math.PI - 0.6);
+    const ball = ground(k.mesh('dung_ball', 2.4), root, 1.5, -6.0, 0.5);
+    creature(k, root, 'dumb_scarab', 2.1, 0.55, -5.9, 1.4);
+    const h = sundown(k, root, -0.6, 0, 'hip', Math.PI / 2 + 0.2);
+    if (h) h.pose.rot('head', 0.05, 0.25, 0);
     yield;
     return {
-      root, hero: h?.rig, sharp: ball, focus: [ball, ds?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.0, pitch: -0.05, fov: 18, fill: 0.3, sy: -0.12 },
-      look: 'gold', sky: { sunSize: 0.1, sunDir: [0.02, 0.07, -1], sunGain: 0.42, sunGlow: 0.22 },
-      rays: { strength: 1.0, threshold: 1.2 },
-      cine: { dof: { blur: 1.0 }, haze: { density: 0.006 } },
+      root, hero: h?.rig, focus: [], frame: 'cowboy',
+      lens: { yaw: 0.0, pitch: -0.08, fov: 24, fill: 0.86, sx: -0.32, minH: 0.3 },
+      look: 'gold', sky: { sunSize: 0.075, sunDir: [0.26, 0.09, -1], sunGain: 0.55, sunGlow: 0.2 },
+      rays: { strength: 1.2, threshold: 1.0 },
+      cine: { dof: { blur: 1.1 } },
     };
   },
   // SCARAB SHIELD: the armoured beetles orbit him and eat the lead; a gunslinger fires from the lens
   *scarab(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 21);
-    const h = sundown(k, root, 0.4, -0.4, 'shield', -0.45);
-    put(k.mesh('att_scarab_pauldron', 2.2), root, [0.4, 1.5, 0.3], -0.3, -0.25);
+    const h = sundown(k, root, 0.3, -0.4, 'shield', 0.1);
     const sc = k.rig('scarab', 0.42);
     const ring: THREE.Object3D[] = [];
     if (sc)
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + 0.4;
         const r = flier(k, sc.geo, 0.4);
-        ring.push(put(r.root, root, [0.4 + Math.cos(a) * 0.85 - 0.3, 1.0 + Math.sin(a) * 0.55, -0.4 + 0.5 + Math.sin(a) * 0.2], -a, -0.3, Math.cos(a) * 0.4)!);
+        const at: V3 = [0.3 + Math.cos(a) * 0.55, 1.25 + Math.sin(a) * 0.4, 0.25];
+        ring.push(put(r.root, root, at, Math.PI + 0.3 * Math.cos(a), -1.2, Math.cos(a) * 0.4)!);
       }
-    put(k.mesh(TP.embers(12, 14, 1.4, 1.4), 1, k.glowMat(2.4)), root, [0.0, 1.0, 0.3]);
     yield;
-    const gs = () => {
-      const r = k.rig('gunslinger', 1);
-      if (!r) return null;
-      gunman(r);
-      return r.root;
-    };
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, ...ring].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.32, pitch: -0.14, fov: 38, fill: 0.78, sx: 0.22, roll: 0.05 },
-      look: 'day', sunYaw: 0.2,
-      fg: [{ src: gs, u: -0.82, v: -1, d: 3.0, ground: true, ry: Math.PI + 1.1 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu', with: ring,
+      lens: { yaw: 0.02, pitch: -0.06, fov: 34, fill: 0.92 },
+      look: 'day', sunYaw: 0.05,
     };
   },
-  // DESERT HEART: noon at the oasis; palm fronds over the lens, the camel at the trough, the hat tipped
+  // DESERT HEART: the oasis at golden hour; the hat tipped against the low sun, the camel drinking at the trough behind
   *oasis(k) {
     const root = new THREE.Group();
-    yield* sand(k, root, 22, 0, 14, 18);
-    ground(k.mesh('palm_2', 1), root, 1.9, -2.6, 0.4);
-    ground(k.mesh('palm_1', 1), root, -2.6, -3.4, 1.3);
+    yield* sand(k, root, 22, 0x5a4a3a, 14, 18);
+    ground(k.mesh('palm_2', 1), root, 1.6, -1.6, 0.4);
+    ground(k.mesh('palm_1', 1), root, -1.9, -1.2, 1.3);
     ground(k.mesh('well', 1), root, 1.1, -0.9, -0.5);
     ground(k.mesh('trough', 1), root, 0.7, 0.3, 0.3);
     const c = creature(k, root, 'camel', 0.9, 1.3, 0.9, -1.3, (r) => r.nodes['neck']?.rotation.set(0.6, 0, 0));
@@ -951,9 +1005,9 @@ const POSTERS: Record<string, PosterFn> = {
     const h = sundown(k, root, -0.7, 0.4, 'salute', 0.3);
     return {
       root, hero: h?.rig, focus: [h?.rig.root, c?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.18, pitch: -0.16, fov: 40, fill: 0.7, sx: 0.06, sy: -0.06, roll: 0.03 },
-      look: 'day',
-      fg: [{ src: 'grass_tuft_3', u: -1.0, v: -1, d: 0.9, ground: true }, { src: 'grass_tuft_1', u: 0.95, v: -1, d: 1.0, ground: true }],
+      frame: 'cowboy',
+      lens: { yaw: -0.45, pitch: -0.14, fov: 40, fill: 0.92, sx: -0.22, roll: 0.05 },
+      look: 'gold', sunYaw: -0.3,
     };
   },
   // IRON RIBS: from inside a giant's ribcage, Sundown walking out of the sunset between the bones
@@ -965,9 +1019,9 @@ const POSTERS: Record<string, PosterFn> = {
     yield;
     const h = sundown(k, root, 0.1, 0.6, 'stride', 0);
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.0, pitch: -0.26, fov: 48, fill: 0.5, sy: -0.26 },
-      look: 'sunset', sunYaw: 0.05,
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: 0.0, pitch: -0.16, fov: 46, fill: 0.66, sy: -0.14 },
+      look: 'sunset', sky: { sunDir: [0, 0.14, -1] },
       rays: { strength: 1.4, occluded: 0.15 },
     };
   },
@@ -979,15 +1033,15 @@ const POSTERS: Record<string, PosterFn> = {
     ground(k.mesh('tumbleweed_2', 1), root, -2.2, -2.4, 1);
     ground(k.mesh('tumbleweed_1', 0.8), root, 2.4, -3.4, 2);
     const h = sundown(k, root, -0.1, 0, 'leap', 0.55, { lift: 1.05 });
+    kick(k, root, 0.1, 0.2, [-0.8, 0.5, 0.2], 24, 70, 1.2);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, tw].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.3, pitch: -0.26, fov: 40, fill: 0.84, sx: -0.06, roll: 0.16 },
-      look: 'dust', grade: { contrast: 1.2, sat: 1.18, vignette: 0.62 },
-      fg: [{ src: 'tumbleweed_2', u: 1.0, v: -1, d: 1.1, ground: true, s: 0.5 }],
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: -0.3, pitch: -0.85, fov: 58, fill: 0.86, roll: 0.18, minH: 0.12 },
+      look: 'dust',
     };
   },
-  // LUCKY COIN: the flip; the coin hangs over his claw, burning in the low sun, the chest spilling behind
+  // LUCKY COIN: the flip by moonlight; the coin hangs over his claw, the only warm light, the chest spilling behind
   *coins(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 25);
@@ -1000,14 +1054,14 @@ const POSTERS: Record<string, PosterFn> = {
     let coin: THREE.Object3D | null = null;
     if (h) {
       const c = h.pose.socket('hand_l');
-      coin = put(k.mesh('gold_coin', 1.0, k.glowMat(0.5)), root, [c.x, c.y + 0.55, c.z], 0.6, 0.9);
+      coin = put(k.mesh('gold_coin', 1.0, k.glowMat(1.1)), root, [c.x, c.y + 0.45, c.z], 0.6, 0.9);
     }
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, coin].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.25, pitch: -0.2, fov: 38, fill: 0.82, sx: 0.2, roll: -0.05 },
-      look: 'gold', sunYaw: 0.3,
-      fg: [{ src: 'gold_coin', u: -0.9, v: -1, d: 0.7, ground: true, s: 0.6, rx: -0.6 }, { src: 'gold_coin', u: -0.72, v: -1, d: 0.8, ground: true, s: 0.6 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu', with: [coin],
+      lens: { yaw: -0.75, pitch: -0.28, fov: 34, fill: 0.9, sx: 0.06, roll: -0.08 },
+      look: 'night', sunYaw: 0.5,
+      lamps: coin ? [{ pos: [coin.position.x - 0.3, coin.position.y, coin.position.z + 0.4], color: 0xffb050, intensity: 4.5, distance: 2.4 }] : undefined,
     };
   },
   // MOMENTUM: down the dune face on the board, side-on, the spray behind, the horizon tipped
@@ -1028,45 +1082,46 @@ const POSTERS: Record<string, PosterFn> = {
     ground(k.mesh('cactus_saguaro_3', 0.9), root, -2.6, -4.2, 0.4);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.25, pitch: -0.16, fov: 40, fill: 0.8, sx: 0.08, roll: 0.24 },
-      look: 'sunset', sunYaw: -0.2,
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: 0.75, pitch: -0.12, fov: 48, fill: 0.86, sx: 0.06, roll: 0.32, minH: 0.12 },
+      look: 'sunset', sunYaw: -0.35,
     };
   },
   // SHERIFF STAR: high noon; the star stands in the sand at the lens, he leans on the wanted board, the marshal waits far off
   *star(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 27, 0, 14, 22);
-    const wb = ground(k.mesh('wanted_board_1', 0.85), root, -0.9, -0.7, 0.25);
-    const h = sundown(k, root, 0.2, -0.2, 'hip', -0.15);
+    const wb = ground(k.mesh('wanted_board_1', 0.85), root, -2.2, -2.6, 0.5);
+    const h = sundown(k, root, 0.2, -0.2, 'draw', Math.PI - 0.1);
+    put(k.mesh('att_sheriff_star', 3.2, k.glowMat(0.35)), root, [-0.55, hAt(root)(-0.55, -0.9) + 0.12, -0.9], 0.4, -0.2);
     ground(k.mesh('signpost_2', 1), root, 1.6, -1.6, -0.4);
     yield;
-    creature(k, root, 'dust_marshal_1', 0.9, 3.4, -9, -0.4, gunman);
+    creature(k, root, 'dust_marshal_1', 0.7, -1.2, -10, 0.1, gunman);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, wb].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.16, pitch: -0.16, fov: 38, fill: 0.72, sx: -0.16, roll: -0.04 },
-      look: 'day', sunYaw: 0.35,
-      fg: [{ src: 'att_sheriff_star', u: 0.7, v: -0.45, d: 1.1, s: 4, rx: -0.15, ry: 0.5, mat: k.glowMat(0.35) }],
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: -0.1, pitch: -0.08, fov: 28, fill: 0.9, sx: 0.34, roll: -0.04 },
+      look: 'day', sunYaw: -0.3,
+      cine: { dof: { blur: 1.4 } },
     };
   },
   // DYNAMITE: he walks away from the blast; the night goes orange behind him
   *dynamite(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 28, 0x6a5a6a);
-    for (let i = 0; i < 5; i++) blaze(k, root, -1.2 + i * 0.6, -2.4 - (i % 2) * 0.5, 2.0 + (i % 3) * 0.8, i + 20);
-    put(k.mesh(TP.embers(28, 60, 6, 5), 1, k.glowMat(1.8)), root, [0, 2.6, -1.6]);
-    put(k.mesh(TP.stormCloud(4, 9), 1, k.material([0.6, 0.42, 0.36])), root, [0, 5.6, -4]);
-    ground(k.mesh('tnt_crate_2', 0.7), root, 1.5, -1.2, 0.8);
+    for (let i = 0; i < 5; i++) blaze(k, root, -2.6 + i * 0.55, -2.0 - (i % 2) * 0.5, 2.0 + (i % 3) * 0.8, i + 20);
+    put(k.mesh(TP.embers(28, 50, 6, 5), 1, k.glowMat(1.1)), root, [-1.2, 2.6, -1.4]);
+    put(k.mesh(TP.stormCloud(4, 9), 1, k.material([0.6, 0.42, 0.36])), root, [-1.5, 5.6, -4]);
+    for (let i = 0; i < 4; i++) put(k.mesh(i % 2 ? 'board_driftwood' : 'tnt_crate_2', 0.35), root, [-1.6 + i * 0.5, 1.4 + (i % 3) * 0.7, -1.0 - (i % 2) * 0.6], i * 1.7, i * 0.9, i * 1.3);
     yield;
-    const h = sundown(k, root, 0, 0.5, 'stride', 0.05);
+    const h = sundown(k, root, 0.3, 0.4, 'stride', Math.PI / 2);
+    kick(k, root, 0.3, 0.4, [-1, 0.35, 0], 28, 60, 0.9);
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.04, pitch: -0.22, fov: 42, fill: 0.8, sy: -0.06, roll: -0.03 },
-      look: 'night',
-      fg: [{ src: 'dynamite', u: 0.95, v: -1, d: 0.8, ground: true, s: 0.6, rz: 1.4 }],
-      rays: { at: [0, 1.6, -2.4], strength: 1.2, color: 0xffa050, threshold: 1.3 },
-      lamps: [{ pos: [0, 1.6, -1.6], color: 0xff7a2a, intensity: 9, distance: 7 }],
+      root, hero: h?.rig, focus: [], frame: 'full',
+      lens: { yaw: 0.12, pitch: -0.14, fov: 34, fill: 0.8, sx: 0.22, roll: 0.06, minH: 0.2 },
+      look: 'night', sunYaw: -0.4,
+      rays: { at: [-1.4, 1.6, -2.2], strength: 1.2, color: 0xffa050, threshold: 1.3 },
+      lamps: [{ pos: [-1.2, 1.6, -1.4], color: 0xff7a2a, intensity: 5, distance: 7 }],
       grade: { sat: 1.12, contrast: 1.14, vignette: 0.6, bloom: [0.5, 0.5, 1.7] },
     };
   },
@@ -1074,7 +1129,8 @@ const POSTERS: Record<string, PosterFn> = {
   *blood(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 29, 0x6a2a2a);
-    const h = sundown(k, root, 0.6, -0.4, 'aim', -0.6);
+    const h = sundown(k, root, 0.3, -0.2, 'aim', -Math.PI / 2 - 0.25);
+    muzzle(k, root, h, 0.34);
     const bats: THREE.Object3D[] = [];
     for (let i = 0; i < 4; i++) {
       const b = k.rig('cave_bat', 0.8);
@@ -1090,10 +1146,10 @@ const POSTERS: Record<string, PosterFn> = {
       return g;
     };
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.18, pitch: -0.24, fov: 40, fill: 0.74, sx: 0.25, roll: 0.06 },
-      look: 'blood', sunYaw: -0.2, sky: { sunGain: 0.7 },
-      fg: [{ src: vul, u: -0.78, v: -1, d: 1.5, ground: true, ry: 1.2, s: 0.8 }],
+      root, hero: h?.rig, focus: [], frame: 'cowboy',
+      lens: { yaw: 0.0, pitch: -0.14, fov: 30, fill: 0.84, sx: 0.12, roll: 0.05 },
+      look: 'blood', sky: { sunGain: 0.75, sunSize: 0.12, sunDir: [-0.04, 0.12, -1] },
+      fg: [{ src: vul, u: -0.85, v: -1, d: 1.6, ground: true, ry: 1.2, s: 0.6 }],
     };
   },
   // SNAKE EYES: two bone dice tumble in the lamplight over the felt, Sundown leaning in
@@ -1137,10 +1193,10 @@ const POSTERS: Record<string, PosterFn> = {
       return r.root;
     };
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, tb].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: -0.25, pitch: -0.06, fov: 36, fill: 0.78, sx: 0.2, roll: -0.04 },
+      root, hero: h?.rig, focus: [], frame: 'mcu', with: [tb],
+      lens: { yaw: -0.25, pitch: -0.08, fov: 34, fill: 0.9, sx: 0.24, roll: -0.05 },
       look: 'lamp',
-      fg: [{ src: sk, u: -0.85, v: -1, d: 1.3, ground: true, ry: 0.4 }],
+      fg: [{ src: sk, u: -0.8, v: -1, d: 1.2, ground: true, ry: 0.4 }],
       rays: { at: [-0.2, top + 0.35, 0.05], strength: 1.0, color: 0xffc070, threshold: 1.0 },
       lamps: [{ pos: [-0.2, 1.5, 0.05], color: 0xffb060, intensity: 7, distance: 4 }, { pos: [1.2, 1.6, -1.6], color: 0x6a8aff, intensity: 4, distance: 4 }],
     };
@@ -1161,7 +1217,7 @@ const POSTERS: Record<string, PosterFn> = {
     const head = h?.rig.nodes['head'];
     return {
       root, hero: h?.rig, sharp: head ?? null, focus: [head, cyl].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.45, pitch: -0.12, fov: 30, fill: 0.62, sx: 0.12, roll: -0.06 },
+      lens: { yaw: 0.6, pitch: -0.06, fov: 30, fill: 0.86, sx: 0.1, roll: -0.08 },
       look: 'saloon',
       rays: false,
       lamps: [{ pos: [0.9, 1.9, 0.4], color: 0xff4a2a, intensity: 10, distance: 4 }, { pos: [-0.8, 1.6, -0.6], color: 0x6a8aff, intensity: 4, distance: 3 }],
@@ -1177,11 +1233,12 @@ const POSTERS: Record<string, PosterFn> = {
     ground(k.mesh('workshop_guitar', 1.1), root, 0.9, 0.5, -0.4);
     yield;
     const h = sundown(k, root, 0, 0, 'fire', 0.35);
+    muzzle(k, root, h, 0.36);
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, ...vines].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.1, pitch: -0.28, fov: 42, fill: 0.9, sy: 0.02, roll: -0.04 },
-      look: 'sunset', sky: { horizon: 0xff7a5a, mid: 0xa83050 },
-      fg: [{ src: () => roseVine(k, 0.45, 0.5, 1).root, u: -1.0, v: -1, d: 0.9, ground: true, ry: 2 }],
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: 0.75, pitch: -0.42, fov: 46, fill: 0.82, sx: -0.08, roll: -0.08, minH: 0.25 },
+      look: 'sunset',
+      fg: [{ src: () => roseVine(k, 0.4, 0.5, 1).root, u: 1.0, v: -1, d: 0.9, ground: true, ry: 2 }],
       lamps: [{ pos: [0.2, 1.6, 1.0], color: 0xff6a7a, intensity: 4, distance: 3 }],
     };
   },
@@ -1195,16 +1252,15 @@ const POSTERS: Record<string, PosterFn> = {
     if (h) {
       const m = h.pose.socket('hand_r');
       tip = [m.x, m.y + 0.25, m.z];
-      put(k.mesh(TP.lightningBolt(4, 4.2), 1.0, k.glowMat(0.55)), root, [m.x + 0.05, m.y + 0.25 + 2.1, m.z], 0, 0, 0.04);
+      put(k.mesh(TP.lightningBolt(4, 4.2), 0.7, k.glowMat(0.5)), root, [m.x + 0.05, m.y + 0.25 + 1.5, m.z], 0, 0, 0.04);
     }
     put(k.mesh(TP.embers(6, 10, 1.0, 1.0), 1, k.glowMat(0.6)), root, [tip[0], tip[1] - 0.2, tip[2]]);
     ground(k.mesh('rock_large_3', 0.8), root, -2.2, -2.6, 1);
     yield;
     return {
-      root, hero: h?.rig, focus: [h?.rig.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.22, pitch: -0.36, fov: 44, fill: 0.74, sy: -0.14, roll: -0.1 },
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: 0.6, pitch: -0.12, fov: 38, fill: 0.92, sx: -0.06, roll: -0.12 },
       look: 'storm',
-      fg: [{ src: 'rock_small_2', u: 1.0, v: -1, d: 1.0, ground: true }],
       rays: { at: tip, strength: 0.5, color: 0xcfe6ff, threshold: 2.0 },
       lamps: [{ pos: [tip[0] + 0.3, tip[1], tip[2] + 0.5], color: 0xbfe0ff, intensity: 2.5, distance: 4 }],
       grade: { bloom: [0.28, 0.3, 2.4] },
@@ -1216,7 +1272,7 @@ const POSTERS: Record<string, PosterFn> = {
     yield* sand(k, root, 36, 0x5a6a8a, 14, 22);
     const rock = ground(k.mesh('boulder_1', 0.55), root, 0.5, -0.2, 0.4, 0.2);
     ground(k.mesh('obelisk_broken', 1), root, -1.2, -6, 0.3);
-    const h = sundown(k, root, 0.55, -0.2, 'sky', -0.2, { lift: 0 });
+    const h = sundown(k, root, 0.55, -0.2, 'salute', -0.2, { lift: 0 });
     if (h) h.rig.root.position.y = Math.max(h.rig.root.position.y, hAt(root)(0.5, -0.2) + 1.0);
     yield;
     const wolves: THREE.Object3D[] = [];
@@ -1229,9 +1285,9 @@ const POSTERS: Record<string, PosterFn> = {
       if (w) wolves.push(w.root);
     }
     return {
-      root, hero: h?.rig, focus: [h?.rig.root, rock, ...wolves].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.05, pitch: -0.24, fov: 38, fill: 0.7, sy: 0.02, roll: 0.04 },
-      look: 'night', sunYaw: -0.1, sky: { sunSize: 0.13, sunDir: [0, 0.2, -1], sunGlow: 0.25, sunGain: 0.32 },
+      root, hero: h?.rig, focus: [], frame: 'cu',
+      lens: { yaw: 0.05, pitch: -0.1, fov: 30, fill: 0.62, sx: -0.05, sy: -0.06, roll: 0.04 },
+      look: 'night', sky: { sunSize: 0.2, sunDir: [-0.02, 0.13, -1], sunGlow: 0.16, sunGain: 0.4 },
       rays: { strength: 0.9, color: 0xc8d8ff, threshold: 0.9 },
     };
   },
@@ -1242,9 +1298,19 @@ const POSTERS: Record<string, PosterFn> = {
 const rotY = (d: V3, a: number): V3 => [d[0] * Math.cos(a) + d[2] * Math.sin(a), d[1], -d[0] * Math.sin(a) + d[2] * Math.cos(a)];
 
 /** frame and light a poster: the lens on its subject, the framing pieces at the glass, the look turned with the camera */
+/** the part of Sundown a frame takes: the top `FRAME_TOP` of his box, the skull alone for an extreme close-up */
+function heroBox(h: RigInstance, f: Frame) {
+  if (f === 'ecu' && h.nodes['head']) return boxOf([h.nodes['head']]);
+  const b = boxOf([h.root]);
+  b.min.y = b.max.y - (b.max.y - b.min.y) * FRAME_TOP[f];
+  return b;
+}
+
 function posterShot(k: Kit, p: Poster, aspect = ASPECT, display: 'screen' | 'scene' = 'scene'): Shot {
   const H = hAt(p.root);
-  const box = boxOf(p.focus.length ? p.focus : [p.root]);
+  p.root.updateMatrixWorld(true);
+  const box = p.frame && p.hero ? heroBox(p.hero, p.frame) : boxOf(p.focus.length ? p.focus : [p.root]);
+  for (const o of p.with ?? []) if (o) box.union(boxOf([o]));
   const cam = posterCam(box, p.lens, aspect, H);
   if (p.fg) framing(k, p.root, cam, aspect, p.fg, H);
   const L = LOOKS[p.look] ?? LOOKS.day;
@@ -1259,7 +1325,8 @@ function posterShot(k: Kit, p: Poster, aspect = ASPECT, display: 'screen' | 'sce
   } else if (Array.isArray(p.sharp)) sharp = p.sharp;
   else if (p.hero) {
     p.hero.root.updateMatrixWorld(true);
-    const v = p.hero.sockets['chest']?.getWorldPosition(new THREE.Vector3()) ?? boxOf([p.hero.root]).getCenter(new THREE.Vector3());
+    const head = p.frame === 'ecu' || p.frame === 'cu' ? p.hero.nodes['head'] : null;
+    const v = head ? boxOf([head]).getCenter(new THREE.Vector3()) : (p.hero.sockets['chest']?.getWorldPosition(new THREE.Vector3()) ?? boxOf([p.hero.root]).getCenter(new THREE.Vector3()));
     sharp = [v.x, v.y, v.z];
   }
   const rays = p.rays === false ? undefined : { ...(L.cine.rays ?? { strength: 0.8 }), ...(p.rays ?? {}) };
@@ -1269,12 +1336,13 @@ function posterShot(k: Kit, p: Poster, aspect = ASPECT, display: 'screen' | 'sce
     sky: sy,
     key: { ...L.key, dir: rotY(L.key.dir, yaw), center: [c.x, c.y, c.z], radius: Math.max(size.x, size.y, size.z) * 0.7 + 2.5 },
     hemi: L.hemi,
-    rim: { ...L.rim, dir: rotY(L.rim.dir, yaw) },
+    // the rim edges the silhouette; any hotter and sunlit bone blooms
+    rim: { ...L.rim, intensity: Math.min(L.rim.intensity, 3.4) * 0.8, dir: rotY(L.rim.dir, yaw) },
     kicker: { ...L.kicker, dir: rotY(L.kicker.dir, yaw) },
     lamps: p.lamps,
     grade: { ...L.grade, ...(p.grade ?? {}) },
     env: L.env,
-    cine: cine({ ...L.cine, ...(p.cine ?? {}), rays, haze: { ...(L.cine.haze ?? {}), ...(p.cine?.haze ?? {}) }, dof: { focus: sharp, ...(L.cine.dof ?? {}), ...(p.cine?.dof ?? {}) } }),
+    cine: cine({ ...L.cine, ...(p.cine ?? {}), rays, haze: { ...(p.cine?.haze ?? {}) }, dof: { focus: sharp, ...(L.cine.dof ?? {}), ...(p.cine?.dof ?? {}) } }),
     display,
   };
 }

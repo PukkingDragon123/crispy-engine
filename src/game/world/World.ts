@@ -113,6 +113,8 @@ export class World {
   /** the oasis pools (local still water above the sub-area's sea level) */
   pools: { x: number; z: number; r: number; level: number }[] = [];
   private murkOn = false;
+  /** scales the storm murk (a full-screen stage, like the card picker, holds it down so its pictures read) */
+  murkScale = 1;
   private _murk = new THREE.Color();
 
   constructor(public scene: THREE.Scene, key: 'A' | 'B' | 'C', seed: number, stage: StageId = 'desert') {
@@ -619,7 +621,7 @@ export class World {
    */
   private applyMurk() {
     const sd = this.storm.focusSdf;
-    const m = smoothstep(26, -16, sd) * (0.6 + 0.4 * this.storm.strength);
+    const m = smoothstep(26, -16, sd) * (0.6 + 0.4 * this.storm.strength) * this.murkScale;
     const env = this.env;
     const p = env.preset;
     const day = p.stars < 0.5;

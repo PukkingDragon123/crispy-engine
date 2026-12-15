@@ -48,6 +48,8 @@ type Src = string | { model: VoxelModel; voxelSize: number; pivot?: V3 | 'bottom
 export class Kit {
   mat: VoxelMaterial;
   glow: VoxelMaterial;
+  /** Sundown and his iron: the stinger's venom and the glints held low, so a close shot never blooms them into a ball of light */
+  gunMat: VoxelMaterial;
   private geos: THREE.BufferGeometry[] = [];
   private rigs = new Map<string, RigGeo>();
   private mats: THREE.Material[] = [];
@@ -55,6 +57,7 @@ export class Kit {
     this.mat = makeVoxelMaterial({ fog: true });
     this.glow = makeVoxelMaterial({ fog: true, emissiveStrength: 2.2 });
     (this.glow.userData as any).noShadow = true;
+    this.gunMat = makeVoxelMaterial({ fog: true, emissiveStrength: 0.35 });
   }
 
   /** a static mesh from a registry key or a set piece (scale baked into the voxel size) */
@@ -95,9 +98,9 @@ export class Kit {
   /** the player's Sundown (their outfit) with their revolver in hand */
   hero(gun = true): { rig: RigInstance; pose: Poser } | null {
     if (!this.heroSpec) return null;
-    const rig = new RigInstance(buildRigGeo(this.heroSpec, this.heroKey), { material: this.mat });
+    const rig = new RigInstance(buildRigGeo(this.heroSpec, this.heroKey), { material: this.gunMat });
     if (gun && this.gunSpec) {
-      const g = new RigInstance(buildRigGeo(this.gunSpec, this.gunSpec.name + ':player'), { material: this.mat });
+      const g = new RigInstance(buildRigGeo(this.gunSpec, this.gunSpec.name + ':player'), { material: this.gunMat });
       const holder = new THREE.Group();
       holder.rotation.x = Math.PI / 2; // barrel along the forearm, out of the fist
       holder.add(g.root);
@@ -140,6 +143,7 @@ export class Kit {
     this.flush();
     this.mat.dispose();
     this.glow.dispose();
+    this.gunMat.dispose();
   }
 }
 
@@ -298,18 +302,18 @@ function* hangedMan(k: Kit): Generator<void, Shot, void> {
     if (v) place(v.root, root, [x, y, z], ry, 0.15, 0.25);
   }
   // low under the beam, looking up past him into a low sun behind the tree
-  const c = cam([0.05, 1.45, 0.1], 0.2, -0.26, 4.2, 40, -0.05);
+  const c = cam([0.05, 1.4, 0.1], 0.2, -0.28, 3.0, 42, -0.06);
   framing(k, root, c, 66 / 88, [{ src: 'dry_bush_2', u: -1.0, v: -1, d: 0.9, ground: true, s: 0.5 }, { src: 'rock_small_1', u: 1.0, v: -1, d: 1.0, ground: true }], bed.heightAt);
   return {
     root,
     cam: c,
-    sky: { zenith: 0x3c5c9c, mid: 0x8aa8d4, horizon: 0xf6b48a, ground: 0xd8b48a, sunDir: [0.22, 0.3, -1], sunColor: 0xffcc96, sunSize: 0.045, sunGlow: 0.36, sunGain: 1.1, clouds: 0.34, cloudLit: 0xfff0e0, cloudShade: 0x7e8cb4, cloudScale: 1.1, seed: 4, gain: 0.8 },
+    sky: { zenith: 0x163a7a, mid: 0x4a72b0, horizon: 0xf6b48a, ground: 0xb08860, sunDir: [0.22, 0.3, -1], sunColor: 0xffcc96, sunSize: 0.045, sunGlow: 0.36, sunGain: 1.1, clouds: 0.34, cloudLit: 0xfff0e0, cloudShade: 0x7e8cb4, cloudScale: 1.1, seed: 4, gain: 0.8 },
     key: { dir: [-0.55, 0.65, 0.75], color: 0xfff0dc, intensity: 2.7, center: [0, 1.2, 0], radius: 3.5 },
-    hemi: { sky: 0xb8c8e8, ground: 0x9a7a5a, intensity: 0.65 },
+    hemi: { sky: 0x5a7ab8, ground: 0x7a5a3a, intensity: 0.55 },
     rim: { dir: [0.3, 0.35, -1], color: 0xffc890, intensity: 3.4 },
     kicker: { dir: [-0.85, 0.15, -0.5], color: 0x9ab8ff, intensity: 1.1 },
     lamps: [{ pos: [0, 0.5, 0.7], color: 0xffd36b, intensity: 2.2, distance: 2 }],
-    grade: { sat: 1.16, contrast: 1.12, highTint: 0xfff4e6, vignette: 0.58 },
+    grade: { sat: 1.16, contrast: 1.22, shadowTint: 0xb8c8ff, highTint: 0xfff0dc, vignette: 0.6 },
     cine: cine({ rays: { strength: 1.3 }, dof: { focus: [0, 1.0, 0.12] } }),
   };
 }
@@ -361,17 +365,17 @@ function* magician(k: Kit): Generator<void, Shot, void> {
     if (p) place(p.root, root, [Math.sin(a) * 1.25, bed.heightAt(Math.sin(a) * 1.25, 0.2 + Math.cos(a) * 0.4) + 0.05, 0.2 + Math.cos(a) * 0.4 - 0.5], a + Math.PI);
   }
   // from under the table's edge, up the raised iron into the sun
-  const c = cam([0, 1.62, 0.35], -0.1, -0.24, 4.6, 40, 0.04);
+  const c = cam([0, 1.5, 0.35], -0.12, -0.26, 3.2, 42, 0.05);
   return {
     root,
     cam: c,
-    sky: { zenith: 0xd8800c, mid: 0xf0aa1a, horizon: 0xfcd65a, ground: 0xe8b060, sunDir: [-0.14, 0.52, -1], sunColor: 0xfff0a8, sunSize: 0.035, sunGlow: 0.34, sunGain: 1.1, clouds: 0.16, cloudLit: 0xfff2c8, cloudShade: 0xe0922c, cloudScale: 1.3, seed: 2, gain: 0.8 },
+    sky: { zenith: 0x1a3a6a, mid: 0x5a6a86, horizon: 0xfcc06a, ground: 0xa06c40, sunDir: [-0.14, 0.52, -1], sunColor: 0xfff0a8, sunSize: 0.035, sunGlow: 0.2, sunGain: 1.0, clouds: 0.16, cloudLit: 0xffd890, cloudShade: 0x4a4a6a, cloudScale: 1.3, seed: 2, gain: 0.8 },
     key: { dir: [-0.6, 0.6, 0.85], color: 0xfff0d6, intensity: 2.6, center: [0, 1, 0.4], radius: 3.2 },
-    hemi: { sky: 0xffe0a0, ground: 0x9a6a3a, intensity: 0.72 },
+    hemi: { sky: 0x6a80b0, ground: 0x7a4a2a, intensity: 0.55 },
     rim: { dir: [0.3, 0.45, -1], color: 0xffd27a, intensity: 3.4 },
     kicker: { dir: [-0.85, 0.2, -0.5], color: 0x9dff3a, intensity: 1.0 },
-    grade: { sat: 1.18, contrast: 1.12, highTint: 0xfff2d8, vignette: 0.55 },
-    cine: cine({ teal: 0.5, rays: { strength: 1.2 } }),
+    grade: { sat: 1.16, contrast: 1.22, shadowTint: 0xb8ccff, highTint: 0xfff0d0, vignette: 0.6 },
+    cine: cine({ teal: 0.55, rays: { strength: 0.8 } }),
   };
 }
 
@@ -495,18 +499,18 @@ function* sun(k: Kit): Generator<void, Shot, void> {
     place(k.mesh('dung_ball', 0.38), root, [-0.3, bed.heightAt(-0.3, 1.1) - 0.03, 1.1], 0.8);
   }
   // from the sand at his boots: the dung-sun he holds up eclipses the great sun behind him
-  const c = cam([0.05, 2.3, -0.6], 0.05, -0.3, 6.6, 44, -0.04);
+  const c = cam([0.05, 2.2, -0.6], 0.08, -0.32, 4.6, 46, -0.05);
   framing(k, root, c, 66 / 88, [{ src: () => k.mesh(TP.sunflower(9, 1.1)), u: -1.0, v: -1, d: 1.3, ground: true, s: 0.42 }, { src: () => k.mesh(TP.sunflower(12, 0.9)), u: 1.02, v: -1, d: 1.1, ground: true, s: 0.4 }], bed.heightAt);
   return {
     root,
     cam: c,
-    sky: { zenith: 0x1764c8, mid: 0x4f9ce6, horizon: 0xbfe0f2, ground: 0xe8c890, sunDir: [0, 0.5, -1], sunColor: 0xfff0b0, sunSize: 0, sunGlow: 0.5, sunGain: 1.0, clouds: 0.18, cloudLit: 0xffffff, cloudShade: 0xb8cce8, cloudScale: 1.4, seed: 6, gain: 0.85 },
+    sky: { zenith: 0x1764c8, mid: 0x4f9ce6, horizon: 0x9ccaea, ground: 0xc8a070, sunDir: [0, 0.5, -1], sunColor: 0xfff0b0, sunSize: 0, sunGlow: 0.3, sunGain: 1.0, clouds: 0.18, cloudLit: 0xfff4e0, cloudShade: 0x6a8ac0, cloudScale: 1.4, seed: 6, gain: 0.85 },
     key: { dir: [-0.45, 0.8, 0.8], color: 0xfff6e2, intensity: 2.8, center: [0, 1.2, -0.6], radius: 4.5 },
-    hemi: { sky: 0xa8d0ff, ground: 0xc09060, intensity: 0.8 },
+    hemi: { sky: 0x6a9ae0, ground: 0x9a7048, intensity: 0.6 },
     rim: { dir: [0, 0.5, -1], color: 0xffd060, intensity: 3.4 },
     kicker: { dir: [-0.85, 0.15, -0.5], color: 0x8ac0ff, intensity: 1.0 },
-    grade: { sat: 1.16, contrast: 1.1, highTint: 0xfff4dc, vignette: 0.5 },
-    cine: cine({ teal: 0.5, rays: { at: [0, 4.25, -6.5], strength: 1.3, threshold: 1.0 }, haze: { density: 0.006 } }),
+    grade: { sat: 1.16, contrast: 1.2, shadowTint: 0xc0ccff, highTint: 0xfff0d0, vignette: 0.56 },
+    cine: cine({ teal: 0.5, rays: { at: [0, 4.25, -6.5], strength: 0.8, threshold: 1.4 }, haze: { density: 0.0035 } }),
   };
 }
 
@@ -555,17 +559,17 @@ function* strength(k: Kit): Generator<void, Shot, void> {
     place(k.mesh(TP.dustSpray(8, 60, [0.8, 0.5, 0.2], 0.6, 0.8)), root, [claw.x, claw.y - 0.1, claw.z]);
   }
   // low and close on the diagonal of the lunge, the statue of the lioness backlit far behind
-  const c = cam([-0.3, 1.35, -0.6], 0.3, -0.2, 5.4, 42, -0.09);
+  const c = cam([-0.3, 1.3, -0.6], 0.34, -0.22, 4.0, 44, -0.1);
   framing(k, root, c, 66 / 88, [{ src: 'rock_small_3', u: -1.0, v: -1, d: 1.0, ground: true }, { src: 'skull_cow', u: 1.0, v: -1, d: 1.1, ground: true, s: 0.3, ry: 2.2 }], bed.heightAt);
   return {
     root,
     cam: c,
-    sky: { zenith: 0xd8801a, mid: 0xeeb024, horizon: 0xf8d46a, ground: 0xe6b070, sunDir: [0.36, 0.24, -1], sunColor: 0xfff2c0, sunSize: 0.045, sunGlow: 0.38, sunGain: 1.1, clouds: 0.24, cloudLit: 0xfff2d0, cloudShade: 0xe0a040, cloudScale: 1.2, seed: 12, gain: 0.8 },
+    sky: { zenith: 0x1a3a6a, mid: 0x5a6a86, horizon: 0xf8c06a, ground: 0xa06c40, sunDir: [0.36, 0.24, -1], sunColor: 0xfff2c0, sunSize: 0.045, sunGlow: 0.38, sunGain: 1.1, clouds: 0.24, cloudLit: 0xfff2d0, cloudShade: 0xe0a040, cloudScale: 1.2, seed: 12, gain: 0.8 },
     key: { dir: [-0.6, 0.6, 0.75], color: 0xfff0d0, intensity: 2.7, center: [0, 1.2, -1], radius: 5.5 },
-    hemi: { sky: 0xffe0a0, ground: 0x9a6a3a, intensity: 0.72 },
+    hemi: { sky: 0x6a80b0, ground: 0x7a4a2a, intensity: 0.55 },
     rim: { dir: [0.4, 0.4, -1], color: 0xffc060, intensity: 3.4 },
     kicker: { dir: [-0.85, 0.15, -0.5], color: 0xffe0b0, intensity: 1.0 },
-    grade: { sat: 1.16, contrast: 1.12, highTint: 0xfff0d6, vignette: 0.55 },
+    grade: { sat: 1.16, contrast: 1.22, shadowTint: 0xb8ccff, highTint: 0xfff0d0, vignette: 0.6 },
     cine: cine({ teal: 0.5, rays: { strength: 1.2 } }),
   };
 }
@@ -631,16 +635,16 @@ function* death(k: Kit): Generator<void, Shot, void> {
   const v = k.rig('vulture', 0.8);
   if (v) place(v.root, root, [1.4, 4.4, -1.6], -2.0, 0.2, -0.2);
   // low behind the fallen king: the pale rider rears up against the sun between the obelisks
-  const c = cam([0.2, 2.05, 0.3], 0.07, -0.17, 9.2, 38, -0.04);
+  const c = cam([0.2, 2.0, 0.3], 0.1, -0.2, 7.0, 40, -0.05);
   return {
     root,
     cam: c,
-    sky: { zenith: 0x1c1230, mid: 0x6a2c50, horizon: 0xf38a3c, ground: 0x6a3a4a, sunDir: [0.135, 0.06, -1], sunColor: 0xffb060, sunSize: 0.07, sunGlow: 0.26, sunGain: 0.75, clouds: 0.3, cloudLit: 0xff9a5a, cloudShade: 0x40203a, cloudScale: 1.0, seed: 13, gain: 0.8 },
+    sky: { zenith: 0x0c0a24, mid: 0x2e2250, horizon: 0xf38a3c, ground: 0x3a2a3a, sunDir: [0.135, 0.06, -1], sunColor: 0xffb060, sunSize: 0.07, sunGlow: 0.26, sunGain: 0.75, clouds: 0.3, cloudLit: 0xff9a5a, cloudShade: 0x40203a, cloudScale: 1.0, seed: 13, gain: 0.8 },
     key: { dir: [-0.6, 0.5, 0.7], color: 0xffc4a0, intensity: 2.0, center: [0, 1.5, 0.8], radius: 5 },
     hemi: { sky: 0x6a4a8a, ground: 0x3a2028, intensity: 0.65 },
     rim: { dir: [0.15, 0.25, -1], color: 0xff8a40, intensity: 4.0 },
     kicker: { dir: [-0.85, 0.12, -0.5], color: 0x8a86ff, intensity: 1.2 },
-    grade: { sat: 1.14, contrast: 1.14, highTint: 0xffeedc, vignette: 0.6 },
+    grade: { sat: 1.14, contrast: 1.2, shadowTint: 0xb0b8ff, highTint: 0xffeedc, vignette: 0.6 },
     cine: cine({ teal: 0.45, rays: { strength: 1.0, threshold: 1.3 }, haze: { density: 0.004 }, dof: { focus: [-0.5, 2.0, 0] } }),
   };
 }
@@ -708,6 +712,8 @@ export interface Fg {
   rz?: number;
   ground?: boolean;
   mat?: THREE.Material;
+  /** keep its own colours (default: a dark, clean silhouette the lens melts) */
+  lit?: boolean;
 }
 
 /** the camera's frame (right, up, forward), roll included */
@@ -729,8 +735,15 @@ export function framing(k: Kit, root: THREE.Object3D, cam: Shot['cam'], aspect: 
   for (const it of items) {
     const p = pos.clone().addScaledVector(fwd, it.d).addScaledVector(right, it.u * it.d * t * aspect).addScaledVector(up, it.v * it.d * t);
     if (it.ground && hAt) p.y = hAt(p.x, p.z) - 0.04;
-    const o = typeof it.src === 'function' ? it.src() : k.mesh(it.src, it.s ?? 1, it.mat);
+    // a framing piece reads as a dark shape at the glass, not a lit brown lump: it takes a deep shade material
+    const shade = it.mat || it.lit ? null : k.material([0.2, 0.17, 0.16]);
+    const o = typeof it.src === 'function' ? it.src() : k.mesh(it.src, it.s ?? 1, it.mat ?? shade ?? undefined);
     if (o) {
+      if (shade && typeof it.src === 'function')
+        o.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (m.isMesh && !((m.material as THREE.Material).userData as { noShadow?: boolean })?.noShadow) m.material = shade;
+        });
       if (typeof it.src === 'function' && it.s) o.scale.multiplyScalar(it.s);
       place(o, root, [p.x, p.y, p.z], it.ry ?? 0, it.rx ?? 0, it.rz ?? 0);
     }
@@ -740,13 +753,14 @@ export function framing(k: Kit, root: THREE.Object3D, cam: Shot['cam'], aspect: 
 /** the poster finish with its defaults (haze, a shallow lens, teal-orange, grain, hatching, the pixel grid) */
 export function cine(o: Partial<Cine> = {}): Cine {
   return {
-    teal: 0.55,
+    teal: 0.6,
     fringe: 0.7,
     grain: 0.016,
     hatch: 0.5,
     colors: 48,
     ...o,
-    haze: { density: 0.01, falloff: 3, start: 4, scatter: 0.7, ...(o.haze ?? {}) },
+    // depth fog only far back: the subject and the middle ground stay clear and contrasty
+    haze: { density: 0.0035, falloff: 2, start: 10, scatter: 0.7, ...(o.haze ?? {}) },
     dof: { blur: 1.3, max: 3.5, ...(o.dof ?? {}) },
   };
 }
@@ -859,13 +873,13 @@ export function* neckSlicerShot(k: Kit, aspect = 66 / 88, display: 'screen' | 's
   return {
     root,
     cam: nc,
-    sky: { zenith: 0x170e2a, mid: 0x5e1e3e, horizon: 0xf07a36, ground: 0x5a3040, sunDir: [0.55, 0.05, -1], sunColor: 0xffa458, sunSize: 0.06, sunGlow: 0.3, sunGain: 1.3, clouds: 0.34, cloudLit: 0xff9a5a, cloudShade: 0x3a1a34, cloudScale: 1.1, seed: 17, gain: 0.82 },
+    sky: { zenith: 0x0c0a24, mid: 0x2e2050, horizon: 0xf07a36, ground: 0x3a2836, sunDir: [0.55, 0.05, -1], sunColor: 0xffa458, sunSize: 0.06, sunGlow: 0.3, sunGain: 1.3, clouds: 0.34, cloudLit: 0xff9a5a, cloudShade: 0x3a1a34, cloudScale: 1.1, seed: 17, gain: 0.82 },
     key: { dir: [-0.55, 0.65, 0.8], color: 0xffd4b0, intensity: 2.6, center: [c.x, c.y, c.z], radius: 3.5 },
     hemi: { sky: 0x6a4a8a, ground: 0x3a2028, intensity: 0.7 },
     rim: { dir: [0.4, 0.3, -1], color: 0xff8a40, intensity: 3.2 },
     lamps: [{ pos: [C.x + 0.9, C.y - 0.4, C.z + 0.8], color: 0xfff0c0, intensity: 5, distance: 3.5 }],
     kicker: { dir: [-0.85, 0.12, -0.5], color: 0x8a86ff, intensity: 1.1 },
-    grade: { sat: 1.14, contrast: 1.12, highTint: 0xffeedc, vignette: 0.58, bloom: [0.38, 0.4, 1.6] },
+    grade: { sat: 1.14, contrast: 1.2, shadowTint: 0xb0b8ff, highTint: 0xffeedc, vignette: 0.6, bloom: [0.38, 0.4, 1.6] },
     cine: cine({ teal: 0.45, rays: { strength: 1.2 }, dof: { focus: [c.x, c.y, c.z] } }),
     display,
   };
@@ -913,18 +927,18 @@ function* lovers(k: Kit): Generator<void, Shot, void> {
   vine(0.5, 0.75, 0.34, 3.6, -0.3, -1);
   place(k.mesh('skull_cow', 0.3), root, [-1.0, bed.heightAt(-1.0, 1.2) - 0.03, 1.2], 0.6);
   // close and low: the bloom bows over his shoulder into the dusk sun, thorns at the lens
-  const c = cam([0, 1.42, 0.1], 0.14, -0.2, 4.2, 40, 0.05);
+  const c = cam([0, 1.4, 0.1], 0.16, -0.22, 3.0, 42, 0.06);
   framing(k, root, c, 66 / 88, [{ src: () => vine(0, 0, 0.4, 2.2, 0.5, 1).root, u: -1.0, v: -1, d: 0.9, ground: true }], bed.heightAt);
   return {
     root,
     cam: c,
-    sky: { zenith: 0x3a1a4a, mid: 0xb04a6a, horizon: 0xffb07a, ground: 0xb07060, sunDir: [-0.2, 0.26, -1], sunColor: 0xffc8a0, sunSize: 0.05, sunGlow: 0.4, sunGain: 1.1, clouds: 0.28, cloudLit: 0xffb0a0, cloudShade: 0x6a2a4a, cloudScale: 1.2, seed: 11, gain: 0.82 },
+    sky: { zenith: 0x14103a, mid: 0x4a3070, horizon: 0xffa070, ground: 0x6a4a50, sunDir: [-0.2, 0.26, -1], sunColor: 0xffc8a0, sunSize: 0.05, sunGlow: 0.4, sunGain: 1.1, clouds: 0.28, cloudLit: 0xffb0a0, cloudShade: 0x6a2a4a, cloudScale: 1.2, seed: 11, gain: 0.82 },
     key: { dir: [-0.55, 0.6, 0.8], color: 0xffd8c0, intensity: 2.6, center: [0, 1.1, 0], radius: 3.4 },
-    hemi: { sky: 0xd08aa0, ground: 0x6a3a3a, intensity: 0.7 },
+    hemi: { sky: 0x7a6aa8, ground: 0x4a2a30, intensity: 0.6 },
     rim: { dir: [0.3, 0.4, -1], color: 0xff9a7a, intensity: 3.6 },
     kicker: { dir: [-0.85, 0.15, -0.5], color: 0x9a8aff, intensity: 1.1 },
     lamps: [{ pos: [-0.6, 1.9, 0.6], color: 0xff6a7a, intensity: 3.2, distance: 3 }],
-    grade: { sat: 1.16, contrast: 1.12, highTint: 0xfff0e0, vignette: 0.56 },
+    grade: { sat: 1.14, contrast: 1.2, shadowTint: 0xb4b8ff, highTint: 0xfff0e0, vignette: 0.6 },
     cine: cine({ teal: 0.4, rays: { strength: 1.2 } }),
   };
 }

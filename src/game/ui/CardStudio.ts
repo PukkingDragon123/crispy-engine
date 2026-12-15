@@ -89,6 +89,10 @@ export interface Cine {
   dof?: { focus?: V3 | number; blur?: number; max?: number };
   /** teal shadows / orange highlights (0 none … 1 strong; default 0.6) */
   teal?: number;
+  /** the poster light ratio: fill (hemi + sky light) scaled down by this, key and rim pushed up (default 1: on) */
+  punch?: number;
+  /** crushes the deepest shade toward black (default 0.02) */
+  toe?: number;
   /** chromatic fringe at the corners (art px, default 0.8) */
   fringe?: number;
   /** film grain on the pixel grid (default 0.05) */
@@ -307,7 +311,7 @@ const CINE_FS = /* glsl */ `
 uniform sampler2D tDiffuse, tDepth;
 uniform vec2 uRes;
 uniform float uSs, uNear, uFar, uFocus, uBlur, uMax;
-uniform float uExposure, uSat, uContrast, uVig, uTeal, uFringe, uOut;
+uniform float uExposure, uSat, uContrast, uVig, uTeal, uFringe, uOut, uToe;
 uniform vec3 uShadowTint, uHighTint;
 uniform float uThr, uRel, uThick, uInk, uHatch;
 uniform vec3 uInkCol;
@@ -319,12 +323,14 @@ vec3 grade(vec3 c){
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   // teal in the shade, warm orange in the light (skin of the bone and the sand), held off the deepest black
   float t = smoothstep(0.02, 0.45, l);
-  vec3 split = mix(vec3(0.86, 1.0, 1.12), vec3(1.12, 1.0, 0.84), t);
+  vec3 split = mix(vec3(0.8, 0.98, 1.2), vec3(1.16, 1.0, 0.8), t);
   c *= mix(vec3(1.0), split, uTeal);
   c *= mix(uShadowTint, uHighTint, t);
   l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, uSat);
   c = pow(c / 0.18 + 1e-5, vec3(uContrast)) * 0.18;
+  // the toe: the deepest shade sinks toward black, the mids and the lights keep their value
+  c = c * c / (c + uToe);
   return c;
 }
 void main(){
@@ -674,6 +680,7 @@ export class CardStudio {
       uContrast: { value: 1.08 },
       uVig: { value: 0.5 },
       uTeal: { value: 0.6 },
+      uToe: { value: 0.02 },
       uFringe: { value: 0.8 },
       uOut: { value: 1 },
       uShadowTint: { value: new THREE.Vector3(1, 1, 1) },
@@ -739,8 +746,10 @@ export class CardStudio {
     u.uSeed.value = sky.seed ?? 0;
     u.uSkyGain.value = sky.gain ?? 0.72;
     const k = s.key;
+    // a poster's light ratio: a hot key and rim over a deep, cool shade (the fill and the sky light held low)
+    const pu = s.cine ? (s.cine.punch ?? 1) : 0;
     this.key.color.set(k.color);
-    this.key.intensity = k.intensity;
+    this.key.intensity = k.intensity * (1 + 0.22 * pu);
     const kd = new THREE.Vector3(...k.dir).normalize();
     const c = new THREE.Vector3(...k.center);
     this.key.position.copy(c).addScaledVector(kd, 40);
@@ -755,10 +764,10 @@ export class CardStudio {
     sc.updateProjectionMatrix();
     this.hemi.color.set(s.hemi.sky);
     this.hemi.groundColor.set(s.hemi.ground);
-    this.hemi.intensity = s.hemi.intensity;
+    this.hemi.intensity = s.hemi.intensity * (1 - 0.55 * pu);
     if (s.rim) {
       this.rim.color.set(s.rim.color);
-      this.rim.intensity = s.rim.intensity;
+      this.rim.intensity = s.rim.intensity; // (bone under a hotter rim blooms into a ball: the rim keeps its own value)
       this.rim.position.set(...s.rim.dir).normalize().multiplyScalar(40);
     } else this.rim.intensity = 0;
     if (s.kicker) {
@@ -775,7 +784,7 @@ export class CardStudio {
     });
     this.scene.fog = s.fog ? new THREE.Fog(s.fog.color, s.fog.near, s.fog.far) : null;
     // image-based light from this very sky (metal and the shade side read the sky's colour)
-    const envK = s.env ?? 0.28;
+    const envK = (s.env ?? 0.28) * (1 - 0.55 * pu);
     if (envK > 0) {
       this.pmrem ??= new THREE.PMREMGenerator(r);
       this.envRT?.dispose();
@@ -939,7 +948,8 @@ export class CardStudio {
         ru.uDecay.value = ry.decay ?? 0.972;
         ru.uLen.value = ry.length ?? 0.85;
         ru.uThr.value = ry.threshold ?? 1.1;
-        ru.uOcc.value = ry.occluded ?? 0.3;
+        // sun shafts stream from the open sky only; a lamp or a fire in the scene streams from its own glow
+        ru.uOcc.value = ry.occluded ?? (ry.at ? 0.3 : 0);
       }
     }
     run(this.raysMat, rt.b);
@@ -964,11 +974,12 @@ export class CardStudio {
     run(this.dofMat, rt.a);
     // 5. bloom on the light sources only (in place on a)
     const g = s.grade ?? {};
-    const [bs, br, bt] = g.bloom ?? [0.32, 0.45, 1.9];
+    const [bs, br, bt] = g.bloom ?? [0.3, 0.42, 2.8];
     const bloom = this.bloom!;
     bloom.strength = bs;
     bloom.radius = br;
-    bloom.threshold = bt;
+    // only true light sources bloom: sunlit bone under the poster key stays a crisp highlight
+    bloom.threshold = Math.max(bt, 3.0);
     bloom.render(r, rt.b, rt.a, 0, false);
     // 6. grade, lens, ink and hatching (a -> b)
     const cu = this.cineMat.uniforms, ink = s.ink ?? {};
@@ -983,6 +994,7 @@ export class CardStudio {
     cu.uContrast.value = (g.contrast ?? 1.14) * 1.06;
     cu.uVig.value = g.vignette ?? 0.55;
     cu.uTeal.value = cn.teal ?? 0.6;
+    cu.uToe.value = cn.toe ?? 0.02;
     cu.uFringe.value = cn.fringe ?? 0.8;
     const scene = s.display === 'scene';
     cu.uOut.value = scene ? 0.5 : 1;
@@ -1066,7 +1078,7 @@ export class CardStudio {
 // IndexedDB so the next session reads it back instead of sculpting and shooting the scene again.
 
 /** bump when any card scene or the finish changes, so stale prints are thrown away */
-export const PRINT_VERSION = 'cine-1';
+export const PRINT_VERSION = 'cine-2';
 const MEM = new Map<string, HTMLCanvasElement>();
 const LOADING = new Map<string, Promise<HTMLCanvasElement | null>>();
 let dbOpen: Promise<IDBDatabase | null> | null = null;

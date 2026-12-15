@@ -349,6 +349,8 @@ export class PostStack {
   bloom: UnrealBloomPass;
   outline: OutlinePass;
   shafts: SunShaftPass;
+  /** scales the sun shafts (a staged moment, like the card picker, holds them down so nothing washes over the cards) */
+  shaftMul = 1;
   /** camera / velocity motion blur (see MotionBlur.MOTION for its strength) */
   motion: MotionBlurPass;
   output: OutputPass;
@@ -480,7 +482,7 @@ export class PostStack {
       if (facing > 0.05 && ATMO.sunDir.y > -0.02) {
         _sv.copy(ATMO.sunDir).multiplyScalar(1000).add(cam.position).project(cam);
         this.shafts.material.uniforms.uSun.value.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
-        amt = ATMO.shafts * THREE.MathUtils.smoothstep(facing, 0.05, 0.75);
+        amt = ATMO.shafts * THREE.MathUtils.smoothstep(facing, 0.05, 0.75) * this.shaftMul;
         (this.shafts.material.uniforms.uColor.value as THREE.Color).copy(ATMO.sunColor);
       }
     }

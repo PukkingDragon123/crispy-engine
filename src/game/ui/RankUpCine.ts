@@ -292,7 +292,8 @@ export class LightPillar {
           float s1 = 0.5 + 0.5 * sin(ang * 11.0 + uSeed + sin(vUv.y * 7.0 - uT * 3.0));
           float s2 = rn(vec2(floor(vUv.x * 30.0), vUv.y * 5.0 - uT * 3.2 + uSeed));
           float streak = s1 * 0.5 + s2 * 0.8;
-          float rise = smoothstep(0.0, 0.05, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+          // it thins out below the card it carries, so the card's face never sits in a white-out
+          float rise = smoothstep(0.0, 0.05, vUv.y) * (1.0 - smoothstep(0.25, 0.72, vUv.y));
           float lvl = smoothstep(uK * 1.15 + 0.05, uK * 1.15 - 0.1, vUv.y); // it climbs as it ignites
           vec3 col = mix(uCol, vec3(1.0, 0.98, 0.9), core * 0.7) * (core * 1.5 + streak * 0.7);
           float a = (core * 0.75 + streak * 0.35) * rise * lvl * uK;
@@ -927,6 +928,10 @@ export class RankUpCine {
       const want = this.releaseT >= 0 ? this.saved.desat : t < 0.3 ? 0.78 : t < BEAT.hit && this.stamped ? 0.72 : t < this.tPull ? 0.45 : 0.14;
       this.desat += (want - this.desat) * (1 - Math.exp(-rdt * (t < 0.3 ? 9 : 4)));
       u.uDesat.value = this.desat;
+      // the sun's dust shafts would wash over the cards' photographs: held down while the stage is up
+      eng.post.shaftMul += ((this.releaseT >= 0 ? 1 : 0.12) - eng.post.shaftMul) * (1 - Math.exp(-rdt * 4));
+      // and the storm's murk thins round the stage
+      ctx.world.murkScale += ((this.releaseT >= 0 ? 1 : 0.2) - ctx.world.murkScale) * (1 - Math.exp(-rdt * 4));
       if (this.releaseT < 0) u.uVignette.value = 0.32 + 0.22 * sat(t * 3);
       u.uCA.value = Math.max(this.saved.ca, u.uCA.value - rdt * 0.05);
       if (paused) u.uRadial.value = Math.max(0, u.uRadial.value - rdt * 1.6);
@@ -1174,6 +1179,8 @@ export class RankUpCine {
     const u = eng.post.u;
     u.uDesat.value = this.saved.desat;
     u.uCA.value = this.saved.ca;
+    eng.post.shaftMul = 1;
+    this.ctx.world.murkScale = 1;
     if (this.hero) this.hero.material.userData.tint.value.setRGB(1, 1, 1);
     if (this.hero && this.releaseT < 0) {
       const fx = this.hero.material.userData.fx.value;
