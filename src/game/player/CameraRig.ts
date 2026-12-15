@@ -15,8 +15,12 @@ export interface CineShot {
   roll?: number;
 }
 
-/** ADS framing: FOV taken off, boom shortened, look sensitivity kept */
-export const ADS = { fov: 28, boom: 0.45, sens: 0.5 };
+/**
+ * ADS framing: a clean over-the-right-shoulder view. FOV taken off (the zoom), the boom a touch
+ * longer, the camera further out over the right shoulder and a little higher, so Sundown sits
+ * small in the lower-left and the crosshair and the bodies ahead stay clear. Look sensitivity kept.
+ */
+export const ADS = { fov: 20, boom: -0.2, sens: 0.5, shoulder: 0.62, lift: 0.16 };
 
 export class CameraRig {
   yaw = 0;
@@ -173,11 +177,23 @@ export class CameraRig {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = -Math.cos(yaw), rz = Math.sin(yaw);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const sh = this.shoulder * (1 + this.aim * 0.15);
-    const head = this.tmp.set(T.x + rx * sh, T.y + this.height - this.aim * 0.06 + (this.dip * 0.1 + this.airK * 0.22 + this.wipeK * 0.3) * ride, T.z + rz * sh);
+    const sh = this.shoulder * (1 + this.aim * ADS.shoulder);
+    const head = this.tmp.set(T.x + rx * sh, T.y + this.height + this.aim * ADS.lift + (this.dip * 0.1 + this.airK * 0.22 + this.wipeK * 0.3) * ride, T.z + rz * sh);
     // desired camera position (behind, pitched)
     let cx = head.x - fx * cp * d, cy = head.y - sp * d, cz = head.z - fz * cp * d;
-    // terrain collision along the boom
+    // terrain collision: a dune rising behind him first lifts the boom (it keeps its length, so the
+    // camera never collapses into the back of his head); only a wall too high to look over pulls it in
+    {
+      let need = 0;
+      for (let i = 2; i <= 6; i++) {
+        const k = i / 6;
+        const px = head.x + (cx - head.x) * k, pz = head.z + (cz - head.z) * k;
+        const py = head.y + (cy - head.y) * k;
+        const g = this.groundAt(px, pz) + 0.45;
+        if (py < g) need = Math.max(need, (g - py) / k);
+      }
+      cy += Math.min(need, 1.6);
+    }
     for (let i = 1; i <= 6; i++) {
       const k = i / 6;
       const px = head.x + (cx - head.x) * k, py = head.y + (cy - head.y) * k, pz = head.z + (cz - head.z) * k;

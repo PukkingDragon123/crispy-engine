@@ -364,7 +364,8 @@ export class Ultimate {
     if (this.avatar) {
       this.glow = Math.max(0.6, this.glow - rdt * 2.5);
       const fx = this.avatar.material.userData.fx?.value as THREE.Vector4 | undefined;
-      if (fx) fx.z = this.glow;
+      // her divine glow, capped so the beast keeps its form and colour (never a white silhouette)
+      if (fx) fx.z = Math.min(1.1, this.glow * 0.45);
     }
   }
 

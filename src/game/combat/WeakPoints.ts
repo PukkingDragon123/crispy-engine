@@ -149,8 +149,8 @@ const GLOW_FS = /* glsl */ `
     // a slow ripple travelling out from the core (it breathes)
     float wave = 0.5 + 0.5 * sin(d * 7.0 - uT * 7.5);
     // a soul-fire amber that has to read in full desert sun: a white-hot heart, a burning rim
-    vec3 hot = mix(uCol, vec3(1.0, 0.95, 0.8), core * 0.6);
-    float a = (core * (1.05 + wave * 0.4) + rim * 1.15 + 0.18) * pulse * uK * 1.7;
+    vec3 hot = mix(uCol, vec3(1.0, 0.88, 0.66), core * 0.32);
+    float a = (core * (1.05 + wave * 0.4) + rim * 1.15 + 0.18) * pulse * uK * 1.35;
     gl_FragColor = vec4(hot * a, 1.0);
   }`;
 
@@ -173,7 +173,7 @@ export class WeakGlow {
   private time = 0;
   private pick: { e: Enemy; d: number }[] = [];
   /** the glow's colour (a hot amber, the hunter's soul-fire) */
-  color = new THREE.Color(1.0, 0.56, 0.16);
+  color = new THREE.Color(1.0, 0.5, 0.12);
 
   constructor(private scene: THREE.Scene) {}
 

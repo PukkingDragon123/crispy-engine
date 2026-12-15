@@ -167,6 +167,8 @@ export class ProgressLadder {
   // tips
   private seen = seenTips();
   private tipQ: string[] = [];
+  /** bodies near: the tags and the tips keep out of the way */
+  private fight = false;
   private tip: { id: string; t: number } | null = null;
   /** where the showing tip sits (HUD px): the shop compass keeps off it */
   private tipRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -422,12 +424,14 @@ export class ProgressLadder {
     const shop = this.d.shop.nearestShop();
     if (shop && shop.dist < 140 && !shop.visited) this.want('shop');
     const brk = dr.inBreak;
+    // a fight on: bodies within reach of the hunter (the view's anchor)
+    this.fight = !!this.d.ctx.enemies.nearest(this.d.camera.position as THREE.Vector3, 24);
     if (brk && !this.wasBreak) this.hold = Math.max(this.hold, 3);
     this.wasBreak = brk;
     this.hold = Math.max(0, this.hold - dt);
     // a first-time tip takes the tags' place beside the strap while it shows
     const tipOn = !!this.tip || (this.tipQ.length > 0 && this.show > 0.9);
-    const open = (brk || this.hold > 0) && !tipOn;
+    const open = (brk || (this.hold > 0 && !this.fight)) && !tipOn;
     const k = 1;
     const x0 = Math.round(-30 * (1 - this.show)) + 4;
     // (a clear gap under the purse: the strap's buckle never touches the gold coin)
@@ -583,7 +587,8 @@ export class ProgressLadder {
   private paintTip(c: CanvasRenderingContext2D, dt: number, x0: number, y: number) {
     // a big title card has the band under the plaque: the tip waits, faded out, until it is gone
     // a title card, or a panel being read on another layer (the unlock card): the note waits, faded out
-    const hold = this.d.hud.bigToast || UiLayout.modalUp('ladder');
+    // and while a fight is on (bodies close): notes never slide across mid-fight
+    const hold = this.d.hud.bigToast || UiLayout.modalUp('ladder') || this.fight;
     this.tipHold += ((hold ? 1 : 0) - this.tipHold) * Math.min(1, dt * 10);
     if (!this.tip && this.tipQ.length && this.show > 0.9 && !hold) {
       const id = this.tipQ.shift()!;

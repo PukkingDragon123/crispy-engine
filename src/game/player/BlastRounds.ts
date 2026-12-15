@@ -187,9 +187,11 @@ export class BlastRounds {
     // a hit just above the sand sits the fireball on it
     if (at.y - g < 0.4) at.y = g + 0.25;
     const p = { x: at.x, y: at.y, z: at.z };
-    ctx.fx.blast(p, r, spec.scale);
-    // voxel chunks of sand, stone and char thrown out of the crater
-    ctx.events.emit('gibs', p.x, Math.max(g + 0.2, p.y), p.z, Math.round(10 + r * 3), 0.075, [0xd8bf8e, 0xc4a676, 0x8a7a66, 0x3a2e26, 0x2a2420], 5 + r * 1.4, 5 + r);
+    ctx.fx.blast(p, r, spec.scale, g);
+    // voxel debris: chunks of sand, stone and char thrown high out of the crater
+    ctx.events.emit('gibs', p.x, Math.max(g + 0.2, p.y), p.z, Math.round(16 + r * 5), 0.09, [0xd8bf8e, 0xc4a676, 0x8a7a66, 0x3a2e26, 0x2a2420], 6 + r * 1.8, 6 + r * 1.3);
+    // a scorch burnt into the sand (it fades with age, GroundMarks)
+    ctx.events.emit('groundMark', p.x, p.z, r * 1.15, 1);
     // the shock front: the air bends outward
     const eng = ctx.engine;
     eng.post.shock(p, r * 2.6, 0.75 + spec.scale * 0.35, 0.5);

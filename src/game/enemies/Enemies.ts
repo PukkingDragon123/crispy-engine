@@ -93,20 +93,23 @@ interface Hazard {
 
 /**
  * Song-title skill callouts: small Alagard pixel text that pops above an enemy
- * when it uses a move (typography only; screen-constant size at 2x pixel scale).
+ * when it uses a move (typography only; screen-constant size at 1x pixel scale, a boss's at 2x).
+ * Calm combat text: short-lived, a small rise, dimmed under the bloom, only for bodies near the hunter.
  */
 class SkillCallouts {
-  private pool: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; t: number; life: number; x: number; y: number; z: number; w: number; h: number; on: boolean }[] = [];
+  private pool: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; t: number; life: number; x: number; y: number; z: number; w: number; h: number; on: boolean; px: number }[] = [];
   private tex = new Map<string, { tex: THREE.CanvasTexture; w: number; h: number; fontOk: boolean }>();
   constructor(scene: THREE.Scene, n = 7) {
     for (let i = 0; i < n; i++) {
       const mat = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false });
+      // a touch under full white so the type never blooms into a glow
+      mat.color.setScalar(0.8);
       const sp = new THREE.Sprite(mat);
       sp.visible = false;
       sp.renderOrder = 30;
       sp.frustumCulled = false;
       scene.add(sp);
-      this.pool.push({ sp, mat, t: 0, life: 1, x: 0, y: 0, z: 0, w: 1, h: 1, on: false });
+      this.pool.push({ sp, mat, t: 0, life: 1, x: 0, y: 0, z: 0, w: 1, h: 1, on: false, px: 1 });
     }
   }
   get active() {
@@ -147,7 +150,7 @@ class SkillCallouts {
     this.tex.set(key, out);
     return out;
   }
-  show(text: string, color: string, x: number, y: number, z: number) {
+  show(text: string, color: string, x: number, y: number, z: number, big = false) {
     let c = this.pool.find((q) => !q.on);
     if (!c) c = this.pool.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
     const tx = this.texture(text, color);
@@ -156,7 +159,8 @@ class SkillCallouts {
     c.w = tx.w;
     c.h = tx.h;
     c.t = 0;
-    c.life = 1.5 + Math.min(0.6, text.length * 0.02);
+    c.px = big ? 2 : 1;
+    c.life = (big ? 1.5 : 0.95) + Math.min(0.35, text.length * 0.012);
     c.x = x;
     c.y = y;
     c.z = z;
@@ -165,8 +169,8 @@ class SkillCallouts {
   }
   update(dt: number, cam: THREE.PerspectiveCamera, viewH: number) {
     const p11 = cam.projectionMatrix.elements[5] || 1.4;
-    // one texture pixel = 2 screen pixels (the HUD's pixel scale)
-    const k = (2 * 2) / (Math.max(240, viewH) * p11);
+    // one texture pixel = one screen pixel (a boss's: two)
+    const k = 2 / (Math.max(240, viewH) * p11);
     for (const c of this.pool) {
       if (!c.on) continue;
       c.t += dt;
@@ -176,11 +180,11 @@ class SkillCallouts {
         continue;
       }
       const u = c.t / c.life;
-      const pop = c.t < 0.12 ? 1.35 - (c.t / 0.12) * 0.35 : 1;
-      const rise = (1 - Math.pow(1 - Math.min(1, c.t / 0.9), 3)) * 0.75;
+      const pop = c.t < 0.1 ? 1.2 - (c.t / 0.1) * 0.2 : 1;
+      const rise = (1 - Math.pow(1 - Math.min(1, c.t / 0.7), 3)) * 0.35;
       c.sp.position.set(c.x, c.y + rise, c.z);
-      c.sp.scale.set(c.w * k * pop, c.h * k * pop, 1);
-      c.mat.opacity = u > 0.78 ? 1 - (u - 0.78) / 0.22 : 1;
+      c.sp.scale.set(c.w * k * c.px * pop, c.h * k * c.px * pop, 1);
+      c.mat.opacity = (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1) * 0.92;
     }
   }
   clear() {
@@ -266,6 +270,8 @@ export class Enemy implements EnemyLike {
   hitX = 0;
   hitZ = 0;
   flash = 0;
+  /** how hard it has been flashing lately (the hit flash tires under a storm of hits) */
+  flashHeat = 0;
   glow = 0;
   /** procedural animation memory (springs, gait, death) */
   anim = new EnemyAnim();
@@ -750,7 +756,12 @@ export class Enemies implements EnemyApi {
     let amt = res.amount;
     if (hit.headshot && e.def.id === 'gunslinger') amt *= 1.5;
     e.hp -= amt;
-    e.flash = 1;
+    // the hit flash: brief and capped, and it tires under a storm of hits (a body under fire stays
+    // readable, never a white ghost); damage ticks barely flash
+    const dotHit = DOT.has(hit.source);
+    const fl = (dotHit ? 0.14 : res.crit || hit.headshot ? 0.62 : 0.48) * (1 - Math.min(0.7, e.flashHeat));
+    e.flash = Math.max(e.flash, fl);
+    e.flashHeat = Math.min(1.2, e.flashHeat + (dotHit ? 0.04 : 0.2));
     e.hitT = 0;
     const dx = dir?.x ?? e.pos.x - pl.pos.x, dz = dir?.z ?? e.pos.z - pl.pos.z;
     const dl = Math.hypot(dx, dz) || 1;
@@ -1636,7 +1647,8 @@ export class Enemies implements EnemyApi {
       e.life += dt;
       e.stateT += dt;
       e.hitT += dt;
-      e.flash = Math.max(0, e.flash - dt * 7);
+      e.flash = Math.max(0, e.flash - dt * 9);
+      e.flashHeat = Math.max(0, e.flashHeat - dt * 1.4);
       e.contactCd -= dt;
       e.ramCd -= dt;
       e.flipped = Math.max(0, e.flipped - dt);
@@ -1778,7 +1790,7 @@ export class Enemies implements EnemyApi {
       // geometry anyway (EnemyRender): the same shadow for a fraction of the vertex work
       if (!seen && lod === 0) lod = 1;
       this.rootMatrix(e, _m);
-      const fx: [number, number, number, number] = [e.flash * 0.85, 0, e.glow, 0];
+      const fx: [number, number, number, number] = [e.flash * 0.75, 0, e.glow, 0];
       // the sun shadow belongs to the ones near the camera whatever their detail (shadow map coverage)
       e.batch.push(_m, e.rot, e.hidden, lod, fx, e.tint, e.posOff, cd <= near);
       if (e.alive && long) this.sampleBody(e);
@@ -1936,10 +1948,12 @@ export class Enemies implements EnemyApi {
     const tier: 'normal' | 'elite' | 'alpha' = e.alpha ? 'alpha' : e.def.hp >= 120 ? 'elite' : 'normal';
     const pos = { x: e.pos.x, y: e.pos.y + e.height * e.scale * 0.5 + 0.35 + (e.skel === 'snake' ? 0.6 : 0), z: e.pos.z };
     ctx.events.emit('enemySkill', { title, enemy: e, pos, tier });
-    if (camD > (tier === 'normal' ? 32 : 42) && !force) return;
+    // only the bodies near the hunter call their moves (calm combat text)
+    const plD = Math.hypot(e.pos.x - this.player.pos.x, e.pos.z - this.player.pos.z);
+    if ((camD > (tier === 'normal' ? 24 : 32) || plD > (tier === 'normal' ? 20 : 28)) && !force) return;
     const prev = this.recentTitles.get(title);
     if (!force && tier === 'normal' && prev && time - prev.t < 2.4 && Math.hypot(prev.x - e.pos.x, prev.z - e.pos.z) < 14) return;
-    if (!force && tier === 'normal' && (this.callouts.active >= 4 || time - this.lastCalloutT < 0.3)) return;
+    if (!force && tier === 'normal' && (this.callouts.active >= 2 || time - this.lastCalloutT < 0.5)) return;
     this.lastCalloutT = time;
     this.recentTitles.set(title, { t: time, x: e.pos.x, z: e.pos.z });
     this.callout(title, pos, tier);
@@ -1952,7 +1966,7 @@ export class Enemies implements EnemyApi {
   /** show a song-title callout at a world point (bosses use this too: tier 'boss') */
   callout(title: string, pos: { x: number; y: number; z: number }, tier: 'normal' | 'elite' | 'alpha' | 'boss' = 'normal') {
     const col = tier === 'boss' ? '#ff5a3a' : tier === 'alpha' ? '#ff8a4a' : tier === 'elite' ? '#ffb070' : '#ffd36b';
-    this.callouts.show(title.toUpperCase(), col, pos.x, pos.y, pos.z);
+    this.callouts.show(title.toUpperCase(), col, pos.x, pos.y, pos.z, tier === 'boss');
   }
 
   /** world position of a rig socket in the enemy's current pose */
