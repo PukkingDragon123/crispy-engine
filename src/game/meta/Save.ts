@@ -42,6 +42,8 @@ export interface SaveData {
   souls?: import('./SoulLog').SoulSave;
   /** the bazaar inside Gobi's shell (run/BazaarStock.ts): patronage that opens stalls; absent until the first visit */
   bazaar?: import('../run/BazaarStock').BazaarSave;
+  /** omens seen, synergies lit, the Heat ladder and the daily hunt (meta/Replay.ts); absent until first used */
+  replay?: import('./Replay').ReplaySave;
 }
 
 /** meta/Unlocks.ts state (additive: an old save gets one on first use, its past milestones granted quietly) */
@@ -185,9 +187,10 @@ export function buy(key: string): boolean {
 }
 
 /** bank a cut of the run and record stats; returns the amount banked */
-export function awardRun(r: { wave: number; kills: number; totalGold: number; totalBounty: number }, codex: Record<string, number>) {
+export function awardRun(r: { wave: number; kills: number; totalGold: number; totalBounty: number }, codex: Record<string, number>, mul = 1) {
   const d = loadSave();
-  const cut = Math.round(r.totalGold * 0.35 + r.totalBounty * 0.06 + r.wave * 4);
+  // mul: the Heat's bigger cut (run/Replay bankMul)
+  const cut = Math.round((r.totalGold * 0.35 + r.totalBounty * 0.06 + r.wave * 4) * mul);
   d.bank += cut;
   d.runs++;
   d.kills += r.kills;

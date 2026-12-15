@@ -26,7 +26,7 @@ import { ENEMIES, rosterFor, waveScale } from '../enemies/EnemyDefs';
 import { rnd, clamp } from '../../engine/math/rand';
 import { nileRoster, nileSpawnPoint, NILE_THEMES, type NileWhere } from './NileWaves';
 import { dayOf, nightOf, slotOf, PHASE_NAME, phaseOf } from './Days';
-import { setDay, dayMul } from './Balance';
+import { setDay, dayMul, RUN_MODS } from './Balance';
 
 /** seconds of calm between two waves */
 export const INTERMISSION = 30;
@@ -114,6 +114,8 @@ export class WaveDirector {
   budget = 0;
   private sent = 0;
   private mine: { alive: boolean; maxHp?: number }[] = [];
+  /** optional: while true a combat wave cannot end (a rare event's boss is still standing, run/RareEvents) */
+  hold?: () => boolean;
   /** optional: the camera rig, for the wave-start look at the coming horde */
   cam?: CameraRig;
   /** optional: true while T means something else (an interact prompt, a shop): the hourglass ignores T then */
@@ -168,7 +170,9 @@ export class WaveDirector {
       const opts = (nile ? NILE_THEMES : THEMES).filter((t) => t.from <= n);
       if (opts.length) theme = opts[(n * 7) % opts.length];
     }
-    return { n, duration: mini || major ? 999 : 30 + Math.min(10, n * 0.1), boss: major ? 'major' : mini ? 'mini' : 'none', theme, alphaGuaranteed: n % 5 === 2 && n > 5 };
+    // run modifiers (run/Replay): a long night stretches the night waves, an elite trail sends an alpha every wave
+    const long = nightOf(n) >= 1 ? RUN_MODS.nightLen : 1;
+    return { n, duration: mini || major ? 999 : (30 + Math.min(10, n * 0.1)) * long, boss: major ? 'major' : mini ? 'mini' : 'none', theme, alphaGuaranteed: (n % 5 === 2 && n > 5) || (RUN_MODS.alphaEvery && !mini && !major && n > 1) };
   }
 
   /**
@@ -203,7 +207,7 @@ export class WaveDirector {
     this.hurry = 1;
     this.sent = 0;
     this.mine = [];
-    this.budget = this.spec.boss === 'none' ? Math.round((16 + n * 1.9) * (this.spec.theme?.mult ?? 1) * dayMul().count) : 0;
+    this.budget = this.spec.boss === 'none' ? Math.round((16 + n * 1.9) * (this.spec.theme?.mult ?? 1) * dayMul().count * (nightOf(n) >= 1 ? RUN_MODS.nightLen : 1)) : 0;
     if (slotOf(n) === 0 && n > 1) this.ctx.events.emit('dayBreak', dayOf(n));
     if (slotOf(n) === 3) this.ctx.events.emit('nightfall', dayOf(n));
     this.waveBeat(this.spec, fromBreak);
@@ -214,15 +218,16 @@ export class WaveDirector {
   private beginBreak(next: number) {
     this.phase = 'break';
     this.nextWave = next;
-    this.breakTotal = INTERMISSION;
-    this.breakLeft = INTERMISSION;
+    const len = Math.max(8, INTERMISSION * RUN_MODS.breakLen);
+    this.breakTotal = len;
+    this.breakLeft = len;
     this.armed = false;
     this.rung = false;
     this.bell = 0;
-    this.tick = Math.ceil(INTERMISSION);
+    this.tick = Math.ceil(len);
     // the field clears: the stragglers slink off into the dunes
     this.enemies.calm();
-    this.ctx.events.emit('intermission', { next, total: INTERMISSION });
+    this.ctx.events.emit('intermission', { next, total: len });
   }
 
   private updateBreak(dt: number) {
@@ -230,7 +235,7 @@ export class WaveDirector {
     const pl = this.getPlayer();
     this.breakLeft = Math.max(0, this.breakLeft - dt * this.hurry);
     // wounds knit while the sand is quiet
-    if (pl.alive !== false && pl.hp !== undefined && pl.maxHp && pl.hp < pl.maxHp) (pl as { hp: number }).hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * BREAK_REGEN * dt);
+    if (pl.alive !== false && pl.hp !== undefined && pl.maxHp && pl.hp < pl.maxHp) (pl as { hp: number }).hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * BREAK_REGEN * RUN_MODS.breakRegen * dt);
     // the last seconds count down out loud
     const sec = Math.ceil(this.breakLeft);
     if (sec !== this.tick) {
@@ -349,7 +354,7 @@ export class WaveDirector {
     if (this.enemies.alive < target && !spent) this.spawnAcc += rate * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
-      this.spawnGroup(sc.alphaChance + NIGHT_ALPHA * night);
+      this.spawnGroup(sc.alphaChance + NIGHT_ALPHA * night + RUN_MODS.alpha);
     }
     // guaranteed alpha mid-wave
     if (this.spec.alphaGuaranteed && !this.alphaDone && this.timer > 10) {
@@ -372,8 +377,11 @@ export class WaveDirector {
         this.ctx.sfx('gem_chime', null, 0.8);
       }
     }
-    // end conditions
-    if (this.phase === 'combat' && this.timer >= this.spec.duration) this.endWave();
+    // end conditions (a held wave runs on until its guest of honour falls)
+    const held = this.phase === 'combat' && !!this.hold?.();
+    if (held) {
+      /* nothing ends while the hold stands */
+    } else if (this.phase === 'combat' && this.timer >= this.spec.duration) this.endWave();
     // the whole budget put down: the field is clear, the wave ends early
     else if (this.phase === 'combat' && this.budget > 0 && this.sent >= this.budget && this.timer > 4 && this.remaining === 0) {
       this.ctx.toast('FIELD CLEARED', '#9dff3a', 'Every bounty on this wave is down');

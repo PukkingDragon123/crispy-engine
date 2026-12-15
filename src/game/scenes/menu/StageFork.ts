@@ -5,6 +5,9 @@
 // Until Khonsu of the Sands has fallen the Nile board hangs in chains with a padlock and
 // says how to open it. A pick is written to the save (`stage`, read by main.ts on the
 // ride) and the ride leaves at once. Arrows / W S + Enter work, Esc goes back.
+// Two more boards hang on the third arm (meta/Replay): DAILY (charred pine, sun-gold letters: today's
+// seeded hunt, the same for every hunter) and, once a ride has been won, HEAT (black iron-stained
+// wood, ember letters: a click turns it one tier up and round to off; hovering says the tier's rule).
 import * as THREE from 'three';
 import type { Engine } from '../../../engine/Engine';
 import { buildVoxelGeometry } from '../../../engine/voxel/Mesher';
@@ -17,14 +20,17 @@ import { STAGES, type StageId } from '../../meta/Stage';
 import { nileOpen, chosenStage, setStage } from '../../meta/StageUnlocks';
 import { hideoutOpen } from '../../meta/HideoutGate';
 import { damp } from '../../../engine/math/rand';
+import { Heat, Daily, ROMAN } from '../../meta/Replay';
 
 const R = (base: number, shade: number, hi: number, dark: number): Ramp => ({ base, shade, hi, dark });
 const PS = 0.78;
 type Pivot = [number, number, number];
 
 interface Board {
-  id: StageId | 'back';
+  id: StageId | 'back' | 'daily' | 'heat';
   group: THREE.Group;
+  mesh: THREE.Mesh;
+  scale: number;
   proxy: THREE.Mesh;
   mat: VoxelMaterial;
   dir: 1 | -1;
@@ -81,35 +87,64 @@ export class StageFork {
       back: R(0x8a7662, 0x6c5a48, 0xa69078, 0x46382c),
     };
     const red = R(0xc8442a, 0xa0341e, 0xe2643e, 0x6a2010), gold = R(0xf0c860, 0xc8962e, 0xffe8a0, 0x7a5414), cream = R(0xf3e2bc, 0xd8c39a, 0xfff4dc, 0xa48c66);
-    const defs: { id: Board['id']; label: string; dir: 1 | -1; wood: Ramp; ink: Ramp; seed: number }[] = [
-      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41 },
-      { id: 'nile', label: STAGES.nile.name.toUpperCase(), dir: -1, wood: woods.nile, ink: gold, seed: 57 },
-      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63 },
+    const ember = R(0xff8a3a, 0xd8561e, 0xffc070, 0x7a2a0e), char = R(0x4a3a30, 0x372a22, 0x5e4a3c, 0x221812);
+    const sunInk = R(0xffd36b, 0xd8a640, 0xffeeb0, 0x7a5414), pine = R(0x6a5440, 0x52402e, 0x826850, 0x302418);
+    const heatOn = Heat.max() >= 1;
+    const defs: { id: Board['id']; label: string; dir: 1 | -1; wood: Ramp; ink: Ramp; seed: number; slot: number; yaw: number; roll: number }[] = [
+      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41, slot: 1, yaw: 0.06, roll: 0.03 },
+      { id: 'nile', label: STAGES.nile.name.toUpperCase(), dir: -1, wood: woods.nile, ink: gold, seed: 57, slot: 2, yaw: -0.1, roll: -0.045 },
+      { id: 'daily', label: 'DAILY', dir: 1, wood: pine, ink: sunInk, seed: 71, slot: 3, yaw: 0.04, roll: 0.04 },
+      ...(heatOn ? [{ id: 'heat' as const, label: this.heatLabel(), dir: -1 as const, wood: char, ink: ember, seed: 83, slot: 3, yaw: -0.07, roll: -0.05 }] : []),
+      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63, slot: 4, yaw: 0.05, roll: 0.05 },
     ];
-    defs.forEach((d, i) => {
-      const pm = signBoard(d.label, d.dir, d.seed, d.wood, d.ink);
+    this.defs = defs;
+    defs.forEach((d) => {
       const mat = makeVoxelMaterial();
       (mat.userData.emissiveStrength as { value: number }).value = 0;
-      const mesh = vmesh(pm.model, pm.voxelSize, pm.pivot as Pivot, mat);
       const sc = d.id === 'back' ? PS * 0.82 : PS;
-      mesh.scale.setScalar(sc);
       const g = new THREE.Group();
-      g.add(mesh);
-      const proxy = new THREE.Mesh(new THREE.BoxGeometry(pm.length * sc, pm.height * sc, 0.12), new THREE.MeshBasicMaterial({ visible: false }));
-      proxy.position.set((d.dir * pm.length * sc) / 2, 0, 0.04);
-      g.add(proxy);
-      const slot = i + 1;
+      const { mesh, proxy, length, height } = this.carve(d.label, d.dir, d.seed, d.wood, d.ink, mat, sc);
+      g.add(mesh, proxy);
+      const slot = d.slot;
       const y0 = 2.3 - slot * 0.37, z0 = h.faceZ + 0.004 + slot * 0.002;
       g.position.set(0, y0, z0);
       g.visible = false;
       h.post.add(g);
-      const b: Board = { id: d.id, group: g, proxy, mat, dir: d.dir, restYaw: [0.06, -0.1, 0.05][i], restRoll: [0.03, -0.045, 0.05][i], y0, z0, hover: 0, knock: 0, rattle: 0, lock: null };
+      const b: Board = { id: d.id, group: g, mesh, scale: sc, proxy, mat, dir: d.dir, restYaw: d.yaw, restRoll: d.roll, y0, z0, hover: 0, knock: 0, rattle: 0, lock: null };
       if (d.id === 'nile' && !nileOpen()) {
-        b.lock = this.lock(g, d.dir, pm.length * sc, pm.height * sc);
+        b.lock = this.lock(g, d.dir, length, height);
         mat.color.setScalar(0.62);
       }
       this.boards.push(b);
     });
+  }
+
+  private defs: { id: Board['id']; label: string; dir: 1 | -1; wood: Ramp; ink: Ramp; seed: number }[] = [];
+
+  /** a lettered board and its pick proxy */
+  private carve(label: string, dir: 1 | -1, seed: number, wood: Ramp, ink: Ramp, mat: THREE.Material, sc: number) {
+    const pm = signBoard(label, dir, seed, wood, ink);
+    const mesh = vmesh(pm.model, pm.voxelSize, pm.pivot as Pivot, mat);
+    mesh.scale.setScalar(sc);
+    const proxy = new THREE.Mesh(new THREE.BoxGeometry(pm.length * sc, pm.height * sc, 0.12), new THREE.MeshBasicMaterial({ visible: false }));
+    proxy.position.set((dir * pm.length * sc) / 2, 0, 0.04);
+    return { mesh, proxy, length: pm.length * sc, height: pm.height * sc };
+  }
+
+  private heatLabel() {
+    const n = Heat.chosen();
+    return n > 0 ? `HEAT ${ROMAN[n]}` : 'HEAT OFF';
+  }
+  private heatSay() {
+    const n = Heat.chosen();
+    if (n <= 0) return 'HEAT OFF  ·  click to turn it up';
+    const def = Heat.def(n)!;
+    const r = Heat.reward(n);
+    return `HEAT ${ROMAN[n]}  ·  ${def.name}: ${def.rule}  ·  gold and souls +${Math.round((r.gain - 1) * 100)}%`;
+  }
+  private dailySay() {
+    const b = Daily.best();
+    return b > 0 ? `TODAY'S HUNT  ·  one trail for every hunter  ·  best ${b}` : "TODAY'S HUNT  ·  one trail for every hunter";
   }
 
   /** chains crossed over a sealed board, a padlock where they meet */
@@ -175,6 +210,33 @@ export class StageFork {
       this.close();
       return;
     }
+    if (b.id === 'heat') {
+      // one tier up (round to off): the board is re-lettered and the embers flare
+      Heat.cycle();
+      const d = this.defs.find((x) => x.id === 'heat')!;
+      const old = b.mesh, oldProxy = b.proxy;
+      const nb = this.carve(this.heatLabel(), d.dir, d.seed, d.wood, d.ink, b.mat, b.scale);
+      b.group.remove(old, oldProxy);
+      old.geometry.dispose();
+      oldProxy.geometry.dispose();
+      b.group.add(nb.mesh, nb.proxy);
+      b.mesh = nb.mesh;
+      b.proxy = nb.proxy;
+      const n = Heat.chosen();
+      P.emit({ pos: wp, count: 10 + n * 3, spread: 1.0, up: 1.4, life: [0.5, 1.2], size: [0.04, 0.01], sprite: ['spark', 'dot3'], additive: true, color: [0xffd070, 0xff8a30, 0xff5a20], gravity: -1, drag: 1.2 });
+      eng.audio.play(n > 0 ? 'gem_chime' : 'ui_back', { volume: 0.4, pitch: 0.7 + n * 0.06 });
+      this.h.say(this.heatSay());
+      return;
+    }
+    if (b.id === 'daily') {
+      Daily.arm();
+      P.emit({ pos: wp, count: 22, spread: 1.4, up: 1.0, life: [0.5, 1.1], size: [0.045, 0.012], sprite: ['dot3', 'star4'], color: [0xffe39a, 0xffd36b, 0xfff4d0], additive: true, gravity: 3, drag: 1.2 });
+      eng.audio.play('gem_chime', { volume: 0.4, pitch: 1.1 });
+      this.h.say("Today's hunt");
+      this.leaving = true;
+      this.h.ride();
+      return;
+    }
     if (b.id === 'nile' && !nileOpen()) {
       b.rattle = 1.2;
       eng.audio.play('skeleton_rattle', { volume: 0.4, pitch: 1.4 });
@@ -182,7 +244,7 @@ export class StageFork {
       this.h.say(STAGES.nile.sealed);
       return;
     }
-    setStage(b.id);
+    setStage(b.id as StageId);
     if (b.id === 'nile') {
       // river spray off the blue board
       P.emit({ pos: wp, count: 26, spread: 1.6, up: 1.2, life: [0.5, 1.1], size: [0.05, 0.015], sprite: ['dot3', 'star4'], color: [0x9fd8ff, 0xeaf6ff, 0x4fa8e8], additive: true, gravity: 4, drag: 1.2 });
@@ -238,6 +300,8 @@ export class StageFork {
             this.h.say(STAGES.nile.sealed);
           } else if (hit.id === 'nile') this.h.say('THE NILE  ·  surf the river against Cleopatra');
           else if (hit.id === 'desert') this.h.say('THE DUNES  ·  the bounty trail through the desert');
+          else if (hit.id === 'daily') this.h.say(this.dailySay());
+          else if (hit.id === 'heat') this.h.say(this.heatSay());
         }
         this.hot = hit;
       }
@@ -278,6 +342,7 @@ export class StageFork {
     for (const b of this.boards) {
       b.group.removeFromParent();
       b.mat.dispose();
+      b.mesh.geometry.dispose();
     }
     this.boards = [];
   }

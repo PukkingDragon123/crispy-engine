@@ -218,6 +218,10 @@ export interface UpgradeDef {
   per?: string;
   /** offer weight multiplier (trade-offs default to 1.5) */
   weight?: number;
+  /** a run omen dealt at the start of a ride (run/Omens), not a rank-up card: its trump numeral */
+  omen?: string;
+  /** the vignette family its window photographs (ui/SkillArt), when not looked up by id */
+  art?: string;
 }
 
 /** a card that pays and costs (trade-offs and curses; gambles are their own kind) */
@@ -225,6 +229,7 @@ export const isTrade = (d: UpgradeDef) => !d.gamble && (!!d.cons || !!d.curse);
 
 /** the card's kind label: GAMBLE, CURSED, TRADE-OFF, or its category */
 export function kindLabel(d: UpgradeDef) {
+  if (d.omen) return 'OMEN';
   if (d.learn) return 'TAROT SKILL';
   if (d.gamble) return 'GAMBLE';
   if (d.curse) return 'CURSED';

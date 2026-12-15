@@ -37,6 +37,7 @@ import { ULT as ULT_BAL } from '../run/Balance';
 const ULT_TIME = ULT_BAL.time;
 import { UpgradeManager, UpgradeEffects, parsePick } from '../run/Upgrades';
 import { CardPicker } from '../ui/CardPicker';
+import { Replay } from '../run/Replay';
 import { Garments } from '../player/Garments';
 import { Props, PropInst } from '../world/Props';
 import { Ease } from '../../engine/Tween';
@@ -119,6 +120,8 @@ export interface RunOptions {
   gun?: GunLoadout;
   /** state carried across sub-area travel (waves 50 → 51, 75 → 76) */
   carry?: RunCarry;
+  /** the daily hunt: the date's seed, a fixed omen, Heat II (meta/Replay Daily) */
+  daily?: boolean;
 }
 
 export interface RunCarry {
@@ -172,14 +175,14 @@ function heightSampler(sa: { field: { heightAt(x: number, z: number): number }; 
 function showResults(eng: Engine, res: ConstructorParameters<typeof ResultsScene>[1], opts: RunOptions) {
   eng.tweens.after(2.6, () => {
     void eng.setScene(
-      new ResultsScene(eng, res, () => void eng.setScene(new RunScene(eng, { ...opts, seed: (opts.seed * 31 + 7) % 100000, startWave: 1 }), 0.8)),
+      new ResultsScene(eng, res, () => void eng.setScene(new RunScene(eng, { ...opts, daily: false, seed: (opts.seed * 31 + 7) % 100000, startWave: 1 }), 0.8)),
       1.0
     );
   }, true);
 }
 
 /** the run's dev handles on window (each would keep the finished run alive) */
-const RUN_HANDLES = ['__fleet', '__director', '__horde', '__shop', '__trail', '__cine', '__oasis', '__bountyRip', '__khonsuSand', '__reaping', '__trial', '__wantedInk', '__wantedPhoto', '__pit', '__sphinx', '__ra', '__raWrath', '__cleopatra'];
+const RUN_HANDLES = ['__replay', '__fleet', '__director', '__horde', '__shop', '__trail', '__cine', '__oasis', '__bountyRip', '__khonsuSand', '__reaping', '__trial', '__wantedInk', '__wantedPhoto', '__pit', '__sphinx', '__ra', '__raWrath', '__cleopatra'];
 
 export class RunScene implements GameScene {
   scene = new THREE.Scene();
@@ -268,6 +271,8 @@ export class RunScene implements GameScene {
   private thothErrand: ThothErrand | null = null;
   /** unlock pacing, Anubis' tally, permanent rewards and the quest tracker */
   progression: Progression | null = null;
+  /** omens, Heat, routes, rare events, synergies, the daily (run/Replay) */
+  replay: Replay | null = null;
   equipment!: Equipment;
   gearLoot!: GearPickups;
   gearHud!: GearHud;
@@ -524,6 +529,13 @@ export class RunScene implements GameScene {
     this.codexRun = new CodexRun(this.ctx, this);
     this.thothErrand = new ThothErrand(this.ctx, this);
     this.progression = new Progression(this.ctx, this);
+    this.replay = new Replay({
+      ctx: this.ctx, player: this.player, picker: this.picker, director: this.director, hud: this.hud, hudScene: this.hud3d.scene,
+      choice: this.choice, upgrades: this.upgrades, enemies: this.enemies, opts: this.opts,
+      chest: (x, z, t) => void this.spawnChest(x, z, t),
+      boss: (w) => this.spawnBoss(w),
+      calm: () => !this.gameOver && !this.trial && !this.pausedByUser && !this.ledger.open && !this.shop.active && !this.introOn && !this.dying && !Cinema.busy() && !cineFlags.zone && !cineFlags.choice && !this.cavePit?.stage,
+    });
     ThothErrand.unpack((id) => this.items.add(id), (s) => this.hud.toast(s, '#7cf2b4', "From Thoth's satchel"));
 
     // place player
@@ -545,7 +557,7 @@ export class RunScene implements GameScene {
       void playInRun(this as any, this.opts.newGame).then(() => {
         this.introOn = false;
         this.hud.visible = true;
-        this.director.start(this.opts.startWave ?? 1);
+        this.beginHunt();
       });
     } else if (this.opts.intro) {
       // the HUD stays hidden for the whole cinematic
@@ -555,10 +567,17 @@ export class RunScene implements GameScene {
         this.introOn = false;
         this.hud.visible = true;
         // Serket stays to teach the ropes (skipping the intro skips the lesson)
-        if (r.skipped || tutorialDone()) this.director.start(this.opts.startWave ?? 1);
+        if (r.skipped || tutorialDone()) this.beginHunt();
         else this.tutorial = new Tutorial({ ctx: this.ctx, player: this.player, cam: this.camRig });
       });
-    } else this.director.start(this.opts.startWave ?? 1);
+    } else this.beginHunt();
+  }
+
+  /** the first wave of the ride: the omen deal comes first on a fresh ride (run/Replay) */
+  private beginHunt() {
+    const go = () => this.director.start(this.opts.startWave ?? 1);
+    if (this.replay) this.replay.begin(go);
+    else go();
   }
 
   exit() {
@@ -594,6 +613,7 @@ export class RunScene implements GameScene {
     this.codexRun?.dispose();
     this.thothErrand?.dispose();
     this.progression?.dispose();
+    this.replay?.dispose();
     this.progress?.dispose();
     this.engine.paused = false;
     this.engine.post.u.uDesat.value = 0;
@@ -1210,7 +1230,7 @@ export class RunScene implements GameScene {
       deathAt: won ? null : { x: p.x, z: p.z },
       bosses: this.bossNames,
       heightAt: heightSampler(sa),
-      banked: awardRun(this.run, this.codexKills),
+      banked: awardRun(this.run, this.codexKills, this.replay?.bankMul ?? 1),
       hero: this.player.rig.geo.spec,
     };
     this.progression?.runOver(won);
@@ -1242,6 +1262,7 @@ export class RunScene implements GameScene {
     // codex discoveries wait until cutscenes, staged encounters and the rank-up are over
     this.thothErrand?.update(rdt);
     this.progression?.update(dt, rdt);
+    this.replay?.update(dt, rdt);
     this.codexRun?.update(rdt, this.introOn || this.picker.cinematic || Cinema.busy() || cineFlags.choice || this.dying);
     const e = this.engine;
     this.run.time += dt;
@@ -1308,7 +1329,7 @@ export class RunScene implements GameScene {
       if (this.tutorial.done) {
         this.tutorial.dispose();
         this.tutorial = null;
-        this.director.start(this.opts.startWave ?? 1);
+        this.beginHunt();
       }
     }
     this.items.update(dt, e.input);

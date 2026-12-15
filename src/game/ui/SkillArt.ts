@@ -52,7 +52,7 @@ const FAMILY: Record<string, string> = {
 const CAT_FALLBACK: Record<string, string> = { gun: 'gun', insect: 'swarm', passive: 'oasis', gear: 'rounds', relic: 'ra', evolution: 'venom', gamble: 'dice' };
 
 export function skillFamily(def: UpgradeDef) {
-  return FAMILY[def.id] ?? CAT_FALLBACK[def.cat] ?? 'gun';
+  return def.art ?? FAMILY[def.id] ?? CAT_FALLBACK[def.cat] ?? 'gun';
 }
 
 // ------------------------------------------------------------------ light & sky presets

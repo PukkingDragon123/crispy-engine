@@ -1,0 +1,62 @@
+// BRANCHING ROUTES: when a day's last bounty falls, the trail forks. Pinch scouts three of the five
+// roads and the hunter picks the one the next day rides: each shows what it pays and what it costs on
+// the staged choice (cine/Stage, the 'items' presenter: the road's own thing on the sand, its reward
+// and its risk in floating 3D text). A road holds for the next day only; run/Replay applies it and
+// lifts it at the next fork.
+//
+//   WELCOME TO THE JUNGLE   an alpha nest       souls +25%, a gold chest at the day's end   an alpha every wave
+//   STAIRWAY TO HEAVEN      a god's shrine      full heal and a card                         gold -30%
+//   CAN'T BUY ME LOVE       the night bazaar    the bazaar 30% off                           bigger hordes
+//   MAGICAL MYSTERY TOUR    the strange road    a rare event rides the next day             nobody knows
+//   HIGHWAY TO HELL         the dark road       souls and gold x1.4                          foes +20% health and bite
+import type { StageSpec } from '../cine/Stage';
+import type { StatId } from '../combat/Stats';
+import type { RunPart } from './Omens';
+import { rnd } from '../../engine/math/rand';
+
+export type RouteId = 'nest' | 'shrine' | 'bazaar' | 'strange' | 'dark';
+
+export interface RouteDef {
+  id: RouteId;
+  /** a song for the road (the label over its thing on the sand) */
+  title: string;
+  /** what stands on the sand for it (a model key) */
+  prop: string;
+  /** what it pays and what it costs, a few words each */
+  reward: string;
+  risk: string;
+  accent: string;
+  mods?: [StatId, 'flat' | 'pct', number][];
+  run?: RunPart;
+}
+
+const SHRINE_GODS = ['anubis', 'bastet', 'horus', 'ra', 'sekhmet', 'serket', 'thoth'];
+
+export const ROUTES: RouteDef[] = [
+  { id: 'nest', title: 'Welcome to the Jungle', prop: 'skull_giant', reward: 'souls +25%, gold chest at day end', risk: 'an alpha every wave', accent: '#ff8a4a', mods: [['bountyGain', 'pct', 0.25]], run: { alphaEvery: true } },
+  { id: 'shrine', title: 'Stairway to Heaven', prop: 'statue_horus', reward: 'full heal and a card', risk: 'gold -30%', accent: '#ffd36b', mods: [['goldGain', 'pct', -0.3]] },
+  { id: 'bazaar', title: "Can't Buy Me Love", prop: 'lantern', reward: 'the bazaar 30% off', risk: 'bigger hordes', accent: '#9dff3a', run: { shop: 0.7, count: 1.15 } },
+  { id: 'strange', title: 'Magical Mystery Tour', prop: 'divine_charm', reward: 'something rare rides tomorrow', risk: 'nobody knows', accent: '#c77df0' },
+  { id: 'dark', title: 'Highway to Hell', prop: 'skull_cow', reward: 'souls and gold x1.4', risk: 'foes +20% health and bite', accent: '#ff5a4a', mods: [['bountyGain', 'pct', 0.4], ['goldGain', 'pct', 0.4]], run: { hp: 1.2, dmg: 1.2 } },
+];
+export const routeById = (id: string | null | undefined) => ROUTES.find((r) => r.id === id) ?? null;
+
+/** three roads for the fork (a shrine to one of the gods, its statue on the sand) */
+export function dealRoutes(r: () => number = () => rnd.next()): RouteDef[] {
+  const pool = ROUTES.slice();
+  const out: RouteDef[] = [];
+  while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  return out.map((d) => (d.id === 'shrine' ? { ...d, prop: 'statue_' + SHRINE_GODS[Math.floor(r() * SHRINE_GODS.length)] } : d));
+}
+
+/** the fork as a staged scene: Pinch scouted the roads, their things lie on the sand */
+export function forkStage(): StageSpec {
+  return {
+    dist: 4.8,
+    actors: [{ rig: 'pinch', at: [0, -0.15], voice: 'pinch' }],
+    props: [{ key: 'rock_1', at: [-2.6, -1.3] }, { key: 'dry_bush_1', at: [2.7, -1.2] }],
+    presenter: 'items',
+    lines: [{ text: '*click click click*  (three roads, partner!)' }, { who: 'sundown', text: 'Tomorrow rides one of them.' }],
+    replies: [{ text: '*click!*' }, { text: '*click click!*' }, { text: '*clack!*' }],
+  };
+}

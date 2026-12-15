@@ -95,6 +95,8 @@ const hintCards = (rerolls: number) =>
   TOUCH
     ? `TAP: lift a card · TAP AGAIN: claim it · HOLD: turn · SWIPE UP: reroll (${rerolls}) · SWIPE DOWN: banish it`
     : `HOVER: details · CLICK / 1-4: claim · RIGHT-DRAG: turn · R: reroll (${rerolls}) · B: banish`;
+/** a dealt hand (the ride's omens): no reroll, no banish */
+const hintDeal = (n: number) => (TOUCH ? 'TAP: lift a card · TAP AGAIN: take it · HOLD: turn' : `HOVER: details · CLICK / 1-${n}: take it · RIGHT-DRAG: turn`);
 /** a touch screen: the first tap lifts a card (its ledger opens), a second tap on it claims it */
 const TOUCH = touchScreen();
 /** a chime per rarity tier, up a major arpeggio */
@@ -196,6 +198,8 @@ export class CardPicker {
       this.unlock = null;
     }
     this.up.deferLearn.clear();
+    this.deals = [];
+    this.dealing = null;
     this.show?.dispose();
     this.show = null;
     for (const c of [...this.cards, ...this.dying]) this.kill(c);
@@ -222,6 +226,21 @@ export class CardPicker {
   /** queue a pick (multiple rank-ups) */
   request() {
     this.queue++;
+  }
+
+  /** fixed hands dealt outside the rank-up deck (the ride's omens, run/Omens), and the one on the table */
+  private deals: { offers: Offer[]; onPick: (id: string) => void }[] = [];
+  private dealing: { offers: Offer[]; onPick: (id: string) => void } | null = null;
+  /**
+   * Deal a fixed hand on the rank-up stage (the same cards, cinematic and controls; no reroll or
+   * banish). `onPick` gets the chosen card's id instead of the card being taken as an upgrade.
+   */
+  deal(offers: Offer[], onPick: (id: string) => void) {
+    if (offers.length) this.deals.push({ offers, onPick });
+  }
+  /** a dealt hand is waiting or on the table */
+  get dealPending() {
+    return this.deals.length > 0 || !!this.dealing;
   }
 
   /** picks still waiting (a stage hosted below, the cave, hands them back up with the run) */
@@ -328,11 +347,14 @@ export class CardPicker {
     this.bulletHost = null;
   }
 
-  private begin(from?: { desat: number }) {
-    this.queue--;
-    const rank = this.ranks.length ? this.ranks.shift()! : null;
+  private begin(from?: { desat: number }, useDeal = !from && this.deals.length > 0) {
+    // (a rank-up's bullet-cam hands over with `from`: its own cards come first)
+    const dl = useDeal ? (this.deals.shift() ?? null) : null;
+    if (!dl) this.queue--;
+    this.dealing = dl;
+    const rank = dl ? null : this.ranks.length ? this.ranks.shift()! : null;
     const n = this.ctx.run && (this.up as any).stats?.get?.('luck') >= 10 ? 4 : 3;
-    const offers = this.up.roll(n);
+    const offers = dl ? dl.offers : this.up.roll(n);
     if (!offers.length) {
       if (this.active) this.release();
       return;
@@ -531,7 +553,24 @@ export class CardPicker {
     this.cards = [];
     this.chosen = null;
     this.cine.gaze = null;
-    const more = this.queue > 0;
+    const more = this.queue > 0 || this.deals.length > 0;
+    if (this.dealing) {
+      // a dealt hand: the caller takes the pick (no upgrade is applied)
+      const dl = this.dealing;
+      this.dealing = null;
+      if (!more) this.release();
+      try {
+        dl.onPick(card.offer.def.id);
+      } catch (e) {
+        console.warn('[picker] deal pick failed', e);
+      }
+      this.show?.dispose();
+      this.show = null;
+      this.outcome = null;
+      this.busy = false;
+      if (more) this.begin();
+      return;
+    }
     if (!more) this.release();
     const picked = card.offer;
     // the pick is written with the rarity it was dealt at (its numbers and bonus lines follow)
@@ -618,7 +657,16 @@ export class CardPicker {
   update(rdt: number) {
     // the bullet-cam plays first (driven from the late hook, after the world has moved)
     if (this.bulletOn) return;
-    if (!this.busy && this.queue > 0) {
+    if (!this.busy && this.deals.length && !this.active) {
+      // a dealt hand (the ride's omens) waits for the screen to be free, then opens without the bullet-cam
+      if (this.holdOff()) return;
+      if (this.bulletWait < 6 && this.lensBusy()) {
+        this.bulletWait += rdt;
+        return;
+      }
+      this.bulletWait = 0;
+      this.begin();
+    } else if (!this.busy && this.queue > 0) {
       // never over a death, the Duat or the run's end: the rank-up waits until he is back in the hunt
       if (!this.active && this.holdOff()) return;
       // a rank-up never cuts into another cinematic: it waits (a few seconds at most) for the lens
@@ -664,12 +712,12 @@ export class CardPicker {
       return;
     }
     if (cine.inCards) {
-      const ht = hintCards(this.up.rerolls);
+      const ht = this.dealing ? hintDeal(this.cards.length) : hintCards(this.up.rerolls);
       this.setHint(ht);
     }
     // keyboard picks
     for (let i = 0; i < this.cards.length; i++) if (inp.wasPressed('Digit' + (i + 1)) && allReady) return this.pick(this.cards[i]);
-    if ((inp.wasPressed('KeyR') || inp.gesture === 'swipeUp') && this.up.rerolls > 0 && allReady) {
+    if (!this.dealing && (inp.wasPressed('KeyR') || inp.gesture === 'swipeUp') && this.up.rerolls > 0 && allReady) {
       this.up.rerolls--;
       ctx.toast('REROLL', '#c9a97c', `${this.up.rerolls} left`);
       const n = this.cards.length;
@@ -694,7 +742,7 @@ export class CardPicker {
       if (h) ctx.sfx('card_hover', null, 0.5);
       this.hovered = h;
     }
-    const ban = inp.wasPressed('KeyB') ? this.hovered : inp.gesture === 'swipeDown' ? (this.touchLift ?? this.hovered) : null;
+    const ban = this.dealing ? null : inp.wasPressed('KeyB') ? this.hovered : inp.gesture === 'swipeDown' ? (this.touchLift ?? this.hovered) : null;
     if (ban) {
       this.up.banished.add(ban.offer.def.id);
       ctx.toast('BANISHED', '#ff8a6a', ban.offer.def.name);

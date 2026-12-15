@@ -98,14 +98,45 @@ export function setDay(day: number, night: boolean) {
   DIFFICULTY.night = !!night;
 }
 
+/**
+ * The run's own modifiers (run/Replay sets them from the omen, the Heat, the day's route and the rare
+ * events). Every field is neutral here, so a ride with none of those plays exactly as before.
+ */
+export const RUN_MODS = {
+  /** enemy health / damage / bodies / speed */
+  hp: 1,
+  dmg: 1,
+  count: 1,
+  speed: 1,
+  /** enemy damage on night waves only */
+  nightDmg: 1,
+  /** boss health (on top of hp) */
+  bossHp: 1,
+  /** extra alpha chance per pack */
+  alpha: 0,
+  /** every combat wave brings a guaranteed alpha */
+  alphaEvery: false,
+  /** night waves: longer and with a bigger bounty budget */
+  nightLen: 1,
+  /** the break between waves: its length and how fast wounds knit in it */
+  breakLen: 1,
+  breakRegen: 1,
+};
+const RUN_MODS_DEFAULT = { ...RUN_MODS };
+/** back to neutral (a fresh ride, or before re-deriving them all) */
+export function resetRunMods() {
+  Object.assign(RUN_MODS, RUN_MODS_DEFAULT);
+}
+
 /** extra multipliers from the day ramp and the night (stack on top of waveScale) */
 export function dayMul(day = DIFFICULTY.day, night = DIFFICULTY.night) {
   const d = Math.max(0, day - 1);
+  const M = RUN_MODS;
   return {
-    hp: (1 + d * 0.14 + Math.pow(d / 6, 1.6) * 0.5) * (night ? 1.15 : 1),
-    dmg: (1 + d * 0.08) * (night ? 1.22 : 1),
-    count: (1 + d * 0.06) * (night ? 1.25 : 1),
-    speed: Math.min(1.25, 1 + d * 0.015 + (night ? 0.05 : 0)),
+    hp: (1 + d * 0.14 + Math.pow(d / 6, 1.6) * 0.5) * (night ? 1.15 : 1) * M.hp,
+    dmg: (1 + d * 0.08) * (night ? 1.22 * M.nightDmg : 1) * M.dmg,
+    count: (1 + d * 0.06) * (night ? 1.25 : 1) * M.count,
+    speed: Math.min(1.25, 1 + d * 0.015 + (night ? 0.05 : 0)) * M.speed,
   };
 }
 
@@ -127,7 +158,7 @@ export function waveRamp(wave: number) {
 /** bosses: much more health, tighter patterns (waits between moves ×BOSS.tempo), telegraphs untouched */
 export const BOSS = { hp: 1.8, tempo: 0.8 };
 export function bossHp(base: number) {
-  return Math.round(base * BOSS.hp * dayMul().hp);
+  return Math.round(base * BOSS.hp * dayMul().hp * RUN_MODS.bossHp);
 }
 
 /** enemy rosters: fewer bullets per volley (readable) that each hit harder; a little more aggressive */

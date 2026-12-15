@@ -251,14 +251,14 @@ function ribbonGeo(r: SkillRarity) {
 }
 
 /** the rarity, lettered on the ribbon's flat */
-function paintRibbon(r: SkillRarity) {
+function paintRibbon(r: SkillRarity, word?: string) {
   const T = RIB.text;
   const cv = document.createElement('canvas');
   cv.width = (T.x1 - T.x0 + 1) * TEXT_PPV * 2;
   cv.height = (T.y1 - T.y0 + 1) * TEXT_PPV * 2;
   const c = cv.getContext('2d')!;
   const R = RARITY[r];
-  const text = R.name.toUpperCase().split('').join(String.fromCharCode(8202));
+  const text = (word ?? R.name).toUpperCase().split('').join(String.fromCharCode(8202));
   c.font = font(100);
   const cap = (c.measureText('HMX').actualBoundingBoxAscent || 70) / 100;
   let px = (cv.height * 0.6) / cap;
@@ -333,9 +333,9 @@ function paintFront(o: Offer) {
   const desc = offerDesc(o), base = offerDesc(o, 'base');
   const dealt = steps > 0 ? `DEALT ${RARITY[rar].name.toUpperCase()}  ·  ${steps} TIER${steps > 1 ? 'S' : ''} UP  ·  NUMBERS ×${tierMult(steps)}` : '';
   const fl = def.lore ?? FLAVOUR[skillFamily(def)] ?? '';
-  const foot = def.learn ? `TAROT SKILL  ·  KEY [${def.learn}]` : `${kindLabel(def)}  ·  ${def.gamble && def.maxLv > 5 ? 'A GAME OF CHANCE' : o.fromLv === 0 ? (def.cat === 'evolution' ? 'EVOLVED' : 'NEW') : `LV ${o.fromLv} → ${o.toLv}`}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}`;
+  const foot = def.omen ? `${def.omen}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}` : def.learn ? `TAROT SKILL  ·  KEY [${def.learn}]` : `${kindLabel(def)}  ·  ${def.gamble && def.maxLv > 5 ? 'A GAME OF CHANCE' : o.fromLv === 0 ? (def.cat === 'evolution' ? 'EVOLVED' : 'NEW') : `LV ${o.fromLv} → ${o.toLv}`}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}`;
   const kindCol = def.gamble ? '#7a4a00' : def.curse ? '#5c1a5a' : '#6a3a14';
-  const kind = def.gamble ? (def.odds ? def.odds(o.pwDn ?? Math.max(1, o.toLv)).split('  ·  ')[0].toUpperCase() : 'A GAMBLE') : def.curse ? 'A CURSED BARGAIN' : 'A TRADE-OFF';
+  const kind = def.omen ? 'FOR THE WHOLE RIDE' : def.gamble ? (def.odds ? def.odds(o.pwDn ?? Math.max(1, o.toLv)).split('  ·  ')[0].toUpperCase() : 'A GAMBLE') : def.curse ? 'A CURSED BARGAIN' : 'A TRADE-OFF';
   const build = (s: number, withPer: boolean, withFl: boolean) => {
     const ops: Op[] = [];
     const para = (text: string, px: number, color: string, lip = 0.5) => {
@@ -491,7 +491,7 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
   const ft = paintFront(o);
   plaque(ft.name, C.name, 3 * VS + 0.0005);
   plaque(ft.desc, C.desc, 2 * VS + 0.0005);
-  plaque(paintRibbon(rarity), RIB.text, 8 * VS + 0.0006);
+  plaque(paintRibbon(rarity, o.def.omen ? 'OMEN' : undefined), RIB.text, 8 * VS + 0.0006);
   const bt = paintCardBack(o, rows);
   plaque(bt.plaque, C.back.plaque, -4 * VS - 0.0005, true);
   plaque(bt.panel, C.back.panel, -3 * VS - 0.0005, true);

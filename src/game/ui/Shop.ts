@@ -72,6 +72,9 @@ import { GEAR, SLOT_INFO, type GearId } from '../player/Equipment';
 import { GobiAnim } from '../models/creatures/turtleHouse';
 import { Bazaar } from './bazaar/Bazaar';
 
+/** the ride's price factor on every ware bought (run/Replay sets it; 1 = as marked) */
+export const SHOP_PRICE = { k: 1 };
+
 /** what the run hands her each frame so she can stage her own arrival scene */
 export interface MerchantHooks {
   /** the hunter's board (braked to a stop when the arrival scene starts; parked at the gangplank for a visit) */
@@ -192,7 +195,8 @@ export class StockBook {
   /** what it costs today */
   price(w: Ware) {
     if (w.sell) return w.price;
-    let k = 1;
+    // the ride's price factor (an omen, the Heat, the bazaar trail: run/Replay)
+    let k = SHOP_PRICE.k;
     if (w.id === this.deal) k *= 0.7;
     if (this.haggle === 'won') k *= 0.85;
     k *= this.haggled.get(w) ?? 1;

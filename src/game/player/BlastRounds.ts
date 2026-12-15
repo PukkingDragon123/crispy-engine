@@ -45,6 +45,9 @@ export const BLAST = {
   tommyEvery: 10,
 };
 
+/** run-wide shell sources that are not the blueprint: The Tower omen loads them free (run/Omens) */
+export const SHELLS = { free: false };
+
 export interface ShellSpec {
   r: number;
   dmg: number;
@@ -83,7 +86,7 @@ export class BlastRounds {
 
   /** does the blueprint load shells */
   get primed() {
-    return Blueprints.hasUpgrade('up_tnt');
+    return SHELLS.free || Blueprints.hasUpgrade('up_tnt');
   }
 
   /** the shot about to leave this gun: is it a shell? `left` is the rounds left after this one */

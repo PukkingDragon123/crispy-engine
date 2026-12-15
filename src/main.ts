@@ -17,6 +17,7 @@ import { newGameStart, playPreRun, type NewGameStep } from './game/run/NewGame';
 import { applySettings } from './game/ui/Settings';
 import { gateAdmin } from './game/admin/AdminGate';
 import { firstWaveOfDay } from './game/run/Days';
+import { Daily } from './game/meta/Replay';
 
 const params = new URLSearchParams(location.search);
 const engine = new Engine(document.getElementById('app')!);
@@ -78,17 +79,20 @@ async function main() {
   await bootAssets();
   const ride = (intro = false, newGame?: NewGameStep) => {
     const d = loadSave();
+    // the daily hunt (the menu fork's DAILY board, or ?daily=1): the date's seed on the dunes from day 1
+    const daily = !newGame && (Daily.take() || params.get('daily') === '1');
     if (intro) {
       d.seenIntro = true;
       writeSave(d);
     }
     void engine.setScene(
       new RunScene(engine, {
-        area: (params.get('area') as 'A' | 'B' | 'C') ?? 'A',
-        seed: params.get('seed') ? +params.get('seed')! : Math.floor(Math.random() * 99999),
+        area: daily ? 'A' : ((params.get('area') as 'A' | 'B' | 'C') ?? 'A'),
+        seed: daily ? Daily.today().seed : params.get('seed') ? +params.get('seed')! : Math.floor(Math.random() * 99999),
         // ?day=N starts at the first wave of day N (WAVES_PER_DAY waves a day); ?wave=N still works
-        startWave: params.get('day') ? firstWaveOfDay(+params.get('day')!) : +(params.get('wave') ?? 1),
-        stage: (params.get('stage') as StageId) ?? d.stage ?? 'desert',
+        startWave: daily ? 1 : params.get('day') ? firstWaveOfDay(+params.get('day')!) : +(params.get('wave') ?? 1),
+        stage: daily ? 'desert' : ((params.get('stage') as StageId) ?? d.stage ?? 'desert'),
+        daily,
         hero: (params.get('hero') as HeroId) ?? d.hero ?? 'sundown',
         intro,
         newGame,
