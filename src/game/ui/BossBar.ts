@@ -190,8 +190,11 @@ export class BossBar {
   private shards: Shard[] = [];
   private t = 0;
 
-  /** draws the bar centred at cx with its top at y; returns the bottom edge (HUD px) */
-  paint(c: CanvasRenderingContext2D, dt: number, st: BossBarState, cx: number, y: number, W: number, res = 0): number {
+  /**
+   * draws the bar centred at cx with its top at y; returns the bottom edge (HUD px). `room`: the width free
+   * between the corner pieces; a bar that cannot fit in it drops to `below`, under them
+   */
+  paint(c: CanvasRenderingContext2D, dt: number, st: BossBarState, cx: number, y: number, W: number, res = 0, room = 1e9, below = y): number {
     dt = Math.min(dt, 0.1);
     this.t += dt;
     const th = bossTheme(st);
@@ -236,7 +239,11 @@ export class BossBar {
     }
     this.phaseT += dt;
 
-    const bw = Math.round(Math.max(180, Math.min(340, W * 0.5)) / 2) * 2;
+    let bw = Math.round(Math.max(180, Math.min(340, W * 0.5)) / 2) * 2;
+    if (bw > room) {
+      if (room >= 150) bw = Math.floor(room / 2) * 2;
+      else y = below;
+    }
     const drop = (1 - ease(Math.min(1, this.intro * 2.2))) * -40;
     const sx = Math.round((Math.random() - 0.5) * 4 * this.shake), sy = Math.round((Math.random() - 0.5) * 3 * this.shake);
     const x0 = Math.round(cx - bw / 2) + sx;

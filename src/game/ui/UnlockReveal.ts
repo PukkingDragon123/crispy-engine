@@ -178,8 +178,17 @@ class Reveal {
     // in a run: the first spot under the day plaque that clears the HUD's fixed pieces (side notes and
     // toasts make way for it); on the death / results screens: lower middle, clear of their titles
     const inRun = !!(this.eng.current as unknown as { director?: unknown } | null)?.director;
-    const x = Math.round(this.w / 2 - W / 2);
+    let x = Math.round(this.w / 2 - W / 2);
     let y0 = Math.round(Math.min(this.h - H - 40, this.h * 0.58));
+    if (!inRun) {
+      // the lower middle, else a top corner: never over a screen's boards (the results poster, its buttons)
+      const S = this.s;
+      const fixed = UiLayout.others('unlock').filter((r) => !r.soft).map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));
+      const clear = (bx: number, by: number) => !fixed.some((r) => bx - 2 < r.x + r.w && r.x < bx + W + 2 && by - 6 < r.y + r.h && r.y < by + H + 4);
+      const spots: [number, number][] = [[x, y0], [8, 10], [this.w - W - 8, 10], [8, this.h - H - 12]];
+      const at = spots.find(([sx, sy]) => clear(sx, sy));
+      if (at) [x, y0] = at;
+    }
     if (inRun) {
       const S = this.s;
       const fixed = UiLayout.others('unlock').filter((r) => !r.soft).map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));

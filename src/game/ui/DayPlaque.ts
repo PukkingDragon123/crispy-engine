@@ -7,9 +7,8 @@
 //    this wave ("DUSK  14 LEFT"), or the countdown in the break ("NIGHT IN 12")
 //  • KHEPRI: a lapis scarab walks the cartouche's top rim with the time of day, rolling the sun ahead of
 //    it (the moon by night), as the god rolls the sun across the sky
-//  • the NIGHT WARNING: an indigo plate edged in blood red that drops in before the
-//    night ("NIGHT FALLS / THE DEAD HUNT HARDER") and the witching hour; a gold one
-//    before the dawn.
+//  • the NIGHT WARNING: the kit's walnut plaque that drops in before the night ("NIGHT FALLS /
+//    THE DEAD HUNT HARDER", lettered blood red) and the witching hour; lettered gold before the dawn.
 // The cartouche is the Blender UI kit's gilt stone frame (its winged sun crowning it, papyrus inset) and the
 // tag the kit's torn paper slip on a brass tack, both baked from the kit (ui/kit/KitBake) at screen resolution
 // (the painted InkPanel ones stand in while the kit loads); Khepri is the real scarab model as an inked
@@ -48,7 +47,7 @@ const resOf = (c: CanvasRenderingContext2D) => c.getTransform().a || 1;
 
 /** the cartouche: sandstone in a brass rim, rounded at both ends, the tie bar at its right end */
 function cartouche(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
-  const kp = KitBake.frame('stone', w, h, k, { rail: 4 });
+  const kp = KitBake.frame('stone', w, h, k, { rail: 4, gilt: true });
   if (kp) return void drawKit(c, kp, x, y);
   drawPanel(c, panel('brass', w, h, k, { shape: 'capsule', seed: 7 }), x, y);
   drawPanel(c, panel('stone', w - 5, h - 5, k, { shape: 'capsule', seed: 3, flat: true }), x + 2.5, y + 2.5);
@@ -265,7 +264,10 @@ export class DayPlaque implements HudPainter {
       const wx = Math.round(x + w / 2 - ww / 2);
       const wy = Math.round(ty + tgh + 6 - (1 - this.warnK) * 24);
       c.globalAlpha = Math.min(1, this.warnK * 1.4);
-      drawPanel(c, panel(wv.kind, ww, wh, K, { seed: 2 }), wx, wy);
+      // the kit's walnut plaque with its gilt beads (a Blender kit bake); its volute ends stand past the words
+      const pq = KitBake.strip('plq', ww + 44, wh, K);
+      if (pq) drawKit(c, pq, wx - 22, wy);
+      else drawPanel(c, panel(wv.kind, ww, wh, K, { seed: 2 }), wx, wy);
       this.warnRect = { x: wx, y: wy, w: ww, h: wh + 2 };
       const beat = Math.sin(this.t * 4) > -0.2;
       const night = wv.kind === 'night';

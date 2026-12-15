@@ -650,9 +650,13 @@ export class KitFrame {
   get inner() {
     return { w: this.w - 2 * this.m.R, h: this.h - 2 * this.m.R };
   }
-  /** engrave a title on the wood frame's brass plate (no-op for stone, or a frame too narrow for the plate) */
-  setTitle(s: string) {
+  /** the crown's size against its natural one (a big board wears a big title plate) */
+  crownScale = 1;
+  /** engrave a title on the wood frame's brass plate (no-op for stone, or a frame too narrow for the plate);
+   *  `scale` grows the plate (and its type) past its natural size */
+  setTitle(s: string, scale?: number) {
     this.titleStr = s;
+    if (scale) this.crownScale = scale;
     return this.resize(this.w, this.h);
   }
   /** rebuild for a new size: corners keep their size, edges tile (stretching at most a little), the inset rescales */
@@ -701,7 +705,7 @@ export class KitFrame {
     const crown = wood ? 'pw_title' : 'ps_crest';
     const cw = (wood ? this.m.title?.[0] : this.m.crest?.[0]) ?? 0;
     if (cw && this.kit.has(crown)) {
-      const k = Math.min(1, (w - 2 * (wood ? 0.14 : C)) / cw);
+      const k = Math.min(this.crownScale, (w - 2 * (wood ? 0.14 : C)) / cw);
       if (k > 0.42) {
         const c = add(crown, 0, h / 2, k, k);
         c.scale.z = k;
@@ -724,6 +728,7 @@ export class KitFrame {
       const mesh = new THREE.Mesh(burnFill(fw, fh, tile, this.m.fz, this.m.burn ?? [0.6, 0.4, 0.24]), this.kit.fillMaterial(this.kind, src));
       mesh.receiveShadow = true;
       mesh.userData.ownGeo = true;
+      mesh.userData.fill = true;
       this.parts.add(mesh);
       return this;
     }
@@ -736,6 +741,7 @@ export class KitFrame {
         uv.needsUpdate = true;
       }
       o.geometry = g;
+      o.userData.fill = true;
       o.userData.ownGeo = true;
     });
     f.scale.set(fw, fh, 1);

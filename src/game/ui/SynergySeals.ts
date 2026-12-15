@@ -5,6 +5,7 @@
 // a 2x coarser voxel grid, flat colour with one shade step and a crisp ink outline (ui/HudFlat). A new
 // seal drops in spinning with a burst of pixel sparks in its gem colour; lit seals bob and glint.
 // The synergy's name shows once, small, beside its seal as it lands, and fades (no banner: the seal says it).
+// Each seal sits on the UI kit's roped medallion (a Blender kit bake on the HUD's canvas, behind the 3D seal).
 import * as THREE from 'three';
 import type { Hud, HudPainter } from './Hud';
 import { text3dReveal, text3dWidth } from './Text3D';
@@ -12,6 +13,7 @@ import { sculpt, PixelFx, fbm3, h3, len2, clamp01, segD, TAU } from './HudKit';
 import { coarseGeo, flatMat, outline } from './HudFlat';
 import { VF } from '../../engine/voxel/VoxelModel';
 import type { VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { KitBake, drawKit } from './kit/KitBake';
 
 const GOLD = { hi: 0xffe08a, base: 0xd8a640, shade: 0xa0742a, dark: 0x6a4618 };
 const LAPIS = { base: 0x2b50a6, hi: 0x5079cf };
@@ -197,6 +199,13 @@ export class SynergySeals implements HudPainter {
   paint(c: CanvasRenderingContext2D, dt: number) {
     const hud = this.hud;
     const on = hud.visible && hud.anchors.slide < 0.98;
+    // the medallions the seals sit on (they show as a seal lands)
+    const md = on && this.seals.length ? KitBake.medal('medallion', 26, hud.res) : null;
+    if (md)
+      for (let i = 0; i < this.seals.length; i++) {
+        const p = this.at(i);
+        drawKit(c, md, p.x - 13, p.y - 12, 1 - this.seals[i].pop);
+      }
     for (let i = 0; i < this.seals.length; i++) {
       const sl = this.seals[i];
       if (!sl.name) continue;

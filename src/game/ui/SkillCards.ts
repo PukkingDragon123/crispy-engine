@@ -156,11 +156,11 @@ const RIB_INK: Record<SkillRarity, InkStyle> = { common: 'ink', uncommon: 'cream
 
 /** the kit's silk ribbon dyed the rarity's colour, its word in 3D Alagard, merged (one draw per material) */
 export function kitRibbon(kit: UiKit, r: SkillRarity, word: string, owned: { dispose(): void }[]) {
-  const s = kit.strip('rib', 0.82);
+  const s = kit.strip('rib', 0.7);
   const g = new THREE.Group();
   g.add(s.group);
-  const tx = kit.text(word.toUpperCase(), { size: 0.074, style: RIB_INK[r], outline: true });
-  const room = 0.7;
+  const tx = kit.text(word.toUpperCase(), { size: 0.092, style: RIB_INK[r], outline: true });
+  const room = 0.6;
   if (tx.width > room) tx.group.scale.set(room / tx.width, room / tx.width, 1);
   tx.group.position.set(0, 0.002, 0.017);
   g.add(tx.group);
@@ -176,6 +176,25 @@ export function kitRibbon(kit: UiKit, r: SkillRarity, word: string, owned: { dis
     m.material = dyed;
     owned.push(dyed);
   }
+  owned.push({ dispose: () => disposeMerged(merged) });
+  return merged;
+}
+
+/**
+ * The card's name on the kit's walnut plaque (gilt beads, volute ends), in 3D Alagard cream with its ink
+ * outline: light on dark, readable at the picker's size over any photograph. Kit metres, merged.
+ */
+export function kitNamePlate(kit: UiKit, name: string, owned: { dispose(): void }[]) {
+  const L = 0.42;
+  const g = new THREE.Group();
+  g.add(kit.strip('plq', L).group);
+  const tx = kit.text(name.toUpperCase(), { size: 0.066, style: 'cream', outline: true });
+  const room = L - 0.03;
+  if (tx.width > room) tx.group.scale.set(room / tx.width, room / tx.width, 1);
+  tx.group.position.set(0, 0.002, 0.03);
+  g.add(tx.group);
+  const merged = mergeKit(g);
+  tx.dispose();
   owned.push({ dispose: () => disposeMerged(merged) });
   return merged;
 }
@@ -390,6 +409,7 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
   const wx = T.window[2] * KS, wy0 = T.window[1] * KS, wy1 = T.window[3] * KS;
   const z0 = 0.004 * KS;
   const sheets: THREE.Mesh[] = [];
+  const plates: THREE.Object3D[] = [];
   const sheet = (w: number, h: number, y: number, back: boolean) => {
     if (!kit) return;
     const m = kit.inset('wood', w, h);
@@ -399,20 +419,14 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
     sheets.push(m);
     owned.push(m.geometry);
   };
-  const pTop = 0.045, pBot = wy0 + 0.026;
-  sheet(wx * 2, pTop - pBot, (pTop + pBot) / 2, false);
+  // the photograph fills the whole window (a hero crop of the poster shot); the name rides a walnut plaque at
+  // its foot. An omen keeps its upside and price on a burnt parchment slip pinned over the photograph; every
+  // other card's words wait in the ledger that opens on hover (and on its back)
+  const plateY = wy0 + 0.105, slipTop = plateY + 0.27, slipBot = plateY + 0.05;
+  if (o.def.omen) sheet(wx * 2 - 0.03, slipTop - slipBot, (slipTop + slipBot) / 2, false);
+  for (const m of sheets) m.position.z = z0 + 0.0012;
   sheet(wx * 2, wy1 - wy0, 0, true);
-  // the gilt rule between the name and the words (tinted with the frame)
-  if (kit && frameMat) {
-    const d = mergeKit(kit.divider('gilt', 0.34));
-    d.scale.setScalar(KS * 0.9);
-    d.position.set(0, -0.058, z0 + 0.002);
-    for (const c of d.children) (c as THREE.Mesh).material = frameMat;
-    group.add(d);
-    owned.push({ dispose: () => disposeMerged(d) });
-  }
-  // the photograph in the arch
-  const aw = wx * 2, ah = wy1 - pTop;
+  const aw = wx * 2, ah = wy1 - wy0;
   const artMat = new THREE.ShaderMaterial({
     uniforms: {
       map: { value: null },
@@ -429,9 +443,9 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
     fragmentShader: ART_FS,
   });
   const artGeo = new THREE.PlaneGeometry(aw, ah);
-  cropUv(artGeo, SKILL_ART_A, aw / ah, 0.02);
+  cropUv(artGeo, SKILL_ART_A, aw / ah, 0);
   const art = new THREE.Mesh(artGeo, artMat);
-  art.position.set(0, (wy1 + pTop) / 2, z0 - 0.0002);
+  art.position.set(0, (wy1 + wy0) / 2, z0 - 0.0002);
   group.add(art);
   owned.push(artMat, artGeo);
   // typography on the parchment (front faces +Z, the back's faces -Z)
@@ -453,16 +467,25 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
     plaqueMats.push(mat);
   };
   const zt = z0 + 0.0035;
-  const ft = paintFront(o);
-  plaque(ft.name, 0.5, 0.04, zt);
-  plaque(ft.desc, 0.51, -0.074, zt, false, -0.074 - (pBot + 0.012));
+  if (o.def.omen) {
+    const ft = paintFront(o);
+    plaque(ft.desc, 0.46, slipTop - 0.012, zt, false, slipTop - slipBot - 0.024);
+  }
+  if (kit) {
+    const np = kitNamePlate(kit, o.def.name, owned);
+    np.scale.setScalar(KS * 1.12);
+    np.position.set(0, plateY, z0 + 0.004);
+    np.traverse((c) => (c.castShadow = true));
+    group.add(np);
+    plates.push(np);
+  }
   const bt = paintCardBack(o, rows);
   plaque(bt.plaque, 0.42, wy1 - 0.05, -zt, true);
   plaque(bt.panel, 0.5, wy1 - 0.14, -zt, true, wy1 - 0.14 - (wy0 + 0.03));
   // the rarity ribbon across the top, over the winged sun
   if (kit) {
     const rib = kitRibbon(kit, rarity, o.def.omen ? 'Omen' : RI.name, owned);
-    rib.scale.setScalar(0.6 * KS);
+    rib.scale.setScalar(0.7 * KS);
     rib.position.set(0, 0.5 * KS - 0.012, 0.056);
     rib.traverse((c) => (c.castShadow = true));
     group.add(rib);
@@ -567,6 +590,7 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
         frameMat.depthWrite = k < 0.3;
       }
       for (const m of sheets) m.visible = k < 0.35;
+      for (const m of plates) m.visible = k < 0.35;
       card.panel?.setDissolve(k);
     },
     setFlash(k) {

@@ -1,6 +1,8 @@
 // KIT CARD: the UI kit's hero tarot frame (UiKit 'tarot_frame', carved in Blender) made into a whole card:
-// the frame on the face, the same frame on the back round a lapis field with the kit's medallion at its
-// heart, merged into one mesh (one draw call per card). Used by the HUD's tarot pile (TarotBar) and the card
+// the frame on the face, the same frame on the back round an ornate field: lapis-stained papyrus (the stone
+// frame's own pixel-art sheet, dyed), the kit's medallion as the suit boss at its heart between two gilt rules,
+// a winged sun crowning it and another, inverted, at its foot, like a playing card's back; frame, back and
+// ornaments merge into one mesh (one draw call per card, the field one more). Used by the HUD's tarot pile (TarotBar) and the card
 // that flies into it (RankUpCine), in kit metres (scale it to the card's size). The art goes in `win` (the
 // arch's spandrels and the cartouche lie over its corners and foot); cropUv fits a photograph to it.
 import * as THREE from 'three';
@@ -35,23 +37,45 @@ export function kitCard(kit: UiKit, boss = true): KitCardParts {
   back.position.z = -0.001;
   g.add(back);
   if (boss) {
-    const b = kit.medallion();
-    b.rotation.y = Math.PI;
-    b.position.z = -0.003;
-    b.scale.setScalar(1.35);
-    g.add(b);
+    // (pieces turned to face -z, then set on the field: their own z flips with the turn)
+    const onBack = (o: THREE.Object3D, y: number, k: number, flip = false) => {
+      o.rotation.set(0, Math.PI, flip ? Math.PI : 0);
+      o.scale.setScalar(k);
+      o.position.set(0, 0, 0);
+      o.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(o);
+      o.position.set(-(bb.min.x + bb.max.x) / 2, y - (bb.min.y + bb.max.y) / 2, -0.004 - bb.max.z);
+      g.add(o);
+    };
+    onBack(kit.medallion(), 0, 1.4);
+    if (kit.has('ps_crest')) {
+      const cw = (T.window[2] - T.window[0]) * 0.92;
+      const c0 = kit.piece('ps_crest');
+      const k = cw / Math.max(0.01, new THREE.Box3().setFromObject(c0).getSize(new THREE.Vector3()).x);
+      onBack(c0, T.window[3] - 0.085, k);
+      onBack(kit.piece('ps_crest'), -0.29, k, true);
+    }
+    for (const y of [0.215, -0.215]) onBack(kit.divider('gilt', 0.34), y, 1);
   }
   const merged = mergeKit(g);
   const mesh = merged.children[0] as THREE.Mesh;
   const [x0, y0, x1, y1] = T.window;
-  const backGeo = new THREE.PlaneGeometry(x1 - x0 + 0.02, y1 - y0 + 0.02);
+  // the field: the stone frame's papyrus sheet at the window's size (burnt edge, pixel-art fibres), dyed lapis
+  const field = kit.inset('stone', x1 - x0 + 0.02, y1 - y0 + 0.02);
+  const backGeo = field.geometry;
   backGeo.rotateY(Math.PI);
   backGeo.translate(0, 0, -0.002);
+  const backMat = (field.material as THREE.MeshStandardMaterial).clone();
+  // deep lapis, matte (the HUD's bright key would wash a glossy field out to grey)
+  backMat.color.setRGB(0.07, 0.12, 0.42);
+  backMat.roughness = 0.96;
+  backMat.envMap = kit.env;
+  backMat.envMapIntensity = 0.25;
   const parts: KitCardParts = {
     geo: mesh.geometry,
     mat: mesh.material as THREE.MeshStandardMaterial,
     backGeo,
-    backMat: new THREE.MeshStandardMaterial({ color: 0x1c2e6a, roughness: 0.45, metalness: 0.15, envMap: kit.env, envMapIntensity: 0.8 }),
+    backMat,
     W: T.W,
     H: T.H,
     win: T.window,

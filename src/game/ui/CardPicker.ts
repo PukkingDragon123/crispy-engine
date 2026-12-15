@@ -36,6 +36,7 @@ import type { CameraRig } from '../player/CameraRig';
 import { BulletCam, type BulletCamHost } from '../fx/BulletCam';
 import { Cinema } from '../cine/Cinema';
 import { cineFlags } from '../cine/CineKit';
+import { UiKit } from './kit/UiKit';
 
 type Entrance = 'pop' | 'spin' | 'pillar';
 
@@ -119,6 +120,13 @@ export interface PickerOpts {
 
 /** rank-ups per run that get the full-length bullet-cam before it switches to the quick cut */
 const BULLET_FULL = 3;
+
+/** the learn card's hieroglyph halo: tilted steeply so it rings the card instead of crossing its art */
+function glyphHalo(parent: THREE.Object3D, sc: number) {
+  const g = new GlyphRings(parent, [{ radius: 0.62 * sc, y: 0, count: 14, speed: 0.9, tilt: [1.08, 0.05] }], 1.05);
+  g.tileScale = 0.55;
+  return g;
+}
 
 export class CardPicker {
   active = false;
@@ -426,7 +434,7 @@ export class CardPicker {
       const u = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
       const z = depth - 0.22 * u * u;
       let y = staged ? hh * (0.53 - 0.11 * u * u) : -hh * 0.02;
-      y = Math.min(y, hh * 0.97 - (CARD_H * sc) / 2);
+      y = Math.min(y, hh * 0.95 - CARD_H * sc * 0.57); // the rarity ribbon rides above the frame
       out.push({ c: new THREE.Vector3((i - (n - 1) / 2) * sx * sc, y, z), roll: staged ? -u * 0.08 : 0, yaw: -u * 0.15 });
     }
     return { cards: out, sc };
@@ -492,7 +500,8 @@ export class CardPicker {
         panelOpen: false,
         pillar: entrance === 'pillar' ? new LightPillar(this.group, ground, home.y - gy + 1.4, learn ? JADE : RARITY[r].hex, 1.25 * L.sc) : null,
         pillarK: 0,
-        glyphs: learn ? new GlyphRings(this.group, [{ radius: 0.6 * L.sc, y: 0, count: 12, speed: 1.1, tilt: [0.32, 0.06] }], 2.0) : null,
+        // (a steep halo: its near side passes under the card's foot, never across its face; soft, small tiles)
+        glyphs: learn ? glyphHalo(this.group, L.sc) : null,
         fly: null,
         crumble: -1,
         crumbleFrom: null,
@@ -666,6 +675,11 @@ export class CardPicker {
   update(rdt: number) {
     // the bullet-cam plays first (driven from the late hook, after the world has moved)
     if (this.bulletOn) return;
+    // the cards are built from the Blender kit: a hand waits (never dealt bare) until it has loaded
+    if (!this.active && !this.busy && (this.queue > 0 || this.deals.length) && !UiKit.peek()) {
+      void UiKit.load();
+      return;
+    }
     if (!this.busy && this.deals.length && !this.active) {
       // a dealt hand (the ride's omens) waits for the screen to be free, then opens without the bullet-cam
       if (this.holdOff()) return;

@@ -25,6 +25,7 @@ import { dayReached } from '../run/Days';
 import { pxButton, pxTitle } from '../ui/PixelDom';
 import { UiKit } from '../ui/kit/UiKit';
 import { T3D } from '../ui/Text3D';
+import { UiLayout } from '../ui/UiLayout';
 
 export interface RunResult {
   run: RunState;
@@ -285,6 +286,8 @@ function wallModel() {
 }
 
 const PW = 1.08, PH = 1.56; // poster sheet (m)
+/** the results wall shows the poster this much bigger than the hideout's */
+const POSTER_K = 1.14;
 const CW = 720, CH = 1040; // ink canvas (px)
 const INK = '#2a1a10';
 const STAMP_Y = 905; // stamp centre on the ink canvas (px)
@@ -371,7 +374,7 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
   }
   c.fillStyle = INK;
   c.font = '64px Alagard';
-  c.fillText('SUNDOWN', W / 2, 532);
+  c.fillText('SUNDOWN', W / 2, 512);
   const r = res.run;
   const mm = Math.floor(r.time / 60), ss = Math.floor(r.time % 60);
   // one word a line: the figures are the story
@@ -386,10 +389,10 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
   ];
   const x0 = 64, x1 = W - 64;
   rows.slice(0, lines).forEach(([k, v], i) => {
-    const y = 616 + i * 42;
-    c.font = '32px Alagard';
+    const y = 594 + i * 53;
+    c.font = '46px Alagard';
     c.textAlign = 'left';
-    c.fillStyle = '#4a2a14';
+    c.fillStyle = '#3a1e0c';
     c.fillText(k, x0, y);
     const kw = c.measureText(k).width;
     // long values (boss lists) step down a size rather than run off the sheet
@@ -397,14 +400,14 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
     let vw = c.measureText(v).width;
     if (vw > x1 - x0 - kw - 40) {
       small = true;
-      c.font = '16px Alagard';
+      c.font = '30px Alagard';
       vw = c.measureText(v).width;
     }
     c.textAlign = 'right';
     c.fillStyle = INK;
     c.fillText(v, x1, y + (small ? 10 : 0));
     // dot leaders, set in type
-    c.font = '32px Alagard';
+    c.font = '46px Alagard';
     c.textAlign = 'left';
     c.fillStyle = 'rgba(42,26,16,0.55)';
     const dot = c.measureText('. ').width;
@@ -576,6 +579,8 @@ export class ResultsScene implements GameScene {
   private diorama = new THREE.Group();
 
   private alive = true;
+  /** the poster's stone frame (its screen rect keeps notes clear of it) */
+  private board: THREE.Object3D | null = null;
   private kitParts: { dispose(): void }[] = [];
 
   constructor(private engine: Engine, private res: RunResult, private onAgain: () => void) {
@@ -616,6 +621,7 @@ export class ResultsScene implements GameScene {
     this.poster = new WantedPoster(eng, this.res);
     this.poster.mesh.position.set(0, 1.55, -2.15);
     this.poster.mesh.rotation.z = 0.03;
+    this.poster.mesh.scale.setScalar(POSTER_K);
     s.add(this.poster.mesh);
     // the UI kit's dressing: a gilt stone frame round the poster, a silk ribbon title, the ride's numbers on roped
     // medallions pinned to the wall either side
@@ -639,7 +645,8 @@ export class ResultsScene implements GameScene {
     if (this.res.banked) {
       const b = pxTitle(`+${this.res.banked} GOLD BANKED`, { face: T3D.gold, marks: true });
       b.classList.add('pxd-pop');
-      this.ui.append(b);
+      // beside the boards, not over the poster's foot
+      row.prepend(b);
     }
     this.ui.append(row);
     // keys: R rides again, H heads home (once the poster is filled)
@@ -679,15 +686,40 @@ export class ResultsScene implements GameScene {
     })();
   }
 
+  /** the poster board's screen rect (and the boards' row under it) as fixed pieces: notes and reveals keep clear */
+  private claim() {
+    const b = this.board;
+    if (!b) return;
+    const box = new THREE.Box3().setFromObject(b);
+    const W = window.innerWidth, H = window.innerHeight;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.camera);
+      x0 = Math.min(x0, v.x);
+      x1 = Math.max(x1, v.x);
+      y0 = Math.min(y0, v.y);
+      y1 = Math.max(y1, v.y);
+    }
+    const rects = [{ id: 'poster', x: ((x0 + 1) / 2) * W, y: ((1 - y1) / 2) * H, w: ((x1 - x0) / 2) * W, h: ((y1 - y0) / 2) * H }];
+    if (this.ui.style.visibility === 'visible') {
+      const r = this.ui.getBoundingClientRect();
+      rects.push({ id: 'boards', x: r.left, y: r.top, w: r.width, h: r.height });
+    }
+    UiLayout.set('results', rects);
+  }
+
   private dress(kit: UiKit) {
     const R = kit.meta.stone.R;
     const g = new THREE.Group();
     g.position.copy(this.poster.mesh.position);
     g.rotation.z = this.poster.mesh.rotation.z;
+    g.scale.setScalar(POSTER_K);
     this.scene.add(g);
     const fr = kit.frame('stone', WantedPoster.W + 2 * R + 0.04, WantedPoster.H + 2 * R + 0.04);
     fr.group.position.z = -0.045;
     g.add(fr.group);
+    this.board = fr.group;
     this.kitParts.push(fr);
     // the ribbon across the frame's foot (the crest keeps the top)
     const tx = kit.text(this.res.won ? 'BOUNTY CLAIMED' : 'LAST RIDE', { size: 0.072, style: 'cream' });
@@ -718,7 +750,7 @@ export class ResultsScene implements GameScene {
       const lb = kit.text(lab, { size: 0.05, style: 'cream' });
       lb.group.position.set(0, -0.27, 0.01);
       m.add(num.group, lb.group);
-      m.position.set((i < 2 ? -1 : 1) * 1.08, 1.86 - (i % 2) * 0.66, -2.28);
+      m.position.set((i < 2 ? -1 : 1) * 1.24, 1.9 - (i % 2) * 0.7, -2.28);
       m.rotation.z = (i % 2 ? -0.04 : 0.05) * (i < 2 ? 1 : -1);
       this.scene.add(m);
       this.kitParts.push(num, lb);
@@ -727,6 +759,7 @@ export class ResultsScene implements GameScene {
 
   exit() {
     this.alive = false;
+    UiLayout.clear('results');
     for (const p of this.kitParts) p.dispose();
     this.kitParts = [];
     this.offKey?.();
@@ -740,11 +773,13 @@ export class ResultsScene implements GameScene {
     // cinematic: low sweep over the diorama, then pull back to the poster
     const k = Math.min(1, t / 6);
     const e = k * k * (3 - 2 * k);
-    const a = 0.9 - e * 0.9 + Math.sin(t * 0.15) * 0.05;
-    const r = 1.15 + e * 1.5;
-    this.camera.position.set(Math.sin(a) * r, 0.5 + e * 0.8, 0.15 + Math.cos(a) * r);
-    const look = new THREE.Vector3(0, 0.08 + e * 0.8, 0.15 - e * 1.45);
+    const a = 0.9 - e * 0.9 + Math.sin(t * 0.15) * 0.04;
+    const r = 1.15 + e * 1.0;
+    // (it ends square on the poster, the poster filling most of the screen's height)
+    this.camera.position.set(Math.sin(a) * r, 0.5 + e * 0.98, 0.15 + Math.cos(a) * r);
+    const look = new THREE.Vector3(0, 0.08 + e * 1.4, 0.15 - e * 2.3);
     this.camera.lookAt(look);
+    this.claim();
     this.diorama.rotation.y = Math.sin(t * 0.2) * 0.06;
   }
 }

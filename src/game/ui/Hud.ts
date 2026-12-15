@@ -956,7 +956,9 @@ export class Hud {
       this.topClear = sy + sgH + 36;
     } else {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
-      this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res);
+      // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
+      const lc = 6 + 163 * k + 10;
+      this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, 2 * (cx - lc) - 26, Math.round(19 + 15 * k) - slide * 60);
       const glass = this.slots.get('hourglass');
       if (glass) {
         glass.x = cx;

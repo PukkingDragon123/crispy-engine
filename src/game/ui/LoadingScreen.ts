@@ -1,5 +1,6 @@
 // The loading screen: a sculpted voxel hourglass turning in a dark void of souls, its sand falling as the
-// game loads, with a pixel-art scarab track (Khepri rolling the sun along a cartouche) and a tip line underneath. It adopts the boot cover from index.html
+// game loads, with a pixel-art scarab track (Khepri rolling the sun along a cartouche, set in the UI kit's gilt
+// stone frame once the kit has loaded) and a tip line underneath. It adopts the boot cover from index.html
 // (#boot: plain dark CSS that shows before any script runs), so the first moment hands straight over to the
 // 3D hourglass without a flash. The engine raises it again over slow scene builds (see Engine.loader).
 //
@@ -10,6 +11,7 @@ import type { HourglassView, ProgressMode } from './loading/HourglassView';
 import { px, text, measure, UI } from './PixelUI';
 import { LOADING_LORE } from '../meta/Lore';
 import type { MemoryEvent } from './loading/MemoryShards';
+import { KitBake, drawKit } from './kit/KitBake';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
@@ -498,6 +500,9 @@ export class LoadingScreen implements LoadingCover {
     const f = this.shownV;
     const moving = Math.min(1, Math.abs(this.shownV - prev) / Math.max(dt, 1e-3) * 6);
     this.walk += dt * (2.5 + moving * 9);
+    // set in the UI kit's gilt stone frame once the kit is up (a Blender kit bake; the first boot has the tablet alone)
+    const kf = KitBake.frame('stone', w + 14, TH + 10, 1, { rail: 4, gilt: true });
+    if (kf) drawKit(c, kf, x0 - 7, y0 - 5);
     c.drawImage(tablet(w), x0 - 4, y0 - 4);
     const tw = w - 6;
     const ix = x0 + R + 2, iw = tw - 2 * R - 4;

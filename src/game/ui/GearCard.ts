@@ -11,7 +11,7 @@ import { RARITY, Offer, UpgradeDef } from '../run/Upgrades';
 import type { StatId } from '../combat/Stats';
 import { paintCardBack, canvasTex, TEXT_PPV } from './CardArt';
 import { CardStudio, Shot } from './CardStudio';
-import { CARD_W, CARD_H, FOIL, kitFoil, kitRibbon } from './SkillCards';
+import { CARD_W, CARD_H, FOIL, kitFoil, kitRibbon, kitNamePlate } from './SkillCards';
 import { UiKit } from './kit/UiKit';
 import { kitCard, cropUv } from './kit/KitCard';
 import { GEAR, GEAR_RARITY_ORDER, GearId, SLOT_INFO, buildGearDisplay, gearGlassMaterial } from '../player/Equipment';
@@ -241,27 +241,33 @@ export function makeGearCard(renderer: THREE.WebGLRenderer, id: GearId, label: s
   const T = kit?.meta.tarot ?? { window: [-0.246, -0.436, 0.246, 0.436], name: [0, -0.428, 0.3, 0.045, 0.0315] };
   const wx = T.window[2] * KS, wy0 = T.window[1] * KS, wy1 = T.window[3] * KS;
   const z0 = 0.004 * KS;
-  const pTop = 0.045, pBot = wy0 + 0.026;
+  // the photograph fills the window; its effect on a burnt parchment slip pinned over its lower part, the name
+  // on a walnut plaque at its foot (the same face as the upgrade cards, ui/SkillCards)
+  const plateY = wy0 + 0.105, slipTop = plateY + 0.27, slipBot = plateY + 0.05;
   if (kit) {
     for (const back of [false, true]) {
-      const h = back ? wy1 - wy0 : pTop - pBot;
-      const m = kit.inset('wood', wx * 2, h);
-      m.position.set(0, back ? 0 : (pTop + pBot) / 2, back ? -z0 * 0.6 : z0);
+      const h = back ? wy1 - wy0 : slipTop - slipBot;
+      const m = kit.inset('wood', back ? wx * 2 : wx * 2 - 0.03, h);
+      m.position.set(0, back ? 0 : (slipTop + slipBot) / 2, back ? -z0 * 0.6 : z0 + 0.0012);
       if (back) m.rotation.y = Math.PI;
       group.add(m);
       owned.push(m.geometry);
     }
     const rib = kitRibbon(kit, rar, label, owned);
-    rib.scale.setScalar(0.6 * KS);
+    rib.scale.setScalar(0.7 * KS);
     rib.position.set(0, 0.5 * KS - 0.012, 0.056);
     group.add(rib);
+    const np = kitNamePlate(kit, GEAR[id].name, owned);
+    np.scale.setScalar(KS * 1.12);
+    np.position.set(0, plateY, z0 + 0.004);
+    group.add(np);
   }
-  const aw = wx * 2, ah = wy1 - pTop;
+  const aw = wx * 2, ah = wy1 - wy0;
   const artMat = new THREE.ShaderMaterial({ uniforms: { map: { value: gearPhoto(renderer, id) }, uT: { value: 0 }, uHover: { value: 0 }, uDim: { value: 1 } }, vertexShader: ART_VS, fragmentShader: ART_FS });
   const artGeo = new THREE.PlaneGeometry(aw, ah);
-  cropUv(artGeo, ART[0] / ART[1], aw / ah, 0.02);
+  cropUv(artGeo, ART[0] / ART[1], aw / ah, 0);
   const art = new THREE.Mesh(artGeo, artMat);
-  art.position.set(0, (wy1 + pTop) / 2, z0 - 0.0002);
+  art.position.set(0, (wy1 + wy0) / 2, z0 - 0.0002);
   group.add(art);
   owned.push(artMat, artGeo);
   /** a canvas on a plane `w` wide (or less, to stay `hMax` tall), its top at `top` */
@@ -279,8 +285,7 @@ export function makeGearCard(renderer: THREE.WebGLRenderer, id: GearId, label: s
   };
   const zt = z0 + 0.0035;
   const ft = paintFront(id, label);
-  plaque(ft.name, 0.5, 0.04, zt);
-  plaque(ft.desc, 0.51, -0.074, zt, false, -0.074 - (pBot + 0.012));
+  plaque(ft.desc, 0.46, slipTop - 0.012, zt, false, slipTop - slipBot - 0.024);
   const bt = paintCardBack(ledgerOffer(id), rows);
   plaque(bt.plaque, 0.42, wy1 - 0.05, -zt, true);
   plaque(bt.panel, 0.5, wy1 - 0.14, -zt, true, wy1 - 0.14 - (wy0 + 0.03));

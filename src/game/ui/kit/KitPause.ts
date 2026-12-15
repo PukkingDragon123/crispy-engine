@@ -54,7 +54,7 @@ interface Tgl {
 }
 
 /** the board's rows (kit metres) */
-const ROW0 = 0.4, ROW = 0.15, BTN_STEP = 0.26;
+const ROW0 = 0.36, ROW = 0.15, BTN_STEP = 0.26;
 const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
 
 export class KitPause {
@@ -234,6 +234,12 @@ export class KitPause {
     this.hot = null;
   }
 
+  /** the title plate at about a third of the board's width */
+  private titleK(kit: UiKit) {
+    const cw = kit.meta.wood.title?.[0] ?? 0.34;
+    return (this.BW * 0.33) / cw;
+  }
+
   /** the plank length (between its ends) that holds every label of a stack */
   private plankW(kit: UiKit, labels: string[], min: number) {
     let w = min;
@@ -279,13 +285,13 @@ export class KitPause {
       this.BW = Math.max(1.12, pw + 2 * kit.meta.btn.cap + 0.36);
       this.BH = 0.46 + list.length * BTN_STEP;
       this.frame = kit.frame('wood', this.BW, this.BH);
-      this.frame.setTitle('PAUSED');
+      this.frame.setTitle('PAUSED', this.titleK(kit));
       list.forEach((a, i) => this.plank(kit, a.label, this.BH / 2 - 0.34 - i * BTN_STEP, a.fn, i === 0 ? 'gilt' : 'cream', pw));
     } else {
       this.BW = 2.0;
       this.BH = 1.36;
       this.frame = kit.frame('wood', this.BW, this.BH);
-      this.frame.setTitle('SETTINGS');
+      this.frame.setTitle('SETTINGS', this.titleK(kit));
       const st = getSettings();
       // the sliders column
       SLIDERS.forEach((d, i) => {

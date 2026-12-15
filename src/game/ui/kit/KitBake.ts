@@ -272,10 +272,10 @@ export const KitBake = {
    * A 9-slice frame at w x h UI px: carved walnut with a parchment inset (a brass title plate when `title`),
    * or Egyptian gilt stone with a papyrus inset and a winged sun. `rail`: the frame's rail width in UI px.
    */
-  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number } = {}) {
+  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean } = {}) {
     w = Math.round(w);
     h = Math.round(h);
-    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}`, w, h, k, (K) => {
+    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}`, w, h, k, (K) => {
       const M = K.meta[kind];
       const rail = o.rail ?? (kind === 'wood' ? 6 : 7);
       // a small panel shrinks the frame until its corners fit
@@ -284,7 +284,27 @@ export const KitBake = {
       if (o.title) f.setTitle(o.title);
       const W = f.w, H = f.h;
       const R = M.R;
-      return { obj: f.group, rect: [-W / 2, -H / 2, W / 2, H / 2], inner: [-W / 2 + R, -H / 2 + R, W / 2 - R, H / 2 - R], dispose: () => f.dispose() };
+      // gilt: the carved stone leafed in gold (its inset stays pale for dark words)
+      const mats: THREE.Material[] = [];
+      if (o.gilt) {
+        const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+        f.group.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh || m.userData.fill) return;
+          const src = m.material as THREE.MeshStandardMaterial;
+          let n = cl.get(src);
+          if (!n) {
+            n = src.clone();
+            n.color.setRGB(1.42, 1.1, 0.5);
+            n.metalness = 0.55;
+            n.roughness = 0.34;
+            cl.set(src, n);
+            mats.push(n);
+          }
+          m.material = n;
+        });
+      }
+      return { obj: f.group, rect: [-W / 2, -H / 2, W / 2, H / 2], inner: [-W / 2 + R, -H / 2 + R, W / 2 - R, H / 2 - R], dispose: () => (f.dispose(), mats.forEach((m) => m.dispose())) };
     });
   },
 

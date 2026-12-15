@@ -398,6 +398,8 @@ export class GlyphRings {
   fade = 1;
   /** scales every ring radius (halo vs. summoning circle) */
   spread = 1;
+  /** scales the tiles themselves */
+  tileScale = 1;
   private t = 0;
 
   constructor(parent: THREE.Object3D, defs: { radius: number; y: number; count: number; speed: number; tilt?: [number, number] }[], hdr = 2.4) {
@@ -435,7 +437,7 @@ export class GlyphRings {
         const ang = (i / n) * Math.PI * 2 + (1 - e) * (2.2 + ri);
         m.position.set(Math.sin(ang) * R, Math.sin(this.t * 1.7 + i * 1.3 + ri) * 0.06 + (1 - e) * (i % 2 ? 0.8 : -0.8), Math.cos(ang) * R);
         m.rotation.set(0, ang, (1 - e) * Math.PI * (i % 2 ? 1 : -1));
-        m.scale.setScalar(0.6 + 0.4 * e);
+        m.scale.setScalar((0.6 + 0.4 * e) * this.tileScale);
       });
     });
   }

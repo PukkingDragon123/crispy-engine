@@ -22,6 +22,7 @@ import { uiScale } from './InkPanel';
 import { HUD_ART as ART } from './HudArt';
 import { text3d, T3D } from './Text3D';
 import { isTouchDevice } from './TouchControls';
+import { KitBake, drawKit } from './kit/KitBake';
 
 export interface TrackQuest {
   /** the mission paper's id for it (questFromObjective: the title) */
@@ -312,15 +313,17 @@ export class QuestTracker {
     const kc = this.touch ? null : keycap('J');
     const tw = Math.ceil(pixelTextWidth(label, 16)) + 12 + (kc ? kc.width + 4 : 0);
     const w = tw, h = 20;
-    const x = Math.round(this.w - 10 - w), y = Math.round(bottom + 4 + P.pulse * -2);
-    // keycap + 3D type, no plate
+    const x = Math.round(this.w - 16 - w), y = Math.round(bottom + 4 + P.pulse * -2);
+    // keycap and 3D type on the UI kit's walnut plaque (a Blender kit bake; its volute ends stand past the words)
     c.globalAlpha = this.show * 0.92;
+    const pq = KitBake.strip('plq', w + 26, h, 1);
+    if (pq) drawKit(c, pq, x - 13, y);
     let tx = x + 6;
     if (kc) {
       c.drawImage(kc, tx, y + 3);
       tx += kc.width + 4;
     }
-    text3d(c, label, tx, y + 3, { face: T3D.dim, depth: 1 });
+    text3d(c, label, tx, y + 3, { face: pq ? T3D.cream : T3D.dim, depth: 1 });
     c.globalAlpha = 1;
     P.x = x;
     P.y = y;
