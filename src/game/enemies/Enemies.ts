@@ -202,6 +202,8 @@ class SkillCallouts {
 let NEXT_ID = 1;
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _fv = { x: 0, z: 0 };
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -483,6 +485,7 @@ export class Enemies implements EnemyApi {
       return true;
     };
     this.rags.groundAt = (x, z) => this.ctx.world.groundAt(x, z);
+    this.gore.avoid = () => player.pos;
     this.rags.onImpact = (r, k) => {
       const o = r.owner as RagOwner;
       if (r.t - o.lastImp < 0.3) return;
@@ -862,7 +865,7 @@ export class Enemies implements EnemyApi {
       if (hit.headshot) ctx.sfx('headshot', pp, 0.8);
       if (res.crit) ctx.sfx('hit_crit', pp, 0.6);
       if (hit.status?.some((s) => s.id === 'poison')) ctx.events.emit('groundMark', pp.x, pp.z, 0.35, 3);
-      else if (e.def.hitKind === 'flesh' && this.gore.on) ctx.events.emit('groundMark', pp.x + e.hitX * 0.8, pp.z + e.hitZ * 0.8, 0.4, 2);
+      else if (e.def.hitKind === 'flesh') this.gore.stain(pp.x + e.hitX * 0.8, pp.z + e.hitZ * 0.8, 0.32, 2);
     }
     const venom = hit.source === 'scorpion';
     const col = res.superCrit ? 0xff4a2a : res.crit ? 0xffd040 : venom ? 0xb4ff52 : hit.source === 'swarm' ? 0xd8e070 : hit.source === 'poison' ? 0x9dff3a : hit.source === 'burn' ? 0xffa040 : hit.source === 'bleed' ? 0xe04040 : 0xffffff;
@@ -1302,17 +1305,44 @@ export class Enemies implements EnemyApi {
     // parents come before children in a rig, so one pass marks the whole subtree
     for (let k = j + 1; k < parts.length; k++) if (parts[k].parent >= 0 && mask[parts[k].parent]) mask[k] = 1;
     const fluid = fluidFor(e.def.id, e.def.hitKind, e.alpha);
-    const r = this.rags.spawn({ geo: e.batch.geo, W, mask, hidden: e.hidden, scale: e.scale, tint: e.tint, vel: { x: vx, y: vy, z: vz }, linger: 7 + rnd.next() * 3, owner: { batch: e.batch, fluid, lastImp: -9 } as RagOwner });
+    // a limb is flung past the camera, never at it, and a giant's limb is held to a sane size
+    const jp = _v3.setFromMatrixPosition(W[j]);
+    const fv = this.awayFromCam(jp.x, jp.z, vx, vz);
+    const r = this.rags.spawn({ geo: e.batch.geo, W, mask, hidden: e.hidden, scale: Math.min(e.scale, 1.6), tint: e.tint, vel: { x: fv.x, y: vy, z: fv.z }, linger: 7 + rnd.next() * 3, owner: { batch: e.batch, fluid, lastImp: -9 } as RagOwner });
     if (!r) return null;
     r.spin(head ? 14 : 10);
+    r.steerFrom(this.ctx.camera.position, 9);
     this.goreCut(e, j, W, r.view(j), head, null, fountain);
     for (let k = 0; k < parts.length; k++) if (mask[k]) e.hidden[k] = 1;
     return r;
   }
 
+  /** a horizontal fling velocity turned away from the camera when it would head at the lens */
+  private awayFromCam(x: number, z: number, vx: number, vz: number) {
+    const cam = this.ctx.camera.position;
+    const nx = cam.x - x, nz = cam.z - z;
+    const d = Math.hypot(nx, nz);
+    const out = _fv;
+    out.x = vx;
+    out.z = vz;
+    if (d > 10 || d < 1e-3) return out;
+    const ux = nx / d, uz = nz / d;
+    const dot = vx * ux + vz * uz;
+    if (dot > 0) {
+      out.x -= ux * dot * 1.7;
+      out.z -= uz * dot * 1.7;
+    }
+    return out;
+  }
+
   /** the old way, when the ragdolls are full: every part of the limb its own tumbling piece */
   private limbPieces(e: Enemy, i: number, W: THREE.Matrix4[], dx: number, dz: number, head: boolean) {
     const parts = e.batch.geo.parts;
+    const jp = _v3.setFromMatrixPosition(W[i]);
+    const fv = this.awayFromCam(jp.x, jp.z, dx, dz);
+    const fl = Math.hypot(fv.x, fv.z) || 1;
+    dx = fv.x / fl;
+    dz = fv.z / fl;
     const before = new Set<number>();
     parts.forEach((_, j) => e.hidden[j] && before.add(j));
     const hideRec = (k: number) => {
@@ -1583,6 +1613,7 @@ export class Enemies implements EnemyApi {
       r.impulse(at, _v.set(dx, clamp(e.hitDY, -0.5, 0.5) * 0.5 + (violent ? 0.35 : 0.12), dz).normalize(), mag, violent ? 0.55 : 0.35);
       if (violent) r.spin(5);
     }
+    r.steerFrom(this.ctx.camera.position, 9);
     this.gore.rehomeEnemy(e, (part) => r.view(part));
     if (!violent) this.gore.pool(e.pos.x, e.pos.z, 0.6 + e.radius * 1.2, fluid);
     this.gore.death(c, { x: dx, z: dz }, fluid, violent ? 1.6 : 1, e.scale);
@@ -2102,14 +2133,18 @@ export class Enemies implements EnemyApi {
         if (want > lod) lod = want;
       }
       if (!seen && lod === 0) lod = 1;
-      const diss = r.frozen && r.life < 1 ? 1 - r.life : 0;
+      // nothing tumbles across the lens: inside 3 m of the camera a body or limb crumbles away
+      if (cd < 1.2) continue;
+      const diss = Math.max(r.frozen && r.life < 1 ? 1 - r.life : 0, cd < 3 ? (3 - cd) / 1.8 : 0);
       o.batch.pushWorld(r.mats, r.draw, lod, [0, diss, 0, 0], r.tint, cd <= 26);
     }
     for (const h of this.drawHooks) h(this.render);
     for (const r of this.rag) {
+      const cd = cam.distanceTo(r.pos);
+      if (cd < 1.2) continue;
       _s.set(r.scale, r.scale, r.scale);
       _m.compose(r.pos, r.quat, _s);
-      const diss = r.life < 1 ? 1 - r.life : 0;
+      const diss = Math.max(r.life < 1 ? 1 - r.life : 0, cd < 3 ? (3 - cd) / 1.8 : 0);
       r.batch.write(r.part, _m, 0, [0, diss, 0, 0], r.tint);
     }
     this.render.end();

@@ -1090,7 +1090,7 @@ export class BulletCam {
     p.emit({ pos: X, count: 70, vel: { x: D.x * 5, y: D.y * 5 + 0.6, z: D.z * 5 }, spread: 3.0, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.045, 0.022], sprite: spr, color: wet, stretch: 0.03, ground: true });
     p.emit({ pos: X, count: 34, vel: { x: D.x * 2.2, y: D.y * 2.2, z: D.z * 2.2 }, spread: 2.2, life: [0.6, 1.4], size: [0.018, 0.01], sprite: ['dot2', 'dot3'], color: wet, drag: 1.2, gravity: 2 });
     p.emit({ pos: _v.copy(X).addScaledVector(D, 0.08), count: 8, vel: { x: D.x * 1.6, y: D.y * 1.6, z: D.z * 1.6 }, spread: 1.0, life: [1.2, 2.2], size: [0.09, 0.48 + tg.r * 0.7], sprite: PUFF, color: tg.kind === 'skull' ? [0xeadcc0, 0xf3e8cf] : F.mist, alpha: 0.5, drag: 1.8, rot: 6, rotSpeed: 0.4, jitter: 0.06 });
-    p.emit({ pos: X, count: 20, vel: { x: D.x * 4, y: D.y * 4 + 0.5, z: D.z * 4 }, spread: 3.2, life: [0.6, 1.2], size: [0.03, 0.026], sprite: ['bone', 'pebble'], color: BONE, gravity: 13, ground: true, bounce: 0.3, rot: 6, rotSpeed: 12 });
+    p.emit({ pos: X, count: 20, vel: { x: D.x * 4, y: D.y * 4 + 0.5, z: D.z * 4 }, spread: 3.2, life: [0.6, 1.2], size: [0.03, 0.026], sprite: ['pebble', 'dot3'], color: BONE, gravity: 13, ground: true, bounce: 0.3 });
     p.emit({ pos: X, count: 1, life: [0.12, 0.12], size: [0.3, 0.7], sprite: ['flash0', 'flash2'], additive: true, color: tg.kind === 'skull' ? 0xfff2d0 : 0xffd8c8, alpha: 0.7, sizeJitter: 0 });
     this.ripples.spawn(X, D, tg.r * 2.4, 0.5, 1.1, 1);
     this.trauma = Math.min(1, this.trauma + 0.7);

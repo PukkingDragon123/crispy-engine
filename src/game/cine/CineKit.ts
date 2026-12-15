@@ -253,9 +253,7 @@ export class CineKit {
         (m.material as THREE.Material).dispose();
       }
     });
-    this.debris.mesh.removeFromParent();
-    this.debris.mesh.geometry.dispose();
-    (this.debris.mesh.material as THREE.Material).dispose();
+    this.debris.dispose();
     this.billows.dispose();
     for (const L of this.lights) L.l.removeFromParent();
     void this.scene;

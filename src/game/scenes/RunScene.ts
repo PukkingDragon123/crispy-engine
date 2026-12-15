@@ -300,6 +300,7 @@ export class RunScene implements GameScene {
     this.fx = new Fx(this.particles, this.scene);
     this.debris = new Debris();
     this.scene.add(this.debris.mesh);
+    this.fx.fling = (o) => this.debris.fling(o);
     this.marks = new GroundMarks(e.renderer);
     this.world.terrain.setMarks(this.marks.rt.texture, MARK_AREA);
     // living sand: travelling crests throw pixel sand forward and up

@@ -47,9 +47,9 @@ export const FLUIDS: Record<Fluid, FluidInfo> = {
   ichor: { cols: [0x9dff3a, 0x6fbf2a, 0xd8ff9a, 0x4a8a1a], mist: 0x7fd030, mark: 3, gravity: 12, sprite: ['dot3', 'dot4', 'grain0'], cap: 2, gib: [0x3a2414, 0x5a3a1e, 0x9dff3a, 0x6fbf2a] },
   acid: { cols: [0xb8f05c, 0x9dff3a, 0xeaffb0, 0xc81e1e], mist: 0x9dff3a, mark: 3, gravity: 12, sprite: ['dot3', 'dot4', 'blood0'], cap: 0, gib: [0x8a1010, 0xb8f05c, 0x9dff3a, 0xf0e3c6] },
   // undead and skeletons: bone splinters and bone dust, no blood
-  bone: { cols: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0xfff6e2], mist: 0xcdbd9c, mark: -1, gravity: 15, sprite: ['bone', 'pebble', 'bone', 'dot4'], cap: 1, gib: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0x8a7a66], ex: { bounce: 0.3, rot: 6, rotSpeed: 11, stretch: 0 } },
+  bone: { cols: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0xfff6e2], mist: 0xcdbd9c, mark: -1, gravity: 15, sprite: ['dot3', 'pebble', 'dot4', 'grain0'], cap: 1, gib: [0xf3e8cf, 0xe1d0ab, 0xc9b994, 0x8a7a66], ex: { bounce: 0.3, stretch: 0 } },
   // mummies: linen shreds fluttering down and the sand they were packed with
-  linen: { cols: [0xe8dcc0, 0xd6c6a0, 0xb8a47a, 0xe3bd80], mist: 0xd8c4a0, mark: -1, gravity: 7, sprite: ['linen', 'linen', 'grain0', 'linen'], cap: 1, gib: [0xe8dcc0, 0xcdb88e, 0x9a8462, 0xd6a968], ex: { drag: 2.4, rot: 6, rotSpeed: 7, stretch: 0.03 } },
+  linen: { cols: [0xe8dcc0, 0xd6c6a0, 0xb8a47a, 0xe3bd80], mist: 0xd8c4a0, mark: -1, gravity: 7, sprite: ['grain0', 'dot3', 'grain1', 'dot4'], cap: 1, gib: [0xe8dcc0, 0xcdb88e, 0x9a8462, 0xd6a968], ex: { drag: 1.2, stretch: 0 } },
   // spirits: soul wisps that glow and rise, nothing left on the sand
   soul: { cols: [0x9dffc8, 0xb8fff0, 0x6fe8d0, 0xe8fff8], mist: 0x7fe8c8, mark: -1, gravity: -2.2, sprite: ['glow16'], cap: -1, gib: [], ex: { additive: true, ground: false, stretch: 0, drag: 1.8, alpha: 0.75 } },
 };
@@ -147,6 +147,10 @@ interface Cap {
   kind: -1 | 0 | 1 | 2;
 }
 
+/** ivory bone splinters, linen strips (3D debris colours) */
+const SHARD_COLS = [0xf3e8cf, 0xe8dcbc, 0xfff6e2, 0xd8c8a4];
+const STRIP_COLS = [0xe8dcc0, 0xd6c6a0, 0xcdb88e, 0xe3d2ae];
+
 interface Jet {
   h: Holder;
   lp: THREE.Vector3;
@@ -189,6 +193,10 @@ export class Gore {
   group = new THREE.Group();
   /** world matrix of an enemy part (false once the enemy is gone) */
   partWorld: (e: any, part: number, out: THREE.Matrix4) => boolean = () => false;
+  /** where the player rides: stains never land on the board */
+  avoid: (() => { x: number; z: number }) | null = null;
+  /** 3D piece budget (splinters, strips): refills at 40 a second */
+  private pieceBudget = 30;
 
   constructor(private ctx: Ctx) {
     this.group.name = 'gore';
@@ -215,7 +223,21 @@ export class Gore {
   }
 
   /** a family's droplets: the shared spray settings with the family's own flight on top */
+  /**
+   * The fluid's particles; bone and linen bursts also throw real 3D pieces (Debris): ivory
+   * splinters that tumble and bounce, linen strips that flutter down and drape. A pumping jet
+   * (a few particles a frame) stays dust.
+   */
   private spray(F: FluidInfo, o: EmitOpts) {
+    const kind = F === FLUIDS.bone ? 'shard' : F === FLUIDS.linen ? 'strip' : null;
+    const cnt = o.count ?? 0;
+    const fl = this.ctx.fx.fling;
+    if (kind && fl && cnt >= 6 && this.pieceBudget >= 1) {
+      const n = Math.min(Math.floor(this.pieceBudget), kind === 'shard' ? 7 : 4, Math.max(1, Math.round(cnt * (kind === 'shard' ? 0.22 : 0.16))));
+      this.pieceBudget -= n;
+      fl({ kind, pos: o.pos, n, size: kind === 'shard' ? 0.06 : 0.13, cols: kind === 'shard' ? SHARD_COLS : STRIP_COLS, vel: o.vel, spread: (o.spread ?? 1.5) * 0.8, up: o.up ?? 1 });
+      o = { ...o, count: Math.round(cnt * 0.55) };
+    }
     this.ctx.particles.emit(F.ex ? Object.assign(o, F.ex) : o);
   }
 
@@ -316,7 +338,7 @@ export class Gore {
   pool(x: number, z: number, r: number, fluid: Fluid) {
     if (FLUIDS[fluid].mark < 0 || !this.on) return;
     if (this.pools.length >= MAXPOOLS) this.pools.shift();
-    this.pools.push({ x, z, t: 0, r: r * 1.35, fluid, next: 0 });
+    this.pools.push({ x, z, t: 0, r: r * 0.95, fluid, next: 0 });
   }
 
   private addJet(j: Jet) {
@@ -336,9 +358,9 @@ export class Gore {
     const bone = [0xf3e8cf, 0xe1d0ab, 0xc9b994];
     const wet = fluid === 'blood' || fluid === 'acid' ? [0xd88a8a, 0xb84a4a, 0x8a1010] : F.gib;
     if (fluid !== 'soul') {
-      this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(10 * scale), 0.055 * scale, [...bone, ...wet], 6.5, 4.5);
-      this.ctx.events.emit('gibs', at.x + dir.x * 0.2, at.y, at.z + dir.z * 0.2, Math.round(6 * scale), 0.035 * scale, F.gib, 8, 3);
-      P.emit({ pos: at, count: 12, vel: { x: dir.x * 5, y: 3, z: dir.z * 5 }, spread: 5, life: [0.6, 1.2], size: [0.06, 0.05], sprite: ['bone', 'pebble'], color: bone, gravity: 15, ground: true, bounce: 0.3, rot: 6, rotSpeed: 12 });
+      this.ctx.fx.fling?.({ kind: 'shard', pos: at, n: Math.round(9 * Math.min(1.5, scale)), size: 0.075 * scale, cols: SHARD_COLS, vel: { x: dir.x * 5, y: 2.5, z: dir.z * 5 }, spread: 4.5, up: 2 });
+      if (fluid !== 'bone') this.ctx.events.emit('gibs', at.x + dir.x * 0.2, at.y, at.z + dir.z * 0.2, Math.round(6 * scale), 0.035 * scale, wet, 8, 3);
+      P.emit({ pos: at, count: 10, vel: { x: dir.x * 5, y: 3, z: dir.z * 5 }, spread: 5, life: [0.5, 1.0], size: [0.035, 0.025], sprite: ['pebble', 'dot3'], color: bone, gravity: 15, ground: true, bounce: 0.3 });
     }
     this.spray(F, { pos: at, count: Math.round(40 * scale), vel: { x: dir.x * 5.5, y: 2.6, z: dir.z * 5.5 }, spread: 5.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.022 });
     P.emit({ pos: at, count: 5, vel: { x: dir.x * 1.6, y: 0.5, z: dir.z * 1.6 }, spread: 1.2, life: [0.8, 1.6], size: [0.22, 0.85 * scale], sprite: ['puff0', 'puff1', 'puff2'], color: F.mist, alpha: 0.38, drag: 2.4, rot: 6, rotSpeed: 0.8, gravity: 0.6 });
@@ -378,7 +400,11 @@ export class Gore {
   gibs(at: { x: number; y: number; z: number }, fluid: Fluid, n = 10, power = 1) {
     if (!this.on) return;
     const F = FLUIDS[fluid];
-    if (F.gib.length) this.ctx.events.emit('gibs', at.x, at.y, at.z, n, 0.07, F.gib, 5 + power * 3, 3 + power * 2);
+    if (fluid === 'bone') this.ctx.fx.fling?.({ kind: 'shard', pos: at, n: Math.round(n * 0.8), size: 0.085, cols: SHARD_COLS, spread: 4 + power * 2.5, up: 3 + power * 2 });
+    else if (fluid === 'linen') {
+      this.ctx.fx.fling?.({ kind: 'strip', pos: at, n: Math.round(n * 0.45), size: 0.15, cols: STRIP_COLS, spread: 2.5 + power, up: 2.5 + power });
+      this.ctx.events.emit('gibs', at.x, at.y, at.z, Math.round(n * 0.4), 0.06, F.gib, 4 + power * 2, 3 + power);
+    } else if (F.gib.length) this.ctx.events.emit('gibs', at.x, at.y, at.z, n, 0.07, F.gib, 5 + power * 3, 3 + power * 2);
     this.spray(F, { pos: at, count: Math.round(32 * power), spread: 5.5, up: 3.4, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.02 });
     this.ctx.particles.emit({ pos: at, count: 3, spread: 1.3, up: 0.8, life: [0.5, 1.0], size: [0.2, 0.55], sprite: ['puff0', 'puff1'], color: F.mist, alpha: 0.3, drag: 2.2 });
     if (F.mark >= 0) for (let i = 0; i < 4; i++) this.mark(at.x + (Math.random() - 0.5) * 3.4, at.z + (Math.random() - 0.5) * 3.4, 0.25 + Math.random() * 0.4, F.mark);
@@ -402,7 +428,7 @@ export class Gore {
     }
     this.spray(F, { pos: at, count: Math.round(18 * k), vel: { x: dir.x * 2.4, y: 2.2, z: dir.z * 2.4 }, spread: 3, gravity: F.gravity, drag: 0.6, life: [0.45, 1.0], size: [0.07, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.016 });
     P.emit({ pos: at, count: 2, vel: { x: dir.x * 0.6, y: 0.4, z: dir.z * 0.6 }, spread: 0.8, life: [0.5, 1.0], size: [0.16, 0.5 * scale], sprite: ['puff0', 'puff1'], color: F.mist, alpha: fluid === 'bone' || fluid === 'linen' ? 0.4 : 0.26, drag: 2.4, rot: 6, rotSpeed: 0.6 });
-    if (fluid === 'linen') this.spray(F, { pos: at, count: Math.round(5 * k), vel: { x: dir.x * 1.2, y: 1.6, z: dir.z * 1.2 }, spread: 1.6, gravity: 3, life: [0.9, 1.6], size: [0.11, 0.07], sprite: ['linen'], color: F.cols.slice(0, 3), ground: true });
+    if (fluid === 'linen') this.ctx.fx.fling?.({ kind: 'strip', pos: at, n: Math.round(4 * k), size: 0.15, cols: STRIP_COLS, vel: { x: dir.x * 1.2, y: 1.2, z: dir.z * 1.2 }, spread: 1.6, up: 1.4 });
     if (F.mark >= 0) {
       this.mark(at.x + dir.x * 0.7, at.z + dir.z * 0.7, 0.32 + Math.random() * 0.25, F.mark);
       this.mark(at.x + dir.x * 1.4 + (Math.random() - 0.5) * 0.5, at.z + dir.z * 1.4 + (Math.random() - 0.5) * 0.5, 0.16 + Math.random() * 0.15, F.mark);
@@ -435,13 +461,27 @@ export class Gore {
 
   /** a stain on the sand, within the budget (refills at 30 a second) */
   private mark(x: number, z: number, r: number, ch: number) {
-    if (this.markBudget < 1) return;
+    if (this.markBudget < 1 || this.onBoard(x, z, r)) return;
     this.markBudget--;
-    this.ctx.events.emit('groundMark', x, z, r, ch);
+    this.ctx.events.emit('groundMark', x, z, r * 0.75, ch);
+  }
+
+  /** a stain here would touch the player's board */
+  private onBoard(x: number, z: number, r: number) {
+    const p = this.avoid?.();
+    if (!p) return false;
+    const d = 1.3 + r * 0.75;
+    return (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < d * d;
+  }
+
+  /** a splat from outside (a plain hit on flesh): the same budget and the same care */
+  stain(x: number, z: number, r: number, ch: number) {
+    if (this.on) this.mark(x, z, r, ch);
   }
 
   update(dt: number) {
     this.markBudget = Math.min(24, this.markBudget + dt * 30);
+    this.pieceBudget = Math.min(30, this.pieceBudget + dt * 40);
     const ctx = this.ctx;
     // caps
     const n = [0, 0, 0];
@@ -507,7 +547,7 @@ export class Gore {
         p.next = 0.14;
         const k = 1 - Math.pow(1 - Math.min(1, p.t / 3), 2);
         // a pool spreads over one patch (bounded by MAXPOOLS), so it stays off the budget
-        ctx.events.emit('groundMark', p.x, p.z, p.r * (0.3 + 0.7 * k), FLUIDS[p.fluid].mark);
+        if (!this.onBoard(p.x, p.z, p.r)) ctx.events.emit('groundMark', p.x, p.z, p.r * (0.3 + 0.7 * k), FLUIDS[p.fluid].mark);
       }
       if (p.t > 3.1) this.pools.splice(i, 1);
     }

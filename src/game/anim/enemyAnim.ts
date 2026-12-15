@@ -490,7 +490,8 @@ function amputee(e: Enemy, a: EnemyAnim, env: AnimEnv) {
   const dt = env.dt, t = env.time;
   const moving = clamp01(a.spd / 0.45);
   const attacking = e.state === 'windup' || e.state === 'strike';
-  a.hop += dt * (moving > 0.1 ? 1.3 + a.spd * 0.9 : 0.3);
+  // moving: a hop a stride; standing: a small balancing hop now and then on the one leg
+  a.hop += dt * (moving > 0.1 ? 1.3 + a.spd * 0.9 : 0.75);
   const ph = a.hop % 1;
   if (lL && lR) {
     const pull = Math.sin(ph * TAU);
@@ -509,13 +510,14 @@ function amputee(e: Enemy, a: EnemyAnim, env: AnimEnv) {
   }
   const gs = lL ? -1 : 1;
   const good = lL ? 'r' : 'l';
-  const air = moving > 0.1 ? Math.max(0, Math.sin(ph * TAU)) : 0;
+  const air = moving > 0.1 ? Math.max(0, Math.sin(ph * TAU)) : Math.pow(Math.max(0, Math.sin(ph * TAU)), 2) * 0.45;
+  const lift = Math.max(moving, 0.55);
   const legL = M.thigh + M.shin;
-  const comp = (1 - air) * 0.09 * moving * legL + 0.025;
+  const comp = (1 - air) * 0.09 * lift * legL + 0.025;
   const ik = twoBoneIK(M.thigh, M.shin, 0.03, Math.max(0.05, M.hipY - comp - 0.02), 1);
   S(e, 'thigh_' + good, ik.upper - air * 0.25, 0, gs * 0.06);
   S(e, 'shin_' + good, ik.lower + air * 0.35, 0, 0);
-  RO(e, gs * 0.035, -comp + air * 0.15 * moving * (M.hipY / 0.6), 0);
+  RO(e, gs * 0.035, -comp + air * 0.15 * lift * (M.hipY / 0.6), 0);
   RR(e, 0.12 + air * 0.08, 0, -gs * 0.12);
   if (!attacking) {
     const fl = Math.sin(t * 7 + e.quirk * 4) * 0.25 * moving;

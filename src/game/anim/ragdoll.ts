@@ -357,6 +357,29 @@ export class Ragdoll {
   }
 
   /** a blast: every body thrown out from the centre and up, falling off with distance */
+  /**
+   * Keep the camera clear: within `near` metres of it, the part of every body's velocity that
+   * heads at the lens is turned back (a limb or a launched body flies past, never into the view).
+   */
+  steerFrom(cam: THREE.Vector3, near: number) {
+    for (let i = 0; i < this.nb; i++) {
+      const b = this.bodies[i];
+      const nx = cam.x - b.x.x, nz = cam.z - b.x.z;
+      const d = Math.hypot(nx, nz);
+      if (d > near || d < 1e-3) continue;
+      const ux = nx / d, uz = nz / d;
+      const dot = b.v.x * ux + b.v.z * uz;
+      if (dot > 0) {
+        b.v.x -= ux * dot * 1.7;
+        b.v.z -= uz * dot * 1.7;
+      }
+      if (d < 4) {
+        b.v.x -= ux * (4 - d) * 0.8;
+        b.v.z -= uz * (4 - d) * 0.8;
+      }
+    }
+  }
+
   blast(c: THREE.Vector3, power: number, up: number) {
     for (let i = 0; i < this.nb; i++) {
       const b = this.bodies[i];

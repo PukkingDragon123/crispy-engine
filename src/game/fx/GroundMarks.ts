@@ -38,9 +38,10 @@ export class GroundMarks {
     const mat = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
         attribute vec4 iA; attribute vec4 iB;
-        varying vec2 vL; varying vec4 vB; varying float vLen;
+        varying vec2 vL; varying vec4 vB; varying float vLen; varying float vSeed;
         uniform float uArea;
         void main(){
+          vSeed = fract(sin(dot(iA.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vec2 a = mod(iA.xy, uArea), b = a + (iA.zw - iA.xy);
           vec2 d = b - a; float len = length(d);
           vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
@@ -52,10 +53,30 @@ export class GroundMarks {
           gl_Position = projectionMatrix * viewMatrix * vec4(p.x, p.y, 0.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vL; varying vec4 vB; varying float vLen;
+        varying vec2 vL; varying vec4 vB; varying float vLen; varying float vSeed;
         void main(){
-          // round caps for splats
-          if (vB.w > 0.5) { vec2 c = vec2(vL.x - vLen * 0.5, vL.y); if (length(c) > vB.x * 0.5) discard; }
+          // round caps for splats; blood and venom land as a splash: a lobed blot thrown a little
+          // to one side, with droplets flicked off around it (never a clean disc)
+          if (vB.w > 0.5) {
+            vec2 c = vec2(vL.x - vLen * 0.5, vL.y);
+            float R = vB.x * 0.5;
+            if (vB.y > 1.5) {
+              float s = vSeed * 6.2832;
+              vec2 lean = vec2(cos(s * 1.7), sin(s * 1.7)) * R * 0.12;
+              vec2 q = c - lean;
+              float a = atan(q.y, q.x);
+              float r = R * (0.6 + 0.13 * sin(a * 3.0 + s) + 0.09 * sin(a * 5.0 + s * 2.3) + 0.06 * sin(a * 9.0 + s * 4.1));
+              bool hit = length(q) < r;
+              for (int k = 0; k < 4; k++) {
+                float fk = float(k);
+                float ak = s * 1.3 + fk * 1.9 + sin(s * 3.0 + fk) * 0.6;
+                float dk = R * (0.7 + 0.2 * fract(vSeed * (7.0 + fk * 3.0)));
+                float rk = R * (0.06 + 0.07 * fract(vSeed * (13.0 + fk * 5.0)));
+                if (length(c - vec2(cos(ak), sin(ak)) * dk) < rk) hit = true;
+              }
+              if (!hit) discard;
+            } else if (length(c) > R) discard;
+          }
           vec4 o = vec4(0.0);
           int ch = int(vB.y + 0.5);
           if (ch == 0) o.r = vB.z; else if (ch == 1) o.g = vB.z; else if (ch == 2) o.b = vB.z; else o.a = vB.z;

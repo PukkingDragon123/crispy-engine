@@ -189,7 +189,7 @@ export class BlastRounds {
     const p = { x: at.x, y: at.y, z: at.z };
     ctx.fx.blast(p, r, spec.scale, g);
     // voxel debris: chunks of sand, stone and char thrown high out of the crater
-    ctx.events.emit('gibs', p.x, Math.max(g + 0.2, p.y), p.z, Math.round(16 + r * 5), 0.09, [0xd8bf8e, 0xc4a676, 0x8a7a66, 0x3a2e26, 0x2a2420], 6 + r * 1.8, 6 + r * 1.3);
+    ctx.events.emit('gibs', p.x, Math.max(g + 0.2, p.y), p.z, Math.round(16 + r * 5), 0.09, [0xd8bf8e, 0xc4a676, 0x8a7a66, 0x5e4c3c, 0x4a3c30], 6 + r * 1.8, 6 + r * 1.3);
     // a scorch burnt into the sand (it fades with age, GroundMarks)
     ctx.events.emit('groundMark', p.x, p.z, r * 1.15, 1);
     // the shock front: the air bends outward

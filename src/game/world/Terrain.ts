@@ -427,8 +427,36 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             }
           }
           if (mk.g > 0.0) { float a = 1.0 - smoothstep(35.0, 70.0, uMarkClock - mk.g); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.32, 0.27, 0.24), a * 0.85 * tf); }
-          if (mk.b > 0.0) { float a = 1.0 - smoothstep(20.0, 45.0, uMarkClock - mk.b); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.03, 0.02), a * 0.75 * tf); }
-          if (mk.a > 0.0) { float a = 1.0 - smoothstep(15.0, 30.0, uMarkClock - mk.a); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.5, 0.06), a * 0.7 * tf); }
+          // blood and venom splats on the mark grid: each texel its own shade of wet, a darker drying
+          // rim where the stain meets clean sand, browning with age, and they break up texel by
+          // texel as they fade instead of thinning to a pink wash
+          if (mk.b > 0.0 || mk.a > 0.0) {
+            vec2 mu = vWP.xz / uMarkArea;
+            float ti = 1.0 / 2048.0;
+            vec4 n0 = texture2D(uMarks, fract(mu + vec2(ti, 0.0)));
+            vec4 n1 = texture2D(uMarks, fract(mu - vec2(ti, 0.0)));
+            vec4 n2 = texture2D(uMarks, fract(mu + vec2(0.0, ti)));
+            vec4 n3 = texture2D(uMarks, fract(mu - vec2(0.0, ti)));
+            float hc = th(floor(vWP.xz * (2048.0 / uMarkArea)) * 0.37 + 11.0);
+            if (mk.b > 0.0) {
+              float age = uMarkClock - mk.b;
+              float a = 1.0 - smoothstep(20.0, 45.0, age);
+              a *= smoothstep(hc * 0.55, hc * 0.55 + 0.2, a);
+              float edge = step(n0.b, 0.0) + step(n1.b, 0.0) + step(n2.b, 0.0) + step(n3.b, 0.0);
+              vec3 wet = mix(vec3(0.3, 0.025, 0.018), vec3(0.44, 0.06, 0.035), hc * 0.7);
+              wet = mix(wet, vec3(0.13, 0.012, 0.01), min(1.0, edge) * 0.85);
+              wet = mix(wet, vec3(0.2, 0.07, 0.045), clamp(age / 32.0, 0.0, 1.0) * 0.55);
+              diffuseColor.rgb = mix(diffuseColor.rgb, wet, a * (0.86 - 0.18 * hc) * tf * (top ? 1.0 : 0.5));
+            }
+            if (mk.a > 0.0) {
+              float a = 1.0 - smoothstep(15.0, 30.0, uMarkClock - mk.a);
+              a *= smoothstep(hc * 0.55, hc * 0.55 + 0.2, a);
+              float edge = step(n0.a, 0.0) + step(n1.a, 0.0) + step(n2.a, 0.0) + step(n3.a, 0.0);
+              vec3 wet = mix(vec3(0.2, 0.46, 0.05), vec3(0.34, 0.62, 0.1), hc * 0.7);
+              wet = mix(wet, vec3(0.08, 0.2, 0.02), min(1.0, edge) * 0.8);
+              diffuseColor.rgb = mix(diffuseColor.rgb, wet, a * (0.8 - 0.18 * hc) * tf * (top ? 1.0 : 0.5));
+            }
+          }
         }`
       )
       .replace(

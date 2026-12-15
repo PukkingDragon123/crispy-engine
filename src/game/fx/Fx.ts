@@ -5,6 +5,7 @@ import { rnd } from '../../engine/math/rand';
 import { P } from '../../engine/voxel/palette';
 import { CoinRender } from './Coins3D';
 import { VoxelShots } from './VoxelShots';
+import type { FlingOpts } from './Debris';
 
 type V = { x: number; y: number; z: number };
 
@@ -20,6 +21,8 @@ const NUM_SCALE = 0.72;
 export class Fx {
   lights: { l: THREE.PointLight; t: number; dur: number; i0: number }[] = [];
   private tmp = new THREE.Vector3();
+  /** 3D debris pieces (bone splinters, linen strips): the scene hands in its Debris */
+  fling: ((o: FlingOpts) => void) | null = null;
   constructor(public p: Particles, scene: THREE.Scene) {
     for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight(0xffc070, 0, 12, 1.6);
@@ -188,7 +191,9 @@ export class Fx {
         this.p.emit({ pos, count: 1, life: [0.12, 0.15], size: [0.35, 0.5], sprite: 'splat', color: 0xffffff, rot: 6.28 });
         break;
       case 'bone':
-        this.p.emit({ pos, count: 7 * power, vel: base, spread: 3.5, up: 2, life: [0.5, 1], size: [0.06, 0.05], sprite: ['bone', 'pebble'], color: [P.bone1, P.bone0], gravity: 15, ground: true, bounce: 0.3, rot: 6, rotSpeed: 10 });
+        // a few real splinters (3D, ivory, tumbling) over a fine bone dust
+        if (this.fling) this.fling({ kind: 'shard', pos, n: Math.max(1, Math.round(2.5 * power)), size: 0.05, cols: [P.bone1, P.bone0, 0xfff6e2], vel: base, spread: 3, up: 2 });
+        this.p.emit({ pos, count: 4 * power, vel: base, spread: 3.5, up: 2, life: [0.4, 0.8], size: [0.035, 0.025], sprite: ['pebble', 'dot3'], color: [P.bone1, P.bone0], gravity: 15, ground: true, bounce: 0.3 });
         this.p.emit({ pos, count: 2, spread: 0.6, life: [0.3, 0.6], size: [0.2, 0.55], sprite: 'puff1', color: P.bone0, alpha: 0.7, drag: 3 });
         break;
       case 'armor':
@@ -208,7 +213,8 @@ export class Fx {
         this.p.emit({ pos, count: 8 * power, vel: base, spread: 4, up: 2, life: [0.5, 1.1], size: [0.08, 0.06], sprite: 'woodchip', color: 0xffffff, gravity: 14, ground: true, bounce: 0.3, rot: 6, rotSpeed: 9 });
         break;
       case 'linen':
-        this.p.emit({ pos, count: 6 * power, vel: base, spread: 2.5, up: 1.5, life: [0.6, 1.4], size: [0.09, 0.07], sprite: 'linen', color: [0xffffff, 0xe0d4b8], gravity: 4, drag: 2, rot: 6, rotSpeed: 6 });
+        if (this.fling) this.fling({ kind: 'strip', pos, n: Math.max(1, Math.round(2 * power)), size: 0.13, cols: [0xe8dcc0, 0xd6c6a0, 0xcdb88e], vel: base, spread: 1.6, up: 1.2 });
+        else this.p.emit({ pos, count: 6 * power, vel: base, spread: 2.5, up: 1.5, life: [0.6, 1.4], size: [0.09, 0.07], sprite: 'linen', color: [0xffffff, 0xe0d4b8], gravity: 4, drag: 2, rot: 6, rotSpeed: 6 });
         this.p.emit({ pos, count: 4, spread: 1, life: [0.5, 0.9], size: [0.2, 0.6], sprite: 'puff2', color: P.sand0, alpha: 0.7, drag: 3 });
         break;
       case 'poison':
