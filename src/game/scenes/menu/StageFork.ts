@@ -12,10 +12,12 @@ import * as THREE from 'three';
 import type { Engine } from '../../../engine/Engine';
 import { buildVoxelGeometry } from '../../../engine/voxel/Mesher';
 import type { VoxelModel } from '../../../engine/voxel/VoxelModel';
-import { makeVoxelMaterial, VoxelMaterial } from '../../../engine/render/VoxelMaterial';
+import { makeVoxelMaterial } from '../../../engine/render/VoxelMaterial';
 import type { Particles } from '../../fx/Particles';
 import type { Ramp } from '../../models/style';
-import { signBoard, chainLine, padlockBody, padlockShackle } from '../../models/props/menuSigns';
+import { chainLine, padlockBody, padlockShackle } from '../../models/props/menuSigns';
+import type { InkStyle, UiKit } from '../../ui/kit/UiKit';
+import { menuBoard, type MenuBoard } from './MenuBoards';
 import { STAGES, type StageId } from '../../meta/Stage';
 import { nileOpen, chosenStage, setStage } from '../../meta/StageUnlocks';
 import { hideoutOpen } from '../../meta/HideoutGate';
@@ -29,10 +31,9 @@ type Pivot = [number, number, number];
 interface Board {
   id: StageId | 'back' | 'daily' | 'heat';
   group: THREE.Group;
-  mesh: THREE.Mesh;
+  board: MenuBoard;
   scale: number;
   proxy: THREE.Mesh;
-  mat: VoxelMaterial;
   dir: 1 | -1;
   restYaw: number;
   restRoll: number;
@@ -44,6 +45,20 @@ interface Board {
   lock: THREE.Group | null;
 }
 
+interface Def {
+  id: Board['id'];
+  label: string;
+  dir: 1 | -1;
+  wood: Ramp;
+  ink: Ramp;
+  seed: number;
+  slot: number;
+  yaw: number;
+  roll: number;
+  style: InkStyle;
+  stain: number;
+}
+
 export interface ForkHost {
   engine: Engine;
   camera: THREE.PerspectiveCamera;
@@ -52,6 +67,8 @@ export interface ForkHost {
   post: THREE.Group;
   /** z of the post's face in its own space */
   faceZ: number;
+  /** the UI kit: carved plank boards (null: the voxel boards) */
+  kit?: UiKit | null;
   /** the menu's own boards under NEW RUN (they swing aside while the fork is open) */
   under: THREE.Group[];
   say(t: string): void;
@@ -90,45 +107,40 @@ export class StageFork {
     const ember = R(0xff8a3a, 0xd8561e, 0xffc070, 0x7a2a0e), char = R(0x4a3a30, 0x372a22, 0x5e4a3c, 0x221812);
     const sunInk = R(0xffd36b, 0xd8a640, 0xffeeb0, 0x7a5414), pine = R(0x6a5440, 0x52402e, 0x826850, 0x302418);
     const heatOn = Heat.max() >= 1;
-    const defs: { id: Board['id']; label: string; dir: 1 | -1; wood: Ramp; ink: Ramp; seed: number; slot: number; yaw: number; roll: number }[] = [
-      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41, slot: 1, yaw: 0.06, roll: 0.03 },
-      { id: 'nile', label: STAGES.nile.name.toUpperCase(), dir: -1, wood: woods.nile, ink: gold, seed: 57, slot: 2, yaw: -0.1, roll: -0.045 },
-      { id: 'daily', label: 'DAILY', dir: 1, wood: pine, ink: sunInk, seed: 71, slot: 3, yaw: 0.04, roll: 0.04 },
-      ...(heatOn ? [{ id: 'heat' as const, label: this.heatLabel(), dir: -1 as const, wood: char, ink: ember, seed: 83, slot: 3, yaw: -0.07, roll: -0.05 }] : []),
-      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63, slot: 4, yaw: 0.05, roll: 0.05 },
+    // kit boards: bleached pine in red paint, river-blue paint in gold leaf, weathered grey in gold, charred in embers
+    const defs: Def[] = [
+      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41, slot: 1, yaw: 0.06, roll: 0.03, style: 'blood', stain: 0xfff2e2 },
+      { id: 'nile', label: STAGES.nile.name.toUpperCase(), dir: -1, wood: woods.nile, ink: gold, seed: 57, slot: 2, yaw: -0.1, roll: -0.045, style: 'gilt', stain: 0x6f94d0 },
+      { id: 'daily', label: 'DAILY', dir: 1, wood: pine, ink: sunInk, seed: 71, slot: 3, yaw: 0.04, roll: 0.04, style: 'gilt', stain: 0x8c8078 },
+      ...(heatOn ? [{ id: 'heat' as const, label: this.heatLabel(), dir: -1 as const, wood: char, ink: ember, seed: 83, slot: 3, yaw: -0.07, roll: -0.05, style: 'ember' as const, stain: 0x5a4842 }] : []),
+      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63, slot: 4, yaw: 0.05, roll: 0.05, style: 'bone', stain: 0x7a6a5c },
     ];
     this.defs = defs;
     defs.forEach((d) => {
-      const mat = makeVoxelMaterial();
-      (mat.userData.emissiveStrength as { value: number }).value = 0;
-      const sc = d.id === 'back' ? PS * 0.82 : PS;
+      const sc = d.id === 'back' ? 0.82 : 1;
       const g = new THREE.Group();
-      const { mesh, proxy, length, height } = this.carve(d.label, d.dir, d.seed, d.wood, d.ink, mat, sc);
-      g.add(mesh, proxy);
+      const board = this.carve(d, sc);
+      const { proxy, length, height } = board;
+      g.add(board.obj, proxy);
       const slot = d.slot;
       const y0 = 2.3 - slot * 0.37, z0 = h.faceZ + 0.004 + slot * 0.002;
       g.position.set(0, y0, z0);
       g.visible = false;
       h.post.add(g);
-      const b: Board = { id: d.id, group: g, mesh, scale: sc, proxy, mat, dir: d.dir, restYaw: d.yaw, restRoll: d.roll, y0, z0, hover: 0, knock: 0, rattle: 0, lock: null };
+      const b: Board = { id: d.id, group: g, board, scale: sc, proxy, dir: d.dir, restYaw: d.yaw, restRoll: d.roll, y0, z0, hover: 0, knock: 0, rattle: 0, lock: null };
       if (d.id === 'nile' && !nileOpen()) {
         b.lock = this.lock(g, d.dir, length, height);
-        mat.color.setScalar(0.62);
+        board.dim(0.62);
       }
       this.boards.push(b);
     });
   }
 
-  private defs: { id: Board['id']; label: string; dir: 1 | -1; wood: Ramp; ink: Ramp; seed: number }[] = [];
+  private defs: Def[] = [];
 
-  /** a lettered board and its pick proxy */
-  private carve(label: string, dir: 1 | -1, seed: number, wood: Ramp, ink: Ramp, mat: THREE.Material, sc: number) {
-    const pm = signBoard(label, dir, seed, wood, ink);
-    const mesh = vmesh(pm.model, pm.voxelSize, pm.pivot as Pivot, mat);
-    mesh.scale.setScalar(sc);
-    const proxy = new THREE.Mesh(new THREE.BoxGeometry(pm.length * sc, pm.height * sc, 0.12), new THREE.MeshBasicMaterial({ visible: false }));
-    proxy.position.set((dir * pm.length * sc) / 2, 0, 0.04);
-    return { mesh, proxy, length: pm.length * sc, height: pm.height * sc };
+  /** a lettered board and its pick proxy (a kit plank, or the voxel board) */
+  private carve(d: Def, sc: number, label = d.label): MenuBoard {
+    return menuBoard(this.h.kit ?? null, label, d.dir, { wood: d.wood, ink: d.ink, seed: d.seed, style: d.style, stain: d.stain }, sc);
   }
 
   private heatLabel() {
@@ -214,13 +226,12 @@ export class StageFork {
       // one tier up (round to off): the board is re-lettered and the embers flare
       Heat.cycle();
       const d = this.defs.find((x) => x.id === 'heat')!;
-      const old = b.mesh, oldProxy = b.proxy;
-      const nb = this.carve(this.heatLabel(), d.dir, d.seed, d.wood, d.ink, b.mat, b.scale);
-      b.group.remove(old, oldProxy);
-      old.geometry.dispose();
-      oldProxy.geometry.dispose();
-      b.group.add(nb.mesh, nb.proxy);
-      b.mesh = nb.mesh;
+      const old = b.board;
+      const nb = this.carve(d, b.scale, this.heatLabel());
+      b.group.remove(old.obj, old.proxy);
+      old.dispose();
+      b.group.add(nb.obj, nb.proxy);
+      b.board = nb;
       b.proxy = nb.proxy;
       const n = Heat.chosen();
       P.emit({ pos: wp, count: 10 + n * 3, spread: 1.0, up: 1.4, life: [0.5, 1.2], size: [0.04, 0.01], sprite: ['spark', 'dot3'], additive: true, color: [0xffd070, 0xff8a30, 0xff5a20], gravity: -1, drag: 1.2 });
@@ -326,9 +337,7 @@ export class StageFork {
       g.position.y = b.y0 + hv * 0.035;
       g.scale.setScalar(1 + hv * 0.035);
       const lit = b.lock ? hv * 0.4 : hv;
-      (b.mat.userData.emissiveStrength as { value: number }).value = lit * 1.5 + b.knock * 0.8;
-      if (b.id === 'nile') b.mat.emissive.setRGB(0.04 * lit, 0.12 * lit, 0.24 * lit);
-      else b.mat.emissive.setRGB(0.22 * lit, 0.09 * lit, 0.02 * lit);
+      b.board.set(lit, b.knock, dt, b.id === 'nile' ? 'river' : 'warm');
       if (b.lock) {
         const body = b.lock.userData.body as THREE.Object3D;
         body.rotation.z = 0.12 + Math.sin(this.t * 1.7) * 0.04 + Math.sin(this.t * 38) * b.rattle * 0.25;
@@ -341,8 +350,7 @@ export class StageFork {
     this.gone = true;
     for (const b of this.boards) {
       b.group.removeFromParent();
-      b.mat.dispose();
-      b.mesh.geometry.dispose();
+      b.board.dispose();
     }
     this.boards = [];
   }

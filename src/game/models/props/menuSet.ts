@@ -379,6 +379,8 @@ export interface TitleGate {
   lanternHooks: V3[];
   /** top of the letters (m) */
   top: number;
+  /** top face of the beam (m): where a logo stands when the gate is built without letters */
+  beamTop: number;
 }
 
 export function titleGate(text = 'dustUP', split = 4): TitleGate {
@@ -481,8 +483,9 @@ export function titleGate(text = 'dustUP', split = 4): TitleGate {
   const lY = [hook(-lhx, 2), hook(lhx, 2)];
   // ---- the letters: cut-out boards, bevelled, painted, chipped, bolted on iron feet
   // big chunky glyphs (4x the font's pixel grid); smaller if they would overhang the beam
-  let g = alagardMask(text, 64, split);
-  if (g.w > 248 || g.w === 0) g = alagardMask(text, 48, split);
+  // (no text: a bare gate, the menu's Blender logo stands on the beam instead)
+  let g: Glyphs = text ? alagardMask(text, 64, split) : { w: 0, h: 0, split: 0, on: () => false };
+  if (text && (g.w > 248 || g.w === 0)) g = alagardMask(text, 48, split);
   const depth = inkDepth(g, 4);
   const LX0 = -Math.floor(g.w / 2), LY0 = BY1 + 4;
   const LZ0 = -3, LZ1 = 3;
@@ -550,6 +553,7 @@ export function titleGate(text = 'dustUP', split = 4): TitleGate {
     skullHook: [0.5 * vs, skullY * vs, 0.5 * vs],
     lanternHooks: [[(-lhx + 2.5) * vs, lY[0] * vs, 2.5 * vs], [(lhx + 2.5) * vs, lY[1] * vs, 2.5 * vs]],
     top: (LY0 + g.h) * vs,
+    beamTop: (BY1 + 1) * vs,
   };
 }
 

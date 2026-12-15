@@ -13,7 +13,7 @@ import type { Engine, GameScene } from '../../engine/Engine';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import type { VoxelModel } from '../../engine/voxel/VoxelModel';
-import { makeVoxelMaterial, sharedVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { makeVoxelMaterial, sharedVoxelMaterial, ATMO } from '../../engine/render/VoxelMaterial';
 import { ClothRenderer } from '../../engine/physics/Cloth';
 import { Heightfield } from '../world/Heightfield';
 import { Terrain } from '../world/Terrain';
@@ -29,7 +29,9 @@ import { Ease } from '../../engine/Tween';
 import { clamp, damp, noise } from '../../engine/math/rand';
 import { nav } from '../Nav';
 import { KnowledgeSign } from './thoth/KnowledgeSign';
-import { signBoard, chainLine, padlockBody, padlockShackle } from '../models/props/menuSigns';
+import { chainLine, padlockBody, padlockShackle } from '../models/props/menuSigns';
+import { UiKit, KitLogo, kitShadows } from '../ui/kit/UiKit';
+import { menuBoard, type MenuBoard, type BoardLook } from './menu/MenuBoards';
 import { hideoutOpen, hideoutRevealPending, markHideoutRevealed, hallOpen, hallRevealPending, markHallRevealed } from '../meta/HideoutGate';
 import { ThothHall } from './ThothHall';
 import { resetTutor } from '../ui/TouchTutor';
@@ -157,7 +159,7 @@ interface Plank {
   label: string;
   group: THREE.Group;
   proxy: THREE.Mesh;
-  mat: VoxelMaterial;
+  board: MenuBoard;
   restYaw: number;
   restRoll: number;
   hover: number;
@@ -253,6 +255,12 @@ export class MenuScene implements GameScene {
   private crickets: { stop(t?: number): void } | null = null;
   private postSaved: { bloom?: number; vignette?: number } = {};
   private logFrame = { x: SEAT.x, z: SEAT.z, yaw: SEAT.yaw, top: 0.4 };
+  /** the Blender UI kit (boards and the logo); null or a stand-in kit falls back to the voxel signage */
+  private kit: UiKit | null = null;
+  private logo: KitLogo | null = null;
+  private atmoSaved: { scene: THREE.Scene | null; sun: THREE.Vector3; col: THREE.Color; shafts: number } | null = null;
+  /** ms the kit took to load (diagnostics) */
+  kitMs = 0;
 
   constructor(private engine: Engine, private onRide: () => void) {
     this.msg = document.createElement('div');
@@ -268,6 +276,8 @@ export class MenuScene implements GameScene {
     const t0 = performance.now();
     const s = this.scene;
     const eng = this.engine;
+    // the UI kit loads while the dunes are built
+    const kitP = UiKit.load();
     this.buildSky();
     this.buildLights();
     this.buildGround();
@@ -277,6 +287,13 @@ export class MenuScene implements GameScene {
       this.buildCamp();
     } catch (e) {
       console.warn('[menu] camp failed', e);
+    }
+    try {
+      const tk = performance.now();
+      this.kit = await kitP;
+      this.kitMs = Math.round(performance.now() - tk);
+    } catch (e) {
+      console.warn('[menu] ui kit', e);
     }
     try {
       this.buildGateAndSign();
@@ -313,16 +330,22 @@ export class MenuScene implements GameScene {
       this.postSaved.vignette = post.u.uVignette.value;
       post.u.uVignette.value = 0.4;
     }
+    // the low sun throws shafts through the dust over the gate (the world look runs for this scene)
+    this.atmoSaved = { scene: ATMO.scene, sun: ATMO.sunDir.clone(), col: ATMO.sunColor.clone(), shafts: ATMO.shafts };
+    ATMO.scene = this.scene;
+    ATMO.sunDir.copy(SUN_DIR);
+    ATMO.sunColor.setRGB(1.0, 0.66, 0.4);
+    ATMO.shafts = 0.2; // the low sun sits in frame: more than this washes the whole sky over the set
     (window as any).__music?.setMood('menu');
     this.wind = eng.audio.loop('wind_loop', 0.32);
     this.crickets = eng.audio.loop('night_loop', 0.12);
     eng.input.setWantLock(false);
     this.msg.style.cssText = "position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);font-family:'Alagard';font-size:16px;letter-spacing:1px;color:#fff3d6;text-shadow:1px 0 0 #2a1408,-1px 0 0 #2a1408,0 1px 0 #2a1408,0 -1px 0 #2a1408,2px 2px 0 #2a1408,2px 3px 0 rgba(20,10,4,.45);z-index:7;pointer-events:none;opacity:0;transition:opacity .5s;text-align:center";
     eng.overlay.appendChild(this.msg);
-    eng.tweens.after(1.2, () => this.say('Click a sign  ·  arrows + Enter'), true);
     this.built = true;
     this.ready = true;
     this.buildMs = Math.round(performance.now() - t0);
+    console.log(`[menu] built in ${this.buildMs}ms (ui kit ${this.kit?.fallback ? 'stand-in' : 'glb'} ${this.kitMs}ms wait, ${this.kit?.loadMs ?? 0}ms load)`);
   }
 
   // ================================================================ build
@@ -442,14 +465,29 @@ export class MenuScene implements GameScene {
 
   private buildGateAndSign() {
     // ---- title gate
-    const gt = MS.titleGate('dustUP', 4);
+    const kit = this.kit && !this.kit.fallback ? this.kit : null;
+    // the gate: bare when the kit's carved, gilded logo stands on its beam, else its own cut-out letters
+    const gt = MS.titleGate(kit ? '' : 'dustUP', 4);
     const gate = new THREE.Group();
     gate.add(vmesh(gt.model, gt.voxelSize, [0, 0, 0]));
     this.place(gate, GATE.x, GATE.z, GATE.yaw, 0.08);
+    let top = gt.top;
+    if (kit) {
+      const logo = kit.logo();
+      const sc = 4.7 / logo.width;
+      logo.group.scale.setScalar(sc);
+      // its iron backing rests on the beam, leaning back a touch toward the sky
+      logo.group.position.set(0.04, gt.beamTop + 0.13 * sc, 0.0);
+      logo.group.rotation.x = -0.05;
+      kitShadows(logo.group);
+      gate.add(logo.group);
+      this.logo = logo;
+      top = gt.beamTop + 0.13 * sc + logo.height * sc;
+    }
     gate.updateMatrixWorld(true);
     // the letters catch a warm wash from the camp below
-    const titleLight = new THREE.PointLight(0xffb070, 3.2, 7, 2);
-    titleLight.position.set(0, gt.top - 0.5, 1.7);
+    const titleLight = new THREE.PointLight(0xffb070, kit ? 7.5 : 3.2, 8, 2);
+    titleLight.position.set(0, top - 0.5, 1.9);
     gate.add(titleLight);
     // ---- signpost + menu boards
     const sp = MS.signpost();
@@ -458,20 +496,16 @@ export class MenuScene implements GameScene {
     this.place(post, POST.x, POST.z, POST.yaw, 0.06);
     const woods = [R(0xd9c6a2, 0xbca784, 0xeedcbc, 0x8e7a5c), R(0xb07c4a, 0x8e6036, 0xc89660, 0x5e3c1e), R(0x7a5034, 0x5e3c25, 0x93654a, 0x3c2516), R(0x8a7662, 0x6c5a48, 0xa69078, 0x46382c), R(0x9a6a3e, 0x7a512c, 0xb4834f, 0x50331a)];
     const red = R(0xc8442a, 0xa0341e, 0xe2643e, 0x6a2010), cream = R(0xf3e2bc, 0xd8c39a, 0xfff4dc, 0xa48c66);
+    // kit boards: NEW RUN on sun-bleached pine in red paint, the rest gilt-lettered on darker stained pine
+    // (dark ink vanished into the backlit dusk haze)
+    const stains = [0xfff6ea, 0x9c8a76, 0x8a7664, 0x948a80];
     LABELS.forEach((label, i) => {
       const dir: 1 | -1 = i % 2 === 0 ? -1 : 1;
-      const pm = signBoard(label, dir, i * 7 + 3, woods[i], i === 0 ? red : cream);
-      const PS = 0.78;
-      const mat = makeVoxelMaterial();
-      (mat.userData.emissiveStrength as { value: number }).value = 0;
-      const mesh = vmesh(pm.model, pm.voxelSize, pm.pivot, mat);
-      mesh.scale.setScalar(PS);
+      const look: BoardLook = { wood: woods[i], ink: i === 0 ? red : cream, seed: i * 7 + 3, style: i === 0 ? 'blood' : 'gilt', stain: stains[i] };
+      const board = menuBoard(kit, label, dir, look);
       const g = new THREE.Group();
-      g.add(mesh);
-      // invisible hit box (cheap raycasts)
-      const proxy = new THREE.Mesh(new THREE.BoxGeometry(pm.length * PS, pm.height * PS, 0.12), new THREE.MeshBasicMaterial({ visible: false }));
-      proxy.position.set((dir * pm.length * PS) / 2, 0, 0.04);
-      g.add(proxy);
+      g.add(board.obj, board.proxy);
+      const proxy = board.proxy;
       g.position.set(0, 2.3 - i * 0.37, sp.faceZ + 0.004 + i * 0.002);
       const restYaw = [0.08, -0.12, 0.05, -0.06, 0.1][i];
       const restRoll = [-0.05, 0.04, 0.02, -0.06, 0.035][i];
@@ -479,18 +513,18 @@ export class MenuScene implements GameScene {
       g.userData.y0 = g.position.y;
       g.userData.z0 = g.position.z;
       post.add(g);
-      const plank: Plank = { label, group: g, proxy, mat, restYaw, restRoll, hover: 0, knock: 0, wasHot: false };
+      const plank: Plank = { label, group: g, proxy, board, restYaw, restRoll, hover: 0, knock: 0, wasHot: false };
       // the hideout stays chained shut until the first ride is over
       if (label === 'HIDEOUT' && (!hideoutOpen() || hideoutRevealPending())) {
-        plank.lock = this.buildLock(g, dir, pm.length * PS, pm.height * PS);
-        if (!hideoutOpen()) mat.color.setScalar(0.7); // still shut: the board reads dimmer
+        plank.lock = this.buildLock(g, dir, board.length, board.height);
+        if (!hideoutOpen()) board.dim(0.7); // still shut: the board reads dimmer
       }
       this.planks.push(plank);
     });
     if (this.planks.some((p) => p.lock) && hideoutRevealPending()) this.engine.tweens.after(2.4, () => this.springLock(), true);
     try {
       const run = this.planks.find((p) => p.label === 'NEW RUN');
-      if (run) this.fork = new StageFork({ engine: this.engine, camera: this.camera, particles: this.particles, post, faceZ: sp.faceZ, under: this.planks.filter((p) => p !== run).map((p) => p.group), say: (t) => this.say(t), ride: () => this.choose(run, true) });
+      if (run) this.fork = new StageFork({ engine: this.engine, camera: this.camera, particles: this.particles, post, faceZ: sp.faceZ, kit, under: this.planks.filter((p) => p !== run).map((p) => p.group), say: (t) => this.say(t), ride: () => this.choose(run, true) });
     } catch (e) {
       console.warn('[menu] stage fork', e);
     }
@@ -594,7 +628,7 @@ export class MenuScene implements GameScene {
       fling(L.body, new THREE.Vector3(0.1, 1.1, 0.7), new THREE.Vector3(2.5, 0.8, -3));
       L.fall = pieces;
       p.knock = 1;
-      p.mat.color.setScalar(1);
+      p.board.dim(1);
       eng.audio.play('loot_reveal', { volume: 0.6 });
       const wp = p.proxy.getWorldPosition(new THREE.Vector3());
       this.particles.emit({ pos: wp, count: 18, spread: 1.4, up: 0.6, life: [0.5, 1.1], size: [0.03, 0.02], sprite: ['grain0', 'grain1', 'grain2', 'woodchip'], color: [0xe8c890, 0xc8a070], gravity: 6, drag: 1.2, jitter: 0.5 });
@@ -802,6 +836,15 @@ export class MenuScene implements GameScene {
     PauseGazette.get().show(false);
     this.clean?.dispose(this.cloth);
     this.ruin?.dispose();
+    for (const p of this.planks) p.board.dispose();
+    this.logo?.dispose();
+    if (this.atmoSaved) {
+      const a = this.atmoSaved;
+      if (ATMO.scene === this.scene) ATMO.scene = a.scene;
+      ATMO.sunDir.copy(a.sun);
+      ATMO.sunColor.copy(a.col);
+      ATMO.shafts = a.shafts;
+    }
     this.wind?.stop(0.5);
     this.crickets?.stop(0.5);
     document.body.style.cursor = 'default';
@@ -948,6 +991,7 @@ export class MenuScene implements GameScene {
     this.updateSand(dt);
     this.updateWorldLife(dt);
     this.ruin?.update(dt, t, this.gust);
+    this.logo?.update(dt);
     if (this.garments && this.hero) {
       this.hero.root.updateMatrixWorld(true);
       this.garments.update(MS.MENU_WIND.x * 2.6 * this.gust, MS.MENU_WIND.z * 2.6 * this.gust, new THREE.Vector3());
@@ -1071,8 +1115,7 @@ export class MenuScene implements GameScene {
       p.group.position.y = p.group.userData.y0 + h * 0.035;
       const sc = 1 + h * 0.035;
       p.group.scale.setScalar(sc);
-      (p.mat.userData.emissiveStrength as { value: number }).value = h * 1.5 + p.knock * 0.8;
-      p.mat.emissive.setRGB(0.22 * h, 0.09 * h, 0.02 * h);
+      p.board.set(h, p.knock, dt);
     }
   }
 
