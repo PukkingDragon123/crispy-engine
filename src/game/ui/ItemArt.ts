@@ -36,7 +36,6 @@ import { buildWeaponRig } from '../player/Weapons';
 import { ITEMS, type ItemId } from '../player/Items';
 import type { GearId } from '../player/Equipment';
 import type { GunId } from '../meta/Blueprints';
-import { pixelPass, uiK, uiScale } from './InkPanel';
 
 // ------------------------------------------------------------------ shaders
 const QUAD_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -180,7 +179,7 @@ const INK_FS = /* glsl */ `
 #include <packing>
 uniform sampler2D tPaint, tGeo, tDepth;
 uniform vec2 uRes, uLight2;
-uniform float uPx, uNear, uFar, uThin, uThick, uDepthThr, uSeed, uHatch, uHatchA, uInner;
+uniform float uPx, uNear, uFar, uThin, uThick, uDepthThr, uSeed, uHatch, uHatchA, uInner, uPoolH;
 uniform vec3 uInk, uRimC;
 uniform vec4 uPool, uPlate;
 ${NOISE}
@@ -313,7 +312,7 @@ void main(){
   float e = length((p - uPool.xy) / uPool.zw);
   float pool = (1.0 - smoothstep(0.45, 1.0, e)) * 0.26 + (1.0 - smoothstep(0.0, 0.5, e)) * 0.16;
   float ph = abs(fract(dot(h, vec2(0.17, 0.985)) / 2.4 + 0.2 * vnoise(h * 0.3)) - 0.5) * 2.0;
-  pool += (1.0 - smoothstep(0.5, 0.85, e)) * (1.0 - smoothstep(0.55, 0.8, 1.0 - ph)) * 0.22 * smoothstep(0.3, 0.5, vnoise(h * vec2(0.05, 0.6) + uSeed));
+  pool += (1.0 - smoothstep(0.5, 0.85, e)) * (1.0 - smoothstep(0.55, 0.8, 1.0 - ph)) * 0.22 * smoothstep(0.3, 0.5, vnoise(h * vec2(0.05, 0.6) + uSeed)) * uPoolH;
   o = over(vec4(uInk * 1.4, pool), o);
   o = over(vec4(bcol, bleed), o);
   float pa = smoothstep(0.2, 0.44, paint.a);
@@ -592,7 +591,7 @@ class Studio {
       depthWrite: false,
     });
     this.inkMat = new THREE.ShaderMaterial({
-      uniforms: U({ tPaint: null, tGeo: null, tDepth: null, uRes: new THREE.Vector2(), uLight2: new THREE.Vector2(-0.6, 0.8), uPx: 2, uNear: 0.01, uFar: 100, uThin: 0.9, uThick: 2.4, uDepthThr: 0.02, uSeed: 0, uHatch: 3.2, uHatchA: 0.8, uInner: 1, uInk: new THREE.Vector3(0.13, 0.075, 0.05), uRimC: new THREE.Vector3(1.0, 0.95, 0.82), uPool: new THREE.Vector4(), uPlate: new THREE.Vector4() }),
+      uniforms: U({ tPaint: null, tGeo: null, tDepth: null, uRes: new THREE.Vector2(), uLight2: new THREE.Vector2(-0.6, 0.8), uPx: 2, uNear: 0.01, uFar: 100, uThin: 0.9, uThick: 2.4, uDepthThr: 0.02, uSeed: 0, uHatch: 3.2, uHatchA: 0.8, uInner: 1, uPoolH: 1, uInk: new THREE.Vector3(0.13, 0.075, 0.05), uRimC: new THREE.Vector3(1.0, 0.95, 0.82), uPool: new THREE.Vector4(), uPlate: new THREE.Vector4() }),
       vertexShader: QUAD_VS,
       fragmentShader: INK_FS,
       depthTest: false,
@@ -618,8 +617,8 @@ class Studio {
     return this.rts;
   }
 
-  /** draw a subject as a px × px illustration */
-  draw(sub: ArtSubject, px: number, seed: number): HTMLCanvasElement {
+  /** draw a subject as a px × px illustration (`pool`: the contact shadow's hatching, off for the pixel grid) */
+  draw(sub: ArtSubject, px: number, seed: number, poolHatch = 1): HTMLCanvasElement {
     const ss = px <= 64 ? 3 : 2;
     const W = px * ss;
     const rt = this.ensure(W);
@@ -798,6 +797,7 @@ class Studio {
       k.uHatchA.value = px <= 64 ? 0.5 : px <= 96 ? 0.74 : 0.9;
       k.uInner.value = px <= 64 ? 0.75 : 1;
       k.uDepthThr.value = radius * 0.05;
+      k.uPoolH.value = poolHatch;
       k.uSeed.value = seed;
       k.uPool.value.copy(sub.noPool ? new THREE.Vector4(-1e4, -1e4, 1, 1) : pool);
       k.uPlate.value.set(W * 0.5, W * 0.49, W * 0.47, sub.plate ? 1 : 0);
@@ -851,6 +851,163 @@ function boxOf(pts: number[], b: THREE.Box3) {
 }
 
 /** premultiplied box filter ss → 1, flipped upright */
+// ------------------------------------------------------------------ the pixel grid
+/** device px per picture pixel: about 2 screen px */
+const pixelK = () => 2 * Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5);
+const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+/** sRGB (0..255) to OKLab, into o[j..j+2] */
+function oklab(r: number, g: number, b: number, o: Float32Array, j: number) {
+  r = lin(r);
+  g = lin(g);
+  b = lin(b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  o[j] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  o[j + 1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  o[j + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+}
+/**
+ * A picture drawn at 2G laid on a G x G pixel grid, in `dst` (RGBA):
+ * - the ink: a pixel is ink when half of it is under a stroke, solid and in the stroke's colour, so contours
+ *   stay unbroken and stepped;
+ * - the solid parts snap to the picture's own small palette (24-32 colours, k-means in OKLab), with a light
+ *   ordered dither only inside broad, smooth shade, never on ink, edges or detail;
+ * - the contact shadow: one flat ink tone in a few clean alpha steps (no dither).
+ */
+function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray) {
+  const W = G * 2, N = G * G;
+  const INK = 52; // luma of a pixel the ink owns
+  const lab = new Float32Array(N * 3);
+  const solid = new Uint8Array(N);
+  for (let y = 0; y < G; y++)
+    for (let x = 0; x < G; x++) {
+      let r = 0, g = 0, b = 0, a = 0, ir = 0, ig = 0, ib = 0, ni = 0;
+      for (let j = 0; j < 2; j++)
+        for (let i = 0; i < 2; i++) {
+          const q = ((y * 2 + j) * W + x * 2 + i) * 4, al = src[q + 3];
+          r += src[q] * al;
+          g += src[q + 1] * al;
+          b += src[q + 2] * al;
+          a += al;
+          if (al > 150 && 0.3 * src[q] + 0.59 * src[q + 1] + 0.11 * src[q + 2] < INK) {
+            ir += src[q];
+            ig += src[q + 1];
+            ib += src[q + 2];
+            ni++;
+          }
+        }
+      const o = (y * G + x) * 4;
+      if (ni >= 2) {
+        dst[o] = ir / ni;
+        dst[o + 1] = ig / ni;
+        dst[o + 2] = ib / ni;
+        dst[o + 3] = 255;
+      } else if (a / 4 >= 128) {
+        dst[o] = r / a;
+        dst[o + 1] = g / a;
+        dst[o + 2] = b / a;
+        dst[o + 3] = 255;
+      } else {
+        // the shadow: flat ink, its strength in steps
+        const st = Math.round(a / 4 / 255 / 0.11);
+        dst[o] = 34;
+        dst[o + 1] = 20;
+        dst[o + 2] = 12;
+        dst[o + 3] = st > 0 ? Math.round(Math.min(3, st) * 0.11 * 255) : 0;
+        continue;
+      }
+      solid[y * G + x] = 1;
+      oklab(dst[o], dst[o + 1], dst[o + 2], lab, (y * G + x) * 3);
+    }
+  // the palette: maximin seeds (the darkest first, then whatever is furthest from the rest), then k-means
+  const idx: number[] = [];
+  for (let p = 0; p < N; p++) if (solid[p]) idx.push(p);
+  if (!idx.length) return;
+  const K = Math.min(idx.length, G <= 48 ? 24 : 32);
+  const C = new Float32Array(K * 3);
+  const near = new Float32Array(idx.length).fill(1e9);
+  let first = idx[0];
+  for (const p of idx) if (lab[p * 3] < lab[first * 3]) first = p;
+  C.set(lab.subarray(first * 3, first * 3 + 3), 0);
+  const d2 = (p: number, k: number) => {
+    const u = lab[p * 3] - C[k * 3], v = lab[p * 3 + 1] - C[k * 3 + 1], w = lab[p * 3 + 2] - C[k * 3 + 2];
+    return u * u + v * v + w * w;
+  };
+  for (let k = 1; k < K; k++) {
+    let far = 0, fp = idx[0];
+    for (let n = 0; n < idx.length; n++) {
+      const d = Math.min(near[n], d2(idx[n], k - 1));
+      near[n] = d;
+      if (d > far) (far = d), (fp = idx[n]);
+    }
+    C.set(lab.subarray(fp * 3, fp * 3 + 3), k * 3);
+  }
+  const rgb = new Float32Array(K * 3);
+  for (let it = 0; it < 7; it++) {
+    const sum = new Float32Array(K * 3), cnt = new Uint32Array(K);
+    rgb.fill(0);
+    for (const p of idx) {
+      let best = 0, bd = 1e9;
+      for (let k = 0; k < K; k++) {
+        const d = d2(p, k);
+        if (d < bd) (bd = d), (best = k);
+      }
+      cnt[best]++;
+      for (let c = 0; c < 3; c++) {
+        sum[best * 3 + c] += lab[p * 3 + c];
+        rgb[best * 3 + c] += dst[p * 4 + c];
+      }
+    }
+    for (let k = 0; k < K; k++)
+      if (cnt[k])
+        for (let c = 0; c < 3; c++) {
+          C[k * 3 + c] = sum[k * 3 + c] / cnt[k];
+          rgb[k * 3 + c] /= cnt[k];
+        }
+  }
+  // each solid pixel to its colour; broad smooth shade between two neighbouring colours takes a light dither
+  const out = new Uint8Array(N);
+  for (const p of idx) {
+    const x = p % G, y = (p / G) | 0;
+    let a = 0, b = -1, da = 1e9, db = 1e9;
+    for (let k = 0; k < K; k++) {
+      const d = d2(p, k);
+      if (d < da) (db = da), (b = a), (da = d), (a = k);
+      else if (d < db) (db = d), (b = k);
+    }
+    let pick = a;
+    const L = lab[p * 3];
+    if (b >= 0 && L > 0.38 && x > 0 && y > 0 && x < G - 1 && y < G - 1) {
+      // smooth: every neighbour solid and within a small step of lightness
+      let lo = L, hi = L, ok = true;
+      for (let j = -1; j <= 1 && ok; j++)
+        for (let i = -1; i <= 1; i++) {
+          const q = p + j * G + i;
+          if (!solid[q]) {
+            ok = false;
+            break;
+          }
+          lo = Math.min(lo, lab[q * 3]);
+          hi = Math.max(hi, lab[q * 3]);
+        }
+      if (ok && hi - lo < 0.06) {
+        // where it sits between its two colours (0 on the nearest, 0.5 half way)
+        const f = Math.sqrt(da) / Math.max(1e-6, Math.sqrt(da) + Math.sqrt(db));
+        if (f > 0.5 + BAYER4[((y & 3) << 2) | (x & 3)] * 0.6) pick = b;
+      }
+    }
+    out[p] = pick;
+  }
+  for (const p of idx) {
+    const k = out[p];
+    dst[p * 4] = rgb[k * 3];
+    dst[p * 4 + 1] = rgb[k * 3 + 1];
+    dst[p * 4 + 2] = rgb[k * 3 + 2];
+  }
+}
+
 function downsample(buf: Uint8Array, W: number, ss: number) {
   const w = W / ss;
   const cv = document.createElement('canvas');
@@ -921,7 +1078,10 @@ function make(renderer: THREE.WebGLRenderer, key: string, tier: number) {
   return out;
 }
 
-/** the illustration on the UI pixel grid: drawn at `G` px (its ink and hatching laid on that grid), then the pixel pass */
+/**
+ * The illustration on the pixel grid, G x G: drawn whole at twice that (the same ink, hatching and detail as
+ * the smooth picture), then laid on the grid by pixelArt.
+ */
 function makePixel(renderer: THREE.WebGLRenderer, key: string, G: number) {
   const ck = key + '#' + G;
   if (pixels.has(ck)) return pixels.get(ck)!;
@@ -931,10 +1091,12 @@ function makePixel(renderer: THREE.WebGLRenderer, key: string, G: number) {
     studio ??= new Studio(renderer);
     sub = subject(key, renderer);
     if (sub) {
-      out = studio.draw(sub, G, seedOf(key));
+      const big = studio.draw(sub, G * 2, seedOf(key), 0);
+      out = document.createElement('canvas');
+      out.width = out.height = G;
       const c = out.getContext('2d')!;
-      const img = c.getImageData(0, 0, G, G);
-      pixelPass(img.data, G, G, { dither: 0.5, inkL: 0.2, shadowA: 0.34 });
+      const img = c.createImageData(G, G);
+      pixelArt(big.getContext('2d')!.getImageData(0, 0, G * 2, G * 2).data, G, img.data);
       c.putImageData(img, 0, 0);
     }
   } catch (e) {
@@ -1047,8 +1209,9 @@ export const ItemArt = {
  */
 export function drawArt(c: CanvasRenderingContext2D, key: string | null | undefined, x: number, y: number, w: number, h: number, k: number, alpha = 1) {
   const s = Math.min(w, h);
-  // one picture pixel per UI px (uiScale: 2-3 screen px), crisp
-  const G = Math.round((s * k) / uiK(uiScale()));
+  // one picture pixel to about 2 screen px, crisp
+  const P = pixelK();
+  const G = Math.round((s * k) / P);
   const px = G >= 6 ? ItemArt.pixel(key, G) : null;
   const cv = px ?? ItemArt.get(key, s * k);
   if (!cv || alpha <= 0.01) return !!cv;
@@ -1056,7 +1219,11 @@ export function drawArt(c: CanvasRenderingContext2D, key: string | null | undefi
   c.imageSmoothingEnabled = !px;
   c.imageSmoothingQuality = 'high';
   c.globalAlpha = a * alpha;
-  c.drawImage(cv, x + (w - s) / 2, y + (h - s) / 2, s, s);
+  if (px) {
+    // whole device pixels: every picture pixel the same size, on the screen's grid
+    const S = px.width === G ? (G * P) / k : s;
+    c.drawImage(px, Math.round((x + (w - S) / 2) * k) / k, Math.round((y + (h - S) / 2) * k) / k, S, S);
+  } else c.drawImage(cv, x + (w - s) / 2, y + (h - s) / 2, s, s);
   c.globalAlpha = a;
   c.imageSmoothingEnabled = sm;
   c.imageSmoothingQuality = q;

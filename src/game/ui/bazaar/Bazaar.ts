@@ -190,6 +190,14 @@ export class Bazaar {
   private set!: BazaarSet;
   private lamps: SetLamp[] = [];
   private glow!: THREE.PointLight;
+  /**
+   * How the ware in your hands is lit (so paper and card art read, never a glowing slab): the key light's
+   * illuminance on it whatever its distance, how far the room's sun and lamps fall back, the bloom left.
+   */
+  readonly inspectLight = { key: 0.9, room: 0.45, bloom: 0.15 };
+  /** 0 the room's light, 1 the inspect light */
+  private litK = 0;
+  private sunI = 2.7;
   private glowAt = new THREE.Vector3();
   private redLight!: THREE.PointLight;
   private ballLight!: THREE.PointLight;
@@ -444,7 +452,8 @@ export class Bazaar {
     this.scene.background = new THREE.Color(n ? 0x18223c : 0xffe6b8);
     (this.scene.fog as THREE.Fog).color.set(n ? 0x141820 : 0x2a1c12);
     this.sun.color.set(n ? 0x9ab4ff : 0xfff0d0);
-    this.sun.intensity = n ? 0.9 : 2.7;
+    this.sunI = n ? 0.9 : 2.7;
+    this.sun.intensity = this.sunI;
     this.hemi.color.set(n ? 0x8a9ac8 : 0xffe2b8);
     this.hemi.groundColor.set(n ? 0x2a2030 : 0x4a3020);
     this.hemi.intensity = n ? 0.42 : 0.62;
@@ -1311,7 +1320,9 @@ export class Bazaar {
     if (this.inspect) {
       // a soft key light over your shoulder for the ware in your hands (lit like the room, not blown out)
       this.glowAt.copy(cam.position).add(_v.set(0, 1, 0).applyQuaternion(cam.quaternion).multiplyScalar(0.32)).add(_a.set(1, 0, 0).applyQuaternion(cam.quaternion).multiplyScalar(0.3));
-      gw = 0.85;
+      // its strength follows its distance to the ware: the same soft light on it wherever it is held
+      const d = this.glowAt.distanceTo(this.inspect.holder.getWorldPosition(_a));
+      gw = this.inspectLight.key * d * d;
     } else if (focus) {
       // a warm lift on the ware under the pointer
       focus.holder.getWorldPosition(this.glowAt);
@@ -1328,12 +1339,21 @@ export class Bazaar {
 
   private updateFx(h: number) {
     const t = this.t;
+    // a ware in the hands: the room falls back a little and the bloom lets go, so its paper and art read
+    this.litK = damp(this.litK, this.inspect ? 1 : 0, 5, h);
+    const L = this.inspectLight, room = 1 - L.room * this.litK;
+    this.sun.intensity = this.sunI * room;
+    const post = this.host.ctx.engine.post as unknown as { bloom?: { strength: number; threshold: number } };
+    if (this.postSaved.strength !== undefined && post?.bloom) {
+      post.bloom.strength = 0.14 * (1 - (1 - L.bloom) * this.litK);
+      post.bloom.threshold = 0.92 + 1.4 * this.litK;
+    }
     for (const b of this.beams) b.mat.uniforms.uTime.value = t;
     for (const l of this.lamps) {
       const ch = l.chain, lp = l.node;
       ch?.rotation.set(Math.sin(t * 0.37 + l.ph) * 0.012, 0, Math.sin(t * 0.29 + l.ph * 2) * 0.014);
       lp.rotation.set(Math.sin(t * 0.9 + l.ph) * 0.03, Math.sin(t * 0.2 + l.ph) * 0.2, Math.sin(t * 0.77 + l.ph) * 0.03);
-      l.light.intensity = (this.night ? 8 : 5.5) * (1 + Math.sin(t * 9.1 + l.ph) * 0.05 + Math.sin(t * 23.7 + l.ph) * 0.03);
+      l.light.intensity = (this.night ? 8 : 5.5) * room * (1 + Math.sin(t * 9.1 + l.ph) * 0.05 + Math.sin(t * 23.7 + l.ph) * 0.03);
       if (rnd.next() < h * 6 && l.flames.length) {
         const f = l.flames[Math.floor(rnd.next() * l.flames.length)];
         this.particles.emit({ pos: lp.localToWorld(_v.copy(f)), count: 1, spread: 0.02, up: 0.12, life: [0.25, 0.45], size: [0.06, 0.02], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], color: 0xffb050, additive: true, animate: true });
