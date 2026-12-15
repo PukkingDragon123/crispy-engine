@@ -21,11 +21,13 @@ import { VoxelModel, VF } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { globalUniforms, makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { hash3 } from '../../engine/math/rand';
-import { mixc, tarotFrame, CARD } from '../models/props/tarot';
+import { mixc, CARD } from '../models/props/tarot';
 import type { RigInstance } from '../../engine/voxel/Rig';
 import { CastAnim, CAST_POSE, CastPose } from '../anim/castAnim';
 import { TAROT } from './TarotCards';
-import { TarotBar, plaqueText } from './TarotBar';
+import { TarotBar, TAROT_ART } from './TarotBar';
+import { UiKit, type GlintU } from './kit/UiKit';
+import { kitCard, cardMaterial, cropUv } from './kit/KitCard';
 import type { GambleOutcome } from '../run/UpgradesExtra';
 
 export interface CineHero {
@@ -1650,9 +1652,6 @@ function propGeo(key: string, make: () => { model: VoxelModel; voxelSize: number
 // ------------------------------------------------------------------ the world tarot card (a skill being learned)
 
 const TAROT_VS = 0.0088;
-let tarotGeo: THREE.BufferGeometry | null = null;
-let tarotCoreMat: THREE.MeshStandardMaterial | null = null;
-const T_ART = { x: (CARD.win.x0 + CARD.win.x1 + 1) / 2 - CARD.W / 2, y: (CARD.win.y0 + CARD.win.y1 + 1) / 2 - CARD.H / 2, w: CARD.win.x1 - CARD.win.x0 + 1, h: CARD.win.y1 - CARD.win.y0 + 1 };
 const T_ART_FS = /* glsl */ `
 uniform sampler2D map;
 uniform float uHas, uBurn, uT, uFlash, uDis;
@@ -1676,49 +1675,45 @@ void main(){
 
 class WorldTarot {
   group = new THREE.Group();
-  mat: VoxelMaterial;
   private artMat: THREE.ShaderMaterial;
-  private texts: THREE.MeshBasicMaterial[] = [];
+  private frameMat: THREE.MeshStandardMaterial | null = null;
+  private glint: GlintU | null = null;
   private owned: { dispose(): void }[] = [];
   readonly w = CARD.W * TAROT_VS;
   readonly h = CARD.H * TAROT_VS;
-  constructor(parent: THREE.Object3D, num: string, title: string) {
-    if (!tarotGeo) {
-      const f = tarotFrame();
-      tarotGeo = buildVoxelGeometry(f.model, { voxelSize: TAROT_VS, pivot: f.pivot });
+  constructor(parent: THREE.Object3D, _num: string, _title: string) {
+    // the UI kit's tarot card (ui/kit/KitCard), the same carved frame the bar's cards wear
+    const S = this.h;
+    const kit = UiKit.peek();
+    const kc = kit ? kitCard(kit) : null;
+    let art = { x: 0, y: 0, w: this.w * 0.8, h: this.h * 0.87, z: 0.004 * S };
+    if (kc) {
+      const { mat, glint } = cardMaterial(kc);
+      mat.transparent = true;
+      this.frameMat = mat;
+      this.glint = glint;
+      const frame = new THREE.Mesh(kc.geo, mat);
+      frame.scale.setScalar(S);
+      frame.castShadow = true;
+      this.group.add(frame);
+      const back = new THREE.Mesh(kc.backGeo, kc.backMat);
+      back.scale.setScalar(S);
+      this.group.add(back);
+      const [x0, y0, x1, y1] = kc.win;
+      art = { x: ((x0 + x1) / 2) * S, y: ((y0 + y1) / 2) * S, w: (x1 - x0) * S, h: (y1 - y0) * S, z: kc.artZ * S };
+      this.owned.push(mat);
     }
-    this.mat = makeVoxelMaterial({ fog: false, emissiveStrength: 1.3 });
-    const frame = new THREE.Mesh(tarotGeo, this.mat);
-    frame.castShadow = true;
-    this.group.add(frame);
-    tarotCoreMat ??= new THREE.MeshStandardMaterial({ color: 0xb8a078, roughness: 0.9, side: THREE.DoubleSide });
-    const coreGeo = new THREE.PlaneGeometry((CARD.W - 0.6) * TAROT_VS, (CARD.H - 0.6) * TAROT_VS);
-    const core = new THREE.Mesh(coreGeo, tarotCoreMat);
-    core.position.z = -0.5 * TAROT_VS;
-    this.group.add(core);
     this.artMat = new THREE.ShaderMaterial({
       uniforms: { map: { value: null }, uHas: { value: 0 }, uBurn: { value: 0 }, uT: { value: 0 }, uFlash: { value: 0 }, uDis: { value: 0 } },
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: T_ART_FS,
     });
-    const artGeo = new THREE.PlaneGeometry(T_ART.w * TAROT_VS, T_ART.h * TAROT_VS);
-    const art = new THREE.Mesh(artGeo, this.artMat);
-    art.position.set(T_ART.x * TAROT_VS, T_ART.y * TAROT_VS, 1.02 * TAROT_VS);
-    this.group.add(art);
-    this.owned.push(this.mat, this.artMat, artGeo, coreGeo);
-    const plaque = (text: string, cx: number, cy: number, w: number, h: number, cap: number) => {
-      const tex = plaqueText(text, w, h, cap);
-      const mm = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
-      const g = new THREE.PlaneGeometry(w * TAROT_VS, h * TAROT_VS);
-      const q = new THREE.Mesh(g, mm);
-      q.position.set((cx + 0.5 - CARD.W / 2) * TAROT_VS, (cy + 0.5 - CARD.H / 2) * TAROT_VS, 3.04 * TAROT_VS);
-      q.renderOrder = 2;
-      this.group.add(q);
-      this.texts.push(mm);
-      this.owned.push(tex, mm, g);
-    };
-    plaque(num, CARD.numeral.cx, CARD.numeral.cy, 20, 7, 0.78);
-    plaque(title, CARD.title.cx, CARD.title.cy + 0.5, 54, 8, 0.7);
+    const artGeo = new THREE.PlaneGeometry(art.w, art.h);
+    cropUv(artGeo, TAROT_ART[0] / TAROT_ART[1], art.w / art.h);
+    const am = new THREE.Mesh(artGeo, this.artMat);
+    am.position.set(art.x, art.y, art.z);
+    this.group.add(am);
+    this.owned.push(this.artMat, artGeo);
     parent.add(this.group);
   }
   set art(t: THREE.Texture | null) {
@@ -1733,12 +1728,19 @@ class WorldTarot {
     u.uBurn.value = burn;
     u.uFlash.value = flash;
     u.uHas.value = has;
-    this.mat.userData.fx.value.x = flash * 0.8;
+    // a flash lights the whole gilt frame
+    if (this.glint) {
+      this.glint.uGlint.value.set(0, 0.9, flash * 1.1, 0.12);
+      this.group.updateWorldMatrix(true, true);
+      this.glint.uGlintM.value.copy(this.group.matrixWorld).invert().premultiply(new THREE.Matrix4().makeScale(1 / this.h, 1 / this.h, 1 / this.h));
+    }
   }
   dissolve(k: number) {
-    this.mat.userData.fx.value.y = k;
     this.artMat.uniforms.uDis.value = k;
-    for (const m of this.texts) m.opacity = 1 - Math.min(1, k * 2.2);
+    if (this.frameMat) {
+      this.frameMat.opacity = 1 - Math.min(1, k * 1.6);
+      this.frameMat.depthWrite = k < 0.3;
+    }
   }
   dispose() {
     this.group.removeFromParent();

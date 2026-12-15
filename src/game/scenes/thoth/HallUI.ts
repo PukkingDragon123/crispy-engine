@@ -31,6 +31,7 @@ import { GIFTS, type StudyState } from '../../meta/Research';
 import { InkCircuit, type InkState } from './InkCircuit';
 import { PageWorm } from './PageWorm';
 import { drawPanel, inkKey, panel, uiK, uiScale } from '../../ui/InkPanel';
+import { KitBake, drawKit } from '../../ui/kit/KitBake';
 import { Astrolabe } from './Astrolabe';
 
 export interface PanelData {
@@ -887,7 +888,9 @@ export class HallUI {
     const x0 = 8, y0 = Math.round(this.H / S - h - 6);
     c.save();
     c.scale(S, S);
-    drawPanel(c, panel('leather', w, h, k, { seed: 7 }), x0, y0);
+    const pl = KitBake.strip('plq', w + 24, h, k);
+    if (pl) drawKit(c, pl, x0 - 12, y0);
+    else drawPanel(c, panel('leather', w, h, k, { seed: 7 }), x0, y0);
     let x = x0 + pad;
     const words: [string, number][] = [];
     for (const g of groups) {

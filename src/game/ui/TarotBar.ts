@@ -1,12 +1,12 @@
 // The ability bar: tarot cards floating at the bottom right of the HUD — the
 // three active skills (I Magician, XVI Tower, XIX Sun) and the big XIII Death ultimate.
-// Each card is a real 3D object in the HUD scene — the sculpted gilded relief
-// frame (props/tarot.ts) lit by the HUD lights and a little jeweller's studio
-// reflection, the art window carrying a CardStudio photograph of the card's
-// diorama, the numeral and title in Alagard on the frame's plaques. Faces are
-// photographed progressively (time-sliced, the cards are dealt face-down and
-// flip as their art is ready). On use a card pops, spins to show its sculpted
-// back and throws skill-themed 2D pixel-art particles.
+// Each card is a real 3D object in the HUD scene: the UI kit's carved tarot frame (Blender, ui/kit/KitCard:
+// a gilt filigree border, a lapis channel, an arch under a winged sun, the suit bosses and the cartouche),
+// its art window carrying a CardStudio photograph of the card's diorama, its back the same frame round a
+// lapis field and the kit's medallion; frame, back and boss are one merged mesh, so a card costs three
+// draws (frame, art, back field). Faces are photographed progressively (time-sliced, the cards are dealt
+// face-down and flip as their art is ready). On use a card pops, spins to show its back, a glint runs over
+// the gilt, and it throws skill-themed 2D pixel-art particles.
 // A hunt starts with the three skill cards SEALED: they lie face down, dimmed,
 // with no key cap, until the skill is learned from a rank-up card; then the
 // card leaps, turns over in a full flourish and bursts with its own particles.
@@ -15,13 +15,12 @@
 import * as THREE from 'three';
 import type { Hud } from './Hud';
 import type { RigSpec } from '../../engine/voxel/Rig';
-import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
-import type { VoxelMaterial } from '../../engine/render/VoxelMaterial';
-import { coarseGeo, flatMat, outline, HUD_COARSE } from './HudFlat';
 import { CardStudio, Prints, awaitPrint, printTexture } from './CardStudio';
 import { Kit, TAROT_BAR, TarotDef, TarotFx } from './TarotCards';
-import { CARD, tarotFrame } from '../models/props/tarot';
+import { CARD } from '../models/props/tarot';
 import { isSkillLearned } from '../player/Skills';
+import { UiKit, type GlintU } from './kit/UiKit';
+import { kitCard, cardMaterial, cropUv } from './kit/KitCard';
 
 /** photo size of the 66×88-voxel art window */
 export const TAROT_ART: [number, number] = [168, 224];
@@ -179,72 +178,7 @@ void main(){
 
 // ------------------------------------------------------------------ typography (the only thing drawn in 2D)
 
-const PPV = 12; // canvas pixels per voxel for the plaque text
 
-/** engraved Alagard on a transparent canvas sized to a plaque (voxels), as a texture */
-export function plaqueText(text: string, wVox: number, hVox: number, capFrac: number, color = '#2a170c') {
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(wVox * PPV);
-  cv.height = Math.round(hVox * PPV);
-  const c = cv.getContext('2d')!;
-  let size = 64;
-  c.font = `${size}px Alagard`;
-  let m = c.measureText(text);
-  const cap = (m.actualBoundingBoxAscent || size * 0.7) / size;
-  size = Math.floor((cv.height * capFrac) / cap);
-  c.font = `${size}px Alagard`;
-  m = c.measureText(text);
-  const sx = Math.min(1, (cv.width * 0.94) / m.width);
-  c.save();
-  c.translate(cv.width / 2, cv.height / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
-  c.scale(sx, 1);
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  // engraved: a pale lip under the stroke, then the ink
-  c.fillStyle = 'rgba(255,246,222,0.55)';
-  c.fillText(text, 0, PPV * 0.12);
-  c.fillStyle = color;
-  c.fillText(text, 0, 0);
-  c.restore();
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.magFilter = THREE.LinearFilter;
-  return t;
-}
-
-/** a warm jeweller's studio for the gilt to reflect (soft key up-left, warm bounce, cool rim) */
-function giltEnv(renderer: THREE.WebGLRenderer) {
-  const s = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(10, 32, 16);
-  const pos = geo.getAttribute('position');
-  const col: number[] = [];
-  const c = new THREE.Color(), top = new THREE.Color(0x6a5a50), mid = new THREE.Color(0x2a1c16), low = new THREE.Color(0x8a5a30);
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 10;
-    if (y > 0) c.copy(mid).lerp(top, y);
-    else c.copy(mid).lerp(low, Math.min(1, -y * 1.6));
-    col.push(c.r, c.g, c.b);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  s.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  const panel = (w: number, h: number, colr: number, k: number, p: [number, number, number]) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(colr).multiplyScalar(k), side: THREE.DoubleSide }));
-    m.position.set(...p);
-    m.lookAt(0, 0, 0);
-    s.add(m);
-  };
-  panel(7, 5, 0xfff0d8, 3.2, [-5, 5.5, 5]);
-  panel(3, 6, 0xbfd8ff, 1.6, [6.5, 2, -3]);
-  panel(9, 2, 0xffc070, 1.4, [0, -6, 4]);
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromScene(s, 0.03);
-  pm.dispose();
-  geo.dispose();
-  return rt;
-}
 
 // ------------------------------------------------------------------ cards
 
@@ -253,10 +187,12 @@ interface CardObj {
   group: THREE.Group;
   tilt: THREE.Group;
   frame: THREE.Mesh;
-  frameMat: VoxelMaterial;
+  frameMat: THREE.MeshStandardMaterial;
+  glint: GlintU;
+  /** the glint's sweep (0..1 across the card, < 0 idle) */
+  sweep: number;
   art: THREE.Mesh;
   artMat: THREE.ShaderMaterial;
-  texts: THREE.Mesh[];
   pop: number;
   flip: number; // 1 = face down (dealing), eases to 0 when the art lands
   hasArt: boolean;
@@ -270,7 +206,8 @@ interface CardObj {
   sx: number;
   sy: number;
   sk: number;
-  glint: number;
+  /** the gilt sparks' clock */
+  glint0: number;
   trickle: number;
   /** sealed: the skill isn't learned yet (face down) */
   locked: boolean;
@@ -278,10 +215,11 @@ interface CardObj {
   unlock: number;
 }
 
+/** card units: the HUD lays cards out in the old voxel card's units (80 x 130); the kit card is 0.62 x 1 kit
+ *  metres, so it is drawn FH units per kit metre */
 const FW = CARD.W, FH = CARD.H;
-const WIN = CARD.win;
-/** art window in frame-local voxel units (pivot at the card centre) */
-const ART_RECT = { x: (WIN.x0 + WIN.x1 + 1) / 2 - FW / 2, y: (WIN.y0 + WIN.y1 + 1) / 2 - FH / 2, w: WIN.x1 - WIN.x0 + 1, h: WIN.y1 - WIN.y0 + 1 };
+/** the art window in card units (set from the kit when the frame is built) */
+const ART_RECT = { x: 0, y: 0, w: 64, h: 113 };
 
 
 export class TarotBar {
@@ -294,10 +232,7 @@ export class TarotBar {
   cardK = 1;
   private job: Generator<void, void, void> | null = null;
   private started = false;
-  private frameGeo: THREE.BufferGeometry | null = null;
-  private coreMat: THREE.MeshStandardMaterial | null = null;
-  private coreGeo: THREE.PlaneGeometry | null = null;
-  private env: THREE.WebGLRenderTarget | null = null;
+  private artGeo: THREE.PlaneGeometry | null = null;
   private add = new PixelSparks(700, true, 61);
   private norm = new PixelSparks(500, false, 60);
   private t = 0;
@@ -364,12 +299,17 @@ export class TarotBar {
   }
 
   private *makeJob(renderer: THREE.WebGLRenderer, hero: RigSpec, heroKey: string, gun: RigSpec | null): Generator<void, void, void> {
-    const fr = tarotFrame();
+    // the UI kit's carved tarot frame (Blender): front, back and boss merged once, shared by every card
+    while (!UiKit.peek()) {
+      void UiKit.load();
+      yield;
+    }
+    const kc = kitCard(UiKit.peek()!);
+    const [wx0, wy0, wx1, wy1] = kc.win;
+    Object.assign(ART_RECT, { x: ((wx0 + wx1) / 2) * FH, y: ((wy0 + wy1) / 2) * FH, w: (wx1 - wx0) * FH, h: (wy1 - wy0) * FH });
+    this.artGeo = new THREE.PlaneGeometry(ART_RECT.w, ART_RECT.h);
+    cropUv(this.artGeo, TAROT_ART[0] / TAROT_ART[1], ART_RECT.w / ART_RECT.h);
     yield;
-    // the lower HUD look (ui/HudFlat): a chunkier frame, flat-shaded and ink-outlined, like a 2D card icon
-    this.frameGeo = coarseGeo(fr.model, HUD_COARSE.card, 1, fr.pivot);
-    yield;
-    this.env = giltEnv(renderer);
     TAROT_BAR.forEach((d, i) => this.cards.push(this.makeCard(d, i)));
     yield;
     let studio: CardStudio | null = null;
@@ -414,35 +354,27 @@ export class TarotBar {
     const group = new THREE.Group();
     const tilt = new THREE.Group();
     group.add(tilt);
-    const frameMat = flatMat();
-    const frame = outline(new THREE.Mesh(this.frameGeo!, frameMat));
+    const kc = kitCard(UiKit.peek()!);
+    const { mat: frameMat, glint } = cardMaterial(kc);
+    // the HUD lights are bright: the gilt keeps its colour (no studio reflection wash)
+    frameMat.envMapIntensity = 0.85;
+    const frame = new THREE.Mesh(kc.geo, frameMat);
+    frame.scale.setScalar(FH);
     tilt.add(frame);
-    // card-stock core inside the slab so sub-pixel cracks in the relief never show the game behind
-    this.coreMat ??= new THREE.MeshStandardMaterial({ color: 0xb8a078, roughness: 0.9, side: THREE.DoubleSide });
-    const core = new THREE.Mesh((this.coreGeo ??= new THREE.PlaneGeometry(FW - 0.6, FH - 0.6)), this.coreMat);
-    core.position.z = -0.5;
-    tilt.add(core);
+    const back = new THREE.Mesh(kc.backGeo, kc.backMat);
+    back.scale.setScalar(FH);
+    tilt.add(back);
     const artMat = new THREE.ShaderMaterial({
       uniforms: { map: { value: null }, uHas: { value: 0 }, uCd: { value: 0 }, uReady: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uSeed: { value: i * 0.37 } },
       vertexShader: ART_VS,
       fragmentShader: ART_FS,
     });
-    const art = new THREE.Mesh(new THREE.PlaneGeometry(ART_RECT.w, ART_RECT.h), artMat);
-    art.position.set(ART_RECT.x, ART_RECT.y, 1.02);
+    const art = new THREE.Mesh(this.artGeo!, artMat);
+    art.position.set(ART_RECT.x, ART_RECT.y, kc.artZ * FH);
     tilt.add(art);
-    const texts: THREE.Mesh[] = [];
-    const plaque = (text: string, cx: number, cy: number, w: number, h: number, cap: number) => {
-      const tex = plaqueText(text, w, h, cap);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
-      m.position.set(cx + 0.5 - FW / 2, cy + 0.5 - FH / 2, 3.04);
-      tilt.add(m);
-      texts.push(m);
-    };
-    plaque(def.num, CARD.numeral.cx, CARD.numeral.cy, 20, 7, 0.78);
-    plaque(def.title, CARD.title.cx, CARD.title.cy + 0.5, 54, 8, 0.7);
-    for (const o of [frame, art, ...texts]) o.frustumCulled = false;
+    for (const o of [frame, art, back]) o.frustumCulled = false;
     this.scene.add(group);
-    return { def, group, tilt, frame, frameMat, art, artMat, texts, pop: 0, flip: 1, hasArt: false, lastCd: 0, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint: Math.random(), trickle: 0, locked: !isSkillLearned(def.key), unlock: 0 };
+    return { def, group, tilt, frame, frameMat, glint, sweep: -1, art, artMat, pop: 0, flip: 1, hasArt: false, lastCd: 0, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint0: Math.random(), trickle: 0, locked: !isSkillLearned(def.key), unlock: 0 };
   }
 
   update(dt: number, W: number, H: number) {
@@ -531,13 +463,23 @@ export class TarotBar {
       am.uReady.value = c.ready;
       am.uFlash.value = c.flash;
       am.uT.value = this.t;
-      // the gilt breathes when ready; the gems glow for the ultimate
+      // the gilt breathes when ready (the ultimate's faster), dulls while it recovers, sleeps while sealed; a
+      // glint sweeps the frame when it comes ready, when it is used, and now and then while it waits ready
       const breathe = c.ready * (ult ? 0.5 + 0.5 * Math.sin(this.t * 5) : 0.5 + 0.5 * Math.sin(this.t * 2.2 + i));
-      const tint = c.frameMat.userData.tint.value;
-      const lvl = c.locked ? 0.5 : readyNow ? 1 + breathe * 0.06 + c.flash * 0.3 : 0.74 + c.flash * 0.3;
-      tint.setRGB(lvl, lvl, lvl * (readyNow ? 1 : 1.04));
-      c.frameMat.userData.fx.value.z = breathe * (ult ? 2.5 : 1.2) + c.flash * 2;
-      for (const m of c.texts) (m.material as THREE.MeshBasicMaterial).color.setScalar(readyNow ? 1 : 0.8);
+      const lvl = c.locked ? 0.42 : readyNow ? 1 + breathe * 0.08 : 0.62;
+      c.frameMat.color.setRGB(lvl, lvl, lvl * (readyNow || c.locked ? 1 : 1.06));
+      if ((used || (readyNow && c.ready < 0.05)) && c.sweep < 0) c.sweep = 0;
+      else if (readyNow && c.sweep < 0 && Math.random() < dt * (ult ? 0.5 : 0.18)) c.sweep = 0;
+      const gu = c.glint.uGlint.value;
+      if (c.sweep >= 0) {
+        c.sweep += dt / 0.6;
+        if (c.sweep > 1) c.sweep = -1;
+      }
+      const sw = Math.max(0, c.sweep);
+      // the band runs in card units corner to corner; a flash lights the whole frame at once
+      gu.set(-0.75 + sw * 1.6, c.flash > 0.05 ? 0.9 : 0.09, (c.sweep >= 0 ? Math.sin(sw * Math.PI) * 1.4 : 0) + c.flash * 0.9 + breathe * (ult ? 0.16 : 0.07), 0.12);
+      c.frame.updateWorldMatrix(true, false);
+      c.glint.uGlintM.value.copy(c.frame.matrixWorld).invert();
       c.sx = x;
       c.sy = y;
       c.sk = sc;
@@ -566,9 +508,9 @@ export class TarotBar {
     const s = this.hud.scale;
     if (ready) {
       // glints run around the gilt
-      c.glint += dt * (ult ? 5 : 1.6);
-      while (c.glint > 1) {
-        c.glint -= 1;
+      c.glint0 += dt * (ult ? 5 : 1.6);
+      while (c.glint0 > 1) {
+        c.glint0 -= 1;
         const [x, y] = this.onFrame(c);
         this.add.add({ x, y, vy: -6, life: 0.35 + Math.random() * 0.3, size: Math.random() < 0.25 ? 2 : 1, flick: 0.5 }, 0xfff6d0, 0xffc040);
       }
@@ -682,19 +624,9 @@ export class TarotBar {
       c.frameMat.dispose();
       (c.artMat.uniforms.map.value as THREE.Texture | null)?.dispose();
       c.artMat.dispose();
-      c.art.geometry.dispose();
-      for (const m of c.texts) {
-        const mm = m.material as THREE.MeshBasicMaterial;
-        mm.map?.dispose();
-        mm.dispose();
-        m.geometry.dispose();
-      }
     }
     this.cards = [];
-    this.frameGeo?.dispose();
-    this.coreGeo?.dispose();
-    this.coreMat?.dispose();
-    this.env?.dispose();
+    this.artGeo?.dispose();
     this.add.points.removeFromParent();
     this.norm.points.removeFromParent();
     this.add.dispose();

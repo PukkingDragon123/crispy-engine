@@ -1,6 +1,6 @@
 // The player's settings: kept in localStorage and applied to the engine on boot (main.ts) and
-// whenever one changes. The pause newspaper (ui/PauseGazette) is the only place they are edited:
-// its sliders column and its checkbox classifieds, in a run and from the menu's SETTINGS sign.
+// whenever one changes. The kit settings board (ui/kit/KitPause) is the only place they are edited:
+// its brass lever sliders and revolver-cylinder toggles, in a run and from the menu's SETTINGS sign.
 import type { Engine } from '../../engine/Engine';
 
 export interface GameSettings {

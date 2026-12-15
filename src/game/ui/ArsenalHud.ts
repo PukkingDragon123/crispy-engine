@@ -20,6 +20,7 @@ import type { WeaponHud } from '../player/Weapons';
 import type { GunId } from '../meta/Blueprints';
 import { xMarker, blueprintScroll, mapFragment } from '../models/props/treasure';
 import { drawPanel, panel } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { drawArt } from './ItemArt';
 import { sculpt, JobQueue, Surf, PixelFx, fbm3, h3, mixc, mulc, clamp, clamp01, sstep, len2, len3, sdRoundBox2, TAU, uiSfx, METAL, KNZ } from './HudKit';
 
@@ -225,7 +226,11 @@ export class ArsenalHud {
     const k = A.k;
     const n = st.slots.length;
     const bw = (n * SLOT + 6) * k, bh = 13 * k;
-    drawPanel(c, panel('leather', bw, bh, K, { seed: 6, r: 3 }), st.x - bw / 2, st.y - bh / 2 + 2 * k);
+    // the kit's walnut plaque with its gilt beads (a Blender kit bake); the painted strap until it loads
+    const pw = bw + 16 * k;
+    const pl = KitBake.strip('plq', pw, bh, K);
+    if (pl) drawKit(c, pl, st.x - pw / 2, st.y - bh / 2 + 2 * k);
+    else drawPanel(c, panel('leather', bw, bh, K, { seed: 6, r: 3 }), st.x - bw / 2, st.y - bh / 2 + 2 * k);
     for (const sl of st.slots) {
       const lift = sl.active ? 3 + Math.sin(this.t * 2.2) * 0.8 : 0;
       // each gun lies along the belt over its slot (the key caps ride above, from Hud.ts)

@@ -10,12 +10,15 @@
 //  • the NIGHT WARNING: an indigo plate edged in blood red that drops in before the
 //    night ("NIGHT FALLS / THE DEAD HUNT HARDER") and the witching hour; a gold one
 //    before the dawn.
-// The frames are painted, inked panels (ui/InkPanel) at screen resolution; Khepri is the real
-// scarab model as an inked illustration (ui/ItemArt); only type, pips and the orb change per frame.
+// The cartouche is the Blender UI kit's gilt stone frame (its winged sun crowning it, papyrus inset) and the
+// tag the kit's torn paper slip on a brass tack, both baked from the kit (ui/kit/KitBake) at screen resolution
+// (the painted InkPanel ones stand in while the kit loads); Khepri is the real scarab model as an inked
+// illustration (ui/ItemArt); only type, pips and the orb change per frame.
 import type { HudPainter } from './Hud';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, panel } from './InkPanel';
 import { drawArt } from './ItemArt';
+import { KitBake, drawKit, q } from './kit/KitBake';
 
 export interface PlaqueState {
   visible: boolean;
@@ -45,6 +48,8 @@ const resOf = (c: CanvasRenderingContext2D) => c.getTransform().a || 1;
 
 /** the cartouche: sandstone in a brass rim, rounded at both ends, the tie bar at its right end */
 function cartouche(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
+  const kp = KitBake.frame('stone', w, h, k, { rail: 4 });
+  if (kp) return void drawKit(c, kp, x, y);
   drawPanel(c, panel('brass', w, h, k, { shape: 'capsule', seed: 7 }), x, y);
   drawPanel(c, panel('stone', w - 5, h - 5, k, { shape: 'capsule', seed: 3, flat: true }), x + 2.5, y + 2.5);
   drawPanel(c, panel('brass', 4, h - 3, k, { seed: 9, flat: true, r: 1.5 }), x + w - h * 0.42 - 2, y + 1.5);
@@ -229,7 +234,8 @@ export class DayPlaque implements HudPainter {
     const tfs = 16;
     const tagText = !this.compact && this.bannerTag ? this.bannerTag : st.tag;
     const ttw = Math.ceil(pixelTextWidth(tagText, tfs));
-    const tgw = ttw + 16, tgh = 17;
+    // (rounded to whole steps so a changing count reuses its slip's bake)
+    const tgw = q(ttw + 20, 6), tgh = 17;
     // (never under the hourglass beside it: a wide tag slides left and hangs from the plaque's right end)
     const tx = Math.round(Math.min(x + w / 2 - tgw / 2, at.right !== undefined ? at.right + 4 - tgw : Infinity)), ty = y + h + 4 + Math.round(Math.sin(this.t * 1.3) * 0.6);
     // two waxed cords from the plaque to the linen tag
@@ -241,7 +247,9 @@ export class DayPlaque implements HudPainter {
       c.quadraticCurveTo(cx + 0.6, (y + h + ty) / 2, cx, ty + 2);
       c.stroke();
     }
-    drawPanel(c, panel('linen', tgw, tgh, K, { seed: 5 }), tx, ty);
+    const slip = KitBake.strip('tip', tgw, tgh, K, { tack: true });
+    if (slip) drawKit(c, slip, tx, ty);
+    else drawPanel(c, panel('linen', tgw, tgh, K, { seed: 5 }), tx, ty);
     this.tagRect = { x: tx - 1, y: ty - 6, w: tgw + 3, h: tgh + 8 };
     pixelText(c, tagText, tx + tgw / 2, ty + 2, { size: tfs, color: st.urgent && tagText === st.tag ? '#a8221a' : '#3a200e', align: 'center' });
     // the night (or dawn) warning drops in under the tag (part of the banner: the corner keeps quiet)

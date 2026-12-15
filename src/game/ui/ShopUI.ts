@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import type { Input } from '../../engine/Input';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, glint, inkKey, panel, uiK, uiScale } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { UiLayout, hitRect, overlapArea, type LRect } from './UiLayout';
 import { drawArt, wareKey } from './ItemArt';
 
@@ -413,7 +414,10 @@ export class ShopUI {
     const a = Math.min(1, t.shown * 1.4) * (1 - t.under);
     if (a < 0.02) return;
     const sq = t.squash;
-    drawPanel(c, panel('parch', W, H, this.K, { seed: (W * 7 + H) % 11, r: 2.5 }), x, y, a, sq);
+    // the kit's torn paper slip (a Blender kit bake; the painted parchment until it loads)
+    const slip = KitBake.strip('tip', W, H, this.K);
+    if (slip) drawKit(c, slip, x, y, a, sq);
+    else drawPanel(c, panel('parch', W, H, this.K, { seed: (W * 7 + H) % 11, r: 2.5 }), x, y, a, sq);
     c.globalAlpha = a;
     // the brass grommet the twine runs through
     const gx = x + W / 2, gy = y + 1.5;
@@ -500,10 +504,14 @@ export class ShopUI {
     const x = B.x, y = B.y + (1 - k) * 10;
     const a = this.card ? 1 : Math.min(1, k * 1.3);
     // the parchment (its own soft shadow), the ware's picture in a well, the name, one line, the price
-    drawPanel(c, panel('parch', W, H, this.K, { seed: 3 }), x, y, a);
+    const fr = KitBake.frame('wood', W, H, this.K, { rail: 4 });
+    if (fr) drawKit(c, fr, x, y, a);
+    else drawPanel(c, panel('parch', W, H, this.K, { seed: 3 }), x, y, a);
     c.globalAlpha = a;
     if (ic) {
-      drawPanel(c, panel('slot', 30, 30, this.K, { seed: 9, flat: true }), x + 5, y + 9);
+      const md = KitBake.medal('medallion', 32, this.K);
+      if (md) drawKit(c, md, x + 4, y + 8, a);
+      else drawPanel(c, panel('slot', 30, 30, this.K, { seed: 9, flat: true }), x + 5, y + 9);
       drawArt(c, ic, x + 4, y + 8 + Math.sin(this.t * 2) * 0.5, 32, 32, this.K, a);
     }
     const tx = x + 9 + IW;
@@ -622,11 +630,16 @@ export class ShopUI {
     const c = this.c;
     const label = String(this.gold ?? this.lastGold ?? 0);
     const { x, y, W } = B, H = 20;
-    drawPanel(c, panel('parch', W, H, this.K, { seed: 4 }), x, y);
+    // the kit's walnut plaque and reeded coin rim (Blender kit bakes; the painted parchment until they load)
+    const pl = KitBake.strip('plq', W + 14, H, this.K);
+    const rim = pl && KitBake.medal('coin', 22, this.K);
+    if (pl) drawKit(c, pl, x - 4, y);
+    else drawPanel(c, panel('parch', W, H, this.K, { seed: 4 }), x, y);
+    if (rim) drawKit(c, rim, x + 2, y - 1);
     const bob = -this.goldBump * 3;
     const S = 16 + this.goldBump * 3;
     drawArt(c, 'model:gold_coin', x + 13 - S / 2, y + 10 - S / 2 + bob, S, S, this.K);
-    pixelText(c, label, x + 23, y + 1, { size: 16, color: '#7a5214', lip: '#f6e8c4' });
+    pixelText(c, label, x + 25, y + 1, pl ? { size: 16, color: '#ffe6a0', outline: '#1e0e06' } : { size: 16, color: '#7a5214', lip: '#f6e8c4' });
     pixelText(c, 'PURSE', x + W / 2, y + H + 1, { size: 16, color: '#fff3d6', align: 'center', outline: '#2a1408' });
   }
 
@@ -651,7 +664,9 @@ export class ShopUI {
     const rowH = 20;
     const { x, y, W, H } = B;
     c.globalAlpha = Math.min(1, this.talkK * 1.3);
-    drawPanel(c, panel('parch', q4(W), H, this.K, { seed: 6 }), x, y);
+    const fr = KitBake.frame('wood', q4(W), H, this.K, { rail: 4 });
+    if (fr) drawKit(c, fr, x, y);
+    else drawPanel(c, panel('parch', q4(W), H, this.K, { seed: 6 }), x, y);
     const mx = this.input.mouseX / this.s, my = this.input.mouseY / this.s;
     let hov = -1;
     T.opts.forEach((o, i) => {
@@ -706,7 +721,9 @@ export class ShopUI {
     if (!B) return;
     const { foot, parts, gap, W, PW, PH, x0, y0 } = B;
     const c = this.c;
-    drawPanel(c, panel('parch', PW, PH, this.K, { seed: 8 }), x0, y0);
+    const slip = KitBake.strip('tip', PW + 24, PH, this.K);
+    if (slip) drawKit(c, slip, x0 - 12, y0);
+    else drawPanel(c, panel('parch', PW, PH, this.K, { seed: 8 }), x0, y0);
     let x = Math.round(this.w / 2 - W / 2) + 11;
     const mx = this.input.mouseX / this.s, my = this.input.mouseY / this.s;
     let ki = 0;
@@ -730,7 +747,9 @@ export class ShopUI {
     if (tp && tp.s) {
       const tw = q4(pixelTextWidth(tp.s, 16) + 12);
       const tx = Math.round(Math.max(4, Math.min(this.w - tw - 4, tp.x - tw / 2)));
-      drawPanel(c, panel('parch', tw, 19, this.K, { seed: 12 }), tx, y0 - 22);
+      const tsl = KitBake.strip('tip', tw + 12, 19, this.K, { tack: true });
+      if (tsl) drawKit(c, tsl, tx - 6, y0 - 22);
+      else drawPanel(c, panel('parch', tw, 19, this.K, { seed: 12 }), tx, y0 - 22);
       pixelText(c, tp.s, tx + tw / 2, y0 - 20, { size: 16, color: INK, align: 'center', lip: '#f6e8c4' });
     }
   }

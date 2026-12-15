@@ -14,6 +14,7 @@ import { px, sprite, type PixelSprite } from './PixelUI';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { HUD_ART as ART } from './HudArt';
 import { uiSfx } from './HudKit';
+import { KitBake, drawKit } from './kit/KitBake';
 
 export interface BossBarState {
   name: string;
@@ -190,7 +191,7 @@ export class BossBar {
   private t = 0;
 
   /** draws the bar centred at cx with its top at y; returns the bottom edge (HUD px) */
-  paint(c: CanvasRenderingContext2D, dt: number, st: BossBarState, cx: number, y: number, W: number): number {
+  paint(c: CanvasRenderingContext2D, dt: number, st: BossBarState, cx: number, y: number, W: number, res = 0): number {
     dt = Math.min(dt, 0.1);
     this.t += dt;
     const th = bossTheme(st);
@@ -257,10 +258,16 @@ export class BossBar {
       }
     }
     // ------------------------------------------ frame
-    const fr = frameArt(th, bw);
-    c.drawImage(fr, x0 - 11, top - 3);
-    // ------------------------------------------ fill, trail, segments, cracks
+    // the kit's gilt stone strip with its winged-sun crest (a bake of the Blender kit), the track sunk in its
+    // papyrus; the hand-set pixel band until the kit has loaded
     const ix = x0 + 2, iy = top + 4, iw = bw - 2, ih = 8;
+    const kf = res ? KitBake.frame('stone', bw + 14, 24, res, { rail: 5 }) : null;
+    if (kf) {
+      drawKit(c, kf, x0 - 6, top - 4);
+      px(c, ix - 1, iy - 1, iw + 2, ih + 2, th.fr[0]);
+      px(c, ix, iy, iw, ih, th.track);
+    } else c.drawImage(frameArt(th, bw), x0 - 11, top - 3);
+    // ------------------------------------------ fill, trail, segments, cracks
     const hot = (st.phases?.length ?? 0) > 0 && ph >= (st.phases?.length ?? 2);
     const F = hot ? th.hot : th.fill;
     const fw = Math.round(iw * this.shown);

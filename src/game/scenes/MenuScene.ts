@@ -38,7 +38,7 @@ import { resetTutor } from '../ui/TouchTutor';
 import { StageFork } from './menu/StageFork';
 import { MenuRuin } from './menu/MenuRuin';
 import { GunCleaning } from './menu/GunCleaning';
-import { PauseGazette } from '../ui/PauseGazette';
+import { KitPause } from '../ui/kit/KitPause';
 
 type Pivot = [number, number, number] | 'bottom' | 'center';
 function vmesh(model: VoxelModel, vs: number, pivot: Pivot = 'bottom', mat: THREE.Material = sharedVoxelMaterial, shadow = true) {
@@ -833,7 +833,7 @@ export class MenuScene implements GameScene {
     this.fork?.dispose();
     this.msg.remove();
     this.panel?.remove();
-    PauseGazette.get().show(false);
+    KitPause.get().show(false);
     this.clean?.dispose(this.cloth);
     this.ruin?.dispose();
     for (const p of this.planks) p.board.dispose();
@@ -960,10 +960,10 @@ export class MenuScene implements GameScene {
     void hall.open();
   }
 
-  /** SETTINGS: THE DUST GAZETTE drops onto the camp (ui/PauseGazette), its settings column and classifieds
-   *  are the controls; clipping the coupon (or Esc, or a click off the sheet) folds it away */
+  /** SETTINGS: the UI kit's settings board drops onto the camp (ui/kit/KitPause): brass levers and revolver
+   *  cylinders are the controls; its BACK TO CAMP plank (or Esc, or a click off the board) folds it away */
   private openSettings() {
-    const gz = PauseGazette.get();
+    const gz = KitPause.get();
     if (gz.shown) {
       gz.show(false);
       return;
@@ -1034,8 +1034,8 @@ export class MenuScene implements GameScene {
     const inp = eng.input;
     const n = this.planks.length;
     // the newspaper owns the screen while it is down; Esc folds it away
-    if (PauseGazette.get().shown) {
-      if (inp.wasPressed('Escape')) PauseGazette.get().show(false);
+    if (KitPause.get().shown) {
+      if (inp.wasPressed('Escape')) KitPause.get().show(false);
       document.body.style.cursor = 'default';
       return;
     }

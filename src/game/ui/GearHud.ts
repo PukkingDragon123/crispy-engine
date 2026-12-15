@@ -7,6 +7,7 @@ import type * as THREE from 'three';
 import type { Hud, HudPainter } from './Hud';
 import { Equipment, GEAR_SLOTS, GearId, GearSlot, gearHex } from '../player/Equipment';
 import { drawPanel, panel } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { drawArt } from './ItemArt';
 
 const PW = 22, PH = 24; // socket size in HUD px
@@ -52,7 +53,9 @@ export class GearHud implements HudPainter {
     this.slots.forEach((sl, i) => {
       if (!sl.id) return;
       const x = x0 + col++ * (PW + 3), y = yc - PH / 2 + Math.sin(this.t * 1.7 + i) * 0.4;
-      drawPanel(c, panel('socket', PW, PH, K, { seed: 20 + i, r: 4 }), x, y);
+      const md = KitBake.medal('medallion', PW, K);
+      if (md) drawKit(c, md, x, y + (PH - PW) / 2);
+      else drawPanel(c, panel('socket', PW, PH, K, { seed: 20 + i, r: 4 }), x, y);
       const k = 1 + Math.sin(Math.min(1, sl.pop) * Math.PI) * 0.35;
       const S = 19 * k;
       drawArt(c, 'gear:' + sl.id, x + PW / 2 - S / 2, y + PH / 2 - S / 2 - 1.5, S, S, K);

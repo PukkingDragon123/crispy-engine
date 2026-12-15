@@ -1,16 +1,19 @@
-// The NEW GEAR card: the same sculpted rarity frame as the upgrade cards
-// (props/tarot skillFrame), a photograph of the real gear model in its window
-// (posed on a little dune and shot through the CardStudio: sky, cel sun, ink,
-// bloom, grade), Alagard plaques (the only 2D drawing) and cut gems for the
-// rarity. The back carries the ledger: every stat the swap changes.
+// The NEW GEAR card: the same kit tarot as the upgrade cards (ui/SkillCards: the UI kit's carved frame in the
+// rarity's metal, its silk ribbon dyed the rarity's colour naming NEW GEAR or WORN), a photograph of the real
+// gear model in its arch (posed on a little dune and shot through the CardStudio: sky, cel sun, ink, bloom,
+// grade), the name and the effect on the kit's burnt parchment, cut gems for the rarity in the cartouche. The
+// back carries the ledger: every stat the swap changes.
 import * as THREE from 'three';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
-import { SKILL_CARD, skillFrame, levelGem, SkillRarity, duneBed } from '../models/props/tarot';
+import { SKILL_CARD, levelGem, SkillRarity, duneBed } from '../models/props/tarot';
 import { RARITY, Offer, UpgradeDef } from '../run/Upgrades';
 import type { StatId } from '../combat/Stats';
 import { paintCardBack, canvasTex, TEXT_PPV } from './CardArt';
 import { CardStudio, Shot } from './CardStudio';
+import { CARD_W, CARD_H, FOIL, kitFoil, kitRibbon } from './SkillCards';
+import { UiKit } from './kit/UiKit';
+import { kitCard, cropUv } from './kit/KitCard';
 import { GEAR, GEAR_RARITY_ORDER, GearId, SLOT_INFO, buildGearDisplay, gearGlassMaterial } from '../player/Equipment';
 
 const VS = SKILL_CARD.voxelSize;
@@ -175,21 +178,10 @@ export function gearPhoto(renderer: THREE.WebGLRenderer, id: GearId): THREE.Text
 }
 
 // ------------------------------------------------------------------ the card
-const frames = new Map<SkillRarity, THREE.BufferGeometry>();
 const gems = new Map<string, THREE.BufferGeometry>();
-let frameMat: VoxelMaterial | null = null;
+let darkMat: VoxelMaterial | null = null;
 let gemMat: VoxelMaterial | null = null;
-let backMat: THREE.MeshStandardMaterial | null = null;
 
-function frameGeo(r: SkillRarity) {
-  let g = frames.get(r);
-  if (!g) {
-    const f = skillFrame(r);
-    g = buildVoxelGeometry(f.model, { voxelSize: f.voxelSize, pivot: f.pivot });
-    frames.set(r, g);
-  }
-  return g;
-}
 function gemGeo(color: number, lit: boolean) {
   const k = color + (lit ? ':1' : ':0');
   let g = gems.get(k);
@@ -199,14 +191,6 @@ function gemGeo(color: number, lit: boolean) {
     gems.set(k, g);
   }
   return g;
-}
-function rect(r: Rect) {
-  return {
-    x: ((r.x0 + r.x1 + 1) / 2 - SKILL_CARD.W / 2) * VS,
-    y: ((r.y0 + r.y1 + 1) / 2 - SKILL_CARD.H / 2) * VS,
-    w: (r.x1 - r.x0 + 1) * VS,
-    h: (r.y1 - r.y0 + 1) * VS,
-  };
 }
 
 const ART_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -231,58 +215,88 @@ export interface GearCard3D {
 
 /** label: 'NEW GEAR' or 'WORN' (crest); rows: the ledger on the back */
 export function makeGearCard(renderer: THREE.WebGLRenderer, id: GearId, label: string, rows: { stat: StatId; before: number; after: number }[]): GearCard3D {
-  frameMat ??= makeVoxelMaterial({ fog: false });
+  darkMat ??= makeVoxelMaterial({ fog: false });
   gemMat ??= makeVoxelMaterial({ fog: false, emissiveStrength: 1.6 });
   const def = GEAR[id];
+  const rar = def.rarity as SkillRarity;
   const group = new THREE.Group();
-  const frame = new THREE.Mesh(frameGeo(def.rarity as SkillRarity), frameMat);
-  frame.castShadow = true;
-  group.add(frame);
-  backMat ??= new THREE.MeshStandardMaterial({ color: 0xa88c62, roughness: 0.95, side: THREE.DoubleSide });
-  const C = SKILL_CARD;
-  const core = new THREE.Mesh(new THREE.PlaneGeometry(C.W * VS - 0.006, C.H * VS - 0.006), backMat);
-  core.position.z = -0.005;
-  group.add(core);
-  const owned: { dispose(): void }[] = [core.geometry];
-  const wr = rect(C.win);
+  const owned: { dispose(): void }[] = [];
+  const kit = UiKit.peek();
+  const KS = CARD_H;
+  if (kit) {
+    const kc = kitCard(kit, false);
+    const mat = kc.mat.clone();
+    const foil = kitFoil(mat);
+    foil.uFoil.value = FOIL[rar].foil;
+    foil.uSheenCol.value.setHex(FOIL[rar].sheen);
+    foil.uMetalTint.value.setRGB(...RARITY[rar].metal);
+    foil.uGlowCol.value.setHex(RARITY[rar].glow);
+    foil.uGlow.value = 0.5;
+    const frame = new THREE.Mesh(kc.geo, mat);
+    frame.scale.setScalar(KS);
+    frame.castShadow = true;
+    group.add(frame);
+    owned.push(mat);
+  }
+  const T = kit?.meta.tarot ?? { window: [-0.246, -0.436, 0.246, 0.436], name: [0, -0.428, 0.3, 0.045, 0.0315] };
+  const wx = T.window[2] * KS, wy0 = T.window[1] * KS, wy1 = T.window[3] * KS;
+  const z0 = 0.004 * KS;
+  const pTop = 0.045, pBot = wy0 + 0.026;
+  if (kit) {
+    for (const back of [false, true]) {
+      const h = back ? wy1 - wy0 : pTop - pBot;
+      const m = kit.inset('wood', wx * 2, h);
+      m.position.set(0, back ? 0 : (pTop + pBot) / 2, back ? -z0 * 0.6 : z0);
+      if (back) m.rotation.y = Math.PI;
+      group.add(m);
+      owned.push(m.geometry);
+    }
+    const rib = kitRibbon(kit, rar, label, owned);
+    rib.scale.setScalar(0.6 * KS);
+    rib.position.set(0, 0.5 * KS - 0.012, 0.056);
+    group.add(rib);
+  }
+  const aw = wx * 2, ah = wy1 - pTop;
   const artMat = new THREE.ShaderMaterial({ uniforms: { map: { value: gearPhoto(renderer, id) }, uT: { value: 0 }, uHover: { value: 0 }, uDim: { value: 1 } }, vertexShader: ART_VS, fragmentShader: ART_FS });
-  const artGeo = new THREE.PlaneGeometry(wr.w, wr.h);
+  const artGeo = new THREE.PlaneGeometry(aw, ah);
+  cropUv(artGeo, ART[0] / ART[1], aw / ah, 0.02);
   const art = new THREE.Mesh(artGeo, artMat);
-  art.position.set(wr.x, wr.y, VS + 0.0004);
+  art.position.set(0, (wy1 + pTop) / 2, z0 - 0.0002);
   group.add(art);
   owned.push(artMat, artGeo);
-  const plaque = (cv: HTMLCanvasElement, r: Rect, z: number, back = false) => {
-    const q = rect(r);
+  /** a canvas on a plane `w` wide (or less, to stay `hMax` tall), its top at `top` */
+  const plaque = (cv: HTMLCanvasElement, w: number, top: number, z: number, back = false, hMax = 9) => {
+    const h = Math.min(hMax, (w * cv.height) / cv.width);
     const tex = canvasTex(cv);
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
-    const geo = new THREE.PlaneGeometry(q.w, q.h);
+    const geo = new THREE.PlaneGeometry((h * cv.width) / cv.height, h);
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(q.x, q.y, z);
+    m.position.set(0, top - h / 2, z);
     if (back) m.rotation.y = Math.PI;
     m.renderOrder = 2;
     group.add(m);
     owned.push(tex, mat, geo);
   };
+  const zt = z0 + 0.0035;
   const ft = paintFront(id, label);
-  plaque(ft.crest, C.crest, 3 * VS + 0.0005);
-  plaque(ft.name, C.name, 3 * VS + 0.0005);
-  plaque(ft.desc, C.desc, 2 * VS + 0.0005);
+  plaque(ft.name, 0.5, 0.04, zt);
+  plaque(ft.desc, 0.51, -0.074, zt, false, -0.074 - (pBot + 0.012));
   const bt = paintCardBack(ledgerOffer(id), rows);
-  plaque(bt.plaque, C.back.plaque, -4 * VS - 0.0005, true);
-  plaque(bt.panel, C.back.panel, -3 * VS - 0.0005, true);
-  // rarity gems: one lit per tier (common 1 … legendary 5)
+  plaque(bt.plaque, 0.42, wy1 - 0.05, -zt, true);
+  plaque(bt.panel, 0.5, wy1 - 0.14, -zt, true, wy1 - 0.14 - (wy0 + 0.03));
+  // rarity gems in the cartouche: one lit per tier (common 1 … legendary 5)
   const lit = GEAR_RARITY_ORDER.indexOf(def.rarity) + 1;
   const col = RARITY[def.rarity].hex;
   const gemMeshes: THREE.Mesh[] = [];
   for (let i = 0; i < 5; i++) {
     const on = i < lit;
-    const [gx, gy] = C.gems[i];
-    const g = new THREE.Mesh(gemGeo(col, on), on ? gemMat : frameMat);
-    g.position.set((gx + 0.5 - C.W / 2) * VS, (gy + 0.5 - C.H / 2) * VS, 2 * VS);
+    const g = new THREE.Mesh(gemGeo(col, on), on ? gemMat : darkMat);
+    g.position.set((i - 2) * 0.058, T.name[1] * KS, (T.name[4] + 0.004) * KS);
+    g.scale.setScalar(0.78);
     group.add(g);
     if (on) gemMeshes.push(g);
   }
-  const hit = new THREE.Mesh(new THREE.PlaneGeometry(C.W * VS, C.H * VS), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), new THREE.MeshBasicMaterial({ visible: false }));
   group.add(hit);
   owned.push(hit.geometry, hit.material as THREE.Material);
   let t = Math.random() * 10;
@@ -295,7 +309,7 @@ export function makeGearCard(renderer: THREE.WebGLRenderer, id: GearId, label: s
       artMat.uniforms.uT.value = t;
       artMat.uniforms.uHover.value = hover;
       artMat.uniforms.uDim.value = dim;
-      gemMeshes.forEach((g, i) => g.scale.setScalar(1 + Math.max(0, Math.sin(t * 4 - i * 0.5)) * 0.18));
+      gemMeshes.forEach((g, i) => g.scale.setScalar(0.78 * (1 + Math.max(0, Math.sin(t * 4 - i * 0.5)) * 0.18)));
     },
     dispose() {
       group.removeFromParent();

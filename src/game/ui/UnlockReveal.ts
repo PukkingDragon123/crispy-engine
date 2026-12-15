@@ -17,6 +17,7 @@ import { Unlocks, type UnlockDef } from '../meta/Unlocks';
 import { firstModel } from '../models/lookup';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, glint, panel, uiK, uiScale } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { UiLayout } from './UiLayout';
 import { drawArt } from './ItemArt';
 import { wrapInk } from './HudKit';
@@ -204,7 +205,9 @@ class Reveal {
     // the parchment, nailed at its top with a brass tack
     c.save();
     c.translate(0, sway);
-    drawPanel(c, panel('parch', W, H, this.K, { seed: 12 }), x, y);
+    const fr = KitBake.frame('wood', W, H, this.K, { rail: 5 });
+    if (fr) drawKit(c, fr, x, y);
+    else drawPanel(c, panel('parch', W, H, this.K, { seed: 12 }), x, y);
     const tx0 = x + W / 2, ty0 = y + 4.5;
     const tg = c.createRadialGradient(tx0 - 0.8, ty0 - 0.9, 0.3, tx0, ty0, 2.8);
     tg.addColorStop(0, '#fff2c0');
@@ -219,7 +222,9 @@ class Reveal {
     c.stroke();
     // the well and the picture in it
     const nx = x + 7, ny = y + Math.round((H - NS) / 2);
-    drawPanel(c, panel('slot', NS, NS, this.K, { seed: 5 }), nx, ny);
+    const md = KitBake.medal('medallion', NS, this.K);
+    if (md) drawKit(c, md, nx, ny);
+    else drawPanel(c, panel('slot', NS, NS, this.K, { seed: 5 }), nx, ny);
     const pic = pictureOf(u);
     if (pic) {
       const pop = 1 + Math.sin(Math.min(1, Math.max(0, (C.t - 0.3) / 0.35)) * Math.PI) * 0.12;

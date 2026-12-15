@@ -18,6 +18,7 @@ import { applySettings } from './game/ui/Settings';
 import { gateAdmin } from './game/admin/AdminGate';
 import { firstWaveOfDay } from './game/run/Days';
 import { Daily } from './game/meta/Replay';
+import { UiKit } from './game/ui/kit/UiKit';
 
 const params = new URLSearchParams(location.search);
 const engine = new Engine(document.getElementById('app')!);
@@ -25,6 +26,8 @@ if (params.get('q') === 'low') engine.applyQuality({ shadows: false, pixelRatio:
 // phones and tablets: a 1024 sun shadow map (scenes ask for 2048 to 4096; the adaptive resolution does the rest)
 else if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) engine.applyQuality({ shadowSize: 1024 });
 (window as any).__engine = engine;
+// the Blender UI kit (frames, planks, cards, medallions) loads at boot: every screen's frames come from it
+void UiKit.load();
 // anything that still escapes (a rejected cinematic promise, an event handler) is logged, never fatal
 window.addEventListener('unhandledrejection', (e) => console.error('[dustUP] unhandled rejection', e.reason));
 window.addEventListener('error', (e) => console.error('[dustUP] uncaught', e.error ?? e.message));

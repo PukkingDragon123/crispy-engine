@@ -19,6 +19,7 @@ import { blitObj, blitSquashObj, glint, pixelText, pixelTextWidth } from './HudS
 import { UI, px, sprite, spritePixels, HUD_PAL, type PixelSprite } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
 import { drawPanel, panel } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 
 const WR = 19; // the old case radius (HUD px): the touch layer's watch offset is built on it
 /** the stopwatch was shown a little larger than modelled */
@@ -239,7 +240,9 @@ export class OutlawHud {
         c.globalAlpha = a0 * this.railA;
         // a painted brass rail round a dark wooden channel; the gold climbs it as a stack of milled coins
         const K = c.getTransform().a || 1;
-        drawPanel(c, panel('brass', bw + 6, bh + 2, K, { seed: 11, r: 2.5 }), x0 - 3, top - 1);
+        const fr = KitBake.frame('wood', bw + 8, bh + 6, K, { rail: 3 });
+        if (fr) drawKit(c, fr, x0 - 4, top - 3);
+        else drawPanel(c, panel('brass', bw + 6, bh + 2, K, { seed: 11, r: 2.5 }), x0 - 3, top - 1);
         const ix = x0 + 1, iy = top + 2, iw = bw - 2, ih = bh - 4;
         drawPanel(c, panel('leather', iw, ih, K, { seed: 4, flat: true, r: 1, dim: true }), ix, iy);
         const fw = iw * this.barShown, lw = iw * this.barLead;

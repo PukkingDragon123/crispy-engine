@@ -1,48 +1,36 @@
-// The physical upgrade card: the sculpted rarity frame (bronze / silver / gold /
-// divine), the vignette photograph in its window, Alagard plaques front and back,
-// and real cut gems in the level sockets. Lit by the world like any prop.
-// Rare and better frames wear a holographic foil (a thin-film rainbow that slides
-// with the viewing angle, a diffraction grating and glitter); a gold sheen can be
-// swept across any card. Hovered cards breathe and their gems kindle; new level
-// pips fill one by one. A hinged ledger (a walnut board with a parchment inset
-// and a rarity-metal rim) folds out from behind the card with the full details:
-// stat changes, levels, the next level, evolution path, synergies and flavour.
-// Rarity reads at a glance: the frame metal is tinted per tier (worn bronze,
-// polished bronze, silver, rose gold, gold, white gold), a sculpted cloth banner
-// ribbon names the rarity across the top, and the outline glows in the rarity
-// colour (mythic runs through the spectrum). Trade-offs, curses and gambles print
-// green PROS and red CONS rows on the card and in the ledger.
+// The physical upgrade card, the UI kit's hero tarot (ui/kit/KitCard: the carved gilt filigree frame with its
+// arch, winged sun, suit bosses and cartouche, modelled in Blender), its metal tinted for the rarity (worn
+// bronze, polished bronze, silver, rose gold, gold, white gold) with a rarity glow hugging the outline; rare and
+// better frames wear a holographic foil (a thin-film rainbow that slides with the viewing angle, a diffraction
+// grating and glitter), and a gold sheen can be swept across any card. The vignette photograph fills the arch;
+// under it the kit's burnt-edged parchment carries the name and the effect; the level gems are real cut
+// stones set in the cartouche; the kit's silk ribbon, dyed the rarity's colour, names the rarity across the
+// top in gilt 3D Alagard. Hovered cards breathe and their gems kindle; new level pips fill one by one. A hinged
+// ledger (the kit's carved walnut frame with its parchment inset and brass plate) folds out from behind the
+// card with the full details: stat changes, levels, the next level, evolution path, synergies and flavour.
+// Trade-offs, curses and gambles print green PROS and red CONS rows on the card and in the ledger.
 import * as THREE from 'three';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
-import { VoxelModel, VF } from '../../engine/voxel/VoxelModel';
-import { hash3, noise } from '../../engine/math/rand';
-import { SKILL_CARD, skillFrame, levelGem, SkillRarity, mixc } from '../models/props/tarot';
+import { SKILL_CARD, levelGem, SkillRarity } from '../models/props/tarot';
 import { RARITY, Offer, UPGRADES, UPGRADE_BY_ID, UpgradeDef, perLevelText, kindLabel, isTrade, offerRarity, offerSteps, offerDesc, offerProsCons, offerBonus, tierMult, isGame } from '../run/Upgrades';
 import { fmtStat, DERIVED_INFO, CORE_INFO, StatId } from '../combat/Stats';
 import { paintCardBack, canvasTex, TEXT_PPV } from './CardArt';
-import { skillFamily } from './SkillArt';
+import { skillFamily, SKILL_ART } from './SkillArt';
+import { UiKit, mergeKit, disposeMerged, patchCloth, type InkStyle } from './kit/UiKit';
+import { kitCard, cropUv } from './kit/KitCard';
+
+/** the vignette photographs' aspect */
+const SKILL_ART_A = SKILL_ART[0] / SKILL_ART[1];
 
 const VS = SKILL_CARD.voxelSize;
-const frames = new Map<SkillRarity, THREE.BufferGeometry>();
 const gems = new Map<string, THREE.BufferGeometry>();
-const panels = new Map<SkillRarity, THREE.BufferGeometry>();
-let backMat: THREE.MeshStandardMaterial | null = null;
-let coreGeo: THREE.PlaneGeometry | null = null;
 
+/** world metres per kit metre: the kit's tarot (0.62 x 1) drawn as tall as the old card */
+const KS = SKILL_CARD.H * VS;
 /** card size in metres */
-export const CARD_W = SKILL_CARD.W * VS;
-export const CARD_H = SKILL_CARD.H * VS;
-
-function frameGeo(r: SkillRarity) {
-  let g = frames.get(r);
-  if (!g) {
-    const f = skillFrame(r);
-    g = buildVoxelGeometry(f.model, { voxelSize: f.voxelSize, pivot: f.pivot });
-    frames.set(r, g);
-  }
-  return g;
-}
+export const CARD_W = 0.62 * KS;
+export const CARD_H = KS;
 
 function gemGeo(color: number, lit: boolean) {
   const k = color + (lit ? ':1' : ':0');
@@ -55,20 +43,10 @@ function gemGeo(color: number, lit: boolean) {
   return g;
 }
 
-/** frame-local metres of a voxel rect's centre and size */
-function rect(r: { x0: number; y0: number; x1: number; y1: number }) {
-  return {
-    x: ((r.x0 + r.x1 + 1) / 2 - SKILL_CARD.W / 2) * VS,
-    y: ((r.y0 + r.y1 + 1) / 2 - SKILL_CARD.H / 2) * VS,
-    w: (r.x1 - r.x0 + 1) * VS,
-    h: (r.y1 - r.y0 + 1) * VS,
-  };
-}
-
 // ------------------------------------------------------------------ foil frame material
 
 /** per rarity: foil strength and the colour of the sweeping sheen */
-const FOIL: Record<SkillRarity, { foil: number; sheen: number }> = {
+export const FOIL: Record<SkillRarity, { foil: number; sheen: number }> = {
   common: { foil: 0, sheen: 0xffe2a8 },
   uncommon: { foil: 0, sheen: 0xffe8b0 },
   rare: { foil: 0.55, sheen: 0xe6f0ff },
@@ -77,39 +55,33 @@ const FOIL: Record<SkillRarity, { foil: number; sheen: number }> = {
   mythic: { foil: 1.15, sheen: 0xfff6dc },
 };
 
-type CardMat = VoxelMaterial & {
-  foil: { uFoil: { value: number }; uSheen: { value: number }; uSheenCol: { value: THREE.Color }; uMetalTint: { value: THREE.Color }; uGlowCol: { value: THREE.Color }; uGlow: { value: number }; uHalf: { value: THREE.Vector2 } };
-};
-
-/**
- * The game's voxel material plus holographic foil and a sheen band. One program
- * for every card (shared cache key); each card owns its uniforms, so dissolve,
- * flash, foil and sheen are per card.
- */
-function cardMaterial(emissiveStrength = 1): CardMat {
-  const m = makeVoxelMaterial({ fog: false, emissiveStrength }) as CardMat;
-  const u = {
+/** the kit frame's rarity finish: its metal tinted, a glow along the outline, foil and a sweeping sheen */
+export interface FoilU {
+  uFoil: { value: number };
+  uSheen: { value: number };
+  uSheenCol: { value: THREE.Color };
+  uMetalTint: { value: THREE.Color };
+  uGlowCol: { value: THREE.Color };
+  uGlow: { value: number };
+  uFlash: { value: number };
+}
+export function kitFoil(m: THREE.MeshStandardMaterial): FoilU {
+  const u: FoilU = {
     uFoil: { value: 0 },
     uSheen: { value: -9 },
     uSheenCol: { value: new THREE.Color(1, 0.85, 0.5) },
     uMetalTint: { value: new THREE.Color(1, 1, 1) },
     uGlowCol: { value: new THREE.Color(1, 1, 1) },
     uGlow: { value: 0 },
-    uHalf: { value: new THREE.Vector2((SKILL_CARD.W * VS) / 2, (SKILL_CARD.H * VS) / 2) },
+    uFlash: { value: 0 },
   };
-  m.foil = u;
-  const base = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => {
-    base.call(m, sh, r);
+  m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vCardP; varying vec3 vCardX; varying vec3 vCardY;`)
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>\nvCardP = position; vCardX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vCardY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));`
-      );
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCardP; varying vec3 vCardX; varying vec3 vCardY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCardP = position; vCardX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vCardY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uFoil, uSheen, uGlow; uniform vec3 uSheenCol, uMetalTint, uGlowCol; uniform vec2 uHalf;\nvarying vec3 vCardP; varying vec3 vCardX; varying vec3 vCardY;`)
+      .replace('#include <common>', '#include <common>\nuniform float uFoil, uSheen, uGlow, uFlash; uniform vec3 uSheenCol, uMetalTint, uGlowCol;\nvarying vec3 vCardP; varying vec3 vCardX; varying vec3 vCardY;\nfloat fh3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -117,35 +89,29 @@ function cardMaterial(emissiveStrength = 1): CardMat {
           vec3 fvd = normalize(vViewPosition);
           vec2 va = vec2(dot(fvd, normalize(vCardX)), dot(fvd, normalize(vCardY)));
           vec2 cp = vCardP.xy;
-          float metal = vMatx.y;
-          // the tier's metal: worn bronze, polished bronze, silver, rose gold, gold, white gold
+          float metal = metalnessFactor;
           diffuseColor.rgb *= mix(vec3(1.0), uMetalTint, metal);
-          // the rarity glow hugging the outline
           if (uGlow > 0.001) {
             vec2 q = abs(cp);
-            float de = min(uHalf.x - q.x, uHalf.y - q.y);
-            float band = exp(-max(de, 0.0) * 75.0) * step(0.0, de + 0.004);
-            totalEmissiveRadiance += uGlowCol * band * uGlow * (0.35 + 0.65 * metal);
+            float de = min(0.318 - q.x, 0.508 - q.y);
+            totalEmissiveRadiance += uGlowCol * exp(-max(de, 0.0) * 70.0) * uGlow * (0.3 + 0.7 * metal);
           }
           if (uFoil > 0.001) {
-            // thin-film rainbow sliding with the view angle and across the card
-            float ph = va.x * 2.8 + va.y * 2.1 + cp.x * 1.7 + cp.y * 1.2;
+            float ph = va.x * 2.8 + va.y * 2.1 + cp.x * 2.0 + cp.y * 1.3;
             vec3 irid = 0.5 + 0.5 * cos(6.2831853 * (ph + vec3(0.0, 0.33, 0.67)));
-            // diffraction grating + glitter that blinks as the card tilts
-            float grate = 0.5 + 0.5 * sin((cp.x * 0.8 - cp.y) * 260.0 + va.x * 40.0);
-            float glit = step(0.94, vhash(floor(vCardP * 170.0) + vec3(floor(ph * 5.0))));
-            float fo = uFoil * (0.15 + 0.85 * metal);
-            totalEmissiveRadiance += irid * (0.09 + 0.22 * grate + 1.2 * glit * metal) * fo * (0.55 + 0.45 * diffuseColor.rgb);
+            float grate = 0.5 + 0.5 * sin((cp.x * 0.8 - cp.y) * 300.0 + va.x * 40.0);
+            float glit = step(0.94, fh3(floor(vCardP * 190.0) + vec3(floor(ph * 5.0))));
+            totalEmissiveRadiance += irid * (0.07 + 0.18 * grate + 1.0 * glit * metal) * uFoil * (0.15 + 0.85 * metal) * (0.55 + 0.45 * diffuseColor.rgb);
           }
-          // the gold sheen: a hot band sweeping across the card
           float sb = cp.x * 0.75 + cp.y * 0.55 - uSheen;
-          float band = exp(-sb * sb * 110.0) + 0.3 * exp(-sb * sb * 14.0);
-          totalEmissiveRadiance += uSheenCol * band * (0.35 + 1.5 * metal);
+          totalEmissiveRadiance += uSheenCol * (exp(-sb * sb * 110.0) + 0.3 * exp(-sb * sb * 14.0)) * (0.3 + 1.4 * metal);
+          totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * uFlash * (0.4 + metal);
         }`
       );
   };
-  m.customProgramCacheKey = () => 'skill-card-foil-v2';
-  return m;
+  m.customProgramCacheKey = () => 'kit-card-foil';
+  m.needsUpdate = true;
+  return u;
 }
 
 // ------------------------------------------------------------------ the vignette window
@@ -185,99 +151,33 @@ void main(){
 
 // ------------------------------------------------------------------ the rarity ribbon
 
-/** the banner (voxels, card space): the band across the top, the tails hanging out past the edges */
-const RIB = { x0: 7, x1: 64, y0: 96, y1: 106, flat0: 15, flat1: 56, text: { x0: 13, y0: 97, x1: 58, y1: 105 } };
-const ribbons = new Map<SkillRarity, THREE.BufferGeometry>();
+/** the ribbon's word in its silk: dark ink on the pale silks, gilt on the red, cream on the rest */
+const RIB_INK: Record<SkillRarity, InkStyle> = { common: 'ink', uncommon: 'cream', rare: 'cream', epic: 'gilt', legendary: 'ink', mythic: 'ink' };
 
-/**
- * A cloth banner draped over the top of the card: a flat band (where the rarity is
- * lettered) that curls back toward the frame at its ends, folds under, and drops two
- * swallow-tailed ends past the card's edges. Edge rows catch the light, a stitched
- * thread runs along both borders, the tails hang in the band's shadow.
- */
-function ribbonModel(r: SkillRarity) {
-  const R = RARITY[r].ribbon;
-  const m = new VoxelModel('rarity_ribbon_' + r);
-  const metal = r !== 'common';
-  const TH = metal ? VF.SOLID | VF.METAL : VF.SOLID;
-  const CL = VF.SOLID | VF.SOFTAO;
-  const W = SKILL_CARD.W;
-  for (const mirror of [false, true]) {
-    const X = (x: number) => (mirror ? W - 1 - x : x);
-    // the tail: hanging lower, behind the band, rippling, with a swallowtail notch
-    for (let x = -8; x <= 11; x++) {
-      const y0 = Math.round(89 + (x + 8) * 0.22), y1 = y0 + 9;
-      const z = 5 + Math.round(Math.sin((x + 8) * 0.55) * 0.9);
-      for (let y = y0; y <= y1; y++) {
-        const mid = (y0 + y1) / 2;
-        if (x < -3 && Math.abs(y - mid) < (-3 - x) * 1.05) continue; // the notch
-        const edge = y === y0 || y === y1;
-        const stitch = (y === y0 + 1 || y === y1 - 1) && (x & 1) === 0;
-        const c = stitch ? R.thread : y === y1 ? mixc(R.shade, R.hi, 0.45) : edge ? mixc(R.shade, 0x000000, 0.25) : mixc(R.base, R.shade, 0.55 + 0.15 * Math.sin(x * 0.7));
-        m.set(X(x), y, z, c, stitch ? TH : CL);
-        m.set(X(x), y, z - 1, mixc(R.shade, 0x000000, 0.3), CL);
-      }
-    }
-    // the fold where the band turns under into the tail
-    for (let x = 5; x <= 10; x++)
-      for (let y = 92 + (x - 5); y <= 99; y++) m.set(X(x), y, 6, mixc(R.shade, 0x000000, 0.35 + (10 - x) * 0.03), CL);
+/** the kit's silk ribbon dyed the rarity's colour, its word in 3D Alagard, merged (one draw per material) */
+export function kitRibbon(kit: UiKit, r: SkillRarity, word: string, owned: { dispose(): void }[]) {
+  const s = kit.strip('rib', 0.82);
+  const g = new THREE.Group();
+  g.add(s.group);
+  const tx = kit.text(word.toUpperCase(), { size: 0.074, style: RIB_INK[r], outline: true });
+  const room = 0.7;
+  if (tx.width > room) tx.group.scale.set(room / tx.width, room / tx.width, 1);
+  tx.group.position.set(0, 0.002, 0.017);
+  g.add(tx.group);
+  const merged = mergeKit(g);
+  tx.dispose();
+  // the silk takes the rarity's dye (its own material: the kit's stays red)
+  for (const c of merged.children) {
+    const m = c as THREE.Mesh;
+    const src = m.material as THREE.MeshStandardMaterial;
+    if (src.name !== 'kit_ds' && src.side !== THREE.DoubleSide) continue;
+    const dyed = src.clone();
+    patchCloth(dyed, RARITY[r].ribbon.base);
+    m.material = dyed;
+    owned.push(dyed);
   }
-  // the band
-  for (let x = RIB.x0; x <= RIB.x1; x++) {
-    const u = x < RIB.flat0 ? (RIB.flat0 - x) / (RIB.flat0 - RIB.x0) : x > RIB.flat1 ? (x - RIB.flat1) / (RIB.x1 - RIB.flat1) : 0;
-    const zf = 7 - Math.round(u * u * 1.6);
-    const lift = Math.round(u * u * -1.2);
-    for (let y = RIB.y0 + lift; y <= RIB.y1 + lift; y++) {
-      const yy = y - lift;
-      const stitch = (yy === RIB.y0 + 1 || yy === RIB.y1 - 1) && x % 3 !== 1;
-      // soft cloth shading: the top edge catches the light, the curl darkens toward the ends
-      let c = yy === RIB.y1 ? R.hi : yy === RIB.y0 ? R.shade : mixc(R.base, R.hi, yy >= RIB.y1 - 2 ? 0.25 : 0);
-      c = mixc(c, R.shade, u * 0.55);
-      if (stitch) c = R.thread;
-      m.set(x, y, zf, c, stitch ? TH : CL);
-      m.set(x, y, zf - 1, R.shade, CL);
-    }
-  }
-  return m;
-}
-
-function ribbonGeo(r: SkillRarity) {
-  let g = ribbons.get(r);
-  if (!g) {
-    g = buildVoxelGeometry(ribbonModel(r), { voxelSize: VS, pivot: [SKILL_CARD.W / 2, SKILL_CARD.H / 2, 0] });
-    ribbons.set(r, g);
-  }
-  return g;
-}
-
-/** the rarity, lettered on the ribbon's flat */
-function paintRibbon(r: SkillRarity, word?: string) {
-  const T = RIB.text;
-  const cv = document.createElement('canvas');
-  cv.width = (T.x1 - T.x0 + 1) * TEXT_PPV * 2;
-  cv.height = (T.y1 - T.y0 + 1) * TEXT_PPV * 2;
-  const c = cv.getContext('2d')!;
-  const R = RARITY[r];
-  const text = (word ?? R.name).toUpperCase().split('').join(String.fromCharCode(8202));
-  c.font = font(100);
-  const cap = (c.measureText('HMX').actualBoundingBoxAscent || 70) / 100;
-  let px = (cv.height * 0.6) / cap;
-  c.font = font(px);
-  const w = c.measureText(text).width;
-  if (w > cv.width * 0.92) {
-    px *= (cv.width * 0.92) / w;
-    c.font = font(px);
-  }
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  const y = cv.height / 2 + (px * cap) / 2;
-  const light = R.ribbon.ink.startsWith('#f') || R.ribbon.ink.startsWith('#e');
-  // woven-in lettering: a shadow under the thread, then the thread
-  c.fillStyle = light ? 'rgba(0,0,0,0.45)' : 'rgba(255,248,226,0.45)';
-  c.fillText(text, cv.width / 2, y + px * 0.07);
-  c.fillStyle = R.ribbon.ink;
-  c.fillText(text, cv.width / 2, y);
-  return cv;
+  owned.push({ dispose: () => disposeMerged(merged) });
+  return merged;
 }
 
 // ------------------------------------------------------------------ the front typography
@@ -460,35 +360,59 @@ export interface CardDetail {
 
 export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; after: number }[], detail?: CardDetail): SkillCard3D {
   const rarity = offerRarity(o) as SkillRarity;
-  const frameMat = cardMaterial();
-  frameMat.foil.uFoil.value = FOIL[rarity].foil;
-  frameMat.foil.uSheenCol.value.setHex(FOIL[rarity].sheen);
   const RI = RARITY[rarity];
-  frameMat.foil.uMetalTint.value.setRGB(...RI.metal);
-  frameMat.foil.uGlowCol.value.setHex(RI.glow);
   const glowBase = [0.35, 0.6, 0.85, 1.05, 1.3, 1.5][RI.rank];
   const gemMat = makeVoxelMaterial({ fog: false, emissiveStrength: 1.6 });
+  const darkGem = makeVoxelMaterial({ fog: false });
   const group = new THREE.Group();
-  const frame = new THREE.Mesh(frameGeo(rarity), frameMat);
-  frame.castShadow = true;
-  group.add(frame);
-  // a card-stock core inside the slab: any sub-pixel crack in the voxel relief shows card, not sky
-  backMat ??= new THREE.MeshStandardMaterial({ color: 0xa88c62, roughness: 0.95, side: THREE.DoubleSide });
-  const core = new THREE.Mesh((coreGeo ??= new THREE.PlaneGeometry(SKILL_CARD.W * VS - 0.006, SKILL_CARD.H * VS - 0.006)), backMat);
-  core.position.z = -0.005;
-  group.add(core);
-  const owned: { dispose(): void }[] = [frameMat, gemMat];
-  // the rarity banner, in the same cloth-and-foil material so it shimmers, dissolves and flashes with the card
-  const ribMat = cardMaterial();
-  ribMat.foil.uFoil.value = FOIL[rarity].foil * 0.7;
-  ribMat.foil.uSheenCol.value.setHex(FOIL[rarity].sheen);
-  const ribbon = new THREE.Mesh(ribbonGeo(rarity), ribMat);
-  ribbon.castShadow = true;
-  group.add(ribbon);
-  owned.push(ribMat);
-  // the photograph in the window
-  const C = SKILL_CARD;
-  const wr = rect(C.win);
+  const owned: { dispose(): void }[] = [gemMat, darkGem];
+  const kit = UiKit.peek();
+  // the kit's tarot frame, front and back (one mesh), its own clone of the kit material for the rarity finish
+  let frameMat: THREE.MeshStandardMaterial | null = null;
+  let foil: FoilU | null = null;
+  if (kit) {
+    const kc = kitCard(kit, false);
+    frameMat = kc.mat.clone();
+    frameMat.transparent = true;
+    foil = kitFoil(frameMat);
+    foil.uFoil.value = FOIL[rarity].foil;
+    foil.uSheenCol.value.setHex(FOIL[rarity].sheen);
+    foil.uMetalTint.value.setRGB(...RI.metal);
+    foil.uGlowCol.value.setHex(RI.glow);
+    const frame = new THREE.Mesh(kc.geo, frameMat);
+    frame.scale.setScalar(KS);
+    frame.castShadow = true;
+    group.add(frame);
+    owned.push(frameMat);
+  }
+  // the window (world metres): the arch holds the photograph, the burnt parchment under it the words
+  const T = kit?.meta.tarot ?? { window: [-0.246, -0.436, 0.246, 0.436], name: [0, -0.428, 0.3, 0.045, 0.0315] };
+  const wx = T.window[2] * KS, wy0 = T.window[1] * KS, wy1 = T.window[3] * KS;
+  const z0 = 0.004 * KS;
+  const sheets: THREE.Mesh[] = [];
+  const sheet = (w: number, h: number, y: number, back: boolean) => {
+    if (!kit) return;
+    const m = kit.inset('wood', w, h);
+    m.position.set(0, y, back ? -z0 * 0.6 : z0);
+    if (back) m.rotation.y = Math.PI;
+    group.add(m);
+    sheets.push(m);
+    owned.push(m.geometry);
+  };
+  const pTop = 0.045, pBot = wy0 + 0.026;
+  sheet(wx * 2, pTop - pBot, (pTop + pBot) / 2, false);
+  sheet(wx * 2, wy1 - wy0, 0, true);
+  // the gilt rule between the name and the words (tinted with the frame)
+  if (kit && frameMat) {
+    const d = mergeKit(kit.divider('gilt', 0.34));
+    d.scale.setScalar(KS * 0.9);
+    d.position.set(0, -0.058, z0 + 0.002);
+    for (const c of d.children) (c as THREE.Mesh).material = frameMat;
+    group.add(d);
+    owned.push({ dispose: () => disposeMerged(d) });
+  }
+  // the photograph in the arch
+  const aw = wx * 2, ah = wy1 - pTop;
   const artMat = new THREE.ShaderMaterial({
     uniforms: {
       map: { value: null },
@@ -499,66 +423,78 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
       uDis: { value: 0 },
       uFoil: { value: FOIL[rarity].foil },
       uFlash: { value: 0 },
-      uSize: { value: new THREE.Vector2(wr.w, wr.h) },
+      uSize: { value: new THREE.Vector2(aw, ah) },
     },
     vertexShader: ART_VS,
     fragmentShader: ART_FS,
   });
-  const artGeo = new THREE.PlaneGeometry(wr.w, wr.h);
+  const artGeo = new THREE.PlaneGeometry(aw, ah);
+  cropUv(artGeo, SKILL_ART_A, aw / ah, 0.02);
   const art = new THREE.Mesh(artGeo, artMat);
-  art.position.set(wr.x, wr.y, VS + 0.0004);
+  art.position.set(0, (wy1 + pTop) / 2, z0 - 0.0002);
   group.add(art);
   owned.push(artMat, artGeo);
-  // typography on the plaques (front faces +Z, back plaques face −Z)
+  // typography on the parchment (front faces +Z, the back's faces -Z)
   const plaqueMats: THREE.MeshBasicMaterial[] = [];
-  const plaque = (cv: HTMLCanvasElement, r: { x0: number; y0: number; x1: number; y1: number }, z: number, back = false) => {
-    const q = rect(r);
+  /** a canvas on a plane `w` wide (or less, to stay `hMax` tall), its top at `top` */
+  const plaque = (cv: HTMLCanvasElement, w: number, top: number, z: number, back = false, hMax = 9) => {
+    const h = Math.min(hMax, (w * cv.height) / cv.width);
+    const y = top - h / 2;
+    const ww = (h * cv.width) / cv.height;
     const tex = canvasTex(cv);
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
-    const geo = new THREE.PlaneGeometry(q.w, q.h);
+    const geo = new THREE.PlaneGeometry(ww, h);
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(q.x, q.y, z);
+    m.position.set(0, y, z);
     if (back) m.rotation.y = Math.PI;
     m.renderOrder = 2;
     group.add(m);
     owned.push(tex, mat, geo);
     plaqueMats.push(mat);
   };
+  const zt = z0 + 0.0035;
   const ft = paintFront(o);
-  plaque(ft.name, C.name, 3 * VS + 0.0005);
-  plaque(ft.desc, C.desc, 2 * VS + 0.0005);
-  plaque(paintRibbon(rarity, o.def.omen ? 'OMEN' : undefined), RIB.text, 8 * VS + 0.0006);
+  plaque(ft.name, 0.5, 0.04, zt);
+  plaque(ft.desc, 0.51, -0.074, zt, false, -0.074 - (pBot + 0.012));
   const bt = paintCardBack(o, rows);
-  plaque(bt.plaque, C.back.plaque, -4 * VS - 0.0005, true);
-  plaque(bt.panel, C.back.panel, -3 * VS - 0.0005, true);
-  // level gems: lit up to the current level; the new ones fill (fillPips) and pulse
+  plaque(bt.plaque, 0.42, wy1 - 0.05, -zt, true);
+  plaque(bt.panel, 0.5, wy1 - 0.14, -zt, true, wy1 - 0.14 - (wy0 + 0.03));
+  // the rarity ribbon across the top, over the winged sun
+  if (kit) {
+    const rib = kitRibbon(kit, rarity, o.def.omen ? 'Omen' : RI.name, owned);
+    rib.scale.setScalar(0.6 * KS);
+    rib.position.set(0, 0.5 * KS - 0.012, 0.056);
+    rib.traverse((c) => (c.castShadow = true));
+    group.add(rib);
+  }
+  // level gems set in the cartouche: lit up to the current level; the new ones fill (fillPips) and pulse
   const gemCol = RARITY[rarity].hex;
   const pips: { dark: THREE.Mesh | null; lit: THREE.Mesh | null; fresh: boolean; t: number }[] = [];
   // repeatable games keep no level gems
   const total = o.def.gamble && o.def.maxLv > 5 ? 0 : Math.min(5, o.def.maxLv);
-  const first = Math.floor((5 - total) / 2);
+  const gy = T.name[1] * KS, gz = (T.name[4] + 0.004) * KS;
   for (let i = 0; i < total; i++) {
-    const [gx, gy] = C.gems[first + i];
-    const at = new THREE.Vector3((gx + 0.5 - C.W / 2) * VS, (gy + 0.5 - C.H / 2) * VS, 2 * VS);
+    const at = new THREE.Vector3((i - (total - 1) / 2) * 0.058, gy, gz);
     const fresh = i >= o.fromLv && i < o.toLv;
     const old = i < o.fromLv;
     let dark: THREE.Mesh | null = null;
     let lit: THREE.Mesh | null = null;
     if (!old) {
-      dark = new THREE.Mesh(gemGeo(gemCol, false), frameMat);
+      dark = new THREE.Mesh(gemGeo(gemCol, false), darkGem);
       dark.position.copy(at);
+      dark.scale.setScalar(0.78);
       group.add(dark);
     }
     if (old || fresh) {
       lit = new THREE.Mesh(gemGeo(gemCol, true), gemMat);
       lit.position.copy(at);
       lit.position.z += 0.0004;
-      if (fresh) lit.scale.setScalar(0.001);
+      lit.scale.setScalar(fresh ? 0.001 : 0.78);
       group.add(lit);
     }
     pips.push({ dark, lit, fresh, t: -1 });
   }
-  const hit = new THREE.Mesh(new THREE.PlaneGeometry(C.W * VS, C.H * VS), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), new THREE.MeshBasicMaterial({ visible: false }));
   group.add(hit);
   owned.push(hit.geometry, hit.material as THREE.Material);
   // the ledger hangs on a hinge at the card's edge
@@ -588,10 +524,11 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
       artMat.uniforms.uHover.value = hover;
       // hovered: the gems kindle and breathe
       gemMat.userData.emissiveStrength.value = 1.6 + hover * (2.4 + 1.1 * Math.sin(t * 4.2));
-      frameMat.userData.fx.value.z = hover * 0.6;
-      // the rarity glow breathes (stronger when hovered); mythic runs through the spectrum
-      frameMat.foil.uGlow.value = glowBase * (0.75 + 0.25 * Math.sin(t * 2.3)) * (1 + hover * 0.8);
-      if (RI.rank === 5) frameMat.foil.uGlowCol.value.setHSL((t * 0.12) % 1, 0.85, 0.66);
+      if (foil) {
+        // the rarity glow breathes (stronger when hovered); mythic runs through the spectrum
+        foil.uGlow.value = glowBase * (0.75 + 0.25 * Math.sin(t * 2.3)) * (1 + hover * 0.8);
+        if (RI.rank === 5) foil.uGlowCol.value.setHSL((t * 0.12) % 1, 0.85, 0.66);
+      }
       // pips filling one after another
       if (filling >= 0) {
         filling += dt;
@@ -610,34 +547,35 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
           const e = Math.min(1, u);
           // grows out of the dark socket, overshoots, settles
           const s = e < 1 ? 1.35 * Math.sin(e * Math.PI * 0.5) - 0.35 * e * e * e : 1;
-          p.lit.scale.setScalar(Math.max(0.001, s));
+          p.lit.scale.setScalar(Math.max(0.001, s * 0.78));
           if (p.dark) p.dark.visible = e < 0.7;
         }
       }
       // the newest pips keep pulsing
-      for (const p of pips) if (p.fresh && p.lit && p.t >= 0 && filling > 1.2) p.lit.scale.setScalar(1 + Math.max(0, Math.sin(t * 5)) * 0.22);
+      for (const p of pips) if (p.fresh && p.lit && p.t >= 0 && filling > 1.2) p.lit.scale.setScalar(0.78 * (1 + Math.max(0, Math.sin(t * 5)) * 0.22));
       card.panel?.update(dt, hover);
     },
     setDissolve(k) {
       dis = k;
-      frameMat.userData.fx.value.y = k;
       gemMat.userData.fx.value.y = k;
-      ribMat.userData.fx.value.y = k;
+      darkGem.userData.fx.value.y = k;
       artMat.uniforms.uDis.value = k;
       const a = 1 - Math.min(1, k * 2.2);
       for (const m of plaqueMats) m.opacity = a;
-      core.visible = k < 0.35;
+      if (frameMat) {
+        frameMat.opacity = 1 - Math.min(1, k * 1.5);
+        frameMat.depthWrite = k < 0.3;
+      }
+      for (const m of sheets) m.visible = k < 0.35;
       card.panel?.setDissolve(k);
     },
     setFlash(k) {
-      frameMat.userData.fx.value.x = k;
       gemMat.userData.fx.value.x = k;
-      ribMat.userData.fx.value.x = k;
+      if (foil) foil.uFlash.value = k;
       artMat.uniforms.uFlash.value = k * 0.8;
     },
     setSheen(x) {
-      frameMat.foil.uSheen.value = x;
-      ribMat.foil.uSheen.value = x;
+      if (foil) foil.uSheen.value = x;
       artMat.uniforms.uSheen.value = x;
     },
     fillPips() {
@@ -672,115 +610,11 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
 
 // ------------------------------------------------------------------ the detail ledger
 
-const PW = 70, PH = 108;
-export const PANEL_W = PW * VS;
-export const PANEL_H = PH * VS;
-/** the parchment inset (voxels) */
+/** the ledger: the kit's carved walnut frame (UiKit 'wood'), its parchment inset carrying the details */
+export const PANEL_W = 0.76;
+export const PANEL_H = 1.14;
+/** the details canvas (voxels at TEXT_PPV: its aspect) */
 const INSET = { x0: 6, y0: 6, x1: 63, y1: 101 };
-
-type Ramp = [number, number, number, number]; // base, shade, hi, deep
-const PANEL_METAL: Record<SkillRarity, Ramp> = {
-  common: [0xbf8446, 0x8e5a2c, 0xe8b070, 0x4e2c12],
-  uncommon: [0xbf8446, 0x8e5a2c, 0xe8b070, 0x4e2c12],
-  rare: [0xc6cad6, 0x8e94a6, 0xf4f6fc, 0x4a5066],
-  epic: [0xe2b44a, 0xa87a26, 0xffe08a, 0x5a3a10],
-  legendary: [0xf0c450, 0xb8862a, 0xfff0a0, 0x6a4a10],
-  mythic: [0xf2e2b6, 0xd2b880, 0xfffaea, 0x8e7a50],
-};
-
-/** a walnut board with a parchment inset, a beaded rarity-metal rim, corner bosses, rivets and hinge knuckles */
-function panelModel(r: SkillRarity) {
-  const m = new VoxelModel('skill_ledger');
-  const [mb, ms, mh, md] = PANEL_METAL[r];
-  const gem = RARITY[r].hex;
-  const wood = (x: number, y: number) => {
-    const g = noise.n2(x * 0.08, y * 0.6) * 0.5 + 0.5;
-    return mixc(mixc(0x5a3a22, 0x3e2616, g), 0x6e4a2e, hash3(x, y, 3) < 0.08 ? 0.5 : 0);
-  };
-  const parch = (x: number, y: number) => {
-    const edge = Math.min(x - INSET.x0, INSET.x1 - x, y - INSET.y0, INSET.y1 - y);
-    const mott = noise.fbm2(x * 0.11, y * 0.09, 3) * 0.5 + 0.5;
-    let c = mixc(0xf1e2bc, 0xdcc596, mott * 0.7);
-    c = mixc(c, 0xb08a58, (1 - Math.min(1, edge / 6)) * 0.45); // foxed, darker toward the frame
-    if (hash3(x, y, 11) < 0.012) c = mixc(c, 0x9a7a4a, 0.4);
-    return c;
-  };
-  for (let y = 0; y < PH; y++)
-    for (let x = 0; x < PW; x++) {
-      const cx = Math.min(x, PW - 1 - x), cy = Math.min(y, PH - 1 - y);
-      // rounded corners with a little wear
-      const cr = 6;
-      if (cx < cr && cy < cr && Math.hypot(cr - cx - 0.5, cr - cy - 0.5) > cr - 0.2 + (hash3(x, y, 5) - 0.5) * 0.9) continue;
-      const edge = Math.min(cx, cy);
-      m.set(x, y, -3, wood(x, y));
-      m.set(x, y, -2, wood(x, y));
-      if (edge <= 3) {
-        // the beaded metal rim
-        const along = cx < cy ? y : x;
-        const bead = edge === 2 && along % 3 === 0;
-        const h = edge === 0 ? 1 : edge === 1 ? 2 : bead ? 3 : 2;
-        const col = edge === 0 ? ms : edge === 1 ? mh : bead ? mh : edge === 3 ? md : mb;
-        for (let z = -1; z < h - 1; z++) m.set(x, y, z, z === h - 2 ? col : mixc(col, md, 0.4), VF.METAL);
-      } else if (edge === 4 || edge === 5) {
-        m.set(x, y, -1, edge === 4 ? 0x2a170c : mixc(0x3e2616, 0x2a170c, 0.5)); // an inked groove
-      } else m.set(x, y, -1, parch(x, y), VF.SOFTAO);
-    }
-  // corner bosses: domed metal studs ringed with filigree beads
-  const boss = (cx: number, cy: number, rr: number, h: number) => {
-    for (let y = Math.floor(cy - rr - 1); y <= cy + rr + 1; y++)
-      for (let x = Math.floor(cx - rr - 1); x <= cx + rr + 1; x++) {
-        const d = Math.hypot(x - cx, y - cy);
-        if (d <= rr) {
-          const hz = Math.max(1, Math.round(h * Math.sqrt(1 - (d / rr) ** 2)));
-          for (let z = 0; z < hz + 1; z++) m.set(x, y, z, z === hz ? (x < cx && y > cy ? mh : mb) : ms, VF.METAL);
-        } else if (d <= rr + 1.2 && Math.round(Math.atan2(y - cy, x - cx) * 3) % 2 === 0) m.set(x, y, 1, md, VF.METAL);
-      }
-  };
-  for (const [bx, by] of [[3.5, 3.5], [PW - 4.5, 3.5], [3.5, PH - 4.5], [PW - 4.5, PH - 4.5]]) boss(bx, by, 3.2, 3);
-  // rivets along the long sides
-  for (let y = 16; y < PH - 14; y += 12)
-    for (const x of [1.5, PW - 2.5]) {
-      m.set(Math.floor(x), y, 1, mh, VF.METAL);
-      m.set(Math.floor(x) + 1, y, 1, mb, VF.METAL);
-      m.set(Math.floor(x), y + 1, 1, mb, VF.METAL);
-    }
-  // hinge knuckles on both long edges (it can open either way): barrels with pins
-  for (const x0 of [-2, PW]) {
-    for (const [y0, len] of [[14, 14], [PH / 2 - 7, 14], [PH - 28, 14]] as [number, number][])
-      for (let y = y0; y < y0 + len; y++)
-        for (let a = 0; a < 10; a++) {
-          const ang = (a / 10) * Math.PI * 2;
-          const px = x0 + 0.5 + Math.cos(ang) * 1.6, pz = -1 + Math.sin(ang) * 1.6;
-          const seam = (y - y0) % 7 === 0;
-          m.set(px, y, pz, seam ? md : Math.sin(ang) > 0.3 ? mh : mb, VF.METAL);
-        }
-  }
-  // a rarity cabochon on a crown mount, top centre
-  const gx = PW / 2 - 0.5, gy = PH - 3.5;
-  for (let y = Math.floor(gy - 3); y <= gy + 3; y++)
-    for (let x = Math.floor(gx - 4); x <= gx + 4; x++) {
-      const d = Math.hypot((x - gx) / 1.25, y - gy);
-      if (d > 3.2) continue;
-      const hz = Math.max(1, Math.round(Math.sqrt(Math.max(0, 1 - (d / 3.2) ** 2)) * 3));
-      for (let z = 1; z <= hz + 1; z++) {
-        const top = z === hz + 1;
-        const c = top && x <= gx && y >= gy ? mixc(gem, 0xffffff, 0.5) : mixc(gem, 0x000000, top ? 0 : 0.3);
-        m.set(x, y, z, c, VF.EMISSIVE);
-      }
-    }
-  return m;
-}
-
-function panelGeo(r: SkillRarity) {
-  let g = panels.get(r);
-  if (!g) {
-    g = buildVoxelGeometry(panelModel(r), { voxelSize: VS, pivot: [PW / 2, PH / 2, 0] });
-    panels.set(r, g);
-  }
-  return g;
-}
-
-// ----- typography (Alagard is the only thing drawn in 2D)
 
 const INK = '#2a170c';
 const INK_SOFT = '#6a4626';
@@ -1154,23 +988,35 @@ export class DetailPanel {
   private textMat: THREE.MeshBasicMaterial;
   private owned: { dispose(): void }[] = [];
   private fresh: THREE.Mesh[] = [];
+  private body: THREE.Object3D | null = null;
   private t = 0;
 
   constructor(o: Offer, d: CardDetail) {
     const rarity = offerRarity(o) as SkillRarity;
     this.mat = makeVoxelMaterial({ fog: false });
     this.gemMat = makeVoxelMaterial({ fog: false, emissiveStrength: 1.8 });
-    const body = new THREE.Mesh(panelGeo(rarity), this.mat);
-    body.castShadow = true;
-    this.group.add(body);
+    const kit = UiKit.peek();
+    const R = kit?.meta.wood.R ?? 0.1;
+    if (kit) {
+      const f = kit.frame('wood', PANEL_W, PANEL_H).setTitle(RARITY[rarity].name.toUpperCase());
+      const body = mergeKit(f.group);
+      f.dispose();
+      body.traverse((c) => (c.castShadow = true));
+      this.group.add(body);
+      this.body = body;
+      this.owned.push({ dispose: () => disposeMerged(body) });
+    }
     const { cv, pipY } = paintDetail(o, d);
     const tex = canvasTex(cv);
     this.textMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
-    const iw = (INSET.x1 - INSET.x0 + 1) * VS, ih = (INSET.y1 - INSET.y0 + 1) * VS;
+    // the words fill the inset (inside the rails), true to their aspect
+    const asp = (INSET.x1 - INSET.x0 + 1) / (INSET.y1 - INSET.y0 + 1);
+    const roomW = PANEL_W - 2 * R - 0.012, roomH = PANEL_H - 2 * R - 0.03;
+    const iw = Math.min(roomW, roomH * asp), ih = iw / asp;
     const geo = new THREE.PlaneGeometry(iw, ih);
     const txt = new THREE.Mesh(geo, this.textMat);
-    const ix = ((INSET.x0 + INSET.x1 + 1) / 2 - PW / 2) * VS, iy = ((INSET.y0 + INSET.y1 + 1) / 2 - PH / 2) * VS;
-    txt.position.set(ix, iy, 0.0006);
+    const ix = 0, iy = -0.008;
+    txt.position.set(ix, iy, (kit?.meta.wood.fz ?? 0.012) + 0.0035);
     txt.renderOrder = 2;
     this.group.add(txt);
     this.owned.push(this.mat, this.gemMat, this.textMat, tex, geo);
@@ -1182,7 +1028,7 @@ export class DetailPanel {
     for (let i = 0; i < n; i++) {
       const lit = i < o.toLv;
       const g = new THREE.Mesh(gemGeo(col, lit), lit ? this.gemMat : this.mat);
-      g.position.set(ix + (i - (n - 1) / 2) * step, gy, 0.0);
+      g.position.set(ix + (i - (n - 1) / 2) * step, gy, txt.position.z - 0.003);
       g.scale.setScalar(1.15);
       this.group.add(g);
       if (i >= o.fromLv && i < o.toLv) this.fresh.push(g);
@@ -1199,6 +1045,7 @@ export class DetailPanel {
     this.mat.userData.fx.value.y = k;
     this.gemMat.userData.fx.value.y = k;
     this.textMat.opacity = 1 - Math.min(1, k * 2.2);
+    if (this.body) this.body.visible = k < 0.35;
   }
 
   dispose() {

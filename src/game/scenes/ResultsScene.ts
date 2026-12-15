@@ -23,6 +23,7 @@ import { Ease } from '../../engine/Tween';
 import { nav } from '../Nav';
 import { dayReached } from '../run/Days';
 import { pxButton, pxTitle } from '../ui/PixelDom';
+import { UiKit } from '../ui/kit/UiKit';
 import { T3D } from '../ui/Text3D';
 
 export interface RunResult {
@@ -574,6 +575,9 @@ export class ResultsScene implements GameScene {
   private offKey: (() => void) | null = null;
   private diorama = new THREE.Group();
 
+  private alive = true;
+  private kitParts: { dispose(): void }[] = [];
+
   constructor(private engine: Engine, private res: RunResult, private onAgain: () => void) {
     this.ui = document.createElement('div');
   }
@@ -613,6 +617,9 @@ export class ResultsScene implements GameScene {
     this.poster.mesh.position.set(0, 1.55, -2.15);
     this.poster.mesh.rotation.z = 0.03;
     s.add(this.poster.mesh);
+    // the UI kit's dressing: a gilt stone frame round the poster, a silk ribbon title, the ride's numbers on roped
+    // medallions pinned to the wall either side
+    void UiKit.load().then((kit) => this.alive && this.dress(kit));
     this.camera.aspect = eng.width / eng.height;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(0.6, 0.9, 2.2);
@@ -672,7 +679,56 @@ export class ResultsScene implements GameScene {
     })();
   }
 
+  private dress(kit: UiKit) {
+    const R = kit.meta.stone.R;
+    const g = new THREE.Group();
+    g.position.copy(this.poster.mesh.position);
+    g.rotation.z = this.poster.mesh.rotation.z;
+    this.scene.add(g);
+    const fr = kit.frame('stone', WantedPoster.W + 2 * R + 0.04, WantedPoster.H + 2 * R + 0.04);
+    fr.group.position.z = -0.045;
+    g.add(fr.group);
+    this.kitParts.push(fr);
+    // the ribbon across the frame's foot (the crest keeps the top)
+    const tx = kit.text(this.res.won ? 'BOUNTY CLAIMED' : 'LAST RIDE', { size: 0.072, style: 'cream' });
+    const rib = kit.strip('rib', Math.max(0.5, tx.width + 0.14));
+    tx.group.position.z = 0.03;
+    const rg = new THREE.Group();
+    rg.add(rib.group, tx.group);
+    rg.position.set(0, -WantedPoster.H / 2 - R * 0.55, 0.03);
+    rg.scale.setScalar(1.25);
+    g.add(rg);
+    this.kitParts.push(tx);
+    // the numbers
+    const r = this.res.run as unknown as { kills?: number; wave?: number; totalGold?: number; gold?: number; time?: number };
+    const tm = Math.max(0, Math.floor(r.time ?? 0));
+    const stats: [string, string][] = [
+      ['KILLS', String(r.kills ?? 0)],
+      ['WAVE', String(r.wave ?? 1)],
+      ['GOLD', String(Math.round(r.totalGold ?? r.gold ?? 0))],
+      ['TIME', `${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`],
+    ];
+    stats.forEach(([lab, val], i) => {
+      const m = new THREE.Group();
+      const md = kit.medallion();
+      md.scale.setScalar(1.7);
+      m.add(md);
+      const num = kit.text(val, { size: val.length > 3 ? 0.075 : val.length > 2 ? 0.09 : 0.115, style: 'gilt' });
+      num.group.position.z = 0.05;
+      const lb = kit.text(lab, { size: 0.05, style: 'cream' });
+      lb.group.position.set(0, -0.27, 0.01);
+      m.add(num.group, lb.group);
+      m.position.set((i < 2 ? -1 : 1) * 1.08, 1.86 - (i % 2) * 0.66, -2.28);
+      m.rotation.z = (i % 2 ? -0.04 : 0.05) * (i < 2 ? 1 : -1);
+      this.scene.add(m);
+      this.kitParts.push(num, lb);
+    });
+  }
+
   exit() {
+    this.alive = false;
+    for (const p of this.kitParts) p.dispose();
+    this.kitParts = [];
     this.offKey?.();
     this.ui.remove();
     this.poster?.dispose();

@@ -363,6 +363,17 @@ export class UiKit {
   tarot() {
     return new KitTarot(this);
   }
+  /** a frame's inset alone at its size, centred, its edge burnt (parchment for wood, papyrus for stone): the
+   *  sheet a card's words or a slip's figures sit on */
+  inset(kind: FrameKind, w: number, h: number): THREE.Mesh {
+    const M = this.meta[kind];
+    const src = this.fallback ? null : firstMat(this.piece(M.fill));
+    const mat = src ? this.fillMaterial(kind, src) : new THREE.MeshStandardMaterial({ color: kind === 'wood' ? 0xf2e2c0 : 0xe8d2a0, roughness: 0.9 });
+    const mesh = new THREE.Mesh(burnFill(w, h, M.tile, 0, M.burn ?? [0.6, 0.4, 0.24]), mat);
+    mesh.receiveShadow = true;
+    mesh.userData.ownGeo = true;
+    return mesh;
+  }
   medallion() {
     return this.piece('medallion');
   }
@@ -429,6 +440,113 @@ export class UiKit {
     if (n) return { adv: Number(n.userData.adv) || 0.5, node: nm };
     return { adv: ch === ' ' ? this.meta.glyph.space : 0.55, node: null };
   }
+}
+
+/**
+ * Merge every mesh under `root` into one mesh per material, transforms baked in (relative to `root`): a
+ * static kit assembly (a frame's corners, edges and inset, a card's front, back and boss) then costs one
+ * draw call per material instead of one per piece. Mirrored pieces keep their faces outward. The result's
+ * geometries are its own (dispose them with disposeMerged).
+ */
+export function mergeKit(root: THREE.Object3D): THREE.Group {
+  root.updateWorldMatrix(true, true);
+  const inv = root.matrixWorld.clone().invert();
+  const groups = new Map<THREE.Material, { geo: THREE.BufferGeometry; m: THREE.Matrix4 }[]>();
+  root.traverse((o) => {
+    if (!isMesh(o) || Array.isArray(o.material) || o.visible === false) return;
+    const mat = o.material as THREE.Material;
+    if ((mat as THREE.MeshBasicMaterial).visible === false) return;
+    const m = inv.clone().multiply(o.matrixWorld);
+    let l = groups.get(mat);
+    if (!l) groups.set(mat, (l = []));
+    l.push({ geo: o.geometry, m });
+  });
+  const out = new THREE.Group();
+  const nm = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+  for (const [mat, list] of groups) {
+    const hasCol = list.every((p) => p.geo.getAttribute('color'));
+    const hasUv = list.every((p) => p.geo.getAttribute('uv'));
+    let nv = 0, ni = 0;
+    for (const p of list) {
+      nv += p.geo.getAttribute('position').count;
+      ni += p.geo.index ? p.geo.index.count : p.geo.getAttribute('position').count;
+    }
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3);
+    const uv = hasUv ? new Float32Array(nv * 2) : null, col = hasCol ? new Float32Array(nv * 3) : null;
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let vo = 0, io = 0;
+    for (const p of list) {
+      const P = p.geo.getAttribute('position'), N = p.geo.getAttribute('normal'), U = p.geo.getAttribute('uv'), C = p.geo.getAttribute('color');
+      nm.getNormalMatrix(p.m);
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(p.m);
+        pos.set([v.x, v.y, v.z], (vo + i) * 3);
+        if (N) {
+          v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
+          nor.set([v.x, v.y, v.z], (vo + i) * 3);
+        }
+        if (uv && U) uv.set([U.getX(i), U.getY(i)], (vo + i) * 2);
+        if (col && C) col.set([C.getX(i), C.getY(i), C.getZ(i)], (vo + i) * 3);
+      }
+      const flip = p.m.determinant() < 0;
+      const I = p.geo.index;
+      const n = I ? I.count : P.count;
+      for (let t = 0; t < n; t += 3) {
+        const a = I ? I.getX(t) : t, b = I ? I.getX(t + 1) : t + 1, c = I ? I.getX(t + 2) : t + 2;
+        idx[io++] = vo + a;
+        idx[io++] = vo + (flip ? c : b);
+        idx[io++] = vo + (flip ? b : c);
+      }
+      vo += P.count;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.userData.ownGeo = true;
+    out.add(mesh);
+  }
+  return out;
+}
+
+/** free the geometries mergeKit made */
+export function disposeMerged(g: THREE.Object3D) {
+  g.traverse((o) => {
+    if (isMesh(o) && o.userData.ownGeo) o.geometry.dispose();
+  });
+  g.removeFromParent();
+}
+
+/**
+ * Recolour a kit material's cloth: texels whose red clearly leads (the kit ribbon's red silk) take `hex`
+ * at their own lightness; gilt cords, ink and wood keep their colours. One program for every tint.
+ */
+export function patchCloth(m: THREE.MeshStandardMaterial, hex: number) {
+  const u = { uCloth: { value: new THREE.Color(hex) } };
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCloth;').replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+  {
+    vec3 cc = diffuseColor.rgb;
+    float red = smoothstep(0.08, 0.3, cc.r - max(cc.g, cc.b) * 1.25) * step(cc.g, cc.r * 0.62);
+    float lum = dot(cc, vec3(0.5, 0.35, 0.15));
+    diffuseColor.rgb = mix(cc, uCloth * lum * 2.6, red);
+  }`
+    );
+  };
+  const key = m.customProgramCacheKey?.() ?? '';
+  m.customProgramCacheKey = () => key + '|cloth';
+  m.needsUpdate = true;
+  return u;
 }
 
 /** cast / receive shadows on every mesh under a kit object (a scene with a sun wants them) */

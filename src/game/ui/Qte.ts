@@ -22,6 +22,7 @@ import type { Input, Action } from '../../engine/Input';
 import type { AudioEngine } from '../../engine/audio/AudioEngine';
 import { isTouchDevice } from './TouchControls';
 import { drawPanel, glint, inkKey, panel, uiK, uiScale, type Panel } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { pixelText } from './HudSprites';
 
 export type QteResult = 'perfect' | 'good' | 'fail';
@@ -576,7 +577,10 @@ export class Qte {
     const c = this.ctx;
     const x0 = Math.round(cx - w / 2), y0 = cy - 5;
     // the well: a painted leather strap (its own soft shadow), ticks every tenth
-    drawPanel(c, panel('leather', w + 8, 18, this.K, { seed: 6, r: 5 }), x0 - 4, y0 - 4);
+    // the well: the kit's walnut plaque (a Blender kit bake; the painted strap until it loads), ticks every tenth
+    const pl = KitBake.strip('plq', w + 32, 18, this.K);
+    if (pl) drawKit(c, pl, x0 - 16, y0 - 4);
+    else drawPanel(c, panel('leather', w + 8, 18, this.K, { seed: 6, r: 5 }), x0 - 4, y0 - 4);
     c.strokeStyle = 'rgba(26,14,6,0.65)';
     c.lineWidth = 0.8;
     c.beginPath();

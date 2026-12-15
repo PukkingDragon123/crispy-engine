@@ -1,0 +1,437 @@
+// KIT BAKE: the Blender UI kit (UiKit) photographed into canvases for the 2D UI layers (the run HUD's canvas,
+// the shop's canvas, DOM boards). A bake is a real render of the kit's pieces (a 9-slice frame at its size, a
+// plaque or a ribbon at its length, a medallion, a coin rim, the tarot frame, a plank button in one of its
+// states with its 3D Alagard label), lit by a small bright studio, supersampled, then finished like the
+// game's other 2D art: a thin dark ink contour round its silhouette and a soft cast shadow. Bakes are cached
+// by size (callers round sizes so a changing figure reuses one), drawn 1:1 at device resolution, and cost
+// no draw calls once painted into a canvas.
+//
+//   const p = KitBake.frame('wood', 120, 60, K, { title: 'LEDGER' });   // null until the kit has loaded
+//   if (p) drawKit(c, p, x, y);                                          // (x, y): the panel's top-left, UI px
+//   p.inner                                                              // where words go (UI px, from x, y)
+import * as THREE from 'three';
+import { UiKit, type BtnState, type FrameKind, type InkStyle, patchCloth, patchGlint } from './UiKit';
+
+export interface KitPanel {
+  /** the bake at device resolution: the panel plus a margin `m` (UI px) all round for its ink and shadow */
+  cv: HTMLCanvasElement;
+  /** the panel's size (UI px) */
+  w: number;
+  h: number;
+  m: number;
+  /** device px per UI px */
+  k: number;
+  /** the content area (UI px, from the panel's top-left) */
+  inner: { x: number; y: number; w: number; h: number };
+}
+
+type Rect = [number, number, number, number];
+interface Built {
+  obj: THREE.Object3D;
+  /** the nominal rect (kit metres) that maps onto the panel's w x h */
+  rect: Rect;
+  /** the content rect (kit metres) */
+  inner?: Rect;
+  dispose?: () => void;
+}
+
+const cache = new Map<string, KitPanel>();
+const MAX = 360;
+/** bakes per frame (each one reads its pixels back) */
+const BUDGET = 4;
+let budgetFrame = -1;
+let spent = 0;
+
+const eng = () => (window as unknown as { __engine?: { renderer?: THREE.WebGLRenderer; frame?: number } }).__engine;
+
+/** the kit once loaded (starts the load otherwise) */
+function kit(): UiKit | null {
+  const k = UiKit.peek();
+  if (!k) void UiKit.load();
+  return k;
+}
+
+// ------------------------------------------------------------------ the studio
+let studio: { scene: THREE.Scene; cam: THREE.OrthographicCamera; root: THREE.Group; rt: THREE.WebGLRenderTarget } | null = null;
+function getStudio() {
+  if (studio) return studio;
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  scene.add(root);
+  // bright, clean: a warm key high left, a cool fill low right, a warm rim from behind; no tone mapping here,
+  // so the levels sit a little under the stage's
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x4a3828, 1.05));
+  const key = new THREE.DirectionalLight(0xffe6c4, 1.75);
+  key.position.set(-2, 3, 4);
+  const fill = new THREE.DirectionalLight(0xb0c4ff, 0.42);
+  fill.position.set(3, -1, 3);
+  const rim = new THREE.DirectionalLight(0xffd8a0, 0.55);
+  rim.position.set(1, 2, -3);
+  scene.add(key, fill, rim);
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -20, 20);
+  cam.position.set(0, 0, 10);
+  const rt = new THREE.WebGLRenderTarget(4, 4, { generateMipmaps: false, depthBuffer: true });
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  studio = { scene, cam, root, rt };
+  return studio;
+}
+
+let buf = new Uint8Array(4);
+/** render `obj` with the camera framing `view` (kit metres) into a W x H canvas (supersampled `ss` times) */
+function shoot(r: THREE.WebGLRenderer, obj: THREE.Object3D, view: Rect, W: number, H: number, ss: number) {
+  const S = getStudio();
+  const RW = Math.min(4096, W * ss), RH = Math.min(4096, H * ss);
+  if (S.rt.width !== RW || S.rt.height !== RH) S.rt.setSize(RW, RH);
+  Object.assign(S.cam, { left: view[0], right: view[2], bottom: view[1], top: view[3] });
+  S.cam.updateProjectionMatrix();
+  S.root.add(obj);
+  const prevRT = r.getRenderTarget();
+  const prevCol = r.getClearColor(new THREE.Color()), prevA = r.getClearAlpha(), prevAuto = r.autoClear;
+  r.setRenderTarget(S.rt);
+  r.setClearColor(0x000000, 0);
+  r.autoClear = true;
+  r.clear(true, true, true);
+  r.render(S.scene, S.cam);
+  if (buf.length < RW * RH * 4) buf = new Uint8Array(RW * RH * 4);
+  r.readRenderTargetPixels(S.rt, 0, 0, RW, RH, buf);
+  r.setRenderTarget(prevRT);
+  r.setClearColor(prevCol, prevA);
+  r.autoClear = prevAuto;
+  S.root.remove(obj);
+  // flip, unpremultiply (edge samples resolve against a clear black)
+  const big = document.createElement('canvas');
+  big.width = RW;
+  big.height = RH;
+  const bc = big.getContext('2d')!;
+  const img = bc.createImageData(RW, RH);
+  const d = img.data;
+  for (let y = 0; y < RH; y++) {
+    const src = (RH - 1 - y) * RW * 4, dst = y * RW * 4;
+    for (let x = 0; x < RW * 4; x += 4) {
+      const a = buf[src + x + 3];
+      d[dst + x + 3] = a;
+      if (!a) continue;
+      d[dst + x] = buf[src + x];
+      d[dst + x + 1] = buf[src + x + 1];
+      d[dst + x + 2] = buf[src + x + 2];
+    }
+  }
+  bc.putImageData(img, 0, 0);
+  if (ss === 1) return big;
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const oc = out.getContext('2d')!;
+  oc.imageSmoothingEnabled = true;
+  oc.imageSmoothingQuality = 'high';
+  oc.drawImage(big, 0, 0, W, H);
+  return out;
+}
+
+/** the finish: a dark ink contour round the silhouette and a soft cast shadow (light from the upper left) */
+function finish(src: HTMLCanvasElement, k: number, ink: boolean, shadow: boolean) {
+  const W = src.width, H = src.height;
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const c = out.getContext('2d')!;
+  // the silhouette in ink
+  const sil = document.createElement('canvas');
+  sil.width = W;
+  sil.height = H;
+  const sc = sil.getContext('2d')!;
+  sc.drawImage(src, 0, 0);
+  sc.globalCompositeOperation = 'source-in';
+  sc.fillStyle = '#1a0c06';
+  sc.fillRect(0, 0, W, H);
+  const o = Math.max(1, Math.round(k * 0.55));
+  if (shadow) {
+    c.save();
+    c.shadowColor = 'rgba(20,10,4,0.5)';
+    c.shadowBlur = 2.2 * k;
+    c.shadowOffsetX = 1.1 * k;
+    c.shadowOffsetY = 1.8 * k;
+    c.drawImage(sil, 0, 0);
+    c.restore();
+  }
+  if (ink) for (const [dx, dy] of [[-o, 0], [o, 0], [0, -o], [0, o], [-o, -o], [o, o], [-o, o], [o, -o]]) c.drawImage(sil, dx, dy);
+  c.drawImage(src, 0, 0);
+  return out;
+}
+
+export interface BakeOpts {
+  ink?: boolean;
+  shadow?: boolean;
+  /** extra margin (UI px) for pieces that stand out past the nominal rect */
+  pad?: number;
+}
+
+/**
+ * Bake a kit object: `build` makes it (kit metres) for `ppu` UI px per kit metre and names the rect that lands
+ * on the panel's w x h. Null while the kit loads, or when this frame's bakes are spent (try again next frame).
+ */
+export function bake(key: string, w: number, h: number, k: number, build: (kit: UiKit) => Built, o: BakeOpts = {}): KitPanel | null {
+  const ck = key + '|' + w + 'x' + h + '@' + k;
+  const hit = cache.get(ck);
+  if (hit) {
+    cache.delete(ck);
+    cache.set(ck, hit);
+    return hit;
+  }
+  const K = kit();
+  const e = eng();
+  const r = e?.renderer;
+  if (!K || !r) return null;
+  const f = e?.frame ?? 0;
+  if (f !== budgetFrame) {
+    budgetFrame = f;
+    spent = 0;
+  }
+  if (spent >= BUDGET) return null;
+  spent++;
+  let b: Built;
+  try {
+    b = build(K);
+  } catch (err) {
+    console.warn('[kitbake]', key, err);
+    return null;
+  }
+  const [x0, y0, x1, y1] = b.rect;
+  // (a builder keeps the rect true to w x h; a clamped one maps a little unevenly rather than off the panel)
+  const ppu = w / (x1 - x0), ppv = h / (y1 - y0);
+  // what stands out past the rect (volutes, crests, tacks) widens the margin
+  const box = new THREE.Box3().setFromObject(b.obj);
+  const over = Math.max(0, (x0 - box.min.x) * ppu, (box.max.x - x1) * ppu, (y0 - box.min.y) * ppv, (box.max.y - y1) * ppv);
+  const m = Math.ceil(over + 3 + (o.pad ?? 0));
+  const mu = m / ppu, mv = m / ppv;
+  const W = Math.max(2, Math.round((w + 2 * m) * k)), H = Math.max(2, Math.round((h + 2 * m) * k));
+  const ss = k < 1.6 ? 3 : 2;
+  let cv: HTMLCanvasElement;
+  try {
+    const raw = shoot(r, b.obj, [x0 - mu, y0 - mv, x1 + mu, y1 + mv], W, H, ss);
+    cv = finish(raw, k, o.ink ?? true, o.shadow ?? true);
+  } catch (err) {
+    console.warn('[kitbake] render', key, err);
+    return null;
+  } finally {
+    b.dispose?.();
+  }
+  const ir = b.inner ?? b.rect;
+  const p: KitPanel = {
+    cv,
+    w,
+    h,
+    m,
+    k,
+    inner: { x: (ir[0] - x0) * ppu, y: (y1 - ir[3]) * ppv, w: (ir[2] - ir[0]) * ppu, h: (ir[3] - ir[1]) * ppv },
+  };
+  cache.set(ck, p);
+  if (cache.size > MAX) cache.delete(cache.keys().next().value!);
+  return p;
+}
+
+/** draw a bake with the panel's top-left at (x, y) in the context's logical (UI px) units */
+export function drawKit(c: CanvasRenderingContext2D, p: KitPanel, x: number, y: number, alpha = 1, sx = 1) {
+  if (alpha <= 0.01) return;
+  const a = c.globalAlpha;
+  c.globalAlpha = a * alpha;
+  const sm = c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled = true;
+  const W = (p.w + p.m * 2) * Math.abs(sx);
+  c.drawImage(p.cv, x + (p.w * (1 - Math.abs(sx))) / 2 - p.m * Math.abs(sx), y - p.m, W, p.h + p.m * 2);
+  c.imageSmoothingEnabled = sm;
+  c.globalAlpha = a;
+}
+
+/** dispose everything a built object owns (geometry made at size, cloned materials) */
+function freeAll(o: THREE.Object3D, mats: THREE.Material[] = []) {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (m.isMesh && m.userData.ownGeo) m.geometry.dispose();
+  });
+  for (const m of mats) m.dispose();
+}
+
+/** label widths in kit metres (a button's length, a line of type), measured once */
+const widths = new Map<string, number>();
+function measure(key: string, fn: () => number) {
+  let v = widths.get(key);
+  if (v === undefined) widths.set(key, (v = fn()));
+  return v;
+}
+
+/** round a size so a figure that changes reuses its bake */
+export const q = (v: number, step = 4) => Math.max(step, Math.ceil(v / step) * step);
+
+// ------------------------------------------------------------------ the pieces
+/** a strip's kit numbers: height, end length (each end reaches this far past the length) */
+const STRIP_END: Record<string, number> = { plq: 0.09, rib: 0.2, tip: 0.05, sld: 0.035 };
+
+export const KitBake = {
+  /**
+   * A 9-slice frame at w x h UI px: carved walnut with a parchment inset (a brass title plate when `title`),
+   * or Egyptian gilt stone with a papyrus inset and a winged sun. `rail`: the frame's rail width in UI px.
+   */
+  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number } = {}) {
+    w = Math.round(w);
+    h = Math.round(h);
+    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}`, w, h, k, (K) => {
+      const M = K.meta[kind];
+      const rail = o.rail ?? (kind === 'wood' ? 6 : 7);
+      // a small panel shrinks the frame until its corners fit
+      const ppu = Math.min(rail / M.R, w / (2 * M.C + 0.03), h / (2 * M.C + 0.03));
+      const f = K.frame(kind, w / ppu, h / ppu);
+      if (o.title) f.setTitle(o.title);
+      const W = f.w, H = f.h;
+      const R = M.R;
+      return { obj: f.group, rect: [-W / 2, -H / 2, W / 2, H / 2], inner: [-W / 2 + R, -H / 2 + R, W / 2 - R, H / 2 - R], dispose: () => f.dispose() };
+    });
+  },
+
+  /**
+   * A 3-slice strip w x h UI px (its ends included): `plq` a walnut plaque with gilt beads and volutes, `rib` the
+   * red silk ribbon with its swallowtails (`tint` dyes the silk), `tip` a torn paper slip (`tack`: its brass tack).
+   */
+  strip(kind: 'plq' | 'rib' | 'tip', w: number, h: number, k: number, o: { tint?: number; tack?: boolean } = {}) {
+    w = Math.round(w);
+    h = Math.round(h);
+    return bake(`s:${kind}:${o.tint ?? ''}:${o.tack ? 1 : 0}`, w, h, k, (K) => {
+      const M = K.meta[kind];
+      const ppu = h / M.H;
+      const end = STRIP_END[kind];
+      const L = Math.max(M.S * 0.5, w / ppu - 2 * end);
+      const s = K.strip(kind, L);
+      const g = new THREE.Group();
+      g.add(s.group);
+      const mats: THREE.Material[] = [];
+      if (o.tint !== undefined) {
+        const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+        g.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh) return;
+          const src = m.material as THREE.MeshStandardMaterial;
+          let n = cl.get(src);
+          if (!n) {
+            n = src.clone();
+            patchCloth(n, o.tint!);
+            cl.set(src, n);
+            mats.push(n);
+          }
+          m.material = n;
+        });
+      }
+      if (o.tack && K.has('tip_tack')) {
+        const t = K.piece('tip_tack');
+        t.position.set(-L / 2 + 0.02, M.H * 0.18, 0.004);
+        g.add(t);
+      }
+      const W = L + 2 * end;
+      const pad = kind === 'rib' ? 0.05 : kind === 'plq' ? 0.03 : 0.02;
+      return { obj: g, rect: [-W / 2, -M.H / 2, W / 2, M.H / 2], inner: [-L / 2 + pad, -M.H / 2, L / 2 - pad, M.H / 2], dispose: () => freeAll(g, mats) };
+    });
+  },
+
+  /** a round piece d UI px across: the icon medallion (rope rim, studs, enamel well) or the reeded coin rim */
+  medal(kind: 'medallion' | 'coin', d: number, k: number) {
+    d = Math.round(d);
+    return bake(`m:${kind}`, d, d, k, (K) => {
+      const r = kind === 'medallion' ? K.meta.medallion.r : K.meta.coin.r;
+      const well = kind === 'medallion' ? K.meta.medallion.well : K.meta.coin.inner;
+      const p = kind === 'medallion' ? K.medallion() : K.coinRim();
+      return { obj: p, rect: [-r, -r, r, r], inner: [-well, -well, well, well] };
+    });
+  },
+
+  /** the hero tarot frame, w x h UI px (h = w / 0.62 keeps it true); inner: its art window */
+  tarot(w: number, h: number, k: number) {
+    w = Math.round(w);
+    h = Math.round(h);
+    return bake('t', w, h, k, (K) => {
+      const T = K.meta.tarot;
+      const g = new THREE.Group();
+      const f = K.piece('tarot_frame');
+      f.scale.set(w / h / (T.W / T.H), 1, 1);
+      g.add(f);
+      const sx = f.scale.x;
+      const win = T.window;
+      return { obj: g, rect: [(-T.W / 2) * sx, -T.H / 2, (T.W / 2) * sx, T.H / 2], inner: [win[0] * sx, win[1], win[2] * sx, win[3]] };
+    });
+  },
+
+  /**
+   * A plank button h UI px tall in one of its carved states, its label in 3D Alagard type; `w` fixes its length
+   * (else it fits the label). `glint` 0..1 sweeps the light band across it (a hover's glint, a frame at a time).
+   */
+  button(label: string, h: number, k: number, st: BtnState, o: { w?: number; style?: InkStyle; glint?: number; arrow?: -1 | 0 | 1 } = {}) {
+    h = Math.round(h);
+    let wOut = 0;
+    const key = `b:${label}:${st}:${o.style ?? ''}:${o.arrow ?? 0}:${o.glint === undefined ? '' : Math.round(o.glint * 8)}:${o.w ?? ''}`;
+    // its width follows its label: measure once (metres from the kit) before the cache lookup
+    const K = kit();
+    if (!K) return null;
+    const B = K.meta.btn;
+    const ppu = h / B.H;
+    const len = measure(`b:${label}:${o.style ?? ''}:${o.arrow ?? 0}:${o.w ?? ''}:${h}`, () => {
+      const probe = K.button(label, { width: o.w ? o.w / ppu - B.cap * 2 : undefined, style: o.style, arrow: o.arrow ?? 0 });
+      const L = probe.length;
+      probe.dispose();
+      return L;
+    });
+    wOut = Math.round(len * ppu);
+    return bake(key, wOut, h, k, (K2) => {
+      const b = K2.button(label, { width: o.w ? o.w / ppu - B.cap * 2 : undefined, style: o.style, arrow: o.arrow ?? 0 });
+      b.proxy.visible = false;
+      b.setHover(st === 'idle' ? 0 : 1);
+      b.setPress(st === 'press' ? 1 : 0);
+      b.update(0);
+      if (st === 'hover') {
+        // the ember edges at their steady glow, and the glint band where asked
+        b.update(0.5);
+        const L = b.length;
+        const sw = o.glint ?? -1;
+        (b as unknown as { glintU: { uGlint: { value: THREE.Vector4 } } }).glintU.uGlint.value.set(sw < 0 ? -99 : -0.3 + sw * (L + 0.6), 0.07, sw < 0 ? 0 : Math.sin(sw * Math.PI) * 1.6, 0.22);
+      }
+      if (st === 'press') b.body.position.z = -0.012;
+      const L = b.length;
+      const x0 = (o.arrow ?? 0) === 0 ? -L / 2 : (o.arrow ?? 0) > 0 ? 0 : -L;
+      return { obj: b.group, rect: [x0, -B.H / 2, x0 + L, B.H / 2], dispose: () => b.dispose() };
+    });
+  },
+
+  /** a line of 3D kit type (gilt, cream, ink...) h UI px tall (its cap height), for titles over a 2D layer */
+  text(str: string, h: number, k: number, style: InkStyle = 'gilt', outline = true) {
+    h = Math.round(h);
+    const K = kit();
+    if (!K) return null;
+    const tw = measure(`x:${str}`, () => {
+      const probe = K.text(str, { size: 1, style });
+      const v = probe.width;
+      probe.dispose();
+      return v;
+    });
+    const w = Math.max(2, Math.round(tw * h));
+    return bake(`x:${str}:${style}:${outline ? 1 : 0}`, w, h, k, (K2) => {
+      const t = K2.text(str, { size: 1, style, outline });
+      return { obj: t.group, rect: [-t.width / 2, -0.5, t.width / 2, 0.5], dispose: () => t.dispose() };
+    }, { shadow: true, ink: !outline, pad: 2 });
+  },
+
+  /** the parchment (wood) or papyrus (stone) inset alone, burnt at its edge */
+  sheet(kind: FrameKind, w: number, h: number, k: number) {
+    w = Math.round(w);
+    h = Math.round(h);
+    return bake(`p:${kind}`, w, h, k, (K) => {
+      const ppu = 220;
+      const m = K.inset(kind, w / ppu, h / ppu);
+      return { obj: m, rect: [-w / ppu / 2, -h / ppu / 2, w / ppu / 2, h / ppu / 2], dispose: () => m.geometry.dispose() };
+    }, { ink: true });
+  },
+
+  /** drop every bake (a new kit, a UI scale change) */
+  clear() {
+    cache.clear();
+  },
+};
+
+/** the glint patch, for 3D kit pieces outside a button (re-exported for the HUD's cards) */
+export { patchGlint };

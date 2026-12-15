@@ -13,8 +13,8 @@
 // the heart's living light (HudHeartFx.ts), the long-gun magazines and treasure (3D) and the
 // painted gun belt (ArsenalHud.ts), the 3D tarot cards (TarotBar.ts), the MISSION PAPER notes (2D,
 // MissionPaper.ts) and the outlaw readouts — tin star, tally plank, wave plaque,
-// break stopwatch (2D, OutlawHud.ts) — and the pause poster (rendered at HUD
-// pixel resolution).
+// break stopwatch (2D, OutlawHud.ts) — and the pause board (the Blender UI kit's carved frame,
+// planks, levers and cylinders, ui/kit/KitPause).
 import * as THREE from 'three';
 import type { Hud, HudPainter } from './Hud';
 import { VoxelModel } from '../../engine/voxel/VoxelModel';
@@ -25,8 +25,7 @@ import { TOON } from '../models/style';
 import { FaceQuads, RigEyes, EyeStyle } from '../fx/FaceFx';
 import { TarotBar } from './TarotBar';
 import { hudCylinder, hudRound, hudHeartRig } from '../models/props/hud';
-import { PausePoster } from './PausePoster';
-import { PauseGazette } from './PauseGazette';
+import { KitPause } from './kit/KitPause';
 import { HudBullets } from './HudBullets';
 import { HeartFx } from './HudHeartFx';
 import { MissionPaper, questFromObjective } from './MissionPaper';
@@ -179,14 +178,6 @@ export class Hud3D implements HudPainter {
   /** light catching metal, glass and gilt on the 2D pieces: pixel twinkles */
   private glints = new PixelFx(240, true, 62);
   private bank = SpriteBank.get();
-  /** the pause poster's clock (runs while the HUD is hidden too) */
-  private pt = 0;
-  /** the pause poster is rendered on its own at HUD-pixel resolution, then blown up nearest-neighbour */
-  private posterScene = new THREE.Scene();
-  private posterRT: THREE.WebGLRenderTarget | null = null;
-  private posterQuad: THREE.Mesh | null = null;
-  private posterPass = new THREE.Scene();
-  private posterCam = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
   // bullet row, heart light, mission paper, outlaw furniture
   private bullets: HudBullets;
   private heartFx: HeartFx | null = null;
@@ -199,11 +190,6 @@ export class Hud3D implements HudPainter {
   private bustSpec: RigSpec | null = null;
   /** the player's revolver (for card art that shows Sundown armed) */
   gunSpec: RigSpec | null = null;
-  // pause poster
-  private posterOpen = false;
-  private posterUi: HTMLDivElement | null = null;
-  private pp: PausePoster | null = null;
-  private ppPending = false;
   private keyLight: THREE.DirectionalLight;
   /** the tarot ability cards (built lazily once the renderer and the player rig are known) */
   private tarot: TarotBar;
@@ -286,65 +272,9 @@ export class Hud3D implements HudPainter {
   }
 
   private bustKey = '';
-  /** the pause screen: a wanted poster blows in and flutters; DOM buttons ride on it */
+  /** the pause screen: the UI kit's carved board drops in over the paused game (ui/kit/KitPause) */
   showPause(open: boolean, actions?: { label: string; fn: () => void }[]) {
-    // the pause screen is THE DUST GAZETTE now (ui/PauseGazette): the buttons and settings are the paper
-    if (PauseGazette.get().show(open, actions)) return;
-    this.posterOpen = open;
-    if (!this.pp) {
-      this.pp = new PausePoster(this.posterScene);
-      this.pp.onShot = (n) => {
-        const eng = (window as any).__engine;
-        eng?.audio?.play('rev_shot', { volume: 0.9, pitch: n ? 1.06 : 1 });
-        eng?.audio?.play('paper_flutter', { volume: 0.6 });
-        eng?.flash?.(0xfff2d0, 0.18, 0.12);
-      };
-    }
-    if (open) {
-      this.ppPending = true;
-      (window as any).__engine?.audio?.play('paper_flutter', { volume: 0.8 });
-    } else this.pp.close();
-    if (open && actions) {
-      this.posterUi?.remove();
-      const ui = document.createElement('div');
-      ui.style.cssText = 'position:absolute;z-index:9;display:flex;flex-direction:column;gap:10px;align-items:center;transform:translate(-50%,0);pointer-events:auto';
-      for (const a of actions) {
-        const b = document.createElement('button');
-        b.textContent = a.label;
-        b.style.cssText = "font-family:'Alagard';font-size:22px;min-width:220px;padding:8px 18px;background:#7a4a28;color:#fff3d6;border:4px solid #2a1408;box-shadow:0 4px 0 #2a1408;cursor:pointer;letter-spacing:1px";
-        b.onmouseenter = () => (b.style.background = '#9a5a30');
-        b.onmouseleave = () => (b.style.background = '#7a4a28');
-        b.onclick = (ev) => {
-          ev.stopPropagation();
-          a.fn();
-        };
-        ui.appendChild(b);
-      }
-      document.getElementById('overlay')?.appendChild(ui);
-      this.posterUi = ui;
-    }
-    if (!open) {
-      this.posterUi?.remove();
-      this.posterUi = null;
-    }
-  }
-
-  private updatePoster(dt: number, W: number, H: number) {
-    const pp = this.pp;
-    if (!pp) return;
-    if (this.ppPending) {
-      this.ppPending = false;
-      pp.open(W, H);
-    }
-    pp.scale = this.hud.scale;
-    pp.update(dt, W, H, this.pt);
-    if (this.posterUi) {
-      const v = pp.centre.visible;
-      this.posterUi.style.left = `${pp.centre.x}px`;
-      this.posterUi.style.top = `${pp.centre.y + pp.height * 0.13}px`;
-      this.posterUi.style.opacity = String(v);
-      this.posterUi.style.pointerEvents = v > 0.5 ? 'auto' : 'none';
-    }
+    KitPause.get().show(open, actions);
   }
 
   /** player rig spec (and its geometry cache key) used for the cut-in bust */
@@ -448,7 +378,6 @@ export class Hud3D implements HudPainter {
 
   update(dt: number) {
     this.t += dt;
-    this.pt += dt;
     const hud = this.hud;
     const s = hud.scale;
     const W = window.innerWidth, H = window.innerHeight;
@@ -591,14 +520,12 @@ export class Hud3D implements HudPainter {
     this.arsenal.update(dt, A.arsenal, visible, s, !!cy.hidden);
     this.moonCrests.update(dt, cy, hud.last?.weapon, visible && !!cy.hidden, s);
     Cinema.poll(this.hud);
-    this.updatePoster(dt, W, H);
     this.tarot.update(dt, W, H);
     this.faces.end(null);
   }
 
   render(renderer: THREE.WebGLRenderer) {
     this.bank.pump(renderer, 4);
-    if (this.pp?.active && this.pp.needsArt) this.pp.buildArt(renderer, this.bustSpec, this.hud.scale);
     this.tarot.build(renderer, this.bustSpec, this.bustKey, this.gunSpec);
     const ac = renderer.autoClear;
     const lc = renderer.localClippingEnabled;
@@ -611,50 +538,12 @@ export class Hud3D implements HudPainter {
     renderer.render(this.base, this.cam);
     renderer.clearDepth();
     renderer.render(this.scene, this.cam);
-    if (this.pp?.active) this.renderPoster(renderer);
     globalUniforms.uRim.value = rim;
     renderer.autoClear = ac;
     renderer.localClippingEnabled = lc;
   }
 
-  /** the poster cloth into a HUD-resolution target, then onto the screen on the HUD's pixel grid */
-  private renderPoster(renderer: THREE.WebGLRenderer) {
-    const W = window.innerWidth, H = window.innerHeight, s = this.hud.scale;
-    const w = Math.ceil(W / s), h = Math.ceil(H / s);
-    if (!this.posterRT || this.posterRT.width !== w || this.posterRT.height !== h) {
-      this.posterRT?.dispose();
-      this.posterRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
-      this.posterRT.texture.colorSpace = THREE.SRGBColorSpace;
-      if (!this.posterQuad) {
-        this.posterQuad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false, toneMapped: false }));
-        this.posterQuad.frustumCulled = false;
-        this.posterPass.add(this.posterQuad);
-      }
-      (this.posterQuad.material as THREE.MeshBasicMaterial).map = this.posterRT.texture;
-      (this.posterQuad.material as THREE.MeshBasicMaterial).needsUpdate = true;
-    }
-    // the target covers whole HUD pixels: the camera spans w*s × h*s css px
-    const cam = this.posterCam;
-    cam.left = 0;
-    cam.right = w * s;
-    cam.top = 0;
-    cam.bottom = -h * s;
-    cam.updateProjectionMatrix();
-    const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
-    renderer.setRenderTarget(this.posterRT);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear(true, true, true);
-    renderer.render(this.posterScene, cam);
-    renderer.setRenderTarget(null);
-    renderer.setClearColor(prevClear, prevAlpha);
-    this.posterQuad!.position.set((w * s) / 2, -(h * s) / 2, 0);
-    this.posterQuad!.scale.set(w * s, h * s, 1);
-    renderer.clearDepth();
-    renderer.render(this.posterPass, this.cam);
-  }
   dispose() {
-    this.posterRT?.dispose();
-    this.pp?.dispose();
     this.glints.dispose();
     setGlintFx(null);
     const pi = this.hud.painters.indexOf(this);
@@ -668,7 +557,6 @@ export class Hud3D implements HudPainter {
     this.outlaw.dispose();
     this.arsenal.dispose();
     this.moonCrests.dispose();
-    this.posterUi?.remove();
     this.hud.canvas.style.display = '';
     this.hud.use3D = false;
     this.tex.dispose();

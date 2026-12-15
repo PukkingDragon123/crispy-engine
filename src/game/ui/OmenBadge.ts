@@ -17,6 +17,7 @@ import { drawArt, pixelK, pixelize, registerArtKind } from './ItemArt';
 import { arcanaArt, arcanaSymArt } from './bazaar/BazaarModels';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, inkKey, panel } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { text3dReveal } from './Text3D';
 import { UiLayout, hitRect, type LRect, type URect } from './UiLayout';
 import { omenById } from '../run/Omens';
@@ -25,7 +26,8 @@ import { Hints } from '../meta/Save';
 import { DayPlaque } from './DayPlaque';
 
 /** the mini tarot (HUD px at uiK 1): the card, and the square window inset in it */
-const CARD_W = 30, CARD_H = 40, WIN = 24, WIN_IN = 3;
+// (the kit tarot's own proportions: 0.62 wide to 1 tall)
+const CARD_W = 30, CARD_H = 48, WIN = 24, WIN_IN = 3;
 /** the road's plated prop */
 const PROP = 36;
 const GAP = 4;
@@ -131,10 +133,19 @@ export class OmenBadge implements HudPainter {
   private drawCard(c: CanvasRenderingContext2D, s: Slot, photo: HTMLCanvasElement | null | undefined, x: number, y: number, k: number) {
     const hud = this.hud;
     const cw = Math.round(CARD_W * k), ch = Math.round(CARD_H * k), win = Math.round(WIN * k), wi = Math.round(WIN_IN * k);
-    drawPanel(c, panel('parch', cw, ch, hud.res, { seed: 21, r: 2 }), x, y);
-    const wx = x + Math.round((cw - win) / 2), wy = y + wi;
-    // the window: a sunk slot, the motif on the grid inside it
-    drawPanel(c, panel('slot', win, win, hud.res, { seed: 5, flat: true }), wx, wy);
+    // the kit's carved tarot frame (a bake of the Blender kit) over a dark window; the painted card until it loads
+    const kp = KitBake.tarot(cw, ch, hud.res);
+    let wx = x + Math.round((cw - win) / 2), wy = y + wi;
+    if (kp) {
+      const I = kp.inner;
+      wy = y + Math.round(I.y + (I.h - win) * 0.3);
+      c.fillStyle = '#20140c';
+      c.fillRect(x + I.x, y + I.y, I.w, I.h);
+    } else {
+      drawPanel(c, panel('parch', cw, ch, hud.res, { seed: 21, r: 2 }), x, y);
+      // the window: a sunk slot, the motif on the grid inside it
+      drawPanel(c, panel('slot', win, win, hud.res, { seed: 5, flat: true }), wx, wy);
+    }
     const P = pixelK();
     const G = Math.round(((win - 2) * hud.res) / P);
     if (photo && G >= 6) {
@@ -145,6 +156,7 @@ export class OmenBadge implements HudPainter {
       c.drawImage(cv, Math.round((wx + (win - S) / 2) * hud.res) / hud.res, Math.round((wy + (win - S) / 2) * hud.res) / hud.res, S, S);
       c.imageSmoothingEnabled = sm;
     } else drawArt(c, 'arcanaSym:' + s.id, wx + 1, wy + 1, win - 2, win - 2, hud.res);
+    if (kp) return void drawKit(c, kp, x, y);
     // the trump's numeral on the card's foot (inked, small)
     const num = s.name.split(' ')[0];
     pixelText(c, num, x + cw / 2, wy + win + Math.round(1 * k), { size: 8, color: INK, align: 'center' });
@@ -187,8 +199,11 @@ export class OmenBadge implements HudPainter {
       if (s.kind === 'omen') this.drawCard(c, s, st.photo, b.x, b.y + bounce + bob, k);
       else {
         // the road's thing on a tooled leather token, so pale bone and stone read
-        drawPanel(c, panel('leather', b.w, b.h, hud.res, { seed: 9, r: 5 }), b.x, b.y + bounce + bob);
-        const ins = Math.round(2 * k);
+        // (the kit's roped medallion, its enamel well under the thing)
+        const md = KitBake.medal('medallion', Math.min(b.w, b.h), hud.res);
+        if (md) drawKit(c, md, b.x, b.y + bounce + bob);
+        else drawPanel(c, panel('leather', b.w, b.h, hud.res, { seed: 9, r: 5 }), b.x, b.y + bounce + bob);
+        const ins = Math.round((md ? 4 : 2) * k);
         drawArt(c, 'bare:' + s.id, b.x + ins, b.y + bounce + bob + ins, b.w - ins * 2, b.h - ins * 2, hud.res);
       }
     });
@@ -243,7 +258,9 @@ export class OmenBadge implements HudPainter {
       const ph = rows.length * LH + pad * 2 - 2 + (this.slots.length - 1) * 4;
       const px = x0, py = bottom + 4 + Math.round((1 - this.peekA) * -4);
       c.globalAlpha = this.peekA;
-      drawPanel(c, panel('parch', pw, ph, hud.res, { seed: 33, r: 2 }), px, py);
+      const fr = KitBake.frame('wood', pw + 8, ph + 8, hud.res, { rail: 4 });
+      if (fr) drawKit(c, fr, px - 4, py - 4);
+      else drawPanel(c, panel('parch', pw, ph, hud.res, { seed: 33, r: 2 }), px, py);
       let y = py + pad - 1;
       rows.forEach((r, i) => {
         if (r.head && i > 0) y += 4;

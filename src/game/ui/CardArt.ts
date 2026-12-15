@@ -1,6 +1,6 @@
 // Typography for the 3D upgrade cards — the only thing drawn in 2D. Alagard
 // text on transparent canvases, each sized to one sculpted plaque of the card
-// frame (props/tarot.ts skillFrame) and laid onto it in 3D (SkillCards.ts).
+// frame (the UI kit tarot, ui/kit/KitCard) and laid onto it in 3D (SkillCards.ts).
 import * as THREE from 'three';
 import { RARITY, Offer } from '../run/Upgrades';
 import { fmtStat, DERIVED_INFO, CORE_INFO, StatId } from '../combat/Stats';

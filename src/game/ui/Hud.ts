@@ -25,6 +25,7 @@ import { DayPlaque } from './DayPlaque';
 import { soulSocket, vesselWidth, type VesselAnchor } from './HudVessels';
 import { sprite } from './PixelUI';
 import { drawPanel, inkKey, panel, uiScale } from './InkPanel';
+import { KitBake, drawKit } from './kit/KitBake';
 import { UiLayout, hitRect, type LRect } from './UiLayout';
 import { drawArt, itemKey } from './ItemArt';
 import type { ItemId } from '../player/Items';
@@ -785,7 +786,10 @@ export class Hud {
       for (const st of s.status) {
         if (st.stacks <= 0) continue;
         const info = STATUS_INFO[st.id];
-        drawPanel(c, panel('slot', 18, 18, this.res, { seed: 2 }), stx, sty);
+        // a kit medallion (rope rim, studs, enamel well) holds each status
+        const md = KitBake.medal('medallion', 18, this.res);
+        if (md) drawKit(c, md, stx, sty);
+        else drawPanel(c, panel('slot', 18, 18, this.res, { seed: 2 }), stx, sty);
         this.spr(info.icon, stx + 5, sty + 5);
         this.tl(c, String(Math.round(st.stacks)), stx + 15, sty + 8, info.css, 16);
         stx += 30;
@@ -806,7 +810,9 @@ export class Hud {
           this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: 0 });
           continue;
         }
-        drawPanel(c, panel('slot', PS, PS, this.res, { seed: ii + 3 }), ix, iy);
+        const md = KitBake.medal('medallion', PS, this.res);
+        if (md) drawKit(c, md, ix, iy);
+        else drawPanel(c, panel('slot', PS, PS, this.res, { seed: ii + 3 }), ix, iy);
         this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: it.count });
         const pop = this.itemPop[ii];
         const sz = 24 * (1 + Math.sin(pop * Math.PI) * 0.22), bob = Math.sin(this.t * 1.6 + ii * 1.9) * 0.5;
@@ -853,7 +859,13 @@ export class Hud {
       if (this.use3D) {
         const gy = Math.round(y + 38 * k);
         this.anchors.coin = { x: x + 12, y: gy + 6, pop: this.goldPop };
-        this.tl(c, String(Math.round(this.goldShown)), x + 22, gy - 1, UI.brass.l, 16);
+        // the purse: the kit's reeded coin rim (the coin spins in it, Hud3D) and a walnut plaque for the count
+        const gs = String(Math.round(this.goldShown));
+        const pl = KitBake.strip('plq', Math.max(30, Math.ceil(measure(c, gs, 16) / 6) * 6 + 18), 15, this.res);
+        if (pl) drawKit(c, pl, x + 14, gy - 2);
+        const rim = KitBake.medal('coin', 23, this.res);
+        if (rim) drawKit(c, rim, x + 12 - 11.5, gy + 6 - 11.5);
+        this.tl(c, gs, x + 23, gy - 1, UI.brass.l, 16);
       } else {
         const gy = y + 30;
         this.anchors.coin = { x: x + 44, y: gy + 6, pop: this.goldPop };
@@ -944,7 +956,7 @@ export class Hud {
       this.topClear = sy + sgH + 36;
     } else {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
-      this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W);
+      this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res);
       const glass = this.slots.get('hourglass');
       if (glass) {
         glass.x = cx;

@@ -15,6 +15,7 @@ import { drawPanel, inkKey, panel, uiK, uiScale } from './InkPanel';
 import { pixelTextWidth } from './HudSprites';
 import { T3D, text3dCanvas, uiMark } from './Text3D';
 import { touchScreen } from '../../engine/Input';
+import { KitBake, drawKit } from './kit/KitBake';
 
 /** the UI pixel size on screen (the HUD's: 2, or 3 on wide screens) */
 export const pxScale = () => uiScale();
@@ -131,6 +132,28 @@ export interface PxButtonOpts {
 }
 export type PxButton = HTMLButtonElement & { setLabel(s: string): void; setHot(h: boolean): void };
 
+/**
+ * The board as the Blender kit's carved plank (KitBake: idle, hover with its ember edges and a glint band
+ * `glint` 0..1 running across it, pressed), its label in the kit's 3D Alagard type; the keycap rides at its
+ * left end. Null until the kit has loaded (the painted board stands in).
+ */
+function kitPlate(label: string, key: string | undefined, st: 'idle' | 'hover' | 'press', primary: boolean, K: number, glint?: number) {
+  const kc = key && !touchScreen() ? inkKey(key, K, st !== 'idle') : null;
+  const H = 25, M = 3;
+  const pb = KitBake.button(label.toUpperCase(), H, K, st, { style: primary ? 'gilt' : 'cream', glint });
+  if (!pb) return null;
+  const lead = kc ? kc.w + 5 : 0;
+  const w = Math.ceil(pb.w + lead);
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil((w + M * 2) * K);
+  cv.height = Math.ceil((H + M * 2) * K);
+  const c = cv.getContext('2d')!;
+  c.setTransform(K, 0, 0, K, M * K, M * K);
+  drawKit(c, pb, lead, 0);
+  if (kc) drawPanel(c, kc, 0, (H - kc.h) / 2);
+  return cv;
+}
+
 function plate(label: string, key: string | undefined, hot: boolean, primary: boolean, K: number) {
   // keycaps mean nothing under a finger: a touch screen shows the bare board
   const kc = key && !touchScreen() ? inkKey(key, K, hot) : null;
@@ -178,20 +201,47 @@ export function pxButton(label: string, onClick: () => void, o: PxButtonOpts = {
   b.setAttribute('aria-label', label);
   const cv = document.createElement('canvas');
   b.appendChild(cv);
-  let hot = false, lab = label;
+  let hot = false, down = false, lab = label, glint: number | undefined, tries = 0, sweep = 0, hadKit = false;
   const paint = () => {
     const s = pxScale();
     b.style.setProperty('--pxd-px', s + 'px');
     b.style.setProperty('--pxd-lift', -s + 'px');
     b.style.setProperty('--pxd-sh', 2 * s + 'px');
     const K = uiK(s);
+    const kp = kitPlate(lab, o.key, down ? 'press' : hot ? 'hover' : 'idle', !!o.primary, K, glint);
+    if (kp) {
+      tries = 0;
+      hadKit = true;
+      return showHi(cv, kp, K, s);
+    }
+    // (a plank already showing keeps its last picture while this frame's bakes are spent)
+    if (hadKit) {
+      if (tries++ < 200) setTimeout(paint, 40);
+      return;
+    }
     showHi(cv, plate(lab, o.key, hot, !!o.primary, K), K, s);
+    // the kit is still loading (or this frame's bakes are spent): try again shortly
+    if (tries++ < 200) setTimeout(paint, 100);
+  };
+  /** the hover's glint: a light band runs once across the plank */
+  const runSweep = () => {
+    const id = ++sweep, t0 = performance.now();
+    const step = () => {
+      if (id !== sweep || !hot) return;
+      const t = (performance.now() - t0) / 380;
+      glint = t < 1 ? t : undefined;
+      paint();
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
   b.setHot = (h: boolean) => {
     if (h === hot) return;
     hot = h;
     b.classList.toggle('hot', h);
+    glint = undefined;
     paint();
+    if (h) runSweep();
   };
   b.setLabel = (s: string) => {
     lab = s;
@@ -203,18 +253,28 @@ export function pxButton(label: string, onClick: () => void, o: PxButtonOpts = {
     b.setHot(true);
     o.sfx?.('hover');
   });
+  const setDown = (d: boolean) => {
+    if (d === down) return;
+    down = d;
+    paint();
+  };
   b.addEventListener('pointerleave', () => {
     b.setHot(false);
     b.classList.remove('down');
+    setDown(false);
   });
   b.addEventListener('focus', () => b.setHot(true));
   b.addEventListener('blur', () => b.setHot(false));
   b.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
     b.classList.add('down');
+    setDown(true);
   });
   b.addEventListener('mousedown', (e) => e.stopPropagation());
-  b.addEventListener('pointerup', () => b.classList.remove('down'));
+  b.addEventListener('pointerup', () => {
+    b.classList.remove('down');
+    setDown(false);
+  });
   b.addEventListener('click', (e) => {
     e.stopPropagation();
     if (b.disabled) return;
@@ -230,14 +290,26 @@ export function pxButton(label: string, onClick: () => void, o: PxButtonOpts = {
 const frames = new Map<string, string>();
 /** a painted panel as a 9-slice border image: its data URL and the slice in source px */
 function frame(kind: Parameters<typeof panel>[0], w: number, h: number, edge: number, k: number, o: Parameters<typeof panel>[4] = {}) {
-  const key = `${kind}|${w}|${h}|${k}|${JSON.stringify(o)}`;
+  // parchment is the UI kit's own burnt-edged sheet once the kit has loaded (a bake of the Blender kit)
+  const kp = kind === 'parch' ? KitBake.sheet('wood', w, h, k) : null;
+  const key = `${kp ? 'kit|' : ''}${kind}|${w}|${h}|${k}|${JSON.stringify(o)}`;
   let url = frames.get(key);
   if (!url) {
-    const p = panel(kind, w, h, k, { ...o, flat: true });
-    url = p.cv.toDataURL();
+    url = (kp ? kp.cv : panel(kind, w, h, k, { ...o, flat: true }).cv).toDataURL();
     frames.set(key, url);
   }
-  return { url, slice: Math.round((edge + 1) * k) };
+  return { url, slice: Math.round((edge + (kp ? kp.m : 1)) * k) };
+}
+/** the kit's walnut plaque as a 3-slice border image (its volute ends kept, its middle stretched) */
+const plaques = new Map<string, string>();
+function plaqueImage(K: number) {
+  const kp = KitBake.strip('plq', 120, 18, K);
+  if (!kp) return null;
+  const key = `${K}`;
+  let url = plaques.get(key);
+  if (!url) plaques.set(key, (url = kp.cv.toDataURL()));
+  const end = (kp.h / 0.14) * 0.09;
+  return { url, m: kp.m, end, k: K };
 }
 /**
  * The controls strap, in the hideout's grammar: "A / D: turn the page · Esc: close" becomes
@@ -248,7 +320,7 @@ export function pxStrap(hint: string) {
   ensureStyle();
   const el = document.createElement('div') as HTMLDivElement & { set(s: string): void; terse(on: boolean): void };
   el.className = 'pxd-strap';
-  let terse = false, last = hint;
+  let terse = false, last = hint, tries = 0;
   /** after a screen's first visits (meta Hints): the keycaps alone, a tiny glyph row; the words go */
   el.terse = (on: boolean) => {
     if (on === terse) return;
@@ -259,11 +331,23 @@ export function pxStrap(hint: string) {
     last = s;
     const S = pxScale();
     const K = uiK(S);
-    const st = frame('leather', 120, 16, 4.5, K, { seed: 4, r: 4 });
     const ch = frame('key', 28, 14, 3.5, K, { seed: 3 });
-    el.style.padding = `${S + 3}px ${6 * S}px`;
-    el.style.border = `${4.5 * S}px solid transparent`;
-    el.style.borderImage = `url(${st.url}) ${st.slice} fill / ${5.5 * S}px / 0 round stretch`;
+    const pq = plaqueImage(K);
+    if (pq) {
+      // the UI kit's walnut plaque with its gilt beads and volute ends
+      const mv = Math.round(pq.m * K), mh = Math.round((pq.m + pq.end) * K);
+      el.style.padding = `${S + 1}px ${4 * S}px`;
+      el.style.border = `${pq.m * S}px solid transparent`;
+      el.style.borderLeftWidth = el.style.borderRightWidth = `${(pq.m + pq.end) * S}px`;
+      el.style.borderImage = `url(${pq.url}) ${mv} ${mh} fill / ${pq.m * S}px ${(pq.m + pq.end) * S}px / 0 stretch`;
+    } else {
+      const st = frame('leather', 120, 16, 4.5, K, { seed: 4, r: 4 });
+      el.style.padding = `${S + 3}px ${6 * S}px`;
+      el.style.border = `${4.5 * S}px solid transparent`;
+      el.style.borderImage = `url(${st.url}) ${st.slice} fill / ${5.5 * S}px / 0 round stretch`;
+      // (the kit is still loading: the plaque replaces the strap when it lands)
+      if (tries++ < 100) setTimeout(() => el.set(last), 150);
+    }
     el.textContent = '';
     for (const q of s.split('·').map((t) => t.trim()).filter(Boolean)) {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
