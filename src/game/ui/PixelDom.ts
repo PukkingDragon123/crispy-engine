@@ -246,9 +246,17 @@ function frame(kind: Parameters<typeof panel>[0], w: number, h: number, edge: nu
  */
 export function pxStrap(hint: string) {
   ensureStyle();
-  const el = document.createElement('div') as HTMLDivElement & { set(s: string): void };
+  const el = document.createElement('div') as HTMLDivElement & { set(s: string): void; terse(on: boolean): void };
   el.className = 'pxd-strap';
+  let terse = false, last = hint;
+  /** after a screen's first visits (meta Hints): the keycaps alone, a tiny glyph row; the words go */
+  el.terse = (on: boolean) => {
+    if (on === terse) return;
+    terse = on;
+    el.set(last);
+  };
   el.set = (s: string) => {
+    last = s;
     const S = pxScale();
     const K = uiK(S);
     const st = frame('leather', 120, 16, 4.5, K, { seed: 4, r: 4 });
@@ -259,6 +267,8 @@ export function pxStrap(hint: string) {
     el.textContent = '';
     for (const q of s.split('·').map((t) => t.trim()).filter(Boolean)) {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
+      // (terse: pointer gestures go too; the keys that act stay)
+      if (terse && (!m || /^(HOVER|HOLD|TAP AGAIN|RIGHT-DRAG|DRAG)$/i.test(m[1].trim()))) continue;
       const seg = document.createElement('span');
       if (m) {
         const k = document.createElement('span');
@@ -267,12 +277,16 @@ export function pxStrap(hint: string) {
         k.style.cssText = `padding:1px 3px 0;border:${2 * S}px solid transparent;border-image:url(${ch.url}) ${ch.slice} fill / ${2.5 * S}px / 0 stretch`;
         seg.appendChild(k);
       }
-      const t = document.createElement('span');
-      t.textContent = m ? m[2] : q;
-      t.style.cssText = pxType(T3D.cream, 1);
-      seg.appendChild(t);
+      if (!terse) {
+        const t = document.createElement('span');
+        t.textContent = m ? m[2] : q;
+        t.style.cssText = pxType(T3D.cream, 1);
+        seg.appendChild(t);
+      }
       el.appendChild(seg);
     }
+    el.style.opacity = terse ? '0.8' : '';
+    el.style.gap = terse ? '4px 8px' : '';
   };
   el.set(hint);
   return el;

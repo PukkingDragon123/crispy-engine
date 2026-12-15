@@ -71,6 +71,7 @@ import { bossAt } from './ProgressLadder';
 import { GEAR, SLOT_INFO, type GearId } from '../player/Equipment';
 import { GobiAnim } from '../models/creatures/turtleHouse';
 import { Bazaar } from './bazaar/Bazaar';
+import { Hints } from '../meta/Save';
 
 /** the ride's price factor on every ware bought (run/Replay sets it; 1 = as marked) */
 export const SHOP_PRICE = { k: 1 };
@@ -2913,6 +2914,7 @@ export class Shop {
     this.hovered = null;
     this.shotCd = 0;
     this.her = arrivedHer ?? this.findHer(rugAt, merchantPos);
+    this.ui.terse = !Hints.visit('shop', 3); // the key words go after the first visits
     const her = this.her;
     // ---- where everything goes: rug in front of her, the camera on the customer side
     const C = new THREE.Vector3();

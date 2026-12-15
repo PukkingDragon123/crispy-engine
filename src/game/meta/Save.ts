@@ -44,6 +44,8 @@ export interface SaveData {
   bazaar?: import('../run/BazaarStock').BazaarSave;
   /** omens seen, synergies lit, the Heat ladder and the daily hunt (meta/Replay.ts); absent until first used */
   replay?: import('./Replay').ReplaySave;
+  /** first-use help: how many visits each screen's key strip or help line has been shown on (meta Hints) */
+  hints?: Record<string, number>;
 }
 
 /** meta/Unlocks.ts state (additive: an old save gets one on first use, its past milestones granted quietly) */
@@ -170,6 +172,31 @@ export function writeSave(d = loadSave()) {
     /* ignore */
   }
 }
+
+/**
+ * FIRST-USE HELP: key strips and help lines show in full on a screen's first few visits only; after
+ * that a screen keeps a tiny row of keycaps (the words come back on hover or focus). Each screen
+ * counts its own visits (`seen` once per visit).
+ */
+export const Hints = {
+  /** still new: this help was shown on fewer than `n` visits */
+  fresh(id: string, n = 3) {
+    return (loadSave().hints?.[id] ?? 0) < n;
+  },
+  /** one more visit with this help on screen */
+  seen(id: string) {
+    const d = loadSave();
+    const h = (d.hints ??= {});
+    h[id] = (h[id] ?? 0) + 1;
+    writeSave(d);
+  },
+  /** count the visit and say whether the full help still shows on it */
+  visit(id: string, n = 3) {
+    const f = Hints.fresh(id, n);
+    Hints.seen(id);
+    return f;
+  },
+};
 
 export function owns(key: string) {
   return loadSave().unlocked.includes(key);

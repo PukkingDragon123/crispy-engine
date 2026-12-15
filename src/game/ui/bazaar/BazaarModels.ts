@@ -927,7 +927,18 @@ const ARCANA_SYM: Record<string, () => { model: VoxelModel; voxelSize: number } 
   chariot: () => flames(4, 0.8),
   strength: () => (modelEntry('skull_cow')?.() as never) ?? null,
   moon: () => (modelEntry('rite_gem')?.() as never) ?? null,
+  // the rest of the omens' trumps (the HUD's omen badge photographs them too)
+  devil: () => staticOf('statue_set'),
+  justice: () => staticOf('rite_feather'),
+  hanged: () => staticOf('rope_coil'),
+  priestess: () => staticOf('rite_lotus'),
+  judgement: () => staticOf('statue_anubis'),
 };
+/** a registry model when it is a single static piece (a rig has no one model to stand in the window) */
+function staticOf(key: string): { model: VoxelModel; voxelSize: number } | null {
+  const e = modelEntry(key)?.();
+  return e && 'model' in e ? e : null;
+}
 /** an arcana card standing up: the tarot frame (0.27 x 0.44 m) with its sculpted emblem in the window, or its back */
 export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
   const g = new THREE.Group();
@@ -962,5 +973,7 @@ export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
   g.add(sm);
   return g;
 }
+/** the ItemArt pose for 'arcana:<key>' (the bazaar's fortune stall, the HUD's omen badge) */
+export const arcanaArt = (id: string, m: THREE.Material) => ({ obj: arcanaCard(id, m), yaw: 0.32, tilt: 0.05, pitch: 0.12, plate: true, fill: 0.92 });
 /** the arcana card's look as a thing on the shelf (the ItemArt kind 'arcana' photographs it too) */
 export const ARCANA_KEYS_VIS = Object.keys(ARCANA_SYM);

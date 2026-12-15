@@ -24,6 +24,8 @@ export interface RareDef {
   /** the callout and its line */
   name: string;
   sub: string;
+  /** the title card's line (a few words; empty: the event shows itself) */
+  tag?: string;
   color: string;
   weight: number;
 }
@@ -31,7 +33,7 @@ export interface RareDef {
 export const RARE: RareDef[] = [
   { id: 'terrier', name: "MOJO'S WARES", sub: 'A scruffy dog with a bundle', color: '#ffd36b', weight: 1.2 },
   { id: 'scarabs', name: 'HERE COMES THE SUN', sub: 'A golden scarab swarm', color: '#ffd040', weight: 1.2 },
-  { id: 'eclipse', name: 'ECLIPSE', sub: 'Noon goes dark  ·  souls x1.5', color: '#ff9a5a', weight: 1 },
+  { id: 'eclipse', name: 'ECLIPSE', sub: 'Noon goes dark  ·  souls x1.5', tag: 'Souls x1.5', color: '#ff9a5a', weight: 1 },
   { id: 'bloodmoon', name: 'BLOOD MOON', sub: 'An old bounty rides again', color: '#ff4a3a', weight: 0.8 },
 ];
 /** the chance a day brings one (from day 2) */

@@ -36,6 +36,7 @@ import type { ShopUI, PixelTag } from '../ShopUI';
 import type { StockBook, Ware } from '../Shop';
 import { buildDisplay, Q_UP } from '../../scenes/hub/GunRack';
 import * as BM from './BazaarModels';
+import { Hints } from '../../meta/Save';
 import { STALLS, Patron, arrangeStalls, rerollStall, rerollCost, sellables, isNightMarket, type StallId, type BazaarDeps } from '../../run/BazaarStock';
 
 type Mood = 'neutral' | 'laugh' | 'squinty';
@@ -150,7 +151,7 @@ let kinds = false;
 function registerKinds() {
   if (kinds) return;
   kinds = true;
-  registerArtKind('arcana', (id, m) => ({ obj: BM.arcanaCard(id, m), yaw: 0.32, tilt: 0.05, pitch: 0.12, plate: true, fill: 0.92 }));
+  registerArtKind('arcana', BM.arcanaArt);
 }
 
 export class Bazaar {
@@ -268,6 +269,7 @@ export class Bazaar {
     this.worldCam = post.renderPass?.camera ?? null;
     eng.post.setSceneCamera(this.scene, this.camera);
     this.host.ui.camera = this.camera;
+    this.host.ui.terse = !Hints.visit('bazaar', 3); // the key words go after the first visits
     eng.letterbox(false, 0.2);
     // in through the door: the camera glides from the doorway to the hall view
     this.cur = -1;

@@ -4,8 +4,10 @@
 // cut cabochon in the synergy's colour on its back. They are drawn like the rest of the lower HUD:
 // a 2x coarser voxel grid, flat colour with one shade step and a crisp ink outline (ui/HudFlat). A new
 // seal drops in spinning with a burst of pixel sparks in its gem colour; lit seals bob and glint.
+// The synergy's name shows once, small, beside its seal as it lands, and fades (no banner: the seal says it).
 import * as THREE from 'three';
-import type { Hud } from './Hud';
+import type { Hud, HudPainter } from './Hud';
+import { text3dReveal, text3dWidth } from './Text3D';
 import { sculpt, PixelFx, fbm3, h3, len2, clamp01, segD, TAU } from './HudKit';
 import { coarseGeo, flatMat, outline } from './HudFlat';
 import { VF } from '../../engine/voxel/VoxelModel';
@@ -97,9 +99,17 @@ interface Seal {
   t: number;
   pop: number;
   gemC: THREE.Color;
+  /** the name beside it while it lands (empty: quiet), and how long it has shown */
+  name: string;
+  nameT: number;
+  /** the name's ink: the gem's colour, lifted toward cream */
+  nameCol: string;
 }
 
-export class SynergySeals {
+/** how long a landing seal's name stays (s) */
+const NAME_LIFE = 2.4;
+
+export class SynergySeals implements HudPainter {
   private root = new THREE.Group();
   private seals: Seal[] = [];
   private bodyGeo: THREE.BufferGeometry | null = null;
@@ -110,14 +120,15 @@ export class SynergySeals {
 
   constructor(scene: THREE.Scene, private hud: Hud) {
     scene.add(this.root, this.fx.points);
+    hud.painters.push(this);
   }
 
   has(id: string) {
     return this.seals.some((s) => s.id === id);
   }
 
-  /** a synergy lit: its seal drops in (quiet: already lit, e.g. after riding on to a new sub-area) */
-  add(id: string, gem: number, quiet = false) {
+  /** a synergy lit: its seal drops in with its name (quiet: already lit, e.g. after riding on to a new sub-area) */
+  add(id: string, gem: number, quiet = false, name = '') {
     if (this.has(id)) return;
     this.bodyGeo ??= coarseGeo(scarabModel(), K, 1, [0, 0, 0]);
     this.gemGeo ??= coarseGeo(gemModel(), K, 1, [0, 0, 0]);
@@ -131,7 +142,7 @@ export class SynergySeals {
     gm.position.set(0, -3.2 * K, 2.2 * K);
     root.add(body, gm);
     this.root.add(root);
-    const s: Seal = { id, root, gem: gm, mat, t: Math.random() * 6, pop: quiet ? 0 : 1, gemC };
+    const s: Seal = { id, root, gem: gm, mat, t: Math.random() * 6, pop: quiet ? 0 : 1, gemC, name: quiet ? '' : name, nameT: 0, nameCol: '#' + gemC.clone().lerp(new THREE.Color(0xfff6e2), 0.45).getHexString() };
     this.seals.push(s);
     if (!quiet) this.burst(s, this.seals.length - 1);
   }
@@ -182,7 +193,34 @@ export class SynergySeals {
     }
   }
 
+  /** the landing seal's name: small type beside it, letters popping in, then it fades (HUD px) */
+  paint(c: CanvasRenderingContext2D, dt: number) {
+    const hud = this.hud;
+    const on = hud.visible && hud.anchors.slide < 0.98;
+    for (let i = 0; i < this.seals.length; i++) {
+      const sl = this.seals[i];
+      if (!sl.name) continue;
+      sl.nameT += dt;
+      if (sl.nameT > NAME_LIFE) {
+        sl.name = '';
+        continue;
+      }
+      if (!on) continue;
+      const p = this.at(i);
+      const t = sl.nameT;
+      const a = Math.min(1, t / 0.2) * Math.min(1, (NAME_LIFE - t) / 0.4);
+      const name = sl.name.toUpperCase();
+      // left of the seal, on its centre line; it never runs off the screen's left edge
+      const x = Math.max(6 + text3dWidth(name), p.x - 20);
+      c.globalAlpha = a;
+      text3dReveal(c, name, Math.round(x), Math.round(p.y - 8 - (1 - Math.min(1, t / 0.3)) * 4), { face: sl.nameCol, align: 'right', depth: 1, shadow: 0.35 }, t / 0.4);
+      c.globalAlpha = 1;
+    }
+  }
+
   dispose() {
+    const pi = this.hud.painters.indexOf(this);
+    if (pi >= 0) this.hud.painters.splice(pi, 1);
     this.root.removeFromParent();
     this.fx.dispose();
     for (const sl of this.seals) sl.mat.dispose();

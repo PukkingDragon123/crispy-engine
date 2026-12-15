@@ -35,7 +35,7 @@ import { modelEntry } from '../models/lookup';
 import { TOON } from '../models/style';
 import { Particles } from '../fx/Particles';
 import { ENEMIES } from '../enemies/EnemyDefs';
-import { loadSave, writeSave, buy, owns, PRICES, HATS, OUTFITS, BOARDS, GUN_PARTS, GUN_PERKS, GunLoadout } from '../meta/Save';
+import { loadSave, writeSave, buy, owns, PRICES, HATS, OUTFITS, BOARDS, GUN_PARTS, GUN_PERKS, GunLoadout, Hints } from '../meta/Save';
 import { IconFactory } from '../ui/IconFactory';
 import { CardStudio } from '../ui/CardStudio';
 import { TAROT, Kit } from '../ui/TarotCards';
@@ -389,6 +389,8 @@ const MirrorShader = {
 };
 
 export class HubScene implements GameScene {
+  /** the station notices and the strap's words on the first few visits only (meta Hints) */
+  private terse = !Hints.visit('hub', 3);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
   /** read by main.ts: __ready waits for the build */
@@ -2069,6 +2071,7 @@ export class HubScene implements GameScene {
       arrows: !busy && !this.panel && !this.intro && !this.wake && n > 1 ? { left: nb(-1).short, right: nb(1).short } : null,
       prompt: settled && !this.wake ? { key: this.touch ? 'TAP' : 'E', verb } : null,
       hint: this.wake ? '' : hint,
+      terse: this.terse,
       tip: this.wake ? null : tip,
     }, this.uiHot);
   }

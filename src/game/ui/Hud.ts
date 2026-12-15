@@ -307,7 +307,7 @@ export class Hud {
     this.ctx = this.canvas.getContext('2d')!;
     this.hint = document.createElement('div');
     this.hint.className = 'click-hint';
-    this.hint.textContent = 'Click to take the reins';
+    this.hint.textContent = 'Click to ride';
     this.hint.style.display = 'none';
     parent.appendChild(this.hint);
     this.resize();
@@ -335,6 +335,8 @@ export class Hud {
     if (this.recent.length > 12) this.recent.shift();
     this.log.push({ text: t, sub, color });
     if (this.log.length > 40) this.log.shift();
+    // TEXT DIET: on screen a note keeps its first short clause only (the whole note stays in the ledger)
+    sub = terseSub(sub);
     // the same message never stacks twice: the live (or waiting) one counts it instead
     const ex = this.toasts.find((x) => x.text === t) ?? this.queue.find((x) => x.text === t) ?? this.bigQ.find((x) => x.text === t);
     if (ex) {
@@ -346,6 +348,11 @@ export class Hud {
     const q: Toast = { text: t, color, sub, t: 0, big, low: !big && !sub, wait: 0, n: 1 };
     // title cards queue for the banner spot; notes queue for the corner column (Hud.update lets them in)
     (big ? this.bigQ : this.queue).push(q);
+  }
+  /** a note for the ledger only (the HUD shows it some other way: a seal, a badge) */
+  note(t: string, color = UI.text, sub?: string) {
+    this.log.push({ text: t, sub, color });
+    if (this.log.length > 40) this.log.shift();
   }
   /** a title card holds the top of the screen right now */
   get titleCardUp() {
@@ -1241,14 +1248,14 @@ export class Hud {
         }
         placed.push({ id: 'title', x: (cx - tw2 - 18) * S, y: yy * S, w: (tw2 * 2 + 36) * S, h: (tt.sub ? 62 : 36) * S });
         if (tt.sub && k > 0.6) {
-          const ln = wrapLines(tt.sub, Math.round(W / 3), 2);
+          const ln = wrapLines(tt.sub, Math.round(W / 3), 1);
           ln.forEach((l, j) => text3dReveal(c, l, cx, yy + 34 + j * 14, { ...TYPE.note, align: 'center' }, (tt.t - 0.35) / 0.35));
         }
         c.globalAlpha = 1;
         continue;
       }
       const title0 = (tt.n ?? 1) > 1 ? `${tt.text} x${tt.n}` : tt.text;
-      const subs0 = tt.sub ? wrapLines(tt.sub, colW, 3) : [];
+      const subs0 = tt.sub ? wrapLines(tt.sub, colW, 2) : [];
       const bw = Math.max(pixelTextWidth(title0, 16) + 16, ...subs0.map((l) => pixelTextWidth(l, 16) + 8));
       const bh = 20 + subs0.length * 13;
       let wait = false;
@@ -1333,6 +1340,20 @@ function wrapLines(str: string, maxW: number, max: number) {
     if (cur) out.push(cur);
   }
   return out.slice(0, max);
+}
+/** the most words a note's line shows on screen */
+const SUB_WORDS = 7;
+/** a note's line cut to its first short clause (<= SUB_WORDS words): the first part before a ' · ' or a
+ *  sentence end, else before its first comma, else after its colon; nothing when none is short */
+function terseSub(sub?: string) {
+  if (!sub) return undefined;
+  const n = (q: string) => q.split(/\s+/).filter(Boolean).length;
+  const first = sub.split(/\s+·\s+|(?<=[.!?…])\s+/)[0].replace(/[.…]+$/, '').trim();
+  if (n(first) <= SUB_WORDS) return first || undefined;
+  const comma = first.split(/,\s+|\s+-\s+/)[0].trim();
+  if (n(comma) <= SUB_WORDS) return comma;
+  const after = first.includes(': ') ? first.slice(first.lastIndexOf(': ') + 2).trim() : '';
+  return after && n(after) <= SUB_WORDS ? after : undefined;
 }
 /** toast type: the toast's own colour, lifted toward the bright UI ramp if it is too dark to read over the sand */
 function inkFor(css: string) {

@@ -160,6 +160,8 @@ export class ShopUI {
   talkHover = -1;
   private rows: { x: number; y: number; w: number; h: number }[] = [];
   hint: HintState | null = null;
+  /** after the first visits (meta Hints): the strip keeps its keycaps only, each key's word shows on hover */
+  terse = false;
   /** a sound when the pointer lands on a new row */
   onHover: (() => void) | null = null;
   /** the purse (null: not shown); Shop keeps it current the whole visit */
@@ -675,12 +677,12 @@ export class ShopUI {
     const parts: { cap?: ReturnType<typeof inkKey>; text: string; col: string }[] = [];
     if (H0.gold !== undefined && this.gold === null) parts.push({ text: `${H0.gold} gold`, col: '#7a5214' });
     if (H0.extra) parts.push({ text: H0.extra, col: GREEN });
-    for (const [k, l] of H0.keys) parts.push({ cap: inkKey(k, this.K), text: l, col: INK });
+    for (const [k, l] of H0.keys) parts.push({ cap: inkKey(k, this.K), text: this.terse ? '' : l, col: INK });
     const gap = 10;
     const widths = parts.map((p) => (p.cap ? p.cap.w + 3 : 0) + pixelTextWidth(p.text, 16));
     const W = Math.round(widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1) + 22);
     // a narrow screen keeps the foot's first clause (or drops it) rather than running it off both edges
-    let foot = H0.foot;
+    let foot = this.terse ? undefined : H0.foot;
     if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = foot.split('  ·  ')[0];
     if (foot && pixelTextWidth(foot, 16) + 22 > this.w - 4) foot = undefined;
     const footW = foot ? pixelTextWidth(foot, 16) + 22 : 0;
@@ -708,10 +710,12 @@ export class ShopUI {
     let x = Math.round(this.w / 2 - W / 2) + 11;
     const mx = this.input.mouseX / this.s, my = this.input.mouseY / this.s;
     let ki = 0;
+    let tip: { s: string; x: number } | null = null;
     parts.forEach((p, i) => {
       if (p.cap) {
         const kw = p.cap.w + 3 + pixelTextWidth(p.text, 16);
         const over = !this.input.touchDevice && mx >= x - 2 && mx < x + kw + 2 && my >= y0 && my < y0 + 21;
+        if (over && this.terse) tip = { s: B.H0.keys[ki][1], x: x + p.cap.w / 2 };
         const cap = over ? inkKey(B.H0.keys[ki][0], this.K, true) : p.cap;
         this.keyRects.push({ i: ki++, x, y: y0 + 2, w: kw, h: 17 });
         drawPanel(c, cap, x, y0 + 2.5);
@@ -721,6 +725,14 @@ export class ShopUI {
       x += pixelTextWidth(p.text, 16) + (i < parts.length - 1 ? gap : 0);
     });
     if (foot) pixelText(c, foot, this.w / 2, y0 + 18, { size: 16, color: SOFT, align: 'center' });
+    // terse: the hovered key's word on a little slip over its cap
+    const tp = tip as { s: string; x: number } | null;
+    if (tp && tp.s) {
+      const tw = q4(pixelTextWidth(tp.s, 16) + 12);
+      const tx = Math.round(Math.max(4, Math.min(this.w - tw - 4, tp.x - tw / 2)));
+      drawPanel(c, panel('parch', tw, 19, this.K, { seed: 12 }), tx, y0 - 22);
+      pixelText(c, tp.s, tx + tw / 2, y0 - 20, { size: 16, color: INK, align: 'center', lip: '#f6e8c4' });
+    }
   }
 
   dispose() {

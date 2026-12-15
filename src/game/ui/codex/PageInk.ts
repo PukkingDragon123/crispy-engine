@@ -5,6 +5,7 @@
 import { Codex, CodexEntry, CodexSection, F_CLAIM, F_MASTER, F_READ, F_SEEN, MASTER_KILLS } from '../../meta/Codex';
 import { TECHNIQUES, isUnlocked } from '../../player/Techniques';
 import { INK_W, INK_H } from './PageSheet';
+import { Hints } from '../../meta/Save';
 
 export type PageSpec =
   | { kind: 'frontis' }
@@ -246,7 +247,7 @@ export function paintPage(spec: PageSpec, folio: number, left: boolean, cv = doc
       p.y += 26;
       p.link(y0, p.y - 4, 'section:' + secs.length);
       p.y = INK_H - 170;
-      p.para('Click a chapter, a tab or a page corner. A and D turn the pages; Esc shuts the book.', 23, FADE);
+      if (Hints.fresh('codex', 2)) p.para('Click a chapter, a tab or a page corner.', 23, FADE);
       break;
     }
     case 'title':

@@ -4,7 +4,9 @@
 //   HEAT       the tier picked on the menu fork adds its rules and raises the rewards (meta/Replay HEAT)
 //   ROUTES     when a day's last bounty falls the trail forks: the road picked rides the next day (run/Routes)
 //   RARE       a day from the second on may bring a rare event (run/RareEvents)
-//   SYNERGIES  named combos light up as both halves are owned: a callout, a scarab seal on the HUD, a bonus
+//   SYNERGIES  named combos light up as both halves are owned: a scarab seal on the HUD with its name, a bonus
+// The omen and the road ride on the HUD as two small pictures beside the purse (ui/OmenBadge): their
+// words show when paused (the Dust Gazette prints them), never as banners.
 //   DAILY      the date's seed, a fixed omen at Heat 2, the score kept per date (meta/Replay Daily)
 // Run modifiers live in Balance.RUN_MODS, Shop.SHOP_PRICE, BlastRounds.SHELLS and HEAL below; they are
 // re-derived from scratch (recompute) whenever an omen, a road or the Heat changes, and set back to
@@ -36,6 +38,7 @@ import { hideoutOpen } from '../meta/HideoutGate';
 import { tutorialDone } from './NewGame';
 import { dayOf, slotOf, firstWaveOfDay } from './Days';
 import { SynergySeals } from '../ui/SynergySeals';
+import { OmenBadge } from '../ui/OmenBadge';
 import { rnd } from '../../engine/math/rand';
 
 type Mod = [StatId, 'flat' | 'pct', number];
@@ -105,6 +108,7 @@ const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
 export class Replay {
   readonly seals: SynergySeals;
+  readonly badge: OmenBadge;
   private off: (() => void)[] = [];
   private begun = false;
   private dealStart: (() => void) | null = null;
@@ -152,6 +156,7 @@ export class Replay {
     }
     this.recompute();
     this.seals = new SynergySeals(d.hudScene, d.hud);
+    this.badge = new OmenBadge(d.hud, () => ({ omen: RIDE.omen, route: RIDE.route }));
     for (const id of RIDE.lit) {
       const s = litSynergies(this.have()).find((x) => x.id === id);
       if (s) this.seals.add(s.id, s.gem, true);
@@ -271,17 +276,18 @@ export class Replay {
       if (o.id === 'wheel') d.upgrades.rerolls += 3;
     }
     this.recompute();
-    if (daily) d.hud.toast("TODAY'S HUNT", '#ffd36b', `${o.name}  ·  Heat ${RIDE.heat}`, true);
-    else if (o.none) d.hud.toast('THE FOOL', '#e0b373', o.up);
-    else d.hud.toast(`${o.num}  ${o.name.toUpperCase()}`, '#ffd36b', `${o.up}  ·  ${o.down}`, true);
-    if (!daily) this.heatCall(2.2);
+    // (no banner: the omen's card drops onto the HUD under the purse; the ledger keeps the words)
+    if (!o.none) d.hud.note(`${o.num}  ${o.name.toUpperCase()}`, '#ffd36b', `${o.up}  ·  ${o.down}`);
+    if (daily) d.hud.toast("TODAY'S HUNT", '#ffd36b');
+    else this.heatCall(1.2);
   }
 
   private heatCall(delay = 0) {
     const h = RIDE.heat;
     if (h <= 0) return;
     const def = HEAT[h - 1];
-    this.d.ctx.engine.tweens.after(delay, () => this.d.hud.toast(`HEAT ${h}`, '#ff8a4a', def.name), true);
+    this.d.hud.note(`HEAT ${h}`, '#ff8a4a', `${def.name}  ·  ${def.rule}`);
+    this.d.ctx.engine.tweens.after(delay, () => this.d.hud.toast(`HEAT ${h}`, '#ff8a4a'), true);
   }
 
   // ------------------------------------------------------------------ omen hooks
@@ -291,7 +297,8 @@ export class Replay {
     if (RIDE.omen === 'justice' && en.alpha && this.justiceN < 2) {
       this.justiceN++;
       d.chest(en.pos.x, en.pos.z, 'silver');
-      d.hud.toast('JUSTICE', '#ffd36b', 'The feather pays out');
+      this.badge.ping();
+      d.hud.toast('JUSTICE', '#ffd36b');
     }
   }
 
@@ -317,13 +324,14 @@ export class Replay {
     if (escaped) return;
     if (RIDE.omen === 'judgement') {
       d.chest(bb.pos.x + 2.5, bb.pos.z + 2.5, 'gold');
-      d.hud.toast('JUDGEMENT', '#ffd36b', 'Anubis weighs the heart: gold and a card');
+      this.badge.ping();
+      d.hud.toast('JUDGEMENT', '#ffd36b');
       d.ctx.engine.tweens.after(2.4, () => OWNER === this && d.picker.request());
     }
     if (this.bloodOwed.has(bb)) {
       this.bloodOwed.delete(bb);
       d.chest(bb.pos.x - 2.5, bb.pos.z + 2, 'gold');
-      d.hud.toast('THE BLOOD MOON SETS', '#ff6a4a', 'An old bounty paid twice');
+      d.hud.toast('THE BLOOD MOON SETS', '#ff6a4a');
     }
   }
 
@@ -353,8 +361,8 @@ export class Replay {
     d.choice
       .stage(forkStage())
       .show(
-        'THE FORK IN THE TRAIL',
-        roads.map((r) => ({ title: r.title, prop: r.prop, body: '+ ' + r.reward, footer: r.risk, accent: r.accent })),
+        'THE FORK',
+        roads.map((r) => ({ title: r.title, prop: r.prop, body: r.tag, footer: r.cost, accent: r.accent })),
         true
       )
       .then((i) => OWNER === this && this.takeRoute(i >= 0 ? (roads[i] ?? null) : null));
@@ -372,7 +380,8 @@ export class Replay {
     if (r.id === 'strange') RIDE.strange = true;
     this.recompute();
     d.ctx.sfx('divine_chime', null, 0.5);
-    d.hud.toast(r.title.toUpperCase(), r.accent, `+ ${r.reward}  ·  - ${r.risk}`);
+    // (no note: the road's thing drops onto the HUD beside the omen; the ledger keeps the words)
+    d.hud.note(r.title.toUpperCase(), r.accent, `+ ${r.reward}  ·  - ${r.risk}`);
   }
 
   /** the day the road held is over: its bonuses lift (the nest pays its chest) */
@@ -382,7 +391,7 @@ export class Replay {
     if (r === 'nest') {
       const p = d.player.pos;
       d.chest(p.x + 3, p.z + 3, 'gold');
-      d.hud.toast('THE NEST IS EMPTY', '#ff8a4a', 'A gold chest for the trouble');
+      d.hud.toast('THE NEST IS EMPTY', '#ff8a4a', 'A gold chest');
     }
     d.player.stats.removeSource('route:' + r);
     RIDE.route = null;
@@ -419,7 +428,7 @@ export class Replay {
 
   private callout(id: RareId) {
     const def = rareById(id)!;
-    this.d.hud.toast(def.name, def.color, def.sub, true);
+    this.d.hud.toast(def.name, def.color, def.tag, true);
   }
 
   private startEclipse(n: number) {
@@ -543,8 +552,9 @@ export class Replay {
       }
       RIDE.lit.push(s.id);
       Seen.synergy(s.id);
-      this.seals.add(s.id, s.gem);
-      d.hud.toast(`SYNERGY  ·  ${s.name.toUpperCase()}`, hex(s.gem), `${s.a} + ${s.b}  ·  ${s.bonus}`, true);
+      // the seal drops onto the card pile with its name, once and small (the ledger keeps the halves and the bonus)
+      this.seals.add(s.id, s.gem, false, s.name);
+      d.hud.note(`SYNERGY  ·  ${s.name.toUpperCase()}`, hex(s.gem), `${s.a} + ${s.b}  ·  ${s.bonus}`);
       d.ctx.sfx('gem_chime', null, 0.8);
       d.ctx.sfx('sting_positive', null, 0.45);
     }
@@ -612,6 +622,7 @@ export class Replay {
     for (const f of this.off) f();
     this.off = [];
     this.seals.dispose();
+    this.badge.dispose();
     if (this.d.director.hold) this.d.director.hold = undefined;
     if (OWNER === this) {
       OWNER = null;

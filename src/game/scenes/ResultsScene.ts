@@ -361,7 +361,7 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
   c.font = '96px Alagard';
   c.fillText('WANTED', W / 2, 40);
   c.font = '32px Alagard';
-  c.fillText(res.won ? '- A LEGEND OF THE DUNES -' : '- DEAD OR ALIVE -', W / 2, 146);
+  c.fillText(res.won ? '- LEGEND -' : '- DEAD OR ALIVE -', W / 2, 146);
   if (portrait) {
     const pw = portrait.width * 3, ph = portrait.height * 3;
     c.globalAlpha = 0.94;
@@ -373,14 +373,14 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
   c.fillText('SUNDOWN', W / 2, 532);
   const r = res.run;
   const mm = Math.floor(r.time / 60), ss = Math.floor(r.time % 60);
+  // one word a line: the figures are the story
   const rows: [string, string][] = [
-    ['Day reached', dayReached(Math.max(1, r.wave))],
-    ['Waves survived', String(Math.max(0, r.wave - (res.won ? 0 : 1)))],
-    ['Outlaws laid low', String(r.kills)],
-    ['Bounty earned', `$${Math.round(r.totalBounty)}`],
-    ['Gold collected', String(Math.round(r.totalGold))],
-    ['Bounty rank', String(r.rank)],
-    ['Time in the saddle', `${mm}:${String(ss).padStart(2, '0')}`],
+    ['Day', dayReached(Math.max(1, r.wave))],
+    ['Kills', String(r.kills)],
+    ['Bounty', `$${Math.round(r.totalBounty)}`],
+    ['Gold', String(Math.round(r.totalGold))],
+    ['Rank', String(r.rank)],
+    ['Time', `${mm}:${String(ss).padStart(2, '0')}`],
     ['Bosses', res.bosses.length ? res.bosses.join(', ') : '-'],
   ];
   const x0 = 64, x1 = W - 64;

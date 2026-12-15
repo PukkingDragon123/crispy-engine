@@ -9,6 +9,7 @@ import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
 import { pxPaperStyle, pxStrap } from './PixelDom';
+import { Hints } from '../meta/Save';
 import { ItemArt, itemKey } from './ItemArt';
 import type { CameraRig } from '../player/CameraRig';
 import { ITEMS, ItemId } from '../player/Items';
@@ -202,7 +203,9 @@ export class MeerkatTrade {
     ctx.sfx('merchant_greet', null, 0.5, 1.9);
     ctx.toast('THE BURROW EXCHANGE', '#ffd36b', pick(LINES.greet));
     o.react('greet');
-    this.bar.replaceChildren(pxStrap(touchText('CLICK: make a swap · ESC / T: leave')));
+    const strap = pxStrap(touchText('CLICK: make a swap · ESC / T: leave'));
+    strap.terse(!Hints.visit('meerkat', 2));
+    this.bar.replaceChildren(strap);
     this.bar.style.display = 'block';
   }
 

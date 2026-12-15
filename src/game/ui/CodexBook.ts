@@ -27,6 +27,7 @@ import { PageSheet, FaceContent } from './codex/PageSheet';
 import { paintPage, PageSpec, Painted, PLATE_RECT, Link, TITLE_ROWS, INDEX_ROWS } from './codex/PageInk';
 import { Plate, PLATE_RES } from './codex/Plate';
 import { pxButton, pxStrap, pxTagStyle, pxType } from './PixelDom';
+import { Hints } from '../meta/Save';
 import { T3D } from './Text3D';
 
 export interface CodexBookOpts {
@@ -319,7 +320,10 @@ export class FieldBook {
     // the kit's hand (ui/PixelDom): crisp rimmed type, the leather controls strap, a wood board to close it; no halos
     this.header.style.cssText = `position:absolute;left:26px;top:20px;font-family:'Alagard';font-size:22px;${pxType(T3D.gold, 2)};opacity:0;transition:opacity .8s`;
     this.hint.style.cssText = 'position:absolute;left:50%;bottom:20px;transform:translateX(-50%);opacity:0;transition:opacity .8s;line-height:0';
-    this.hint.appendChild(pxStrap('A / D: turn the page · click: a tab or a chapter · hold: the cursor on a plate · Esc: close'));
+    const keys = pxStrap('A / D: turn the page · click: a tab or a chapter · hold: the cursor on a plate · Esc: close');
+    // (its words on the first few openings only; then the keycaps alone)
+    keys.terse(!Hints.visit('codex', 3));
+    this.hint.appendChild(keys);
     this.tip.style.cssText = pxTagStyle('position:absolute;display:none;font-size:16px');
     Object.assign(this.closeBtn.style, { position: 'absolute', right: '24px', top: '18px', opacity: '0', transition: 'opacity .8s' });
     this.closeBtn.onmousedown = (e) => e.stopPropagation();

@@ -91,6 +91,8 @@ export interface HallUIState {
   markers: { x: number; y: number; kind: 'ready' | 'new' }[];
   banner: { title: string; sub: string } | null;
   hint: string;
+  /** after the first visits (meta Hints): the strap keeps its keys, the words go */
+  terse?: boolean;
   touch: boolean;
 }
 
@@ -841,11 +843,12 @@ export class HallUI {
     const S = this.S;
     const segs = s.hint.split('·').map((q) => q.trim()).filter(Boolean).map((q) => {
       const m = /^(.+?)(?:\s{2,}|:\s*)(.+)$/.exec(q);
-      return m ? { key: m[1].trim(), txt: m[2].trim() } : { key: '', txt: q };
-    });
+      return m ? { key: m[1].trim(), txt: s.terse ? '' : m[2].trim() } : { key: '', txt: s.terse ? '' : q };
+    }).filter((g) => g.key || g.txt);
     let fs = 14;
     const kw = (k: string) => Math.ceil((this.tw(k, fs) + 10) / S) * S;
-    const total = () => segs.reduce((a, g) => a + (g.key ? kw(g.key) + 5 : 0) + this.tw(g.txt, fs), 0) + 14 * (segs.length - 1);
+    const sp = s.terse ? 6 : 14;
+    const total = () => segs.reduce((a, g) => a + (g.key ? kw(g.key) + (g.txt ? 5 : 0) : 0) + (g.txt ? this.tw(g.txt, fs) : 0), 0) + sp * (segs.length - 1);
     while (fs > 11 && total() + 40 > this.W) fs--;
     const tot = total();
     const bw = Math.ceil((tot + 28) / S), bh = 12;
@@ -858,10 +861,10 @@ export class HallUI {
         const w = kw(g.key);
         this.blit(papyrus(w / S, 8, 3, false), x, y0 + Math.round((bh * S - 8 * S) / 2));
         this.ink(g.key, x + w / 2, ty, '#2a1a0e', fs, 'center');
-        x += w + 5;
+        x += w + (g.txt ? 5 : 0);
       }
-      this.ink(g.txt, x, ty, '#f4e6c2', fs, 'left', true);
-      x += this.tw(g.txt, fs) + 14;
+      if (g.txt) this.ink(g.txt, x, ty, '#f4e6c2', fs, 'left', true);
+      x += (g.txt ? this.tw(g.txt, fs) : 0) + sp;
     }
   }
 
@@ -874,7 +877,8 @@ export class HallUI {
     const groups = ([[['A', 'D'], 'turn'], [['Enter'], 'inspect'], [['Esc'], 'leave']] as [string[], string][]).map(([keys, word]) => {
       const caps = keys.map((q) => inkKey(q, k));
       const capsW = caps.reduce((a, p) => a + p.w + 2, -2);
-      return { caps, word, capsW, ww: c.measureText(word).width / S };
+      const w = s.terse ? '' : word;
+      return { caps, word: w, capsW, ww: w ? c.measureText(w).width / S : -3 };
     });
     const gap = 12, pad = 8, h = 24;
     const inner = groups.reduce((a, g) => a + g.capsW + 5 + g.ww, 0) + gap * (groups.length - 1);
@@ -896,7 +900,7 @@ export class HallUI {
       x += g.ww + gap;
     }
     c.restore();
-    for (const [word, wx] of words) this.ink(word, wx * S, (y0 + (h - fs) / 2) * S, '#f6e8c8', fs * S, 'left', true);
+    for (const [word, wx] of words) if (word) this.ink(word, wx * S, (y0 + (h - fs) / 2) * S, '#f6e8c8', fs * S, 'left', true);
   }
 
   private drawTip(tip: HallUIState['tip']) {
@@ -1006,7 +1010,9 @@ export class HallUI {
     const studyH = 12 + 22 + (small + 4) + inkH + (small + 2) + 14;
     const avail = maxH - y - studyH;
     if (p.known) {
-      const loreLines = this.wrap(p.lore, inner, small);
+      // the story's first sentence, two lines at most: the plate, the stats and the study say the rest
+      const first = (p.lore.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? p.lore).trim();
+      const loreLines = this.wrap(first, inner, small).slice(0, 2);
       const short = maxH < 420;
       if (short) p = { ...p, moves: [], weak: undefined };
       // stats rows that fit (keeping a line for the points), the rest of the room for the lore
@@ -1049,8 +1055,8 @@ export class HallUI {
       line(p.points, small - 1, DIM, 'left', 6);
     } else {
       const lines = Math.max(1, Math.floor(avail / (small + 3)));
-      const hint = p.hint ? this.wrap('Hint: ' + p.hint, inner, small).slice(0, Math.max(0, Math.min(2, lines - 1))) : [];
-      for (const l of this.wrap('Nobody has found this one yet. Thoth keeps a sheet over the jar until somebody does.', inner, small).slice(0, Math.max(0, lines - hint.length))) line(l, small, INK, 'left', 3);
+      // under the dust sheet: only the hint, if Thoth gives one
+      const hint = p.hint ? this.wrap(p.hint, inner, small).slice(0, Math.max(0, Math.min(2, lines))) : [];
       for (const l of hint) line(l, small, RED, 'left', 3);
     }
     rule();

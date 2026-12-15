@@ -195,9 +195,10 @@ class Note {
     const u = fs / 16;
     const PAD = Math.round(9 * u), LH = Math.round(16 * u), IND = Math.round(9 * u);
     const maxW = Math.round((compact ? 164 : 196) * u);
-    const obj = wrapInk(q.objective, maxW - PAD * 2, fs, compact ? 1 : 2);
+    // (text diet: the objective's one line and its count; the reward shows when it is paid)
+    const obj = wrapInk(q.objective, maxW - PAD * 2, fs, 1);
     const prog = q.progress ? wrapInk(q.progress, maxW - PAD * 2 - IND, fs, 1)[0] : '';
-    const reward = compact || !q.reward ? '' : wrapInk(q.reward, maxW - PAD * 2, fs, 1)[0];
+    const reward = '';
     const lines: { t: string; kind: 'title' | 'obj' | 'prog' | 'rew' }[] = [
       // long titles ("Find a way out of the Glass Hollow") wrap instead of running off the paper
       ...wrapInk(q.title, maxW - PAD * 2, fs, compact ? 1 : 2).map((t) => ({ t, kind: 'title' as const })),

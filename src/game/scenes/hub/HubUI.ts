@@ -25,6 +25,8 @@ export interface HubUIState {
   prompt: { key: string; verb: string } | null;
   /** the controls strap ("A / D: look around   ·   E: use") */
   hint: string;
+  /** after the first visits (meta Hints): no notice under the sign, the strap keeps its keycaps alone */
+  terse?: boolean;
   /** the hover tag at the mouse */
   tip: { text: string; x: number; y: number } | null;
 }
@@ -222,6 +224,7 @@ export class HubUI {
   private promptHot = 0;
   private hintK = 0;
   private hintText = '';
+  private terse = false;
   private tipK = 0;
   private tipLast: HubUIState['tip'] = null;
   private toasts: { text: string; t: number }[] = [];
@@ -293,6 +296,7 @@ export class HubUI {
     this.kicks.r = Math.max(0, this.kicks.r - rdt * 3);
     this.promptK = k(this.promptK, vis && !!s.prompt, 5, 12);
     this.promptHot = k(this.promptHot, hover === 'prompt', 12, 8);
+    this.terse = !!s.terse;
     if (s.hint && s.hint !== this.hintText) {
       if (this.hintK < 0.05 || !this.hintText) this.hintText = s.hint;
       this.hintK = k(this.hintK, false, 6, 14);
@@ -363,6 +367,8 @@ export class HubUI {
     const swing = Math.sin(this.t * 1.3) * 0.6 * S;
     const x = this.W / 2 - bw / 2 + swing, y = -board.height * S * (1 - e) - 2;
     this.blit(board, x, y, Math.min(1, sg.k * 1.6));
+    // (after the first visits the sign stands alone)
+    if (this.terse) return;
     // the notice: the subtitle and what you can do here, pinned under the sign
     const lines = d.can.slice(0, 3);
     const sub = d.sub;
@@ -435,15 +441,15 @@ export class HubUI {
     // segments "key part: what it does", split on the middle dots
     const segs = s.split('·').map((q) => q.trim()).filter(Boolean).map((q) => {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
-      return m ? { key: m[1], txt: m[2] } : { key: '', txt: q };
-    });
-    const size = 15, gap = 16;
-    const widths = segs.map((g) => (g.key ? this.textW(g.key, size) + 14 + 6 : 0) + this.textW(g.txt, size));
+      return m ? { key: m[1], txt: this.terse ? '' : m[2] } : { key: '', txt: this.terse ? '' : q };
+    }).filter((g) => g.key || g.txt);
+    const size = 15, gap = this.terse ? 6 : 16;
+    const widths = segs.map((g) => (g.key ? this.textW(g.key, size) + 14 + (g.txt ? 6 : 0) : 0) + (g.txt ? this.textW(g.txt, size) : 0));
     const total = widths.reduce((p, w) => p + w, 0) + gap * (segs.length - 1);
     const maxW = this.W - 40;
     const k = total > maxW ? maxW / total : 1;
     const fs = Math.max(11, Math.floor(size * k));
-    const ws = segs.map((g) => (g.key ? this.textW(g.key, fs) + 14 + 6 : 0) + this.textW(g.txt, fs));
+    const ws = segs.map((g) => (g.key ? this.textW(g.key, fs) + 14 + (g.txt ? 6 : 0) : 0) + (g.txt ? this.textW(g.txt, fs) : 0));
     const tot = ws.reduce((p, w) => p + w, 0) + gap * (segs.length - 1);
     const sw = Math.ceil((tot + 28) / S);
     const band = strap(sw);
@@ -457,10 +463,10 @@ export class HubUI {
         const cw = Math.ceil(kw / S);
         this.blit(chip(cw), x, y0 + (13 * S - 10 * S) / 2, a);
         this.ink(g.key, x + (cw * S) / 2, ty, UI.wood.o, fs, 'center', false, a);
-        x += cw * S + 6;
+        x += cw * S + (g.txt ? 6 : 0);
       }
-      this.ink(g.txt, x, ty, UI.text, fs, 'left', true, a);
-      x += this.textW(g.txt, fs) + gap;
+      if (g.txt) this.ink(g.txt, x, ty, UI.text, fs, 'left', true, a);
+      x += (g.txt ? this.textW(g.txt, fs) : 0) + gap;
       void i;
     });
   }

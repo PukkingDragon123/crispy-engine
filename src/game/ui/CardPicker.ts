@@ -19,6 +19,7 @@
 // Each card is a sculpted 3D frame for its rarity carrying a photographed
 // vignette of the upgrade (SkillArt, baked a slice per frame while it rises).
 import { pxStrap } from './PixelDom';
+import { Hints } from '../meta/Save';
 import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import type { Offer, UpgradeManager } from '../run/Upgrades';
@@ -93,8 +94,8 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const hintCards = (rerolls: number) =>
   TOUCH
-    ? `TAP: lift a card · TAP AGAIN: claim it · HOLD: turn · SWIPE UP: reroll (${rerolls}) · SWIPE DOWN: banish it`
-    : `HOVER: details · CLICK / 1-4: claim · RIGHT-DRAG: turn · R: reroll (${rerolls}) · B: banish`;
+    ? `TAP: lift a card · TAP AGAIN: claim it · HOLD: turn · SWIPE UP ${rerolls}: reroll · SWIPE DOWN: banish it`
+    : `HOVER: details · CLICK / 1-4: claim · RIGHT-DRAG: turn · R ${rerolls}: reroll · B: banish`;
 /** a dealt hand (the ride's omens): no reroll, no banish */
 const hintDeal = (n: number) => (TOUCH ? 'TAP: lift a card · TAP AGAIN: take it · HOLD: turn' : `HOVER: details · CLICK / 1-${n}: take it · RIGHT-DRAG: turn`);
 /** a touch screen: the first tap lifts a card (its ledger opens), a second tap on it claims it */
@@ -380,6 +381,8 @@ export class CardPicker {
     } else tCards = this.cine.again(rank);
     this.spawn(offers, tCards);
     this.phase = 'show';
+    // the strap's words on the first few hands only; then the keycaps alone (meta Hints)
+    this.strap.terse(!Hints.visit(dl ? 'omens' : 'picker', 3));
     this.setHint(TOUCH ? 'TAP: skip' : 'CLICK: skip');
     this.hint.style.display = 'block';
   }

@@ -220,6 +220,8 @@ export interface UpgradeDef {
   weight?: number;
   /** a run omen dealt at the start of a ride (run/Omens), not a rank-up card: its trump numeral */
   omen?: string;
+  /** an omen card's face line: the upside (green) and the price (red), six words at most between them */
+  omenTag?: [string, string];
   /** the vignette family its window photographs (ui/SkillArt), when not looked up by id */
   art?: string;
 }

@@ -10,6 +10,7 @@ import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
 import { pxPaperStyle, pxStrap, pxTitle, pxType } from './PixelDom';
+import { Hints } from '../meta/Save';
 import { T3D } from './Text3D';
 import { Ease } from '../../engine/Tween';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
@@ -263,15 +264,18 @@ export class BlueprintReveal {
     const paper = document.createElement('div');
     paper.style.cssText = pxPaperStyle('width:100%;padding:2px 10px 0;font-size:16px;line-height:19px;text-align:center');
     const desc = document.createElement('div');
-    desc.textContent = def.desc;
+    // (its first sentence: the plan and the gun say the rest)
+    desc.textContent = (def.desc.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? def.desc).trim();
     const tally = document.createElement('div');
-    tally.textContent = `PERMANENTLY UNLOCKED  ·  ${cnt.found} / ${cnt.total} BLUEPRINTS`;
+    tally.textContent = `${cnt.found} / ${cnt.total}`;
     tally.style.cssText = 'margin-top:6px;color:#8a2016';
     paper.append(desc, tally);
+    const strap = pxStrap(touchText('E / CLICK / SPACE: roll it up'));
+    strap.terse(!Hints.visit('blueprint', 2));
     this.ui.replaceChildren(
       el(`position:absolute;left:0;right:0;top:5vh;${center}`, [pxTitle('BLUEPRINT FOUND', { face: col, size: 24, marks: true }), line], 'a'),
       el(`position:absolute;left:50%;transform:translateX(-50%);bottom:calc(5vh + 44px);width:min(680px,92vw);${center};gap:6px`, [pxTitle(def.name.toUpperCase(), { face: col }), paper], 'b'),
-      el(`position:absolute;left:0;right:0;bottom:2vh;${center}`, [pxStrap(touchText('E / CLICK / SPACE: roll it up'))], 'b')
+      el(`position:absolute;left:0;right:0;bottom:2vh;${center}`, [strap], 'b')
     );
     this.ui.style.display = 'block';
     const fade = (sel: string, d: number) => eng.tweens.after(d, () => this.ui.querySelectorAll<HTMLElement>(sel).forEach((e) => {

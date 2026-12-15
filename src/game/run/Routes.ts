@@ -23,9 +23,12 @@ export interface RouteDef {
   title: string;
   /** what stands on the sand for it (a model key) */
   prop: string;
-  /** what it pays and what it costs, a few words each */
+  /** what it pays and what it costs, a few words each (the badge's hover, the ledger) */
   reward: string;
   risk: string;
+  /** the same as two- or three-word tags (the fork's labels) */
+  tag: string;
+  cost: string;
   accent: string;
   mods?: [StatId, 'flat' | 'pct', number][];
   run?: RunPart;
@@ -34,11 +37,11 @@ export interface RouteDef {
 const SHRINE_GODS = ['anubis', 'bastet', 'horus', 'ra', 'sekhmet', 'serket', 'thoth'];
 
 export const ROUTES: RouteDef[] = [
-  { id: 'nest', title: 'The Jungle', prop: 'skull_giant', reward: 'souls +25%, gold chest at day end', risk: 'an alpha every wave', accent: '#ff8a4a', mods: [['bountyGain', 'pct', 0.25]], run: { alphaEvery: true } },
-  { id: 'shrine', title: 'Let It Be', prop: 'statue_horus', reward: 'full heal and a card', risk: 'gold -30%', accent: '#ffd36b', mods: [['goldGain', 'pct', -0.3]] },
-  { id: 'bazaar', title: 'Cheap Thrills', prop: 'lantern', reward: 'the bazaar 30% off', risk: 'bigger hordes', accent: '#9dff3a', run: { shop: 0.7, count: 1.15 } },
-  { id: 'strange', title: 'Strange Brew', prop: 'divine_charm', reward: 'something rare rides tomorrow', risk: 'nobody knows', accent: '#c77df0' },
-  { id: 'dark', title: 'Highway to Hell', prop: 'skull_cow', reward: 'souls and gold x1.4', risk: 'foes +20% health and bite', accent: '#ff5a4a', mods: [['bountyGain', 'pct', 0.4], ['goldGain', 'pct', 0.4]], run: { hp: 1.2, dmg: 1.2 } },
+  { id: 'nest', title: 'The Jungle', prop: 'skull_giant', tag: 'Souls, gold chest', cost: 'more alphas', reward: 'souls +25%, gold chest at day end', risk: 'an alpha every wave', accent: '#ff8a4a', mods: [['bountyGain', 'pct', 0.25]], run: { alphaEvery: true } },
+  { id: 'shrine', title: 'Let It Be', prop: 'statue_horus', tag: 'Heal and card', cost: 'less gold', reward: 'full heal and a card', risk: 'gold -30%', accent: '#ffd36b', mods: [['goldGain', 'pct', -0.3]] },
+  { id: 'bazaar', title: 'Cheap Thrills', prop: 'lantern', tag: 'Bazaar 30% off', cost: 'bigger hordes', reward: 'the bazaar 30% off', risk: 'bigger hordes', accent: '#9dff3a', run: { shop: 0.7, count: 1.15 } },
+  { id: 'strange', title: 'Strange Brew', prop: 'divine_charm', tag: 'A rare day', cost: 'nobody knows', reward: 'something rare rides tomorrow', risk: 'nobody knows', accent: '#c77df0' },
+  { id: 'dark', title: 'Highway to Hell', prop: 'skull_cow', tag: 'Loot x1.4', cost: 'tougher foes', reward: 'souls and gold x1.4', risk: 'foes +20% health and bite', accent: '#ff5a4a', mods: [['bountyGain', 'pct', 0.4], ['goldGain', 'pct', 0.4]], run: { hp: 1.2, dmg: 1.2 } },
 ];
 export const routeById = (id: string | null | undefined) => ROUTES.find((r) => r.id === id) ?? null;
 

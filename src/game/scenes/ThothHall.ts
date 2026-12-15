@@ -29,6 +29,7 @@ import { makeVoxelMaterial, sharedVoxelMaterial, VoxelMaterial } from '../../eng
 import { Particles } from '../fx/Particles';
 import { Codex, CodexCat, CodexEntry, CodexSection, F_CLAIM, F_READ, F_SEEN } from '../meta/Codex';
 import { Research, GIFTS, giftName, giftModel, Errand } from '../meta/Research';
+import { Hints } from '../meta/Save';
 import { modelEntry } from '../models/lookup';
 import { CONSUMABLES } from '../models/characters/consumables';
 import { ThothAnim, ThothMode } from '../models/characters/thoth';
@@ -262,6 +263,9 @@ export class ThothHall {
     void bakeRig('thoth');
     for (const [, v] of WORM_JOBS) void bakeRig('bookworm', v);
   }
+
+  /** the key strap's words on the first few visits only (meta Hints) */
+  private terse = !Hints.visit('hall', 3);
 
   constructor(private engine: Engine, private o: ThothHallOpts) {
     this.glassMat = makeVoxelMaterial({ transparent: true, opacity: 0.13, roughness: 0.05 });
@@ -1841,6 +1845,7 @@ export class ThothHall {
       markers,
       banner: this.banner,
       hint: this.view === 'books' ? `A / D  turn   ·   1 - 6  ribbon   ·   Enter  raise   ·   ${this.o.live ? 'Tab  ride on' : this.o.book ? 'Esc  close' : 'Esc  back'}` : this.view === 'wing' ? 'A / D  choose   ·   W / S  shelf   ·   Q / E  page   ·   Enter  study   ·   Esc  back' : this.view === 'desk' ? 'Esc  back' : '1 - 7  wings   ·   B  soul book   ·   T  desk   ·   Esc  close',
+      terse: this.terse,
       touch: this.ptr.touch,
       ride: !!this.o.live,
       bookFirst: !!this.o.book,

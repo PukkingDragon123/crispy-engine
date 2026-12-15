@@ -24,6 +24,20 @@ import { sprite, type PixelSprite } from './PixelUI';
 import { getSettings, setSetting, type GameSettings } from './Settings';
 import { loadSave } from '../meta/Save';
 import { resetTutor } from './TouchTutor';
+import { drawArt } from './ItemArt';
+import { omenById } from '../run/Omens';
+import { routeById } from '../run/Routes';
+
+/** the ride's omen and road as the paper prints them (read off the live ride, run/Replay) */
+function rideSigns() {
+  const rp = (window as unknown as { __replay?: { omen: string | null; route: string | null } }).__replay;
+  const out: { art: string; name: string; up: string; down: string }[] = [];
+  const o = omenById(rp?.omen);
+  if (o && !o.none) out.push({ art: 'arcana:' + o.id, name: `${o.num}  ${o.name.toUpperCase()}`, up: o.up, down: o.down });
+  const r = routeById(rp?.route);
+  if (r) out.push({ art: 'model:' + r.prop, name: r.title.toUpperCase(), up: r.reward, down: r.risk });
+  return out;
+}
 
 export interface GazetteAction {
   label: string;
@@ -31,7 +45,9 @@ export interface GazetteAction {
 }
 
 const PW = 420, PH = 300;
-const INK = '#21140b', INK2 = '#4a3320', RED = '#8a2016', FADE = '#6e5a40';
+/** the lead plate (UI px): the lead column's width, from under the headline to the foot of the sheet */
+const PHOTO_W = 142, PHOTO_H = 182;
+const INK = '#21140b', INK2 = '#4a3320', RED = '#8a2016', FADE = '#6e5a40', GREEN = '#2c5a14';
 const FONT = 'Alagard';
 
 const S = (rows: string[]): PixelSprite => ({ w: rows[0].length, h: rows.length, rows });
@@ -137,7 +153,7 @@ export class PauseGazette {
   private leaving = false;
   private raf = 0;
   private last = 0;
-  private story = { head: [''], sub: '', body: '', caption: '', dateline: '', issue: '' };
+  private story = { head: [''], dateline: '', issue: '' };
 
   private constructor() {
     this.root.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;background:rgba(14,8,4,0);transition:background .35s;touch-action:none';
@@ -268,15 +284,12 @@ export class PauseGazette {
   private writeStory() {
     const cur = this.eng?.current as unknown as { run?: { wave: number; kills: number; gold: number; rank: number; time: number; totalGold: number }; director?: { wave: number }; opts?: { seed?: number } } | null;
     const sv = loadSave();
-    const issue = `VOL. XI  .  NO. ${sv.runs + 1}`;
+    const issue = `NO. ${sv.runs + 1}`;
     if (this.mode === 'menu' || !cur?.run) {
       this.story = {
         issue,
-        dateline: `SPECIAL EDITION  .  ${sv.runs} RIDES ON RECORD  .  BEST WAVE ${sv.bestWave}  .  ${sv.bank} GOLD IN THE BANK`,
+        dateline: `${sv.runs} RIDES  .  BEST WAVE ${sv.bestWave}  .  ${sv.bank} GOLD`,
         head: ['SCORPION-MAN SEEN', 'CLEANING HIS IRON', 'AT THE OLD RUINS'],
-        sub: 'One claw, one cloth, no hurry',
-        caption: 'Our plate of the hunter at his camp, taken at dusk.',
-        body: 'The claw-armed bounty hunter the camps call Sundown was found at the ruined cantina, polishing his revolver and blowing the sand from its cylinder. Asked about the dunes, he spun the cylinder and said nothing. A little scorpion on his shoulder appeared to answer for him. Readers are advised to set their dials below before riding out.',
       };
       return;
     }
@@ -298,11 +311,8 @@ export class PauseGazette {
       ]);
     this.story = {
       issue,
-      dateline: `EXTRA!  .  WAVE ${w}  .  ${Math.round(r.gold)} GOLD  .  BOUNTY RANK ${r.rank}  .  ${mins}:${String(secs).padStart(2, '0')} ON THE TRAIL`,
+      dateline: `WAVE ${w}  .  ${Math.round(r.gold)} GOLD  .  RANK ${r.rank}  .  ${mins}:${String(secs).padStart(2, '0')}`,
       head,
-      sub: `"${r.kills} down and the day is young," says the hunter`,
-      caption: `Our correspondent's plate, wave ${w}, taken from behind a dune.`,
-      body: `The claw-armed hunter was sighted at wave ${w}, ${mins} minutes out on the trail, with ${r.kills} kills to his name and a bounty rank of ${r.rank}. ${Math.round(r.totalGold)} gold has passed through his saddlebags so far. Witnesses describe a little scorpion on his shoulder whispering to him between the volleys. The editors advise readers to keep their heads down until he rides on.`,
     };
   }
 
@@ -312,7 +322,8 @@ export class PauseGazette {
     const cur = eng?.current as { scene?: THREE.Scene; camera?: THREE.Camera } | null;
     if (!eng || !cur?.scene || !cur.camera) return;
     const R = eng.renderer;
-    const W = 288, H = 168;
+    // the plate fills the lead column under the headline (no caption, no column of copy: the picture tells it)
+    const W = PHOTO_W * 2, H = PHOTO_H * 2;
     const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: true });
     const cam = cur.camera as THREE.PerspectiveCamera;
     const keepAspect = cam.aspect;
@@ -482,8 +493,6 @@ export class PauseGazette {
     const st = this.story;
     // ---- masthead
     this.text(st.issue, 10, 5, 7, INK2);
-    this.text("SERKET'S REACH", PW / 2, 5, 7, INK2, 'center');
-    this.text('PRICE: ONE BULLET', PW - 10, 5, 7, INK2, 'right');
     this.rule(8, 14, PW - 16);
     this.text('The Dust Gazette', PW / 2, 16, 26, INK, 'center');
     const mw = this.tw('The Dust Gazette', 26);
@@ -500,13 +509,8 @@ export class PauseGazette {
       this.text(l, ax + aw / 2, y, 13, INK, 'center');
       y += 14;
     }
-    y += 1;
-    for (const l of this.wrap(st.sub, aw, 7)) {
-      this.text(l, ax + aw / 2, y, 7, RED, 'center');
-      y += 9;
-    }
-    y += 2;
-    const ph = 84;
+    y += 3;
+    const ph = PHOTO_H;
     if (this.photo) {
       c.drawImage(this.photo, ax, y, aw, ph);
     } else {
@@ -516,22 +520,6 @@ export class PauseGazette {
     c.strokeStyle = INK;
     c.lineWidth = 1;
     c.strokeRect(ax - 0.5, y - 0.5, aw + 1, ph + 1);
-    y += ph + 3;
-    for (const l of this.wrap(st.caption, aw, 6)) {
-      this.text(l, ax, y, 6, FADE);
-      y += 8;
-    }
-    y += 2;
-    const bodyLines = this.wrap(st.body, aw, 7);
-    const room = Math.floor((PH - 8 - y) / 9);
-    bodyLines.slice(0, room).forEach((l, i) => {
-      if (i === 0) {
-        // a drop cap
-        this.text(l[0], ax, y - 1, 16, RED);
-        this.text(l.slice(1), ax + this.tw(l[0], 16) + 1, y, 7, INK);
-      } else this.text(l, ax, y, 7, INK);
-      y += 9;
-    });
     this.vrule(157, 63, PH - 72);
     // ---- column B: settings
     this.drawSettings(163, 126);
@@ -553,9 +541,7 @@ export class PauseGazette {
     const st = getSettings();
     let y = 63;
     this.text("THE TINKER'S COLUMN", x + w / 2, y, 10, INK, 'center');
-    y += 12;
-    this.text('Set your iron right before you ride.', x + w / 2, y, 6, FADE, 'center');
-    y += 10;
+    y += 13;
     this.rule(x, y, w);
     y += 5;
     for (const sl of SLIDERS) {
@@ -585,14 +571,14 @@ export class PauseGazette {
     const touch = !!eng?.input.touchDevice;
     const full = !!document.fullscreenElement;
     const rows: { id: keyof GameSettings | 'full' | 'lesson'; on: boolean; a: string; b: string; fn: () => void }[] = [
-      { id: 'invertY', on: st.invertY, a: 'WANTED: THE SKY UPSIDE DOWN', b: 'Invert the mouse. Inquire within.', fn: () => eng && setSetting(eng, 'invertY', !st.invertY) },
+      { id: 'invertY', on: st.invertY, a: 'INVERT MOUSE', b: 'The sky upside down', fn: () => eng && setSetting(eng, 'invertY', !st.invertY) },
       touch
-        ? { id: 'lesson', on: false, a: 'LESSONS IN THUMB-RIDING', b: 'Show the touch lesson again.', fn: () => resetTutor() }
-        : { id: 'autoPush', on: !!eng?.input.autoPushDesktop, a: 'BOARD KICKS ITSELF ALONG', b: 'Auto push. No feet required.', fn: () => eng && setSetting(eng, 'autoPush', !eng.input.autoPushDesktop) },
-      { id: 'high', on: st.high, a: 'FINE PRINT, FULL SHADOWS', b: 'High quality. Untick to ride fast.', fn: () => eng && setSetting(eng, 'high', !st.high) },
-      { id: 'gore', on: st.gore, a: 'LIMBS FLY, BONES SPLINTER', b: 'Gore. Untick for a cleaner show.', fn: () => eng && setSetting(eng, 'gore', !st.gore) },
+        ? { id: 'lesson', on: false, a: 'TOUCH LESSON', b: 'Show it again', fn: () => resetTutor() }
+        : { id: 'autoPush', on: !!eng?.input.autoPushDesktop, a: 'AUTO PUSH', b: 'No feet required', fn: () => eng && setSetting(eng, 'autoPush', !eng.input.autoPushDesktop) },
+      { id: 'high', on: st.high, a: 'HIGH QUALITY', b: 'Untick to ride fast', fn: () => eng && setSetting(eng, 'high', !st.high) },
+      { id: 'gore', on: st.gore, a: 'GORE', b: 'Limbs fly, bones splinter', fn: () => eng && setSetting(eng, 'gore', !st.gore) },
       {
-        id: 'full', on: full, a: 'WIDE SKIES, NO FRAME', b: 'Full screen. The whole desert.',
+        id: 'full', on: full, a: 'FULL SCREEN', b: 'The whole desert',
         fn: () => {
           try {
             if (document.fullscreenElement) void document.exitFullscreen();
@@ -623,8 +609,9 @@ export class PauseGazette {
         }
         this.c.restore();
       }
-      this.text(r.a, x + 13, y, 6, hov ? RED : INK);
-      this.text(r.b, x + 13, y + 8, 6, FADE);
+      // the name in print; its little line only while the pointer is on it
+      this.text(r.a, x + 13, y + (hov ? 0 : 2), 7, hov ? RED : INK);
+      if (hov) this.text(r.b, x + 13, y + 9, 6, FADE);
       this.hits.push({
         x, y: y - 1, w, h: 16, id: 'c:' + r.id,
         fn: () => {
@@ -664,23 +651,19 @@ export class PauseGazette {
         c.strokeRect(x + 1, y + 1 + dy, w - 2, h - 2);
         c.lineWidth = 1;
         this.spr(SKULL, x + 5, y + 6 + dy);
-        this.text('OBITUARY', x + w / 2 + 6, y + 4 + dy, 6, FADE, 'center');
-        this.text(a.label, x + w / 2 + 6, y + 13 + dy, 8, hov ? RED : INK, 'center');
-        this.text('Ends the ride here.', x + w / 2 + 6, y + 23 + dy, 6, FADE, 'center');
+        this.text(a.label, x + w / 2 + 6, y + 12 + dy, 8, hov ? RED : INK, 'center');
+        if (hov) this.text('Ends the ride', x + w / 2 + 6, y + 22 + dy, 6, FADE, 'center');
       } else {
         if (hov) this.rule(x + 2, y + 2, w, h, 'rgba(33,20,11,0.25)');
         this.rule(x, y + dy, w, h, hov ? '#f3e6c4' : '#eadbb4');
         this.dashes(x, y + dy, w, h, hov ? this.t * 10 : 0);
         this.spr(SCISSORS, x - 6, y - 4 + dy);
         if (big) {
-          this.text('CLIP THIS COUPON', x + w / 2, y + 5 + dy, 6, FADE, 'center');
           this.text(a.label, x + w / 2, y + 14 + dy, 15, hov ? RED : INK, 'center');
-          this.text(this.mode === 'menu' ? 'Back to the camp.' : 'Good for one more ride.', x + w / 2, y + 33 + dy, 6, INK2, 'center');
           this.spr(FLEURON, x + 6, y + 35 + dy);
           this.spr(FLEURON, x + w - 15, y + 35 + dy);
         } else {
-          this.text(a.label, x + w / 2, y + 7 + dy, 9, hov ? RED : INK, 'center');
-          this.text(/MENU/i.test(a.label) ? 'Ride back to camp.' : 'Redeem at once.', x + w / 2, y + 18 + dy, 6, FADE, 'center');
+          this.text(a.label, x + w / 2, y + 10 + dy, 9, hov ? RED : INK, 'center');
         }
       }
       c.restore();
@@ -695,10 +678,21 @@ export class PauseGazette {
       });
       y += h + 6;
     });
-    // ---- the ads
+    // ---- the ride's omen and today's road (the HUD keeps them as two small pictures; here, paused, they
+    // are read: the trump or the road's thing, its name, the upside in green and the price in red)
     y += 1;
     this.rule(x, y, w, 2);
     y += 5;
+    const signs = this.mode === 'run' ? rideSigns() : [];
+    for (const sg of signs) {
+      const k = this.s * this.dpr;
+      drawArt(c, sg.art, x, y - 1, 24, 24, k);
+      this.text(sg.name, x + 27, y, 8, RED);
+      this.text(sg.up, x + 27, y + 9, 6, GREEN);
+      if (sg.down) this.text(sg.down, x + 27, y + 17, 6, INK2);
+      y += 28;
+    }
+    if (signs.length) return;
     const ad1 = this.ads[0], ad2 = this.ads[1];
     // the gunsmith, with a plate of the revolver
     this.text('IRON & BONE', x + w / 2, y, 9, INK, 'center');
@@ -706,7 +700,7 @@ export class PauseGazette {
     if (ad1) c.drawImage(ad1, x + 2, y);
     const tx = x + (ad1 ? ad1.width + 5 : 2);
     let ty = y;
-    for (const l of this.wrap('Fine six-guns re-blued, cylinders trued. Ask for Seth.', x + w - tx, 6)) {
+    for (const l of this.wrap('Ask for Seth.', x + w - tx, 6)) {
       this.text(l, tx, ty, 6, INK);
       ty += 8;
     }
@@ -719,7 +713,7 @@ export class PauseGazette {
     this.text("OZYMANDIAS'", x + 2, y, 8, INK);
     y += 9;
     let ly = y;
-    for (const l of this.wrap('Trading post on the back of a walking turtle. Tonics, linen, dynamite. Fair prices, slow service.', tw2 - 2, 6)) {
+    for (const l of this.wrap('Tonics, linen, dynamite.', tw2 - 2, 6)) {
       this.text(l, x + 2, ly, 6, INK);
       ly += 8;
     }
@@ -729,7 +723,7 @@ export class PauseGazette {
       y += 4;
       this.text('COFFEE GUM', x + w / 2, y, 9, RED, 'center');
       y += 10;
-      for (const l of this.wrap('Chew the grit away. Loved by dogs and wanderers. Five cents.', w - 4, 6).slice(0, Math.floor((PH - 8 - y) / 8))) {
+      for (const l of this.wrap('Loved by dogs. Five cents.', w - 4, 6).slice(0, Math.floor((PH - 8 - y) / 8))) {
         this.text(l, x + w / 2, y, 6, INK, 'center');
         y += 8;
       }

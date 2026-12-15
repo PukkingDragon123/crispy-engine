@@ -335,6 +335,34 @@ function paintFront(o: Offer) {
   const fl = def.lore ?? FLAVOUR[skillFamily(def)] ?? '';
   const foot = def.omen ? `${def.omen}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}` : def.learn ? `TAROT SKILL  ·  KEY [${def.learn}]` : `${kindLabel(def)}  ·  ${def.gamble && def.maxLv > 5 ? 'A GAME OF CHANCE' : o.fromLv === 0 ? (def.cat === 'evolution' ? 'EVOLVED' : 'NEW') : `LV ${o.fromLv} → ${o.toLv}`}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}`;
   const kindCol = def.gamble ? '#7a4a00' : def.curse ? '#5c1a5a' : '#6a3a14';
+  // an omen's face: its name above, one short line (the upside green, the price red) and its numeral below;
+  // the rest (the exact numbers, the god, the song) waits in the ledger that opens on hover
+  if (def.omen && def.omenTag) {
+    const [up, dn] = def.omenTag;
+    const sep = dn ? '   ' : '';
+    let px = 64;
+    c.font = font(px);
+    const wUp = () => c.measureText(up + sep).width, wDn = () => (dn ? c.measureText(dn).width : 0);
+    const one = () => wUp() + wDn() <= W * 0.92;
+    while (px > 40 && !one()) c.font = font((px -= 2));
+    const y0 = H * 0.42;
+    c.textAlign = 'left';
+    if (one()) {
+      const x = W / 2 - (wUp() + wDn()) / 2;
+      engrave(c, up + sep, x, y0 + px * 0.35, GREEN);
+      if (dn) engrave(c, dn, x + wUp(), y0 + px * 0.35, RED);
+    } else {
+      // too long for one line on this card: the price steps under the upside
+      c.textAlign = 'center';
+      engrave(c, up, W / 2, y0 - px * 0.25, GREEN);
+      engrave(c, dn, W / 2, y0 + px * 0.95, RED);
+    }
+    const fp = H * 0.13;
+    c.font = font(fp);
+    c.textAlign = 'center';
+    engrave(c, def.omen, W / 2, H - fp * 0.62, INK_SOFT, 0.35);
+    return { name: name.cv, desc: d.cv };
+  }
   const kind = def.omen ? 'FOR THE WHOLE RIDE' : def.gamble ? (def.odds ? def.odds(o.pwDn ?? Math.max(1, o.toLv)).split('  ·  ')[0].toUpperCase() : 'A GAMBLE') : def.curse ? 'A CURSED BARGAIN' : 'A TRADE-OFF';
   const build = (s: number, withPer: boolean, withFl: boolean) => {
     const ops: Op[] = [];

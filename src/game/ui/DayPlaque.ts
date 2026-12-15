@@ -252,8 +252,8 @@ export class DayPlaque implements HudPainter {
     this.warnRect = null;
     if (this.warnK > 0.02 && wv) {
       const f1 = small ? 16 : 16;
-      const w1 = Math.ceil(pixelTextWidth(wv.title, f1)), w2 = Math.ceil(pixelTextWidth(wv.sub, 16));
-      const ww = Math.max(w1, w2) + 22, wh = 38;
+      const w1 = Math.ceil(pixelTextWidth(wv.title, f1)), w2 = wv.sub ? Math.ceil(pixelTextWidth(wv.sub, 16)) : 0;
+      const ww = Math.max(w1, w2) + 22, wh = wv.sub ? 38 : 22;
       const wx = Math.round(x + w / 2 - ww / 2);
       const wy = Math.round(ty + tgh + 6 - (1 - this.warnK) * 24);
       c.globalAlpha = Math.min(1, this.warnK * 1.4);
@@ -262,7 +262,7 @@ export class DayPlaque implements HudPainter {
       const beat = Math.sin(this.t * 4) > -0.2;
       const night = wv.kind === 'night';
       pixelText(c, wv.title, wx + ww / 2, wy + 4, { size: f1, color: night ? (beat ? '#ff8a6a' : '#dc4430') : '#fff0a6', align: 'center', outline: '#0c0806' });
-      pixelText(c, wv.sub, wx + ww / 2, wy + 19, { size: 16, color: night ? '#8ab0e8' : '#efdcb0', align: 'center', outline: '#0c0806' });
+      if (wv.sub) pixelText(c, wv.sub, wx + ww / 2, wy + 19, { size: 16, color: night ? '#8ab0e8' : '#efdcb0', align: 'center', outline: '#0c0806' });
       c.globalAlpha = 1;
     }
   }
