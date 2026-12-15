@@ -114,6 +114,6 @@ User: consumables and UI need a big fix. Medium-resolution, detailed, stylized a
 - U5 Text diet: audit every screen and cut text hard; replace with art, icons and 3D; tooltips only on focus.
 - U3b [after U3] Size-based voxel scale + beautiful pixel-art textures: buildings, ruins, rock walls and large props switch to bigger voxels with rich hand-crafted pixel-art surface textures (bricks, planks, carvings, hieroglyphs, weathering, moss); smaller props keep fine voxels; recover the triangles saved for detail elsewhere.
 - G1 [done: combat/WeakPoints.ts, player/BlastRounds.ts; open: amber weak-point glow not re-shot] Combat feel: right-click aim (weak points glow, slight slow-mo, escalating stamina drain), explosive bullets, active abilities cooler and more useful with no cutscenes.
-- G2 Physics-based animation: active ragdoll hit reactions, ragdoll deaths, limb loss and stylized voxel gore on enemies; secondary motion everywhere.
+- G2 [done] Physics-based animation: active ragdoll hit reactions, ragdoll deaths, limb loss and stylized voxel gore on enemies; secondary motion everywhere.
 - E4 Cave hand-built: crafted rooms, set pieces, deliberate rock shapes, not procedural mush.
 - S2 Shop rebuilt in Blender (pip bpy 5.3 available, Python 3.13): rugged weathered model, glTF, pixel-art textures.

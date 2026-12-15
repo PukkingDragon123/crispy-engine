@@ -363,7 +363,7 @@ export class Gore {
       P.emit({ pos: at, count: 10, vel: { x: dir.x * 5, y: 3, z: dir.z * 5 }, spread: 5, life: [0.5, 1.0], size: [0.035, 0.025], sprite: ['pebble', 'dot3'], color: bone, gravity: 15, ground: true, bounce: 0.3 });
     }
     this.spray(F, { pos: at, count: Math.round(40 * scale), vel: { x: dir.x * 5.5, y: 2.6, z: dir.z * 5.5 }, spread: 5.5, gravity: F.gravity, drag: 0.5, life: [0.5, 1.2], size: [0.075, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.022 });
-    P.emit({ pos: at, count: 5, vel: { x: dir.x * 1.6, y: 0.5, z: dir.z * 1.6 }, spread: 1.2, life: [0.8, 1.6], size: [0.22, 0.85 * scale], sprite: ['puff0', 'puff1', 'puff2'], color: F.mist, alpha: 0.38, drag: 2.4, rot: 6, rotSpeed: 0.8, gravity: 0.6 });
+    P.emit({ pos: at, count: 5, vel: { x: dir.x * 1.6, y: 0.5, z: dir.z * 1.6 }, spread: 1.2, life: [0.8, 1.6], size: [0.18, Math.min(0.55, 0.5 * scale)], sprite: ['puff0', 'puff1', 'puff2'], color: F.mist, alpha: 0.24, drag: 2.4, rot: 6, rotSpeed: 0.8, gravity: 0.6 });
     if (F.mark >= 0)
       for (let i = 0; i < 6; i++) {
         const k = 0.6 + i * 0.55 + Math.random() * 0.4;
@@ -423,7 +423,7 @@ export class Gore {
     if (fluid === 'soul') {
       // the spirit leaves: wisps drift up and fade, a soft breath of light
       this.spray(F, { pos: at, count: Math.round(16 * k), spread: 0.9, up: 1.6, jitter: 0.35 * scale, gravity: -2.2, life: [0.9, 1.9], size: [0.16, 0.04], sprite: F.sprite, color: F.cols });
-      P.emit({ pos: at, count: 3, spread: 0.5, up: 0.8, life: [0.8, 1.4], size: [0.3, 0.9 * scale], sprite: ['mist'], color: F.mist, alpha: 0.22, drag: 2, gravity: -0.8, rot: 6, rotSpeed: 0.5 });
+      P.emit({ pos: at, count: 3, spread: 0.5, up: 0.8, life: [0.8, 1.4], size: [0.25, Math.min(0.6, 0.55 * scale)], sprite: ['mist'], color: F.mist, alpha: 0.22, drag: 2, gravity: -0.8, rot: 6, rotSpeed: 0.5 });
       return;
     }
     this.spray(F, { pos: at, count: Math.round(18 * k), vel: { x: dir.x * 2.4, y: 2.2, z: dir.z * 2.4 }, spread: 3, gravity: F.gravity, drag: 0.6, life: [0.45, 1.0], size: [0.07, 0.035], sprite: F.sprite, color: F.cols, ground: true, stretch: 0.016 });
