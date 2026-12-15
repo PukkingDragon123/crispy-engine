@@ -46,6 +46,7 @@
 // Old Mother Tamsin (models/characters/tortoise.ts, frozen) is still the
 // puppet here too: Ozymandias is her rig re-dressed, and she keeps her own
 // rug shop (the shot from the rug, the dolly back) wherever she stands alone.
+import { periodOf as bazaarPeriod, nextRestockWave, blackMarketRoll, type StallId } from '../run/BazaarStock';
 import { Unlocks } from '../meta/Unlocks';
 import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
@@ -69,6 +70,7 @@ import { ShopUI, PixelTag } from './ShopUI';
 import { bossAt } from './ProgressLadder';
 import { GEAR, SLOT_INFO, type GearId } from '../player/Equipment';
 import { GobiAnim } from '../models/creatures/turtleHouse';
+import { Bazaar } from './bazaar/Bazaar';
 
 /** what the run hands her each frame so she can stage her own arrival scene */
 export interface MerchantHooks {
@@ -89,6 +91,8 @@ export interface MerchantHooks {
   hunter?: { rig: RigInstance; gun?: RigInstance | null; root?: THREE.Object3D };
   /** the hunter's health now and at most (he remarks on it) */
   hp?: () => [number, number];
+  /** the bazaar inside the shell (ui/bazaar/Bazaar.ts): what its stalls need from the run; without it the old den */
+  bazaar?: () => import('../run/BazaarStock').BazaarDeps;
 }
 
 const ARRIVE_R = 13; // ride inside this to be greeted
@@ -109,6 +113,14 @@ export interface Ware {
   short?: string;
   /** what it means for you right now (your pockets, your health, the gear it would replace) */
   note?: () => WareNote | null;
+  /** the bazaar (ui/bazaar/Bazaar.ts): the ItemArt key for its card when not the model's own */
+  art?: string;
+  /** the bazaar: how it is shown on the stall when not as its model (`gun:<id>`, `scroll:<tint>`, `arcana:<key>`) */
+  display?: string;
+  /** the bazaar: one of a kind (it goes, and the stall does not refill it this restock) */
+  limited?: number;
+  /** the bazaar: Ozymandias buys this from you (price paid to you) */
+  sell?: boolean;
 }
 export interface WareNote {
   text: string;
@@ -133,13 +145,26 @@ export class StockBook {
   haggle: 'none' | 'won' | 'lost' = 'none';
   /** visits this period (the first gets "fresh stock") */
   visits = 0;
+  /** the bazaar's stalls for this period (built on the first visit inside; null: not yet) */
+  stalls: Record<StallId, Ware[]> | null = null;
+  /** wares sold off the stalls this period (by object: two stalls may carry the same id) */
+  soldW = new Set<Ware>();
+  /** rerolls bought per stall this period (the next costs more) */
+  rerolls: Partial<Record<StallId, number>> = {};
+  /** wares haggled at the stall this period: their price factor (0.7 / 0.85 / 1.2) */
+  haggled = new Map<Ware, number>();
+  /** the black market set up this period */
+  black = false;
+  /** arcana read this ride (one of each) */
+  arcanaOwned = new Set<string>();
   constructor(private ctx: Ctx) {}
+  /** two restocks a day: dawn and nightfall (run/BazaarStock) */
   static periodOf(wave: number) {
-    return Math.floor(Math.max(0, wave) / 5);
+    return bazaarPeriod(Math.max(1, wave));
   }
-  /** the wave whose boss brings the next fresh stock */
+  /** the wave that brings the next fresh stock */
   get nextRestock() {
-    return (this.period + 1) * 5;
+    return nextRestockWave(Math.max(1, this.ctx.run.wave));
   }
   /** the shelf for now: built by `make` when the period has turned, else the same one */
   stock(make: () => Ware[]): Ware[] {
@@ -150,16 +175,27 @@ export class StockBook {
       this.sold.clear();
       this.haggle = 'none';
       this.visits = 0;
+      this.stalls = null;
+      this.soldW.clear();
+      this.rerolls = {};
+      this.haggled.clear();
+      this.black = blackMarketRoll(this.ctx.run.wave);
       const pool = this.wares.filter((w) => w.id !== 'card');
       this.deal = pool.length ? rnd.pick(pool).id : null;
     }
     return this.wares;
   }
+  /** is it gone (sold off the stall, or by id off the old shelf) */
+  isSold(w: Ware) {
+    return this.soldW.has(w) || (!this.stalls && this.sold.has(w.id));
+  }
   /** what it costs today */
   price(w: Ware) {
+    if (w.sell) return w.price;
     let k = 1;
     if (w.id === this.deal) k *= 0.7;
     if (this.haggle === 'won') k *= 0.85;
+    k *= this.haggled.get(w) ?? 1;
     return Math.max(1, Math.round(w.price * k));
   }
   /** stock unlocked since the last visit (meta/Unlocks): his "new stock, fresh from the dead!" line, once */
@@ -1669,7 +1705,7 @@ function itemObject(key: string, mat: THREE.Material): { obj: THREE.Group; he: T
 interface Visit {
   g: Turtle;
   hooks: MerchantHooks;
-  phase: 'talk' | 'enter' | 'shop' | 'exit' | 'bye';
+  phase: 'talk' | 'enter' | 'shop' | 'bazaar' | 'exit' | 'bye';
   t: number;
   // the porch talk
   asked: Set<number>;
@@ -1802,6 +1838,8 @@ export class Shop {
   // a visit to the turtle house
   private visit: Visit | null = null;
   private visitWares: Ware[] | null = null;
+  /** the bazaar inside Gobi's shell (built on the first visit, kept for the ride) */
+  private bazaar: Bazaar | null = null;
   /** the shop is set up inside the house */
   private indoor = false;
   /** where the warm fill light hangs (null: in front of the merchant) */
@@ -2333,6 +2371,10 @@ export class Shop {
       case 'bye':
         this.updateBye(v, h);
         break;
+      case 'bazaar':
+        // the bazaar is its own scene: it runs the frame
+        this.bazaar?.update(h);
+        return;
     }
     if (!this.visit) return; // it ended this frame
     v.g.near = false;
@@ -2586,6 +2628,35 @@ export class Shop {
     const wares = this.visitWares ?? v.hooks.stock?.() ?? [];
     this.visitWares = null;
     this.greeted = false; // he says hello again behind his counter
+    // the bazaar inside the shell (the old den behind his counter if it cannot open)
+    const deps = v.hooks.bazaar?.();
+    if (deps) {
+      v.phase = 'bazaar';
+      this.ui.hint = null;
+      this.ui.talk = null;
+      const bz = (this.bazaar ??= new Bazaar({
+        ctx: this.ctx,
+        input: this.input,
+        ui: this.ui,
+        book: this.book,
+        puppet: (rig) => new Tamsin(this.ctx, rig, rig.root, rig.geo.spec.meta ?? {}),
+        lines: { poor: LINES_C.poor, thanks: LINES_C.thanks, bye: LINES_C.bye, sold: SOLD_LINE, comment: COMMENT },
+      }));
+      bz.open({
+        base: wares,
+        deps,
+        keeper: v.hooks.rider ?? null,
+        onClose: () => {
+          if (this.visit !== v) return;
+          this.startExit();
+        },
+      }).catch(() => {
+        if (this.visit !== v) return;
+        v.phase = 'shop';
+        void this.begin(g.root.position.clone(), 0, wares, g.root.position, g);
+      });
+      return;
+    }
     void this.begin(g.root.position.clone(), 0, wares, g.root.position, g);
   }
 
@@ -3204,12 +3275,14 @@ export class Shop {
       gold: Math.floor(this.ctx.run.gold),
       extra: bk.haggle === 'won' ? 'fifteen off' : undefined,
       keys,
-      foot: this.stall ? `fresh stock after the wave ${bk.nextRestock} boss${touch ? '' : '  ·  right-click shoots'}` : undefined,
+      foot: this.stall ? `fresh stock at wave ${bk.nextRestock}${touch ? '' : '  ·  right-click shoots'}` : undefined,
     };
   }
 
 
   dispose() {
+    this.bazaar?.dispose();
+    this.bazaar = null;
     if (this.visit) this.endVisit();
     if (this.arrival) this.abortArrival();
     if (this.active) this.finish();

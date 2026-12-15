@@ -415,7 +415,8 @@ export class RunScene implements GameScene {
     this.shop = new Shop(this.ctx, e.input, this.camRig);
     this.missions = new Missions({
       ctx: this.ctx, player: this.player, enemies: this.enemies, props: this.props, inter: this.inter, choice: this.choice, shop: this.shop, qte: this.qte, cam: this.camRig, items: this.items,
-      gearWares: () => this.gearLoot.shopWares(2),
+      gearWares: (n, o) => this.gearLoot.shopWares(n ?? 2, o),
+      equipment: this.equipment,
       card: () => this.picker.request(),
       chest: (x, z, tier) => this.spawnChest(x, z, tier),
       addBounty: (v) => this.addBounty(v),

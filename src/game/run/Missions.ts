@@ -7,6 +7,8 @@
 //   Dusty Ranch   → rustlers took a camel: beat the guards, cut it loose
 //   Sheriff's     → a WANTED alpha: hunt it down
 //   Saloon        → five-card showdown with the dealer (double or nothing)
+import type { BazaarDeps } from './BazaarStock';
+import type { Equipment, GearRarity } from '../player/Equipment';
 import * as THREE from 'three';
 import type { Ctx, EnemyLike } from '../Ctx';
 import type { Player } from '../player/Player';
@@ -44,8 +46,10 @@ export interface MissionDeps {
   /** spawn a loot chest */
   chest(x: number, z: number, tier: ChestTier): Chest;
   addBounty(v: number): void;
-  /** gear pieces the merchant also sells */
-  gearWares?: () => Ware[];
+  /** gear pieces the merchant also sells (the bazaar asks for rarer ones at its black market) */
+  gearWares?: (n?: number, o?: { min?: GearRarity; max?: GearRarity; bias?: number }) => Ware[];
+  /** the gear worn (the bazaar buys it back) */
+  equipment?: Equipment;
 }
 
 interface Npc {
@@ -128,7 +132,7 @@ export class Missions {
       gobi.root.rotation.y = face + Math.PI / 2;
       ctx.scene.add(gobi.root);
       const p = this.d.player;
-      this.npcs.push({ rig: gobi, eyes: null, kind: 'merchant', t: rnd.next() * 10, lm, inter, hooks: this.shopHooks({ rider: ozzy, home, hunter: { rig: p.rig, gun: p.gun, root: p.root } }) });
+      this.npcs.push({ rig: gobi, eyes: null, kind: 'merchant', t: rnd.next() * 10, lm, inter, hooks: this.shopHooks({ rider: ozzy, home, hunter: { rig: p.rig, gun: p.gun, root: p.root }, bazaar: () => this.bazaarDeps() }) });
       return;
     }
     const tamsin = rigOf('merchant');
@@ -151,6 +155,23 @@ export class Missions {
       hp: () => [d.player.hp, d.player.maxHp],
       ...extra,
     };
+  }
+
+  /** what the bazaar's stalls need from the ride (run/BazaarStock) */
+  private bazaarDeps(): BazaarDeps {
+    const d = this.d;
+    const pockets = (id: ItemId) => {
+      let have = 0, room = false;
+      for (const sl of d.items.slots) {
+        if (!sl) room = true;
+        else if (sl.id === id) {
+          have += sl.count;
+          if (sl.count < ITEMS[id].stack) room = true;
+        }
+      }
+      return { have, room };
+    };
+    return { ctx: d.ctx, player: d.player, add: (id: ItemId) => d.items.add(id), pockets, gear: (n, o) => d.gearWares?.(n, o) ?? [], items: d.items, equipment: d.equipment };
   }
 
   /**

@@ -136,11 +136,11 @@ export class GearPickups {
   }
 
   /** trading-post wares (Shop's Ware shape): buying drops the piece at your feet */
-  shopWares(n = 1): Ware[] {
+  shopWares(n = 1, o: { min?: GearRarity; max?: GearRarity; bias?: number } = {}): Ware[] {
     const scale = 1 + this.ctx.run.wave * 0.03;
     const out: Ware[] = [];
     for (let i = 0; i < n; i++) {
-      const id = this.roll('uncommon', rnd.chance(0.25) ? 'legendary' : 'epic', 1.3);
+      const id = this.roll(o.min ?? 'uncommon', o.max ?? (rnd.chance(0.25) ? 'legendary' : 'epic'), o.bias ?? 1.3);
       if (!id) break;
       this.queue.push(id); // reserve it so a second ware can't be the same piece
       const def = GEAR[id];

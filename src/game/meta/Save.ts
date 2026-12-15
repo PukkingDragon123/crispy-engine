@@ -40,6 +40,8 @@ export interface SaveData {
   toad?: import('./ToadMemory').ToadSave;
   /** the soul books in Thoth's Hall (meta/SoulLog.ts): rides written down, lifetime tallies; absent until the first ride ends */
   souls?: import('./SoulLog').SoulSave;
+  /** the bazaar inside Gobi's shell (run/BazaarStock.ts): patronage that opens stalls; absent until the first visit */
+  bazaar?: import('../run/BazaarStock').BazaarSave;
 }
 
 /** meta/Unlocks.ts state (additive: an old save gets one on first use, its past milestones granted quietly) */

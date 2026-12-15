@@ -318,6 +318,147 @@ const LOOK: Record<PanelKind, { surf: Surface; deckle: number; r: number; ink: [
 // ------------------------------------------------------------------ the painter
 const cache = new Map<string, Panel>();
 
+// ------------------------------------------------------------------ the pixel pass
+// The panels and the item illustrations (ui/ItemArt) end on the UI's pixel grid: one pixel per
+// UI px (uiScale(): 2-3 screen px), crisp, nearest-neighbour. Colours snap to a limited palette
+// (24 hues, 6 saturations, 9 lightness bands); the shading between bands takes a light 4x4
+// ordered dither, the ink never does; edges are hard, the cast shadow a dithered half-tone.
+const SS = 3;
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5);
+/** the ordered-dither threshold at a pixel (-0.5..0.5) */
+export const bayer = (x: number, y: number) => BAYER4[((y & 3) << 2) | (x & 3)];
+const BANDS = 8;
+/** snap a colour (0..255) to the palette; `dz` (bands) dithers its lightness */
+export function paletteRGB(r: number, g: number, b: number, dz: number, out: number[]) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  let L = (mx + mn) / 2;
+  const d = mx - mn;
+  let S = d < 1e-4 ? 0 : d / (1 - Math.abs(2 * L - 1));
+  let Hh = 0;
+  if (d >= 1e-4) Hh = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  Hh = (Math.round((Hh / 6) * 24) % 24) / 24;
+  S = Math.round(Math.min(1, S) * 6) / 6;
+  L = Math.max(0, Math.min(BANDS, Math.round(L * BANDS + dz))) / BANDS;
+  const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs(((Hh * 6) % 2) - 1)), m0 = L - C / 2;
+  const sx = Math.floor(Hh * 6) % 6;
+  const rgb = sx === 0 ? [C, X, 0] : sx === 1 ? [X, C, 0] : sx === 2 ? [0, C, X] : sx === 3 ? [0, X, C] : sx === 4 ? [X, 0, C] : [C, 0, X];
+  out[0] = (rgb[0] + m0) * 255;
+  out[1] = (rgb[1] + m0) * 255;
+  out[2] = (rgb[2] + m0) * 255;
+  return out;
+}
+const _q = [0, 0, 0];
+/**
+ * The pixel pass over an image already at its pixel size: hard edges (alpha >= 0.45 opaque), a translucent
+ * rim or soft shadow as a dithered half-tone of `shadowA`, colours on the palette with a light dither in
+ * the shading (not in ink-dark pixels: lightness under `inkL`).
+ */
+export function pixelPass(d: Uint8ClampedArray, w: number, h: number, o: { dither?: number; inkL?: number; shadowA?: number } = {}) {
+  const dith = o.dither ?? 0.55, inkL = o.inkL ?? 0.2, sA = o.shadowA ?? 0.42;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const a = d[i + 3] / 255;
+      if (a <= 0.02) {
+        d[i + 3] = 0;
+        continue;
+      }
+      if (a < 0.45) {
+        // half-tone: the soft part as a dither pattern of one flat translucent ink
+        const on = a / sA + bayer(x, y) * 0.9 > 0.62;
+        d[i] = 30;
+        d[i + 1] = 16;
+        d[i + 2] = 8;
+        d[i + 3] = on ? Math.round(sA * 255) : 0;
+        continue;
+      }
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const Lm = (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+      paletteRGB(r, g, b, Lm < inkL ? 0 : bayer(x, y) * dith, _q);
+      d[i] = _q[0];
+      d[i + 1] = _q[1];
+      d[i + 2] = _q[2];
+      d[i + 3] = 255;
+    }
+}
+/** the surface (painted at SS px per UI px) and its ink layer onto the UI pixel grid, out at `k` device px per UI px */
+function pixelPanel(surf: HTMLCanvasElement, ink: HTMLCanvasElement, W: number, H: number, k: number): HTMLCanvasElement {
+  const sd = surf.getContext('2d')!.getImageData(0, 0, surf.width, surf.height).data;
+  const id = ink.getContext('2d')!.getImageData(0, 0, ink.width, ink.height).data;
+  const SW = surf.width;
+  const low = document.createElement('canvas');
+  low.width = W;
+  low.height = H;
+  const lc = low.getContext('2d')!;
+  const img = lc.createImageData(W, H);
+  const d = img.data;
+  // the surface: a premultiplied box filter
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
+      for (let j = 0; j < SS; j++)
+        for (let i = 0; i < SS; i++) {
+          const X = x * SS + i, Y = y * SS + j;
+          if (X >= SW || Y >= surf.height) continue;
+          const q = (Y * SW + X) * 4, al = sd[q + 3];
+          r += sd[q] * al;
+          g += sd[q + 1] * al;
+          b += sd[q + 2] * al;
+          a += al;
+          n++;
+        }
+      const o = (y * W + x) * 4;
+      if (a > 0) {
+        d[o] = r / a;
+        d[o + 1] = g / a;
+        d[o + 2] = b / a;
+      }
+      d[o + 3] = n ? a / n : 0;
+    }
+  pixelPass(d, W, H);
+  // the ink: a pixel is inked when a third of it is under a stroke, in the stroke's own strength
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let r = 0, g = 0, b = 0, cov = 0, mx = 0, n = 0, sa = 0;
+      for (let j = 0; j < SS; j++)
+        for (let i = 0; i < SS; i++) {
+          const X = x * SS + i, Y = y * SS + j;
+          if (X >= SW || Y >= ink.height) continue;
+          const q = (Y * SW + X) * 4, al = id[q + 3];
+          n++;
+          if (al < 26) continue;
+          cov++;
+          sa += al;
+          r += id[q] * al;
+          g += id[q + 1] * al;
+          b += id[q + 2] * al;
+          mx = Math.max(mx, al);
+        }
+      if (!n || cov / n < 0.34) continue;
+      const o = (y * W + x) * 4;
+      // the stroke's colour (its premultiplied mean), over what is under it
+      const cr = r / Math.max(1, sa), cg = g / Math.max(1, sa), cb = b / Math.max(1, sa);
+      paletteRGB(cr, cg, cb, 0, _q);
+      const A = mx / 255, U = d[o + 3] / 255;
+      d[o] = _q[0] * A + d[o] * (1 - A);
+      d[o + 1] = _q[1] * A + d[o + 1] * (1 - A);
+      d[o + 2] = _q[2] * A + d[o + 2] * (1 - A);
+      d[o + 3] = Math.round(Math.min(1, A + U * (1 - A)) * 255);
+    }
+  lc.putImageData(img, 0, 0);
+  // out at device resolution, nearest neighbour
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(W * k);
+  cv.height = Math.ceil(H * k);
+  const c = cv.getContext('2d')!;
+  c.imageSmoothingEnabled = false;
+  c.drawImage(low, 0, 0, cv.width, cv.height);
+  return cv;
+}
+
 /** a painted panel `w` x `h` logical px at `k` device px per logical px (cached) */
 export function panel(kind: PanelKind, w: number, h: number, k: number, o: PanelOpts = {}): Panel {
   w = Math.max(4, Math.round(w));
@@ -328,6 +469,9 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
   const key = `${kind}|${w}|${h}|${k}|${seed}|${shape}|${o.r ?? ''}|${o.lit ? 1 : 0}|${o.dim ? 1 : 0}|${o.flat ? 1 : 0}|${o.iron ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  // painted at SS px per UI px, then laid on the UI pixel grid (pixelPanel)
+  const kOut = k;
+  k = SS;
   const L = LOOK[kind];
   const m = o.flat ? 1 : 4;
   const W = Math.ceil((w + m * 2) * k), H = Math.ceil((h + m * 2) * k);
@@ -335,6 +479,11 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
   cv.width = W;
   cv.height = H;
   const c = cv.getContext('2d')!;
+  // the ink goes on its own layer: it lands on the pixel grid as clean, stepped lines
+  const icv = document.createElement('canvas');
+  icv.width = W;
+  icv.height = H;
+  const ic = icv.getContext('2d')!;
   const pts = outline(w, h, shape, o.r ?? L.r, L.deckle, seed);
   // the cast shadow (light from the upper left)
   if (!o.flat) {
@@ -386,7 +535,7 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
   if (L.rule) {
     // a hand-ruled border inside the edge, broken here and there
     const inner = outline(w - L.rule * 2, h - L.rule * 2, shape, Math.max(1, (o.r ?? L.r) - 1), 0, seed);
-    inkLine(c, inner, k, m + L.rule, m + L.rule, 0.45, 0.7, hex(0x6a4022), 0.55, seed + 3, true, 0.22);
+    inkLine(ic, inner, k, m + L.rule, m + L.rule, 0.45, 0.7, hex(0x6a4022), 0.55, seed + 3, true, 0.22);
   }
   if (kind === 'wood' && o.iron) {
     // brass corner brackets with rivets
@@ -399,7 +548,7 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
       c.fillStyle = g;
       pathOf(c, bp, k, m, m);
       c.fill();
-      inkLine(c, bp, k, m, m, 0.5, 0.8, INK, 0.8, seed + cx, true);
+      inkLine(ic, bp, k, m, m, 0.5, 0.8, INK, 0.8, seed + cx, true);
       rivet(c, cx + m + sx * 2.6, cy + m + sy * 2.6, 0.95, k, hex(0xb8883a), hex(0xfff0c0));
     }
   }
@@ -416,7 +565,7 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
   }
   if (kind === 'slot' || kind === 'socket') {
     const inner = outline(w - 4.6, h - 4.6, shape, Math.max(1, (o.r ?? L.r) - 2.2), 0, seed);
-    inkLine(c, inner, k, m + 2.3, m + 2.3, 0.9, 0.5, INK, 0.75, seed + 5, true);
+    inkLine(ic, inner, k, m + 2.3, m + 2.3, 0.9, 0.5, INK, 0.75, seed + 5, true);
   }
   if (kind === 'key') {
     // the light catching the cap's top edge
@@ -429,11 +578,11 @@ export function panel(kind: PanelKind, w: number, h: number, k: number, o: Panel
   }
   if (kind === 'night' || kind === 'dawn') {
     const inner = outline(w - 4.4, h - 4.4, shape, Math.max(1, (o.r ?? L.r) - 2), 0, seed);
-    inkLine(c, inner, k, m + 2.2, m + 2.2, 0.5, 0.8, kind === 'night' ? hex(0xd8a050) : hex(0xfff0c0), 0.6, seed + 2, true, 0.12);
+    inkLine(ic, inner, k, m + 2.2, m + 2.2, 0.5, 0.8, kind === 'night' ? hex(0xd8a050) : hex(0xfff0c0), 0.6, seed + 2, true, 0.12);
   }
   // the inked contour last
-  inkLine(c, pts, k, m, m, L.ink[0], L.ink[1], INK, 0.95, seed);
-  const p: Panel = { cv, w, h, m, k };
+  inkLine(ic, pts, k, m, m, L.ink[0], L.ink[1], INK, 0.95, seed);
+  const p: Panel = { cv: pixelPanel(cv, icv, w + m * 2, h + m * 2, kOut), w, h, m, k: kOut };
   cache.set(key, p);
   if (cache.size > 400) cache.delete(cache.keys().next().value!);
   return p;
@@ -445,7 +594,7 @@ export function drawPanel(c: CanvasRenderingContext2D, p: Panel, x: number, y: n
   const a = c.globalAlpha;
   c.globalAlpha = a * alpha;
   const sm = c.imageSmoothingEnabled;
-  c.imageSmoothingEnabled = true;
+  c.imageSmoothingEnabled = false; // crisp pixels (pixelPanel)
   const W = (p.w + p.m * 2) * Math.abs(sx);
   c.drawImage(p.cv, x + (p.w * (1 - Math.abs(sx))) / 2 - p.m * Math.abs(sx), y - p.m, W, p.h + p.m * 2);
   c.imageSmoothingEnabled = sm;

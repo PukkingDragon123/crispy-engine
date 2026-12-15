@@ -76,7 +76,10 @@ const RARES: Record<string, Rare> = {
   },
 };
 
-function itemWare(id: ItemId, scale: number, d: ShelfDeps): Ware {
+/** the rare wares' keys (unlock id `ware:<key>`) */
+export const RARE_KEYS: string[] = Object.keys(RARES);
+
+export function itemWare(id: ItemId, scale: number, d: ShelfDeps): Ware {
   const it = ITEMS[id];
   return {
     id, name: it.name, desc: it.desc, price: Math.round(it.price * scale), model: it.model, buy: () => d.add(id), short: SHORT[id],
@@ -89,7 +92,7 @@ function itemWare(id: ItemId, scale: number, d: ShelfDeps): Ware {
   };
 }
 
-function rareWare(key: string, scale: number, d: ShelfDeps): Ware | null {
+export function rareWare(key: string, scale: number, d: ShelfDeps): Ware | null {
   const r = RARES[key];
   if (!r) return null;
   return {
@@ -104,7 +107,7 @@ function rareWare(key: string, scale: number, d: ShelfDeps): Ware | null {
   };
 }
 
-function planWare(bp: string, scale: number, d: ShelfDeps): Ware | null {
+export function planWare(bp: string, scale: number, d: ShelfDeps): Ware | null {
   if (Blueprints.known(bp)) return null;
   const g = GUNS[bp.replace(/^gun_/, '') as LongGunId];
   if (!g) return null;

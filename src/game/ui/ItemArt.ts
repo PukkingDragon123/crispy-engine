@@ -36,6 +36,7 @@ import { buildWeaponRig } from '../player/Weapons';
 import { ITEMS, type ItemId } from '../player/Items';
 import type { GearId } from '../player/Equipment';
 import type { GunId } from '../meta/Blueprints';
+import { pixelPass, uiK, uiScale } from './InkPanel';
 
 // ------------------------------------------------------------------ shaders
 const QUAD_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -883,7 +884,9 @@ function downsample(buf: Uint8Array, W: number, ss: number) {
 
 // ------------------------------------------------------------------ the cache and the queue
 const cache = new Map<string, HTMLCanvasElement | null>();
-const queue = new Map<string, { key: string; px: number; seq: number }>();
+const queue = new Map<string, { key: string; px: number; seq: number; pixel?: boolean }>();
+/** the pixel-grid versions (key#G) */
+const pixels = new Map<string, HTMLCanvasElement | null>();
 let studio: Studio | null = null;
 let seq = 0;
 let hooked = false;
@@ -918,6 +921,33 @@ function make(renderer: THREE.WebGLRenderer, key: string, tier: number) {
   return out;
 }
 
+/** the illustration on the UI pixel grid: drawn at `G` px (its ink and hatching laid on that grid), then the pixel pass */
+function makePixel(renderer: THREE.WebGLRenderer, key: string, G: number) {
+  const ck = key + '#' + G;
+  if (pixels.has(ck)) return pixels.get(ck)!;
+  let out: HTMLCanvasElement | null = null;
+  let sub: ArtSubject | null = null;
+  try {
+    studio ??= new Studio(renderer);
+    sub = subject(key, renderer);
+    if (sub) {
+      out = studio.draw(sub, G, seedOf(key));
+      const c = out.getContext('2d')!;
+      const img = c.getImageData(0, 0, G, G);
+      pixelPass(img.data, G, G, { dither: 0.5, inkL: 0.2, shadowA: 0.34 });
+      c.putImageData(img, 0, 0);
+    }
+  } catch (e) {
+    if (!failed.has(key)) console.warn('[item art] failed', key, e);
+    failed.add(key);
+  } finally {
+    sub?.dispose?.();
+  }
+  pixels.set(ck, out);
+  if (pixels.size > 600) pixels.delete(pixels.keys().next().value!);
+  return out;
+}
+
 function engine(): { renderer: THREE.WebGLRenderer; onAfterUpdate: ((dt: number, rdt: number) => void)[] } | null {
   return ((window as unknown as { __engine?: unknown }).__engine as never) ?? null;
 }
@@ -928,11 +958,16 @@ function pump() {
   const t0 = performance.now();
   let n = 0;
   while (queue.size && (n === 0 || performance.now() - t0 < 4)) {
-    let best: { key: string; px: number; seq: number } | null = null;
+    let best: { key: string; px: number; seq: number; pixel?: boolean } | null = null;
     for (const j of queue.values()) if (!best || j.seq < best.seq) best = j;
     if (!best) break;
-    queue.delete(best.key + '@' + best.px);
-    make(e.renderer, best.key, best.px);
+    if (best.pixel) {
+      queue.delete(best.key + '#' + best.px);
+      makePixel(e.renderer, best.key, best.px);
+    } else {
+      queue.delete(best.key + '@' + best.px);
+      make(e.renderer, best.key, best.px);
+    }
     n++;
   }
 }
@@ -975,6 +1010,30 @@ export const ItemArt = {
     queue.delete(key + '@' + tier);
     return make(r, key, tier);
   },
+  /**
+   * The illustration on the UI pixel grid, `G` x `G` pixels (one per UI px): returns it if drawn,
+   * otherwise queues it and hands back another size of it (or null).
+   */
+  pixel(key: string | null | undefined, G: number): HTMLCanvasElement | null {
+    if (!key) return null;
+    G = Math.max(6, Math.min(192, Math.round(G)));
+    const ck = key + '#' + G;
+    if (pixels.has(ck)) return pixels.get(ck)!;
+    if (failed.has(key)) return null;
+    if (!queue.has(ck)) queue.set(ck, { key, px: G, seq: seq++, pixel: true });
+    const e = engine();
+    if (e && !hooked) {
+      hooked = true;
+      e.onAfterUpdate.push(pump);
+    }
+    let near: HTMLCanvasElement | null = null, nd = 1e9;
+    for (const [k2, v] of pixels) {
+      if (!v || !k2.startsWith(key + '#')) continue;
+      const d = Math.abs(v.width - G);
+      if (d < nd) (nd = d), (near = v);
+    }
+    return near;
+  },
   /** pictures still waiting */
   get pending() {
     return queue.size;
@@ -988,10 +1047,13 @@ export const ItemArt = {
  */
 export function drawArt(c: CanvasRenderingContext2D, key: string | null | undefined, x: number, y: number, w: number, h: number, k: number, alpha = 1) {
   const s = Math.min(w, h);
-  const cv = ItemArt.get(key, s * k);
+  // one picture pixel per UI px (uiScale: 2-3 screen px), crisp
+  const G = Math.round((s * k) / uiK(uiScale()));
+  const px = G >= 6 ? ItemArt.pixel(key, G) : null;
+  const cv = px ?? ItemArt.get(key, s * k);
   if (!cv || alpha <= 0.01) return !!cv;
   const sm = c.imageSmoothingEnabled, q = c.imageSmoothingQuality, a = c.globalAlpha;
-  c.imageSmoothingEnabled = true;
+  c.imageSmoothingEnabled = !px;
   c.imageSmoothingQuality = 'high';
   c.globalAlpha = a * alpha;
   c.drawImage(cv, x + (w - s) / 2, y + (h - s) / 2, s, s);

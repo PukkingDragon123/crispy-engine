@@ -33,7 +33,7 @@ const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock
 const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS };
 
 /** texture layer + 1 for a voxel colour (0 = keep the exact colour, untextured) */
-function classify(rgb: number, flags: number, hint: SkinHint): number {
+function classify(rgb: number, flags: number, hint: SkinHint, anyHue = false): number {
   if (flags & (VF.EMISSIVE | VF.GLOW)) return 0;
   if (SAND.has(rgb)) return PX.SAND + 1;
   const r = ((rgb >> 16) & 255) / 255, g = ((rgb >> 8) & 255) / 255, b = (rgb & 255) / 255;
@@ -47,7 +47,7 @@ function classify(rgb: number, flags: number, hint: SkinHint): number {
   if (mx < 0.2 || mx > 0.9) return 0;
   if (hint === 'cactus') return h > 60 && h < 170 && s > 0.15 ? PX.CACTUS + 1 : 0;
   const warm = h <= 58 || h >= 345;
-  if ((warm && s >= 0.06 && s <= 0.82) || (s < 0.12 && mx > 0.45)) return HINT_LAYER[hint] + 1;
+  if ((warm && s >= 0.06 && s <= 0.82) || (s < 0.12 && mx > 0.45) || (anyHue && s <= 0.9)) return HINT_LAYER[hint] + 1;
   return 0;
 }
 
@@ -59,6 +59,8 @@ export interface SkinOpts {
   blur?: number;
   /** palette size per material */
   tones?: number;
+  /** texture mid-tone colours of any hue too (dyed cloth, painted boards), not only the warm ones */
+  anyHue?: boolean;
 }
 
 /** classify + flatten a model's colours (per-voxel arrays; the dense grid only holds indices) */
@@ -77,7 +79,7 @@ function flatten(model: VoxelModel, o: SkinOpts) {
     const [x, y, z] = unkey(k);
     const i = x - ox + sx * (y - oy + sy * (z - oz));
     vol[i] = v >>> 0;
-    cls[i] = classify(v & 0xffffff, v >>> 24, o.hint);
+    cls[i] = classify(v & 0xffffff, v >>> 24, o.hint, o.anyHue);
     id[i] = m;
     vlist[m++] = i;
   }

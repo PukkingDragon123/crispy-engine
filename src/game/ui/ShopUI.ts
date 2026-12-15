@@ -125,6 +125,10 @@ export interface CardState {
   /** the ware's id and model key (its inked illustration, ItemArt) */
   id?: string;
   model?: string;
+  /** the picture's ItemArt key when not the ware's own (an arcana card, a gun) */
+  art?: string;
+  /** Ozymandias pays this (selling back): the figure reads +N */
+  sell?: boolean;
 }
 export interface HintState {
   gold?: number;
@@ -170,7 +174,7 @@ export class ShopUI {
   private talkB: RBox | null = null;
   private shown: { r: Reveal; b: RBox; x: number; y: number }[] = [];
 
-  constructor(parent: HTMLElement, private input: Input, private camera: THREE.Camera) {
+  constructor(parent: HTMLElement, private input: Input, public camera: THREE.Camera) {
     this.c = this.cv.getContext('2d')!;
     this.cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:7';
     parent.appendChild(this.cv);
@@ -450,9 +454,9 @@ export class ShopUI {
     return this.fit(C.desc, max);
   }
   private cardText(C: CardState) {
-    const name = this.fit(C.name, 170), line = this.cardLine(C, 170), price = String(C.price);
+    const name = this.fit(C.name, 170), line = this.cardLine(C, 170), price = (C.sell ? '+' : '') + String(C.price);
     const tw = Math.max(pixelTextWidth(name, 16), pixelTextWidth(line, 16), pixelTextWidth(price, 16) + 14);
-    const ic = C.id ? wareKey(C.id, C.model) : null;
+    const ic = C.art ?? (C.id ? wareKey(C.id, C.model) : null);
     const IW = ic ? 36 : 0;
     return { name, line, price, ic, IW, W: q4(tw + 18 + IW), H: 48 };
   }
@@ -504,7 +508,7 @@ export class ShopUI {
     pixelText(c, name, tx, y + 4, { size: 16, color: RED, lip: '#f6e8c4' });
     pixelText(c, line, tx, y + 17, { size: 16, color: INK });
     drawArt(c, 'model:gold_coin', tx - 1, y + 33, 11, 11, this.K, a);
-    pixelText(c, price, tx + 12, y + 30, { size: 16, color: C.dear ? RED : C.deal ? GREEN : '#7a5214', lip: '#f6e8c4' });
+    pixelText(c, price, tx + 12, y + 30, { size: 16, color: C.sell ? GREEN : C.dear ? RED : C.deal ? GREEN : '#7a5214', lip: '#f6e8c4' });
     c.globalAlpha = 1;
   }
 
@@ -686,16 +690,31 @@ export class ShopUI {
     const x0 = Math.round(this.w / 2 - PW / 2), y0 = Math.round(this.h - Math.max(bar, PH + 4) / 2 - PH / 2);
     return { H0, foot, parts, gap, W, PW, PH, x0, y0 };
   }
+  /** the hint strip's keys this frame (HUD px): which key of `hint.keys` each covers */
+  private keyRects: { i: number; x: number; y: number; w: number; h: number }[] = [];
+  /** the hint key under a screen point (css px), -1: none (a click or tap on a keycap presses it) */
+  hintAt(cx: number, cy: number) {
+    const x = cx / this.s, y = cy / this.s;
+    for (const r of this.keyRects) if (x >= r.x - 2 && x < r.x + r.w + 2 && y >= r.y - 3 && y < r.y + r.h + 3) return r.i;
+    return -1;
+  }
   private drawHint() {
+    this.keyRects = [];
     const B = this.hintBox();
     if (!B) return;
     const { foot, parts, gap, W, PW, PH, x0, y0 } = B;
     const c = this.c;
     drawPanel(c, panel('parch', PW, PH, this.K, { seed: 8 }), x0, y0);
     let x = Math.round(this.w / 2 - W / 2) + 11;
+    const mx = this.input.mouseX / this.s, my = this.input.mouseY / this.s;
+    let ki = 0;
     parts.forEach((p, i) => {
       if (p.cap) {
-        drawPanel(c, p.cap, x, y0 + 2.5);
+        const kw = p.cap.w + 3 + pixelTextWidth(p.text, 16);
+        const over = !this.input.touchDevice && mx >= x - 2 && mx < x + kw + 2 && my >= y0 && my < y0 + 21;
+        const cap = over ? inkKey(B.H0.keys[ki][0], this.K, true) : p.cap;
+        this.keyRects.push({ i: ki++, x, y: y0 + 2, w: kw, h: 17 });
+        drawPanel(c, cap, x, y0 + 2.5);
         x += p.cap.w + 3;
       }
       pixelText(c, p.text, x, y0 + 3, { size: 16, color: p.col, lip: '#f6e8c4' });
