@@ -55,6 +55,13 @@
   show your stats (click, flip, inspect). The shop is a much bigger scene and a bigger part of the game. Screens carry
   far less text: show things with art and 3D, not paragraphs. The game must be super replayable.
 - All spoken dialogue and story text is floating 3D text in the world (FloatText3D), never 2D boxes or balloons.
+- Combat and feel (newest user note): all animation is physics-based (active ragdoll, secondary motion, hit
+  reactions). Enemies have gore: limb loss, ragdoll deaths, stylized voxel gore (Sundown himself stays clean bone).
+  Right-click aims: weak points light up on enemies, time slows a little, and stamina drain grows the longer you
+  hold it. Guns can fire explosive bullets. Active abilities are cooler and more useful, with no cutscenes.
+- Cave (newest user note): must look hand-built and crafted, not procedural mush.
+- Shop (newest user note): a full, rugged, weathered model built in Blender (headless `bpy`, pip wheel), exported
+  as glTF with crisp pixel-art textures so it matches the game's look.
 - Voxel models and environments carry detailed pixel-art surface textures (PixelTex), subtle and crisp.
 - Voxel scale follows object size (newest user note): small things (items, creatures, faces) use fine voxels; big
   things (buildings, ruins, rock walls, large props) use bigger voxels and get their detail from beautiful, real,
