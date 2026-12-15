@@ -1,6 +1,7 @@
 // The menu's signpost boards. With the UI kit loaded (ui/kit/UiKit) a board is a carved Blender plank with
-// an arrow end, iron straps and a 3D Alagard label: hovering swaps in its brass-strapped, gilt-inlaid state
-// and sweeps a glint along it, a knock shows its pressed state. Without the kit it is the old voxel board
+// an arrow end, forged iron fittings and a 3D Alagard label inked into a carved letter bed: hovering swaps in
+// its brass-fitted, gilt-inlaid state with ember-glowing edges and sweeps a glint along it, a knock shows its
+// pressed state. Without the kit it is the old voxel board
 // (models/props/menuSigns) lit by its emissive. MenuScene and StageFork hang either the same way: the
 // board's butt end at the post, pointing `dir`, its proxy box for raycasts beside it.
 import * as THREE from 'three';

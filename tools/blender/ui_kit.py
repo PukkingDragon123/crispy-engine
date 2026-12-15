@@ -10,28 +10,42 @@ Needs the pip Blender wheel for Python 3.13 (bpy==5.3.1), numpy and Pillow; reus
 masks and geometry kit of tools/blender/bazaar_set.py.
 
 The pieces (kit metres, x right, y up, the face toward +z; one node each):
-  pw_corner, pw_edge_0..2, pw_fill      carved walnut frame: a moulded rail with a gilt fillet, forged iron
-                                        corner brackets, brass studs, an iron strap; parchment inset
-  ps_corner, ps_edge_0..2, ps_fill      Egyptian gilt stone: a gilt rope torus, a band of painted sunk-relief
-                                        hieroglyphs, a gilt bead; sun-disk corner blocks; papyrus inset
+  pw_corner, pw_edge_0..2, pw_fill      carved walnut frame: a moulding stepped three times (a worn bead, a flat
+                                        with a row of forged nail heads, a bead and gilt fillet), carved corner
+                                        blocks (a turned rosette, C-scrolls along both arms, brass pins), a
+                                        leather strap wrapped round one edge; parchment inset
+  pw_title                              the wood frame's brass title plate (engraved border, two screws)
+  ps_corner, ps_edge_[b_|l_|r_]0..2, ps_fill   Egyptian gilt stone: a gilt rope torus, a deep band of sunk-relief
+                                        hieroglyphs (carved per side so every sign stands upright), stone ribs
+                                        set with gems; lotus-capital pilaster corners (a fluted shaft, an inlaid
+                                        collar, lapis, carnelian and turquoise petals); papyrus inset
+  ps_crest                              a winged sun for the stone frame's top centre (uraei, four feather rows)
       (9-slice: a corner is the top-left one, mirrored for the others; an edge is a top-edge segment
-       S long, rotated for the sides; the fill is 1 x 1 and its UVs scale with it)
-  btn_<idle|hover|press>_l, _m_0..1, _tip  a pine plank button (3-slice) with iron straps (brass and a gilt
-                                        inlay when hovered, darker and dusty when pressed); _tip is an arrow end
+       S long, mirrored for the bottom and rotated for the sides; the fill is 1 x 1 and its UVs scale with it,
+       though UiKit.ts rebuilds it at size with a burnt edge, as burn_fill here does)
+  btn_<idle|hover|press>_l, _m_0..1, _tip  a pine plank button (3-slice) with a carved, walnut-stained letter bed,
+                                        forged fittings (a ferrule, a fleur-de-lis finial, a band; brass, a gilt
+                                        inlay and ember-glowing edges when hovered, darker and dusty when
+                                        pressed); _tip is an arrow end with an iron shoe
   rib_l, rib_m_0..1                     a red ribbon banner with gold cord hems and a swallowtail (3-slice)
   plq_l, plq_m_0..1                     a title plaque: dark walnut, gilt beads, gilt scroll volutes (3-slice)
-  tarot_frame                           gilt filigree card frame, four suit emblems, a nameplate, a number plate
+  tarot_frame                           the hero card frame: a double filigree border (a gilt wire vine with curls,
+                                        a lapis channel set with carnelians), an arched top under a winged sun
+                                        (the number's well), four suit bosses (wedjat eye, scarab, ankh,
+                                        revolver cylinder), mid-side lozenges, a raised cartouche nameplate
   medallion, coin_rim                   an icon medallion (rope rim, studs, enamel well) and a reeded coin rim
   sld_l, sld_m_0..1, sld_lever          a slotted plank with a brass rod, and a brass lever with a turned grip
   tgl_frame, tgl_cyl                    a revolver-cylinder toggle: three chambers loaded, three empty
   tip_l, tip_m_0..1, tip_tack           a torn paper tooltip slip and its brass tack
   div_gilt_m_0..1, div_gilt_mid, div_gilt_end, div_rope_m_0..1, div_rope_end   dividers
-  gl_<code>                             Alagard letterforms, extruded and bevelled (extras: adv)
+  gl_<code>, go_<code>                  Alagard letterforms, extruded and bevelled (extras: adv), and their flat
+                                        ink outlines
   logo                                  the "dustUP" logo: gilt and enamel letters on a walnut silhouette board
                                         on an iron backing
   kit_meta                              an empty whose extras hold the kit's dimensions (JSON)
 Textures are crisp, limited-palette pixel art at 256 texels a metre (ink lines, hatching in the hollows,
-worn highlights), nearest-filtered, one atlas plus a metal / roughness map, and two tiling insets.
+worn highlights), nearest-filtered, one atlas plus a metal / roughness map and an emissive map (the ember
+edges), and two tiling insets.
 """
 import sys, os, math, argparse, time, json
 
@@ -62,12 +76,19 @@ RED = ramp(0x2a0608, 0x5a0e10, 0x861a18, 0xaa2a22, 0xcc4430, 0xe46a48, 0xf89a70)
 LAPIS = ramp(0x080c22, 0x121c44, 0x1c2e6a, 0x2a4690, 0x4064b4, 0x6a8cd0, 0x9ab4e6)
 PARCH = ramp(0x8a6a44, 0xb89a6c, 0xd2b688, 0xe2caa0, 0xecd8b2, 0xf5e6c8, 0xfcf2de)
 ROPE = ramp(0x2e1e0e, 0x5a4024, 0x7e6036, 0x9c7c4a, 0xbc9a60, 0xd6b87c, 0xeed49c)
+CARN = ramp(0x2a0804, 0x561608, 0x822810, 0xac3e18, 0xd25e26, 0xec8640, 0xffb878)
+TURQ = ramp(0x06241e, 0x0e4a3c, 0x1a6e58, 0x2a9478, 0x46b496, 0x74d0b4, 0xa8e8d2)
+ONYX = ramp(0x040408, 0x0a0c14, 0x141a28, 0x22304a, 0x34507a, 0x5478a8, 0x86a8d4)
+IVORY = ramp(0x5a4c38, 0x8a7a5e, 0xb4a484, 0xd2c4a4, 0xe6dcc2, 0xf2ead6, 0xfcf8ec)
+LEATH = ramp(0x120804, 0x24120a, 0x3a1e10, 0x542c18, 0x6e3e22, 0x8a5430, 0xa86e42)
+# the ember glow (the emissive atlas): off, a dull coal, a red glow, orange, a hot yellow core
+EMBER = np.array([[0, 0, 0], [96, 14, 2], [176, 34, 6], [236, 72, 12], [255, 124, 32]], np.uint8)
 PIGS = [p for p in B.PIGS if p is not None]
 
 # material classes -> (roughness, metalness)
-WOOD, IRONC, BRASSC, GILTC, STONE, CLOTH, PAPER, ENAMEL, DARK = range(9)
+WOOD, IRONC, BRASSC, GILTC, STONE, CLOTH, PAPER, ENAMEL, DARK, LEATHC = range(10)
 RM = {WOOD: (0.8, 0.0), IRONC: (0.48, 0.85), BRASSC: (0.3, 1.0), GILTC: (0.22, 1.0), STONE: (0.92, 0.0), CLOTH: (0.95, 0.0),
-      PAPER: (0.9, 0.0), ENAMEL: (0.26, 0.0), DARK: (0.7, 0.0)}
+      PAPER: (0.9, 0.0), ENAMEL: (0.26, 0.0), DARK: (0.7, 0.0), LEATHC: (0.62, 0.0)}
 
 
 def grid(w, h):
@@ -85,6 +106,7 @@ ATL = np.zeros((AH, AW, 3), np.uint8)
 ATL[:] = (96, 64, 40)
 AMR = np.zeros((AH, AW, 3), np.uint8)
 AMR[..., 1] = 205
+AGL = np.zeros((AH, AW, 3), np.uint8)  # the emissive atlas: black but for the hover planks' ember edges
 REG = {}
 PAD = 2
 _SH = dict(x=0, y=0, rowh=0)
@@ -102,13 +124,18 @@ def alloc(w, h):
     return x0, y0
 
 
-def put(key, rgb, cls, kind='rect'):
-    """a painted region (rows v-up: row 0 is v = 0); a 'tile' is stored 2 x 2 so a face up to a tile wide fits"""
+def put(key, rgb, cls, kind='rect', glow=None):
+    """a painted region (rows v-up: row 0 is v = 0); a 'tile' is stored 2 x 2 so a face up to a tile wide fits;
+    glow: an emissive image the same size (ember edges)"""
     rgb = np.asarray(rgb, np.uint8)
     cls = np.asarray(cls, np.int64)
     th, tw = rgb.shape[:2]
+    if glow is not None:
+        glow = np.asarray(glow, np.uint8)
     if kind == 'tile':
         rgb, cls = np.tile(rgb, (2, 2, 1)), np.tile(cls, (2, 2))
+        if glow is not None:
+            glow = np.tile(glow, (2, 2, 1))
     h, w = rgb.shape[:2]
     x0, y0 = alloc(w, h)
     rough = np.array([RM[i][0] for i in range(len(RM))])[cls]
@@ -117,6 +144,8 @@ def put(key, rgb, cls, kind='rect'):
     ATL[sl] = np.pad(rgb[::-1], ((PAD, PAD), (PAD, PAD), (0, 0)), mode='edge')
     AMR[sl + (1,)] = np.pad((rough[::-1] * 255).astype(np.uint8), PAD, mode='edge')
     AMR[sl + (2,)] = np.pad((metal[::-1] * 255).astype(np.uint8), PAD, mode='edge')
+    if glow is not None:
+        AGL[sl] = np.pad(glow[::-1], ((PAD, PAD), (PAD, PAD), (0, 0)), mode='edge')
     REG[key] = dict(x0=x0, y0=y0, w=tw, h=th, H=h, kind=kind)
 
 
@@ -283,6 +312,11 @@ def pt_molding(L, bands, seed, P=WAL, tileW=None, notch=16):
             t[m & wear] += 1
         elif kind == 'lipd':
             pass
+        elif kind == 'riser':
+            t[m] = 1
+            t[m & (r == 0)] = 0
+        elif kind == 'flat':
+            t[m & (hsh(tx, ty, seed + 4) < 0.08)] += 1
         elif kind == 'groove':
             t[m] = 1
             t[m & (((tx + ty) % 3) == 0)] = 0
@@ -320,8 +354,43 @@ def pt_molding(L, bands, seed, P=WAL, tileW=None, notch=16):
     return rgb, cls
 
 
-def pt_hiero(L, bands, seed, names):
-    """the stone band: a gilt rope torus, a cavetto, sunk-relief hieroglyphs in faded pigment, a gilt bead"""
+def glyph_patch(nm, gh, gw):
+    """one sunk-relief sign, upright: pigment inside, a two-pixel shadow under its top and left rims (light from the
+    upper left), its lower and right rims lit, the inner ink lines; returns (rgb, mask)"""
+    F, Lm = B.glyph(nm, h=gh, w=gw)
+    h_, w_ = F.shape
+    P = B.PIGS[B.GCOL.get(nm, 1)]
+    img = np.zeros((h_, w_, 3), np.uint8)
+    img[F] = P[1]
+    zr, zc = np.zeros((1, w_), bool), np.zeros((h_, 1), bool)
+    up1 = F & ~np.vstack([zr, F[:-1]])
+    up2 = F & ~np.vstack([zr, zr, F[:-2]]) & ~up1
+    lf = F & ~np.hstack([zc, F[:, :-1]])
+    lo = F & ~np.vstack([F[1:], zr])
+    rt = F & ~np.hstack([F[:, 1:], zc])
+    img[up2] = P[0]
+    img[lf] = SAND[1]
+    img[up1] = SAND[0]
+    img[rt & ~up1] = SAND[5]
+    img[lo & ~lf] = SAND[6]
+    img[Lm & ~up1 & ~lo & ~lf] = INK
+    return img, F
+
+
+def orient_patch(img, F, orient):
+    """turn an upright sign for an edge: 't' top (as painted), 'b' bottom (mirrored in y by the frame), 'l' / 'r' the
+    sides (rotated a quarter turn by the frame), so every sign stands upright and unmirrored on screen"""
+    if orient == 'b':
+        return img[::-1], F[::-1]
+    if orient == 'l':
+        return img[::-1].transpose(1, 0, 2), F[::-1].T
+    if orient == 'r':
+        return img[:, ::-1].transpose(1, 0, 2), F[:, ::-1].T
+    return img, F
+
+
+def pt_hiero(L, bands, seed, names, orient='t'):
+    """the stone band: a gilt rope torus, a deep cavetto, sunk-relief hieroglyphs in faded pigment, a gilt bead"""
     h = max(b[1] for b in bands)
     tx, ty = grid(L, h)
     n = fbm(tx, ty, 8, seed, 3, W=L)
@@ -344,38 +413,29 @@ def pt_hiero(L, bands, seed, names):
         elif kind in ('scav', 'sin', 'sside'):
             rgb[m] = pal(SAND, t - 2)[m]
             if kind == 'scav':
-                rgb[m & (((tx + ty) % 3) == 0)] = SAND[0]
+                rgb[m & (((tx + ty) % 2) == 0)] = SAND[0]
         elif kind == 'band':
-            # register lines, then the signs, a divider at the head of each segment
+            # the sunk floor: a shade under each wall, register lines, then the signs
+            rgb[m] = pal(SAND, t - 1)[m]
             rgb[m & ((r == 0) | (ty == b - 1))] = SAND[1]
             hb = b - a
-            gh = hb - 4
-            x = 3
+            gh = hb - 5
+            x = 4
             k = 0
             rng = np.random.default_rng(seed)
             while True:
                 nm = names[(k + seed) % len(names)]
-                F, Lm = B.glyph(nm, h=gh, w=gh + 2)
-                gh_, gw_ = F.shape
-                if x + gw_ > L - 2:
+                img, F = orient_patch(*(glyph_patch(nm, gh, gh + 2) if orient in ('t', 'b') else glyph_patch(nm, gh, gh)), orient)
+                ph_, pw_ = F.shape
+                if x + pw_ > L - 3:
                     break
-                y0 = a + 2 + (gh - gh_) // 2
-                sub = (slice(y0, y0 + gh_), slice(x, x + gw_))
-                P = B.PIGS[B.GCOL.get(nm, 1)]
-                fill = np.where(F, 1, 0)
+                y0 = a + (hb - ph_) // 2
+                sub = (slice(y0, y0 + ph_), slice(x, x + pw_))
                 region = rgb[sub]
-                region[F] = P[1]
-                # sunk relief: the upper rim in shade, the lower rim lit
-                up = F & ~np.vstack([np.zeros((1, gw_), bool), F[:-1]])
-                lo = F & ~np.vstack([F[1:], np.zeros((1, gw_), bool)])
-                region[up] = SAND[1]
-                region[lo] = SAND[6]
-                region[Lm & ~up] = INK
+                region[F] = img[F]
                 rgb[sub] = region
-                x += gw_ + 3 + int(rng.integers(0, 2))
+                x += pw_ + 3 + int(rng.integers(0, 2))
                 k += 1
-            rgb[m & (tx == 0)] = SAND[1]
-            rgb[m & (tx == 1)] = SAND[6]
     return rgb, cls
 
 
@@ -412,44 +472,83 @@ def plank_face(tx, ty, seed, state, W=None, knot=False):
     return t
 
 
+def ember_of(level, tx, ty, seed):
+    """ember glow levels (0..4) flickered per texel -> rgb"""
+    lv = np.clip(level - (hsh(tx, ty, seed + 31) < 0.28).astype(int) + (hsh(tx, ty, seed + 32) < 0.08).astype(int) * (level > 0), 0, 4)
+    return EMBER[lv]
+
+
 def pt_plank(L, bands, seed, state, knot=False):
-    """the plank's loop: top, chamfer, face (a border groove 3 px in), chamfer, underside, back"""
+    """the plank's loop: top, chamfer, face, the carved letter bed (a dark-stained walnut channel under the label),
+    face, chamfer, underside, back. Hovered: a gilt inlay frames the bed and the chamfers glow like embers."""
     h = max(b[1] for b in bands)
     tx, ty = grid(L, h)
     t = plank_face(tx, ty, seed, state, L, knot)
     cls = np.full((h, L), WOOD)
     gold = np.zeros((h, L), bool)
+    lvl = np.zeros((h, L), int)
+    bed = np.zeros((h, L), bool)
+    bedr = np.zeros((h, L), int)
     for a, b, kind in bands:
         m = (ty >= a) & (ty < b)
+        r = ty - a
         if kind in ('top', 'bot'):
             t[m] -= 1
+            if state == 'hover':
+                # the edges char where the embers eat in
+                e = m & ((r <= 1) if kind == 'bot' else (ty >= b - 2))
+                t[e] = 0
+                lvl[e] = 2
         elif kind == 'chamH':
             t[m] += 2
+            if state == 'hover':
+                t[m] = 0
+                lvl[m] = 3
+                lvl[m & (ty == b - 1)] = 4
         elif kind == 'chamL':
             t[m] -= 1
+            if state == 'hover':
+                t[m] = 0
+                lvl[m] = 3
+                lvl[m & (r == 0)] = 4
         elif kind in ('back', 'backc'):
             t[m] = 1
         elif kind == 'face':
-            g0, g1 = a + 3, b - 4
-            t[m & (ty == g0)] = 0
-            t[m & (ty == g1)] = 0
-            t[m & (ty == g0 + 1)] += 2
-            t[m & (ty == g1 + 1)] += 2
-            if state == 'hover':
-                gold |= m & ((ty == g0) | (ty == g1))
-            # nail holes near the edges
             for k in range(2):
-                x = int(hsh(seed, k, 3) * (L - 6)) + 3
+                x = int(hsh(seed, k + a, 3) * (L - 6)) + 3
                 t[(ty == a + 1) & (tx == x)] = 0
+        elif kind == 'bedw':
+            t[m] = 1
+            t[m & (r == 0)] = 6 if state != 'press' else 5
+        elif kind == 'bedw2':
+            t[m] = 5
+            t[m & (ty == b - 1)] = 6
+        elif kind == 'bed':
+            bed |= m
+            bedr[m] = r[m]
+    # the gilt inlay round the bed (hover): the face rows that meet its walls
+    if state == 'hover':
+        for a, b, kind in bands:
+            if kind == 'bedw':
+                gold |= ty == a - 1
+            elif kind == 'bedw2':
+                gold |= ty == b
     rgb = pal(PINE, t)
+    # the bed: walnut stain, a shadow under the upper wall, faint gouge marks along it
+    bt = 2 + grain(tx, ty, seed + 40, L) - (bedr == 0).astype(int) * 2 + (((tx + bedr * 3) % 11) == 0).astype(int)
+    if state == 'press':
+        bt -= 1
+    rgb[bed] = pal(WAL, bt)[bed]
     if gold.any():
         rgb[gold] = pal(GILT, 5 + (tx % 5 == 0).astype(int))[gold]
         cls[gold] = GILTC
-    return rgb, cls
+    glow = ember_of(lvl, tx, ty, seed) if state == 'hover' else None
+    return rgb, cls, glow
 
 
 def pt_front(w, h, seed, state, poly, groove_in, P=PINE, W=None):
-    """a front face cut to a polygon (texels, v up): pine with the border groove following its outline"""
+    """a front face cut to a polygon (texels, v up): pine with the border groove following its outline (hovered:
+    the groove gilt and the cut edge glowing like an ember)"""
     tx, ty = grid(w, h)
     t = plank_face(tx, ty, seed, state, W)
 
@@ -467,12 +566,20 @@ def pt_front(w, h, seed, state, poly, groove_in, P=PINE, W=None):
     hl = groove(groove_in + 1)
     t[hl & ~gl] += 2
     t[gl] = 0
+    if state == 'hover':
+        t[groove(0.6) | groove(1.6)] = 0
     rgb = pal(P, t)
     cls = np.full((h, w), WOOD)
+    glow = None
     if state == 'hover':
         rgb[gl] = GILT[5]
         cls[gl] = GILTC
-    return rgb, cls
+        lvl = np.zeros((h, w), int)
+        lvl[groove(0.6)] = 4
+        lvl[groove(1.6) & (lvl == 0)] = 3
+        lvl[groove(2.6) & (lvl == 0)] = 1
+        glow = ember_of(lvl, tx, ty, seed)
+    return rgb, cls, glow
 
 
 def offset_tex(poly, d):
@@ -543,40 +650,151 @@ def pt_fill_papyrus(S, seed):
 
 
 def pt_filigree(L, bands, seed):
-    """the tarot border: raised gilt scrolls (a vine with curls) over a darker gilt ground, ink edges"""
+    """the tarot border round its profile: a gilt rope, a dark step, a filigree band (scrolls engraved on a darker
+    gilt ground, a 3D wire vine lies over it), a bead row, a deep lapis channel, an inner gilt rope"""
     h = max(b[1] for b in bands)
     tx, ty = grid(L, h)
     t = 3 + (fbm(tx, ty, 6, seed, 2) > 0.6).astype(int)
+    rgb = np.zeros((h, L, 3), np.uint8)
     cls = np.full((h, L), GILTC)
     for a, b, kind in bands:
         m = (ty >= a) & (ty < b)
+        r = ty - a
         if kind == 'out':
             t[m] = 2
-            t[m & (ty == a)] = 0
-        elif kind == 'rim':
-            t[m] = 5
-            t[m & ((tx % 4) == 0)] = 6
+            t[m & (r == 0)] = 0
+        elif kind == 'rope':
+            t[m] = np.choose((tx + r * 2) % 8, [1, 6, 5, 5, 4, 4, 3, 2])[m]
+        elif kind == 'step':
+            t[m] = 1
         elif kind == 'band':
-            hb = b - a
+            hb = max(1, b - a)
             c = a + hb / 2
-            yv = c + (hb * 0.28) * np.sin(tx * 2 * math.pi / 24)
+            yv = c + (hb * 0.3) * np.sin(tx * 2 * math.pi / 18)
             d = np.abs(ty - yv)
             t[m] = 2
-            t[m & (d < 1.4)] = 5
-            t[m & (d >= 1.4) & (d < 2.2) & (ty < yv)] = 6
-            # curls at the crests
-            for k in range(L // 12 + 1):
-                cx = k * 12 + 6
-                cy = c + (hb * 0.3) * (1 if k % 2 == 0 else -1)
+            t[m & (d < 1.0)] = 4
+            for k in range(L // 9 + 1):
+                cx = k * 9 + 4.5
+                cy = c + (hb * 0.28) * (1 if k % 2 == 0 else -1)
                 dd = np.hypot(tx - cx, ty - cy)
-                ring = m & (dd > 1.6) & (dd < 2.8)
-                t[ring] = 5
-                t[m & (dd <= 1.0)] = 6
-            t[m & (hsh(tx, ty, seed + 1) < 0.04)] = 1
+                t[m & (dd > 1.2) & (dd < 2.2)] = 4
+            t[m & (((tx + ty) % 4) == 0) & (d >= 1.0)] = 1
+        elif kind == 'bead':
+            t[m] = np.choose(tx % 4, [2, 5, 6, 4])[m]
+            t[m & (r == 0)] = 2
+        elif kind == 'chan':
+            e = 2 + (fbm(tx, ty, 5, seed + 4, 2) > 0.6).astype(int) - ((r == 0) | (ty == b - 1)).astype(int)
+            rgb[m] = pal(LAPIS, e)[m]
+            cls[m] = ENAMEL
         elif kind == 'inner':
-            t[m] = 4
+            t[m] = 3
             t[m & (ty == b - 1)] = 0
+    g = cls == GILTC
+    rgb[g] = pal(GILT, t)[g]
+    return rgb, cls
+
+
+def pt_gilt_rope(T, seed):
+    tx, ty = grid(T, T)
+    t = np.choose((tx + ty * 2) % 8, [1, 6, 5, 5, 4, 4, 3, 2])
+    t -= (hsh(tx, ty, seed) < 0.04).astype(int)
+    return pal(GILT, t), np.full((T, T), GILTC)
+
+
+def pt_leather(L, h, seed):
+    """a leather strap: dark oiled hide, creases across it, a pale stitch down both edges"""
+    tx, ty = grid(L, h)
+    n = fbm(tx, ty, 6, seed, 3)
+    t = 3 + (n > 0.6).astype(int) - (n < 0.36).astype(int)
+    cr = (hsh(tx, 0, seed + 1) < 0.07)
+    t[cr] -= 1
+    t[(ty == 0) | (ty == h - 1)] = 1
+    st = ((ty == 1) | (ty == h - 2)) & ((tx % 3) != 2)
+    rgb = pal(LEATH, t)
+    rgb[st] = ROPE[5]
+    rgb[((ty == 1) | (ty == h - 2)) & ((tx % 3) == 2)] = LEATH[0]
+    return rgb, np.full((h, L), LEATHC)
+
+
+def pt_engraved(w, h, poly_tex, seed, P=BRASS, rings=(2, 4), hatch=10):
+    """a metal plate with engraved border lines following its outline (a lit lip under each cut) and hatched ends"""
+    tx, ty = grid(w, h)
+    n = fbm(tx, ty, 8, seed, 3)
+    t = 4 + (n > 0.62).astype(int) - (n < 0.36).astype(int)
+    t += (((tx * 2 + ty) % 13) == 0).astype(int)
+    for d in rings:
+        cut = outline_mask(w, h, offset_tex(poly_tex, d))
+        lip = outline_mask(w, h, offset_tex(poly_tex, d + 1)) & ~cut
+        t[lip] = 6
+        t[cut] = 1
+    inner = poly_mask(w, h, offset_tex(poly_tex, rings[-1] + 1))
+    ends = inner & ((tx < hatch) | (tx > w - 1 - hatch)) & (((tx + ty) % 3) == 0)
+    t[ends] = 2
+    t -= (hsh(tx, ty, seed + 3) < 0.02).astype(int) * 2
+    return pal(P, t), np.full((h, w), BRASSC if P is BRASS else GILTC)
+
+
+def pt_block(T, seed):
+    """the walnut corner block's top: a sunken carved panel, a gilt bead round it, C-scrolls cut in its corners"""
+    tx, ty = grid(T, T)
+    t = 3 + grain(tx, ty, seed, T)
+    cls = np.full((T, T), WOOD)
+    e = np.minimum(np.minimum(tx, ty), np.minimum(T - 1 - tx, T - 1 - ty))
+    t[e == 0] = 1
+    t[e == 1] += 1
+    gold = e == 4
+    t[(e >= 5)] -= 1
+    t[e == 5] = 0
+    for cx, cy in ((9, 9), (T - 10, 9), (9, T - 10), (T - 10, T - 10)):
+        d = np.hypot(tx - cx, ty - cy)
+        t[(d > 2.2) & (d < 3.4)] = 1
+        t[(d >= 3.4) & (d < 4.2)] = 5
+    rgb = pal(WAL, t)
+    rgb[gold] = pal(GILT, 5 - (hsh(tx, ty, seed + 1) < 0.2).astype(int))[gold]
+    cls[gold] = GILTC
+    return rgb, cls
+
+
+def pt_panel(w, h, seed, flutes=False):
+    """stone panels of the pilaster: a dressed face (fluted for the shaft), a cut line round it"""
+    tx, ty = grid(w, h)
+    n = fbm(tx, ty, 8, seed, 3, W=w)
+    t = 4 + (n > 0.62).astype(int) - (n < 0.36).astype(int)
+    if flutes:
+        k = tx % 4
+        t[k == 0] = 1
+        t[k == 1] = 2
+        t[k == 3] = 6
+    e = np.minimum(np.minimum(tx, ty), np.minimum(w - 1 - tx, h - 1 - ty))
+    t[e == 0] = 2
+    if not flutes:
+        t[e == 1] = 6
+    t -= (hsh(tx, ty, seed + 2) < 0.03).astype(int)
+    return pal(SAND, t), np.full((h, w), STONE)
+
+
+def pt_spandrel(w, h, seed):
+    """the tarot arch's spandrels: a gilt plate chased with scrolls and a lapis ground showing between them"""
+    tx, ty = grid(w, h)
+    t = np.full((h, w), 3)
+    cls = np.full((h, w), GILTC)
+    blue = np.ones((h, w), bool)
+    for k in range(w // 12 + 2):
+        for row, (cy, sgn) in enumerate(((h * 0.62, 1), (h * 0.3, -1))):
+            cx = k * 12 + (6 if row else 0)
+            d = np.hypot(tx - cx, ty - cy)
+            ring = (d > 2.4) & (d < 4.4)
+            t[ring] = 5
+            t[ring & ((ty - cy) * sgn > 1)] = 6
+            blue &= ~(d < 5.4)
+            t[d <= 1.4] = 5
+    vine = np.abs(ty - (h * 0.46 + h * 0.2 * np.sin(tx * 2 * math.pi / 24))) < 1.1
+    t[vine] = 5
+    blue &= ~vine
     rgb = pal(GILT, t)
+    rgb[blue] = pal(LAPIS, 2 + (hsh(tx, ty, seed) < 0.2).astype(int))[blue]
+    cls[blue] = ENAMEL
     return rgb, cls
 
 
@@ -778,23 +996,35 @@ DIV = dict(S=0.25)
 CARD = dict(W=0.62, H=1.0, R=0.045)
 FILL_TILE = 1.5  # metres one inset texture covers (384 texels: a multiple of 24)
 
-PROF_W = [((0.000, 0.000), 'side'), ((0.000, 0.034), 'cham'), ((0.006, 0.046), 'lip'), ((0.016, 0.051), 'lip'), ((0.026, 0.046), 'lipd'),
-          ((0.031, 0.036), 'groove'), ((0.040, 0.034), 'groove'), ((0.045, 0.040), 'bead'), ((0.052, 0.047), 'bead'), ((0.060, 0.047), 'beadd'),
-          ((0.067, 0.040), 'fillet'), ((0.080, 0.040), 'gilt'), ((0.088, 0.036), 'inner'), ((0.094, 0.027), 'inner'), ((0.100, 0.016), 'inner'),
-          ((0.100, 0.004), None)]
-PROF_S = [((0.0, 0.0), 'sside'), ((0.0, 0.03), 'torus'), ((0.004, 0.04), 'torus'), ((0.012, 0.045), 'torus'), ((0.02, 0.041), 'torus'),
-          ((0.024, 0.034), 'scav'), ((0.028, 0.036), 'band'), ((0.094, 0.036), 'scav'), ((0.098, 0.04), 'gbead'), ((0.104, 0.043), 'gbead'),
+# the walnut moulding steps down three times: a worn outer bead, a flat with a nail-head row, a bead and gilt fillet
+PROF_W = [((0.000, 0.000), 'side'), ((0.000, 0.040), 'cham'), ((0.005, 0.051), 'lip'), ((0.013, 0.056), 'lip'), ((0.021, 0.053), 'lipd'),
+          ((0.025, 0.046), 'riser'), ((0.027, 0.044), 'flat'), ((0.048, 0.044), 'riser'), ((0.050, 0.038), 'groove'), ((0.054, 0.036), 'bead'),
+          ((0.058, 0.041), 'bead'), ((0.063, 0.041), 'beadd'), ((0.066, 0.036), 'fillet'), ((0.078, 0.034), 'gilt'), ((0.084, 0.030), 'inner'),
+          ((0.092, 0.024), 'inner'), ((0.100, 0.014), 'inner'), ((0.100, 0.004), None)]
+NAIL_S, NAIL_Z = 0.0375, 0.044
+# the stone band is sunk deep between its gilt torus and bead
+PROF_S = [((0.0, 0.0), 'sside'), ((0.0, 0.03), 'torus'), ((0.004, 0.041), 'torus'), ((0.012, 0.047), 'torus'), ((0.02, 0.043), 'torus'),
+          ((0.024, 0.036), 'scav'), ((0.026, 0.024), 'band'), ((0.096, 0.024), 'scav'), ((0.098, 0.036), 'gbead'), ((0.104, 0.043), 'gbead'),
           ((0.11, 0.04), 'sin'), ((0.114, 0.03), 'sin'), ((0.12, 0.02), 'sin'), ((0.12, 0.004), None)]
 _c = BTN['ch']
-PROF_B = [((0.0, 0.004), 'top'), ((0.0, BTN['Z'] - _c), 'chamH'), ((_c, BTN['Z']), 'face'), ((BTN['H'] - _c, BTN['Z']), 'chamL'),
-          ((BTN['H'], BTN['Z'] - _c), 'bot'), ((BTN['H'], 0.004), 'backc'), ((BTN['H'] - 0.004, 0.0), 'back'), ((0.004, 0.0), 'backc')]
+BED = (0.044, 0.156, 0.006)  # the letter bed: from, to (down the face), depth
+_Z = BTN['Z']
+PROF_B = [((0.0, 0.004), 'top'), ((0.0, _Z - _c), 'chamH'), ((_c, _Z), 'face'), ((BED[0] - 0.006, _Z), 'bedw'), ((BED[0], _Z - BED[2]), 'bed'),
+          ((BED[1], _Z - BED[2]), 'bedw2'), ((BED[1] + 0.006, _Z), 'face'), ((BTN['H'] - _c, _Z), 'chamL'),
+          ((BTN['H'], _Z - _c), 'bot'), ((BTN['H'], 0.004), 'backc'), ((BTN['H'] - 0.004, 0.0), 'back'), ((0.004, 0.0), 'backc')]
 PROF_P = [((0.0, 0.0), 'side'), ((0.0, 0.02), 'gb'), ((0.004, 0.028), 'gb'), ((0.01, 0.03), 'gb'), ((0.016, 0.026), 'gb'), ((0.018, 0.022), 'face'),
           ((PLQ['H'] - 0.018, 0.022), 'gb'), ((PLQ['H'] - 0.016, 0.026), 'gb'), ((PLQ['H'] - 0.01, 0.03), 'gb'), ((PLQ['H'] - 0.004, 0.028), 'gb'),
           ((PLQ['H'], 0.02), 'side'), ((PLQ['H'], 0.0), None)]
 PROF_SL = [((0.0, 0.0), 'top'), ((0.0, 0.024), 'chamH'), ((0.006, 0.03), 'face'), ((0.022, 0.03), 'gw'), ((0.026, 0.022), 'gw'), ((0.026, 0.012), 'gb'),
            ((0.044, 0.012), 'gw'), ((0.044, 0.022), 'gw'), ((0.048, 0.03), 'face'), ((0.064, 0.03), 'chamL'), ((0.07, 0.024), 'bot'), ((0.07, 0.0), None)]
-PROF_T = [((0.0, 0.0), 'out'), ((0.0, 0.012), 'out'), ((0.004, 0.018), 'rim'), ((0.01, 0.021), 'band'), ((0.034, 0.019), 'rim'), ((0.039, 0.015), 'inner'),
-          ((0.045, 0.008), 'inner'), ((0.045, 0.002), None)]
+# the tarot border: a double filigree band with real depth (gilt ropes high, a lapis channel sunk between)
+PROF_T = [((0.0, 0.0), 'out'), ((0.0, 0.014), 'out'), ((0.002, 0.021), 'rope'), ((0.008, 0.027), 'rope'), ((0.014, 0.022), 'rope'),
+          ((0.016, 0.017), 'step'), ((0.018, 0.019), 'band'), ((0.034, 0.019), 'step'), ((0.036, 0.017), 'bead'), ((0.038, 0.021), 'bead'),
+          ((0.042, 0.023), 'bead'), ((0.046, 0.021), 'step'), ((0.048, 0.01), 'chan'), ((0.054, 0.01), 'step'), ((0.056, 0.019), 'rope'),
+          ((0.06, 0.023), 'rope'), ((0.064, 0.019), 'inner'), ((0.064, 0.004), None)]
+TB = 0.064  # the tarot border's width
+TITLE = dict(w=0.34, h=0.07, cy=-0.05, z=0.062)  # the wood frame's brass title plate (cy below the top edge)
+CREST = dict(w=0.6, h=0.16, cy=-0.045, z=0.045)  # the stone frame's winged sun
 
 
 def prof_pts(prof):
@@ -810,7 +1040,9 @@ def paint_all():
                    ('stone', lambda: pt_stone(32, 15)), ('rope', lambda: pt_rope(32, 16)), ('lapis', lambda: pt_enamel(32, 17, LAPIS)),
                    ('enamel_red', lambda: pt_enamel(32, 18, RED)), ('paper', lambda: pt_paper(32, 32, 19, W=32)),
                    ('hole', lambda: (np.tile(INK, (16, 16, 1)), np.full((16, 16), DARK))),
-                   ('glyph_face', lambda: pt_metal(64, 21, 'gilt')), ('glyph_side', lambda: (pal(GILT, 2 + (grid(32, 32)[1] % 4 == 0)), np.full((32, 32), GILTC)))):
+                   ('glyph_face', lambda: pt_metal(64, 21, 'gilt')), ('glyph_side', lambda: (pal(GILT, 2 + (grid(32, 32)[1] % 4 == 0)), np.full((32, 32), GILTC))),
+                   ('carn', lambda: pt_enamel(32, 22, CARN)), ('turq', lambda: pt_enamel(32, 23, TURQ)), ('onyx', lambda: pt_enamel(32, 24, ONYX)),
+                   ('ivory', lambda: pt_enamel(32, 25, IVORY)), ('gilt_rope', lambda: pt_gilt_rope(32, 26))):
         rgb, cls = fn()
         put(nm, rgb, cls, 'tile')
     # wood frame: the corner's L of rail and three edge segments
@@ -819,34 +1051,38 @@ def paint_all():
     put('pw_c', *pt_molding(Lc, bw, 31))
     for k in range(3):
         put(f'pw_e{k}', *pt_molding(int(FRAME_W['S'] * D), bw, 31 + 7 * (k + 1), tileW=int(FRAME_W['S'] * D)))
-    # stone frame: three hieroglyph band segments and the corner block's face
+    put('pw_blk', *pt_block(int(BLK * D) + 2, 33))
+    put('leath', *pt_leather(60, 8, 34))
+    tp = title_poly()
+    put('title', *pt_engraved(int(TITLE['w'] * D) + 2, int(TITLE['h'] * D) + 2, (tp - tp.min(0)) * D, 35, BRASS, rings=(2, 4), hatch=12))
+    # stone frame: hieroglyph band segments for each side (the signs stand upright on all four), the corner pilaster
     bs = bands_of(PROF_S)
     names = ['ankh', 'djed', 'eye', 'was', 'scarab', 'falcon', 'sun', 'nefer', 'ibis', 'shen', 'cobra', 'maat', 'reed', 'water', 'star', 'jackal']
-    for k in range(3):
-        put(f'ps_e{k}', *pt_hiero(int(FRAME_S['S'] * D), bs, 5 * k + 2, names))
+    for o in ('t', 'b', 'l', 'r'):
+        for k in range(3):
+            put('ps_e%s%d' % ('' if o == 't' else o, k), *pt_hiero(int(FRAME_S['S'] * D), bs, 5 * k + 2 + 'tblr'.index(o) * 17, names, orient=o))
     T = int(FRAME_S['C'] * D)
     tx, ty = grid(T, T)
     rgb, cls = pt_stone(T, 41)
     c = (T - 1) / 2
-    d = np.hypot(tx - c, ty - c)
-    ang = np.arctan2(ty - c, tx - c)
-    rays = (d > 16) & (d < 23) & ((np.floor((ang + math.pi) / (2 * math.pi) * 16) % 2) == 0)
-    rgb[rays] = pal(SAND, 2)
-    rgb[(d >= 23) & (d < 24.2)] = SAND[1]
-    rgb[(d >= 24.2) & (d < 25.4)] = SAND[6]
     rgb[(np.abs(tx - c) > c - 3) | (np.abs(ty - c) > c - 3)] = SAND[3]
     rgb[(np.abs(tx - c) > c - 1) | (np.abs(ty - c) > c - 1)] = SAND[1]
     put('ps_c', rgb, cls)
+    put('ps_pan', *pt_panel(int(0.168 * D) + 2, int(0.168 * D) + 2, 42))
+    put('ps_shaft', *pt_panel(int(0.052 * D) + 2, int(0.046 * D) + 2, 43, flutes=True))
     # buttons: the plank loop, the end caps, the arrow tips, three states each
     bb = bands_of(PROF_B, closed=True)
     capP, tipP = cap_poly(), tip_poly()
     for st in ('idle', 'hover', 'press'):
         for k in range(2):
-            put(f'b_{st}_m{k}', *pt_plank(int(BTN['S'] * D), bb, 51 + k, st, knot=(k == 1)))
+            rgb, cls, gl = pt_plank(int(BTN['S'] * D), bb, 51 + k, st, knot=(k == 1))
+            put(f'b_{st}_m{k}', rgb, cls, glow=gl)
         w, h = int(BTN['cap'] * D) + 2, int(BTN['H'] * D) + 2
-        put(f'b_{st}_cap', *pt_front(w, h, 55, st, (capP - capP.min(0)) * D, BTN['ch'] * D + 3))
+        rgb, cls, gl = pt_front(w, h, 55, st, (capP - capP.min(0)) * D, BTN['ch'] * D + 3)
+        put(f'b_{st}_cap', rgb, cls, glow=gl)
         w = int(BTN['tip'] * D) + 2
-        put(f'b_{st}_tip', *pt_front(w, h, 57, st, (tipP - tipP.min(0)) * D, BTN['ch'] * D + 3))
+        rgb, cls, gl = pt_front(w, h, 57, st, (tipP - tipP.min(0)) * D, BTN['ch'] * D + 3)
+        put(f'b_{st}_tip', rgb, cls, glow=gl)
     # ribbon, plaque, slider, tooltip, tarot, medallion, logo
     put('rib', *pt_ribbon(int(RIB['S'] * D), int(RIB['H'] * D) + 2, 61))
     put('rib_tail', *pt_ribbon(int(RIB['tail'] * D) + 2, int(RIB['H'] * D) + 2, 62))
@@ -885,6 +1121,9 @@ def paint_all():
     put('tip_paper', *pt_paper(int(TIP['S'] * D), int(TIP['H'] * D) + 8, 91, W=int(TIP['S'] * D)))
     perim = card_perimeter()
     put('tarot', *pt_filigree(int(math.ceil(perim * D)) + 2, bands_of(PROF_T), 101))
+    npl = name_poly()
+    put('tplate', *pt_engraved(int(NAME['w'] * D) + 2, int(NAME['h'] * D) + 2, (npl - npl.min(0)) * D, 102, GILT, rings=(2, 4), hatch=10))
+    put('tspan', *pt_spandrel(int((CARD['W'] - 2 * TB) * D) + 2, int(0.1 * D) + 2, 103))
     put('medal', *pt_medal(int(2 * math.pi * 0.12 * D) + 2, medal_bands(), 111))
     lw = logo_dims()
     put('logo_gilt', *pt_logo(min(1000, int(lw[0] * 150)), int(lw[1] * 150), 121, 'gilt'))
@@ -904,7 +1143,7 @@ def write_textures(d):
     hh = 1 << int(math.ceil(math.log2(max(used, 64))))
     out = {}
     # the atlas keeps its full height (UVs were laid out against AH)
-    for nm, im in (('kit', ATL), ('kit_mr', AMR)):
+    for nm, im in (('kit', ATL), ('kit_mr', AMR), ('kit_glow', AGL)):
         p = os.path.join(d, nm + '.png')
         Image.fromarray(im).save(p, optimize=True)
         out[nm] = p
@@ -947,35 +1186,120 @@ def medal_bands():
     return bands_of([((r, z), k) for (r, z), k in MEDAL])
 
 
+BLK = 0.13
+NAME = dict(w=0.38, h=0.085, cy=-CARD['H'] / 2 + 0.072, z=0.03)
+
+
+def notched_rect(w, h, r, n=4):
+    """a plate with its corners cut in quarter-circle notches (CCW)"""
+    x0, x1, y0, y1 = -w / 2, w / 2, -h / 2, h / 2
+    pts = []
+    for C, A, Bp in (((x1, y1), (x1, y1 - r), (x1 - r, y1)), ((x0, y1), (x0 + r, y1), (x0, y1 - r)),
+                     ((x0, y0), (x0, y0 + r), (x0 + r, y0)), ((x1, y0), (x1 - r, y0), (x1, y0 + r))):
+        a0 = math.atan2(A[1] - C[1], A[0] - C[0])
+        a1 = math.atan2(Bp[1] - C[1], Bp[0] - C[0])
+        d = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+        for k in range(n + 1):
+            a = a0 + d * k / n
+            pts.append((C[0] + math.cos(a) * r, C[1] + math.sin(a) * r))
+    return np.array(pts)
+
+
+def title_poly():
+    return notched_rect(TITLE['w'], TITLE['h'], 0.014)
+
+
+def name_poly():
+    return rounded_rect(NAME['w'], NAME['h'], NAME['h'] / 2 - 0.002, n=6)
+
+
+def gem(p, r, mat):
+    """a cabochon in a gilt bezel"""
+    k = r / 0.006
+    zlathe(p, [(r, 0.0), (r, 0.0015 * k), (r * 0.86, 0.0024 * k), (r * 0.78, 0.0018 * k)], K('gilt'), n=12, caps=(False, False))
+    zlathe(p, [(r * 0.78, 0.0018 * k), (r * 0.7, 0.0032 * k), (r * 0.45, 0.0044 * k), (0.0, 0.0049 * k)], K(mat), n=12, caps=(False, True))
+
+
+def nail(p, seed, mp=None):
+    """a worn forged nail head, each a little different"""
+    j = float(hsh(int(p[0] * 1000) + 7, int(-p[1] * 1000) + 3, seed))
+    h = 0.003 + 0.0014 * j
+    zlathe((p[0], p[1] + (j - 0.5) * 0.002, p[2]), [(0.0047, 0.0), (0.0047, h * 0.35), (0.0039, h * 0.75), (0.0021, h * 0.96), (0.0, h)], mp or K('iron'), n=8,
+           caps=(False, True))
+
+
+def c_scroll(x0, s, z, L=0.026, R0=0.0095, turns=1.35, n=22):
+    """a carved C-scroll lying along +x from x0 (s in from the outer edge): a stem that rolls into a spiral"""
+    pts, rad = [], []
+    for k in range(6):
+        u = k / 5
+        pts.append((x0 + u * L, -s + 0.003 * math.sin(u * math.pi), z + 0.0055 - 0.001 * u))
+        rad.append(0.0058 - 0.0012 * u)
+    cx, cy = x0 + L, -s - R0
+    T = turns * 2 * math.pi
+    for k in range(1, n):
+        a = k / (n - 1) * T
+        r = R0 * (1 - 0.68 * a / T)
+        th = math.pi / 2 - a
+        pts.append((cx + math.cos(th) * r, cy + math.sin(th) * r, z + 0.0045 - 0.0015 * a / T))
+        rad.append(0.0046 - 0.0024 * a / T)
+    return np.array(pts), np.array(rad)
+
+
+def leather_wrap(x, w=0.024):
+    """a leather strap buckled round the rail at x, following its moulding; two brass rivets"""
+    o = 0.0028
+    path = [(0.0, o), (0.036, o), (0.046 + o, -0.004), (0.056 + o, -0.013), (0.054 + o, -0.022), (0.046 + o, -0.027), (0.044 + o, -0.048),
+            (0.041 + o, -0.058), (0.036 + o, -0.066), (0.034 + o, -0.078), (0.028 + o, -0.088), (0.016 + o, -0.1 - o), (0.006, -0.1 - o)]
+    prof = [(0.0, 0.0), (-0.0025, 0.0006), (-0.003, 0.002), (-0.003, w - 0.002), (-0.0025, w - 0.0006), (0.0, w)]
+    with at((x + w / 2, 0.0, 0.0), yaw=-math.pi / 2):
+        rail(path, prof, K('leath'), inward='cw', closed=False, want=(1, 0, 0), test=5 * 5 + 2)
+    for (y, z) in ((-NAIL_S, NAIL_Z + o + 0.003), (-0.013, 0.056 + o + 0.003)):
+        stud((x, y, z), r=0.0042, h=0.0035, mp=K('brass'))
+
+
 def frame_wood():
     C, R, S = FRAME_W['C'], FRAME_W['R'], FRAME_W['S']
     prof = prof_pts(PROF_W)
     with obj('pw_corner', extras=dict(role='corner')):
         rail([(C, 0.0), (0.0, 0.0), (0.0, -C)], prof, K('pw_c'), inward='ccw')
-        # the forged corner bracket over the lip, with spade ends and a flange down the outer side
-        a = 0.034
-        L = 0.15
-        br = [(0.0, 0.0), (L, 0.0), (L + 0.012, -a * 0.5), (L, -a), (a, -a), (a, -L), (a * 0.5, -L - 0.012), (0.0, -L)]
-        slab(br, 0.046, 0.054, K('iron'), bev=0.0015)
-        slab([(0.0, 0.0), (L, 0.0), (L, 0.006), (-0.006, 0.006), (-0.006, -L), (0.0, -L)], 0.018, 0.054, K('iron'), bev=0.0015)
-        for p in ((0.017, -0.017), (0.085, -0.017), (0.017, -0.085), (0.135, -0.017), (0.017, -0.135)):
-            stud((p[0], p[1], 0.054), r=0.0075 if p == (0.017, -0.017) else 0.0058, h=0.006, mp=K('brass'))
+        # a carved walnut block over the mitre: a sunken panel, a turned rosette, brass pins at its corners
+        o, b, ch, Bz = 0.006, BLK, 0.012, 0.068
+        blk = [(-o + ch, o), (b - o - ch, o), (b - o, o - ch), (b - o, -b + o + ch), (b - o - ch, -b + o), (-o + ch, -b + o), (-o, -b + o + ch), (-o, o - ch)]
+        slab(blk, 0.0, Bz, K('pw_blk'), K('walnut'), bev=0.005, uvo=(-o, -b + o))
+        c = (b / 2 - o, -b / 2 + o)
+        zlathe((c[0], c[1], Bz - 0.002), [(0.037, 0.0), (0.037, 0.004), (0.034, 0.009), (0.027, 0.012), (0.021, 0.010), (0.017, 0.013), (0.011, 0.017),
+                                          (0.006, 0.018), (0.0, 0.0185)], K('walnut'), n=48, lobes=8, lobe_amp=0.16, caps=(False, True))
+        stud((c[0], c[1], Bz + 0.0155), r=0.0075, h=0.007, mp=K('brass'))
+        for (x, y) in ((0.008, -0.008), (b - 0.02, -0.008), (0.008, -b + 0.02), (b - 0.02, -b + 0.02)):
+            stud((x, y, Bz), r=0.0045, h=0.004, mp=K('brass'))
+        # acanthus C-scrolls carved along both arms, rolling out over the flat of the moulding
+        P3, rad = c_scroll(b - o - 0.004, NAIL_S, NAIL_Z)
+        tube2(P3, rad, K('walnut'), n=6)
+        tube2(np.stack([-P3[:, 1], -P3[:, 0], P3[:, 2]], 1), rad, K('walnut'), n=6)
+    xs = (0.031, 0.094, 0.156, 0.219)
     for k in range(3):
         with obj(f'pw_edge_{k}', extras=dict(role='edge')):
             rail([(0.0, 0.0), (S, 0.0)], prof, K(f'pw_e{k}'), inward='cw')
+            for i, x in enumerate(xs):
+                if k == 2 and i == 2:
+                    # a nail lost long ago: just its hole
+                    zlathe((x, -NAIL_S, NAIL_Z), [(0.0028, 0.0), (0.0028, 0.0004), (0.0, 0.0004)], K('hole'), n=8, caps=(False, True))
+                    continue
+                nail((x, -NAIL_S, NAIL_Z), 11 * k + i)
             if k == 1:
-                # an iron strap round the rail, two rivets
-                x0 = S * 0.5
-                slab([(x0 - 0.009, 0.004), (x0 + 0.009, 0.004), (x0 + 0.009, -R + 0.004), (x0 - 0.009, -R + 0.004)], 0.046, 0.0545, K('iron'), bev=0.0015)
-                for y in (-0.018, -0.07):
-                    stud((x0, y, 0.0545), r=0.0045, h=0.004, mp=K('iron'))
-            if k == 2:
-                stud((S * 0.5, -0.016, 0.05), r=0.006, h=0.006, mp=K('brass'))
+                leather_wrap(S / 2)
+    with obj('pw_title', extras=dict(role='title')):
+        tp = title_poly()
+        with at((0.0, TITLE['cy'], 0.0)):
+            slab(tp, 0.034, TITLE['z'], K('title'), K('brass'), bev=0.002, uvo=tuple(tp.min(0)))
+            for sx in (-1, 1):
+                stud((sx * (TITLE['w'] / 2 - 0.022), 0.0, TITLE['z']), r=0.0048, h=0.0032, mp=K('iron'))
     fill('pw_fill', 'parch', FRAME_W['fz'])
 
 
 def fill(name, tex, z):
-    """a 1 x 1 inset, gently cushioned (its UVs: metres)"""
+    """a 1 x 1 inset, gently cushioned (its UVs: metres); a frame rebuilds it at its size with a burnt edge"""
     with obj(name, extras=dict(role='fill')):
         def fn(U, Vv):
             x, y = U - 0.5, Vv - 0.5
@@ -985,20 +1309,99 @@ def fill(name, tex, z):
         B.sheet(8, 8, fn, FILL(tex), uvfn=lambda U, Vv, P: (U, Vv))
 
 
+def petal(L, wd, inl, t=0.005):
+    """a lotus petal along +y from the origin: a gilt cell with an enamel inlay set in it"""
+    hw = wd / 2
+    vs = (0.0, 0.18, 0.45, 0.7, 0.88, 1.0)
+    fs = (0.32, 0.8, 1.0, 0.86, 0.5, 0.0)
+    right = [(hw * f, v * L) for v, f in zip(vs, fs)]
+    P = np.array(right + [(-x, y) for x, y in right[-2::-1]])
+    slab(P, 0.0, t, K('gilt'), bev=0.0012)
+    Pc = P if signed_area(P) > 0 else P[::-1]
+    slab(offset_poly(Pc, 0.0034), t - 0.001, t + 0.0012, K(inl), bev=0.0006)
+
+
+WROWS = ((0.016, 0.040, 0.13, 0.017, 'carn'), (0.0, 0.044, 0.165, 0.016, 'lapis'), (-0.015, 0.048, 0.2, 0.015, 'turq'), (-0.029, 0.052, 0.235, 0.014, 'lapis'))
+
+
+def wing():
+    """one wing of the winged sun (along +x): four rows of feathers, upswept, gilt cells with enamel inlays"""
+    for i, (yt, x0, L, hh, inl) in enumerate(WROWS):
+        lift = lambda x: 0.03 * np.clip((x - x0) / L, 0, 1) ** 2
+        z = 0.0042 * (len(WROWS) - 1 - i)
+        xs = np.linspace(x0, x0 + L, 10)
+        top = [(x, yt + lift(x)) for x in xs]
+        cy = yt - hh / 2 + lift(x0 + L)
+        tip = [(x0 + L + math.cos(a) * hh / 2, cy + math.sin(a) * hh / 2) for a in np.linspace(math.pi / 2, -math.pi / 2, 7)[1:-1]]
+        bot = [(x, yt - hh + lift(x)) for x in xs[::-1]]
+        slab(np.array(top + tip + bot), z, z + 0.004, K('gilt'), bev=0.001)
+        nf = max(3, int(round(L / 0.022)))
+        for f in range(nf):
+            a = x0 + 0.004 + f * (L - 0.006) / nf + 0.0011
+            b = x0 + 0.004 + (f + 1) * (L - 0.006) / nf - 0.0011
+            xx = np.linspace(a, b, 3)
+            cell = [(x, yt - 0.0026 + lift(x)) for x in xx] + [(x, yt - hh + 0.0026 + lift(x)) for x in xx[::-1]]
+            slab(np.array(cell), z + 0.003, z + 0.0054, K(inl), bev=0.0005)
+
+
+def uraeus():
+    """a rearing cobra beside the disk: an S-curved body, a spread hood with a carnelian inlay"""
+    tube2([(0.03, -0.047, 0.02), (0.042, -0.04, 0.021), (0.046, -0.026, 0.022), (0.05, -0.014, 0.022), (0.052, -0.004, 0.022)],
+          np.array([0.0026, 0.0034, 0.0036, 0.0034, 0.003]), K('gilt'), n=5)
+    hood = [(0.052, 0.012), (0.046, 0.006), (0.0445, -0.004), (0.048, -0.012), (0.056, -0.012), (0.0595, -0.004), (0.058, 0.006)]
+    slab(hood, 0.02, 0.0245, K('gilt'), bev=0.001)
+    slab(offset_poly(np.array(hood)[::-1] if signed_area(hood) < 0 else np.array(hood), 0.0022), 0.0235, 0.0255, K('carn'), bev=0.0005)
+    zlathe((0.052, 0.013, 0.021), [(0.0038, 0.0), (0.0036, 0.002), (0.0022, 0.0038), (0.0, 0.0042)], K('gilt'), n=10, caps=(False, True))
+
+
+def winged_sun(sc=1.0, well='carn', flat=False, cobras=True):
+    """the winged sun disk (Behdety): a gilt rope-rimmed disk with an enamel well, two uraei, wings of four feather
+    rows in gilt cells with lapis, carnelian and turquoise inlays (built round the disk's centre at scale sc)"""
+    with at((0.0, 0.0, 0.0), sc=(sc, sc, sc)):
+        zlathe((0.0, 0.0, 0.012), [(0.05, -0.012), (0.05, 0.004), (0.047, 0.009), (0.042, 0.011), (0.039, 0.008), (0.035, 0.008)], K('gilt_rope'), n=40,
+               caps=(False, False))
+        if flat:
+            zlathe((0.0, 0.0, 0.012), [(0.035, 0.008), (0.034, 0.011), (0.0, 0.011)], K(well), n=32, caps=(False, True))
+        else:
+            zlathe((0.0, 0.0, 0.012), [(0.035, 0.008), (0.033, 0.013), (0.026, 0.019), (0.014, 0.023), (0.0, 0.024)], K(well), n=32, caps=(False, True))
+        for sg in (-1, 1):
+            with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
+                wing()
+                if cobras:
+                    uraeus()
+
+
 def frame_stone():
     C, R, S = FRAME_S['C'], FRAME_S['R'], FRAME_S['S']
     prof = prof_pts(PROF_S)
     with obj('ps_corner', extras=dict(role='corner')):
         sq = [(0.0, 0.0), (C, 0.0), (C, -C), (0.0, -C)]
         slab(sq, 0.0, 0.048, K('ps_c'), K('stone'), bev=0.004, uvo=(0.0, -C))
-        # the sun disk: a gilt dome in a ring, and a gilt torus round the block's top
-        zlathe((C / 2, -C / 2, 0.048), [(0.05, 0.0), (0.05, 0.004), (0.046, 0.008), (0.04, 0.01), (0.038, 0.006), (0.034, 0.006), (0.032, 0.014),
-                                        (0.022, 0.02), (0.0, 0.023)], K('gilt'), n=28, caps=(False, True))
-        rail([(0.0, 0.0), (C, 0.0), (C, -C), (0.0, -C)], [(0.0, 0.044), (0.002, 0.052), (0.006, 0.054), (0.01, 0.05), (0.012, 0.046)], K('gilt'),
+        rail([(0.0, 0.0), (C, 0.0), (C, -C), (0.0, -C)], [(0.0, 0.044), (0.002, 0.052), (0.006, 0.054), (0.01, 0.05), (0.012, 0.046)], K('gilt_rope'),
              inward='cw', closed=True)
-    for k in range(3):
-        with obj(f'ps_edge_{k}', extras=dict(role='edge')):
-            rail([(0.0, 0.0), (S, 0.0)], prof, K(f'ps_e{k}'), inward='cw')
+        # the pilaster: a dressed panel, a fluted shaft, an inlaid collar and a lotus capital fanning out of it
+        px = C / 2
+        pan = rounded_rect(0.168, 0.168, 0.01, n=3, cx=px, cy=-C / 2)
+        slab(pan, 0.046, 0.053, K('ps_pan'), K('stone'), bev=0.002, uvo=(px - 0.084, -C / 2 - 0.084))
+        shaft = [(px - 0.026, -0.152), (px + 0.026, -0.152), (px + 0.026, -C + 0.004), (px - 0.026, -C + 0.004)]
+        slab(shaft, 0.05, 0.06, K('ps_shaft'), K('stone'), bev=0.003, uvo=(px - 0.026, -C + 0.004))
+        for (y0, y1, mat) in ((-0.124, -0.131, 'gilt'), (-0.131, -0.138, 'lapis'), (-0.138, -0.145, 'carn'), (-0.145, -0.152, 'gilt')):
+            slab([(px - 0.036, y0), (px + 0.036, y0), (px + 0.036, y1), (px - 0.036, y1)], 0.052, 0.063, K(mat), bev=0.0012)
+        for ang, L, wd, inl, z in ((58, 0.058, 0.026, 'turq', 0.0), (-58, 0.058, 0.026, 'turq', 0.0), (29, 0.072, 0.031, 'carn', 0.002),
+                                   (-29, 0.072, 0.031, 'carn', 0.002), (0, 0.086, 0.036, 'lapis', 0.004)):
+            with at((px, -0.128, 0.053 + z), roll=-math.radians(ang)):
+                petal(L, wd, inl)
+    for o in ('t', 'b', 'l', 'r'):
+        for k in range(3):
+            nm = 'ps_edge_%d' % k if o == 't' else 'ps_edge_%s_%d' % (o, k)
+            with obj(nm, extras=dict(role='edge', side=o)):
+                rail([(0.0, 0.0), (S, 0.0)], prof, K('ps_e%s%d' % ('' if o == 't' else o, k)), inward='cw')
+                # a stone rib across the sunk band at the segment's head, a gem set in it
+                slab([(0.0, -0.025), (0.007, -0.025), (0.007, -0.097), (0.0, -0.097)], 0.022, 0.04, K('stone'), bev=0.0015)
+                gem((0.0035, -0.061, 0.04), 0.0056, 'carn' if k % 2 == 0 else 'lapis')
+    with obj('ps_crest', extras=dict(role='crest')):
+        with at((0.0, CREST['cy'], CREST['z'])):
+            winged_sun(1.0)
     fill('ps_fill', 'papyrus', FRAME_S['fz'])
 
 
@@ -1012,10 +1415,32 @@ def strap_ring(x, z_front, mp, w=0.014):
         rail(path, prof, mp, inward='cw', closed=True, want=(0, 1, 0), test=2)
 
 
+def fleur(cx, cy, z, mp):
+    """a forged fleur-de-lis finial pointing out along -x from (cx, cy): a spear petal, two petals rolling into
+    curls, a collar, a stem back toward the label"""
+    with at((cx, cy, z)):
+        slab([(0.0, 0.0), (-0.006, 0.0062), (-0.019, 0.0045), (-0.03, 0.0), (-0.019, -0.0045), (-0.006, -0.0062)], 0.0, 0.0048, mp, bev=0.0012)
+        slab([(0.002, 0.012), (0.007, 0.012), (0.007, -0.012), (0.002, -0.012)], 0.0, 0.0058, mp, bev=0.001)
+        slab([(0.007, 0.0028), (0.016, 0.0018), (0.016, -0.0018), (0.007, -0.0028)], 0.0, 0.0038, mp, bev=0.0008)
+        for sg in (1, -1):
+            with at((0.0, 0.0, 0.0), sc=(1, sg, 1)):
+                c = np.array([-0.01, 0.014])
+                a0 = math.atan2(0.006 - c[1], 0.002 - c[0])
+                r0 = float(np.hypot(0.012, 0.008))
+                T = 1.55 * math.pi
+                pts = []
+                for k in range(16):
+                    a = a0 + T * k / 15
+                    r = r0 * (1 - 0.55 * k / 15)
+                    pts.append((c[0] + math.cos(a) * r, c[1] + math.sin(a) * r, 0.0026))
+                tube2(pts, np.linspace(0.0027, 0.0013, 16), mp, n=5)
+
+
 def buttons():
     H, Z, S, c = BTN['H'], BTN['Z'], BTN['S'], BTN['ch']
     prof = prof_pts(PROF_B)
     capP, tipP = cap_poly(), tip_poly()
+    fer = [(0.0, -0.003), (0.0, 0.004), (0.002, 0.0066), (0.007, 0.0066), (0.009, 0.004), (0.009, 0.0)]
     for st in ('idle', 'hover', 'press'):
         metal = K('brass') if st == 'hover' else K('iron')
         for k in range(2):
@@ -1023,12 +1448,16 @@ def buttons():
                 rail([(0.0, 0.0), (S, 0.0)], prof, K(f'b_{st}_m{k}'), inward='cw', ring_closed=True)
         with obj(f'btn_{st}_l', extras=dict(role='cap')):
             slab(capP, 0.0, Z, K(f'b_{st}_cap'), K('pine_end'), bev=c, uvo=tuple(capP.min(0)), back=True)
-            strap_ring(-0.05, Z, metal)
-            for y in (-0.035, -H + 0.035):
-                stud((-0.043, y, Z + 0.0045), r=0.005, h=0.004, mp=metal)
+            # a forged ferrule round the end, a fleur-de-lis finial on the face, an iron band at the joint
+            rail(capP[1:-1], fer, metal, inward='ccw', z0=Z - 0.0025)
+            fleur(-0.031, -H / 2, Z, metal)
+            strap_ring(-0.012, Z, metal)
         with obj(f'btn_{st}_tip', extras=dict(role='tip')):
             slab(tipP, 0.0, Z, K(f'b_{st}_tip'), K('pine_end'), bev=c, uvo=tuple(tipP.min(0)), back=True)
-            stud((0.038, -H / 2, Z), r=0.0075, h=0.006, mp=K('brass') if st == 'hover' else K('iron'))
+            # an iron chevron shoe on the point, a rosette rivet
+            rail(tipP[1:-1], fer, metal, inward='cw', z0=Z - 0.0025)
+            zlathe((BTN['tip'] - 0.03, -H / 2, Z), [(0.0085, 0.0), (0.0085, 0.0018), (0.0072, 0.0036), (0.004, 0.0052), (0.0, 0.0058)], metal, n=16,
+                   lobes=4, lobe_amp=0.22, caps=(False, True))
 
 
 def ribbon():
@@ -1083,53 +1512,216 @@ def plaque():
             tube2(pts, np.linspace(0.0075, 0.0035, 40), K('gilt'), n=7)
 
 
+def resample(P, step):
+    """a closed polyline resampled every ~step: points, their arc length, tangents, inward (left) normals, length"""
+    P = np.asarray(P, float)
+    Q = np.vstack([P, P[:1]])
+    cum = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+    L = float(cum[-1])
+    n = max(8, int(round(L / step)))
+    s = np.arange(n) * L / n
+    X = np.stack([np.interp(s, cum, Q[:, 0]), np.interp(s, cum, Q[:, 1])], 1)
+    T = np.roll(X, -1, 0) - np.roll(X, 1, 0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    N = np.stack([-T[:, 1], T[:, 0]], 1)
+    return X, s, T, N, L
+
+
+def emb_eye():
+    """the wedjat: an ivory eye with an onyx pupil, gilt lids, brow, the falcon's drop and spiral"""
+    g = K('gilt')
+    u = np.linspace(0, 1, 12)
+    xs = -0.024 + u * 0.046
+    upper = np.stack([xs, 0.0115 * np.sin(u * math.pi) ** 0.8, np.full(12, 0.0042)], 1)
+    lower = np.stack([xs, -0.0085 * np.sin(u * math.pi) ** 0.9, np.full(12, 0.0042)], 1)
+    almond = np.vstack([upper[:, :2], lower[::-1][1:-1, :2]])
+    slab(almond, 0.0, 0.0034, K('ivory'), bev=0.0008)
+    zlathe((-0.001, 0.0012, 0.0028), [(0.0075, 0.0), (0.0074, 0.0016), (0.0058, 0.0042), (0.003, 0.0058), (0.0, 0.0062)], K('onyx'), n=14, caps=(False, True))
+    tube2(np.vstack([upper, [(0.034, 0.0045, 0.0042)]]), 0.0021, g, n=5)
+    tube2(lower, 0.0019, g, n=5)
+    ub = np.linspace(0, 1, 10)
+    tube2(np.stack([-0.026 + ub * 0.054, 0.019 + 0.006 * np.sin(ub * math.pi) - 0.003 * ub, np.full(10, 0.0042)], 1), np.linspace(0.0029, 0.002, 10), g, n=5)
+    tube2([(-0.004, -0.008, 0.0042), (-0.006, -0.02, 0.0042), (-0.007, -0.031, 0.0042)], np.array([0.0021, 0.0021, 0.0034]), g, n=5)
+    c = (0.021, -0.026)
+    sp = [(0.004, -0.0085, 0.0042), (0.011, -0.014, 0.0042)]
+    for k in range(12):
+        a = math.radians(135) - k / 11 * math.radians(290)
+        r = 0.0072 * (1 - 0.6 * k / 11)
+        sp.append((c[0] + math.cos(a) * r, c[1] + math.sin(a) * r, 0.0042))
+    tube2(sp, np.linspace(0.0021, 0.0013, len(sp)), g, n=5)
+
+
+def emb_scarab():
+    """Khepri: a domed scarab rolling a carnelian sun, its six legs raised and spread"""
+    g = K('gilt')
+    with at((0.0, -0.003, 0.0)):
+        with at((0.0, -0.014, 0.0), sc=(1.0, 1.28, 1.0)):
+            zlathe((0, 0, 0), [(0.019, 0.0), (0.0188, 0.003), (0.016, 0.0068), (0.011, 0.0092), (0.0, 0.0102)], g, n=20, caps=(False, True))
+        tube2([(0.0, -0.037, 0.0058), (0.0, -0.026, 0.0098), (0.0, -0.012, 0.0108), (0.0, 0.0015, 0.0096)], 0.001, K('iron'), n=4)
+        with at((0.0, 0.0115, 0.0), sc=(1.3, 0.72, 1.0)):
+            zlathe((0, 0, 0), [(0.0128, 0.0), (0.0126, 0.003), (0.01, 0.0062), (0.0, 0.0074)], g, n=16, caps=(False, True))
+        head = [(-0.007, 0.017), (0.007, 0.017), (0.0085, 0.0225), (0.0055, 0.0265), (0.0025, 0.0245), (0.0, 0.0275), (-0.0025, 0.0245), (-0.0055, 0.0265),
+                (-0.0085, 0.0225)]
+        slab(head, 0.0, 0.0052, g, bev=0.0009)
+        for sx in (-1, 1):
+            for P2 in (((0.009, 0.014), (0.017, 0.022), (0.013, 0.031), (0.0075, 0.0345)), ((0.012, 0.004), (0.024, 0.006), (0.03, -0.004)),
+                       ((0.014, -0.016), (0.024, -0.024), (0.026, -0.036))):
+                tube2([(sx * x, y, 0.0035) for x, y in P2], 0.0017, g, n=4)
+        zlathe((0.0, 0.037, 0.0), [(0.0085, 0.0), (0.0084, 0.002), (0.0066, 0.0055), (0.0035, 0.0072), (0.0, 0.0076)], K('carn'), n=16, caps=(False, True))
+
+
+def emb_ankh():
+    g = K('gilt')
+    t = np.linspace(0, 2 * math.pi, 22)
+    tube2(np.stack([0.0095 * np.cos(t), 0.0175 + 0.0125 * np.sin(t), np.full(22, 0.0045)], 1), 0.0036, g, n=6, caps=(False, False))
+    slab([(-0.026, -0.0055), (-0.004, -0.0032), (0.004, -0.0032), (0.026, -0.0055), (0.026, 0.0055), (0.004, 0.0032), (-0.004, 0.0032), (-0.026, 0.0055)],
+         0.0, 0.0078, g, bev=0.0014)
+    slab([(-0.0042, 0.0), (0.0042, 0.0), (0.0095, -0.038), (-0.0095, -0.038)], 0.0, 0.0072, g, bev=0.0014)
+
+
+def emb_cylinder():
+    """a gilt revolver cylinder: six fluted chambers, three loaded (brass heads), a centre pin"""
+    zlathe((0, 0, 0), [(0.03, 0.0), (0.031, 0.003), (0.031, 0.008), (0.029, 0.011), (0.009, 0.011), (0.007, 0.0125), (0.0, 0.0125)], K('gilt'), n=36, lobes=6,
+           lobe_amp=0.07, caps=(False, True))
+    for i in range(6):
+        a = i * math.pi / 3
+        p = (math.cos(a) * 0.019, math.sin(a) * 0.019, 0.011)
+        if i % 2 == 0:
+            zlathe(p, [(0.0075, 0.0), (0.0075, 0.0012), (0.0062, 0.0018), (0.0026, 0.0018), (0.0026, 0.0024), (0.0, 0.0024)], K('brass'), n=12, caps=(False, True))
+        else:
+            zlathe(p, [(0.0072, 0.0), (0.0072, 0.0004), (0.0, 0.0004)], K('hole'), n=12, caps=(False, True))
+    stud((0, 0, 0.0125), r=0.0045, h=0.003, mp=K('iron'))
+
+
+EMBLEMS = dict(eye=emb_eye, scarab=emb_scarab, ankh=emb_ankh, cylinder=emb_cylinder)
+
+
+def tarot_dims():
+    W, H = CARD['W'], CARD['H']
+    xw, yw = W / 2 - TB, H / 2 - TB
+    ys, ya = yw - 0.082, yw - 0.006
+    return xw, yw, ys, ya
+
+
 def tarot():
-    W, H, R = CARD['W'], CARD['H'], CARD['R']
+    """the hero frame: a double filigree border (a gilt wire vine with curls over it, a lapis channel set with
+    carnelian gems), an arched top under a winged sun that carries the number, four large suit bosses (eye,
+    scarab, ankh, revolver cylinder), lozenges mid-side, a raised cartouche nameplate with an engraved border"""
+    W, H = CARD['W'], CARD['H']
+    xw, yw, ys, ya = tarot_dims()
+    boss = [(-1, 1, 'eye'), (1, 1, 'scarab'), (-1, -1, 'ankh'), (1, -1, 'cylinder')]
+    bc = [(sx * (W / 2 - 0.05), sy * (H / 2 - 0.05)) for sx, sy, _ in boss]
+    loz = [(sx * (W / 2 - 0.032), 0.0) for sx in (-1, 1)]
+    crest_y = H / 2 - 0.042
+
+    def free(p, pad=0.0):
+        x, y = p
+        if any(math.hypot(x - c[0], y - c[1]) < 0.068 + pad for c in bc):
+            return False
+        if any(abs(x - c[0]) < 0.04 + pad and abs(y) < 0.075 + pad for c in loz):
+            return False
+        if abs(x) < 0.22 + pad and y > crest_y - 0.05:
+            return False
+        if abs(x) < 0.2 + pad and y < NAME['cy'] + NAME['h'] / 2 + 0.01:
+            return False
+        return True
+
     with obj('tarot_frame', extras=dict(role='tarot')):
         P = card_outline()
         rail(P, prof_pts(PROF_T), K('tarot'), inward='ccw', closed=True)
-        # corner bosses with the suit emblems
-        cx, cy = W / 2 - 0.055, H / 2 - 0.055
-        for (sx, sy, suit) in ((-1, 1, 'cups'), (1, 1, 'swords'), (-1, -1, 'wands'), (1, -1, 'pents')):
-            p = (sx * cx, sy * cy)
-            zlathe((p[0], p[1], 0.0), [(0.04, 0.0), (0.04, 0.012), (0.036, 0.02), (0.03, 0.022), (0.028, 0.018), (0.0, 0.018)], K('gilt'), n=24, caps=(False, True))
-            with at((p[0], p[1], 0.02)):
-                emblem(suit)
-        # the nameplate (a cartouche) and the number plate
-        for (y, w, h) in ((-H / 2 + 0.055, 0.42, 0.075), (H / 2 - 0.05, 0.14, 0.058)):
-            pl = rounded_rect(w, h, h / 2 - 0.002, n=6, cy=y)
-            slab(pl, 0.0, 0.022, K('gilt'), bev=0.004)
-            slab(offset_poly(pl if signed_area(pl) > 0 else pl[::-1], 0.008), 0.022, 0.024, K('lapis'), bev=0.001)
+        # the wire vine over the outer filigree band: a sine with a curl tucked under each crest
+        X, s, T, N, L = resample(offset_poly(P, 0.026), 0.008)
+        lam = L / max(1, round(L / 0.07))
+        A = 0.0045
+        off = A * np.sin(2 * math.pi * s / lam)
+        V = X + N * off[:, None]
+        keep = np.array([free(p) for p in X])
+        runs, cur = [], []
+        for i in range(len(X)):
+            if keep[i]:
+                cur.append(i)
+            elif cur:
+                runs.append(cur)
+                cur = []
+        if cur:
+            if runs and runs[0][0] == 0:
+                runs[0] = cur + runs[0]
+            else:
+                runs.append(cur)
+        for run in runs:
+            if len(run) < 3:
+                continue
+            pts = [(V[i][0], V[i][1], 0.0212) for i in run]
+            tube2(pts, 0.0022, K('gilt'), n=5)
+        j = 0
+        sc = lam / 4
+        while sc < L:
+            i = int(round(sc / L * len(X))) % len(X)
+            sg = 1 if j % 2 == 0 else -1
+            if keep[i] and keep[(i + 2) % len(X)] and keep[(i - 2) % len(X)]:
+                e1, e2 = N[i] * sg, T[i] * (1 if (j // 2) % 2 == 0 else -1)
+                pts = []
+                for k in range(10):
+                    a = -k / 9 * 1.6 * math.pi
+                    r = A * (1 - 0.62 * k / 9)
+                    q = X[i] + r * (math.cos(a) * e1 + math.sin(a) * e2)
+                    pts.append((q[0], q[1], 0.0208))
+                tube2(pts, np.linspace(0.0017, 0.001, 10), K('gilt'), n=4)
+            sc += lam / 2
+            j += 1
+        # carnelian gems along the lapis channel
+        Xg, sg_, _, _, Lg = resample(offset_poly(P, 0.051), 0.085)
+        for p in Xg:
+            if free(p, 0.01):
+                gem((p[0], p[1], 0.0095), 0.0046, 'carn')
+        # the arch: spandrels chased in gilt over lapis, a gilt rope moulding along the curve, small imposts
+        hh = ya - ys
+        Ra = (xw ** 2 + hh ** 2) / (2 * hh)
+        cyA = ya - Ra
+        a0, a1 = math.atan2(ys - cyA, -xw), math.atan2(ys - cyA, xw)
+        arcP = np.array([(math.cos(a) * Ra, cyA + math.sin(a) * Ra) for a in np.linspace(a0, a1, 25)])
+        for half in (arcP[:13], arcP[12:]):
+            if half[0][0] < 0:
+                sp = np.vstack([half, [(0.0, yw + 0.004), (-xw, yw + 0.004)]])
+            else:
+                sp = np.vstack([half, [(xw, yw + 0.004), (0.0, yw + 0.004)]])
+            slab(sp, 0.004, 0.012, K('tspan'), K('gilt'), bev=0.0012, uvo=(-xw, ys))
+        rail(arcP, [(-0.004, 0.006), (-0.004, 0.012), (-0.001, 0.0165), (0.004, 0.0185), (0.009, 0.0155), (0.011, 0.01), (0.011, 0.005)], K('gilt_rope'),
+             inward='cw')
+        for sx in (-1, 1):
+            slab([(sx * xw, ys + 0.004), (sx * (xw - 0.016), ys + 0.004), (sx * (xw - 0.012), ys - 0.012), (sx * xw, ys - 0.016)], 0.0, 0.017, K('gilt'),
+                 bev=0.0015)
+            gem((sx * (xw - 0.007), ys - 0.004, 0.017), 0.004, 'lapis')
+        # the suit bosses, raised clear of the border: a rope-rimmed gilt cup with a lapis well, the emblem in it
+        for (sx, sy, emb), c in zip(boss, bc):
+            zlathe((c[0], c[1], 0.0), [(0.058, 0.0), (0.058, 0.027), (0.055, 0.035), (0.05, 0.04), (0.046, 0.037), (0.045, 0.033)], K('gilt_rope'),
+                   n=40, caps=(False, False))
+            zlathe((c[0], c[1], 0.0), [(0.045, 0.033), (0.044, 0.031), (0.0, 0.031)], K('lapis'), n=32, caps=(False, True))
+            with at((c[0], c[1], 0.031)):
+                EMBLEMS[emb]()
+        # lozenges mid-side, a carnelian in each, C-scrolls above and below
+        for (x, y) in loz:
+            dia = np.array([(x, 0.052), (x - 0.03, 0.0), (x, -0.052), (x + 0.03, 0.0)])
+            slab(dia, 0.0, 0.034, K('gilt'), bev=0.003)
+            slab(offset_poly(dia, 0.0075), 0.033, 0.0355, K('lapis'), bev=0.0008)
+            gem((x, 0.0, 0.0355), 0.0085, 'carn')
+            for sy in (-1, 1):
+                t_ = np.linspace(0, 1.5 * math.pi, 10)
+                pts = [(x + math.sin(a) * 0.009 * (1 - 0.5 * a / 4.7) * (1 if x > 0 else -1), sy * (0.07 + math.cos(a) * 0.009 * (1 - 0.5 * a / 4.7)), 0.031)
+                       for a in t_]
+                tube2(pts, np.linspace(0.0028, 0.0014, 10), K('gilt'), n=5)
+        # the crest: a winged sun over the arch, its well the number's ground
+        with at((0.0, crest_y, 0.022)):
+            winged_sun(0.75, well='carn', flat=True, cobras=False)
+        # the nameplate: a raised gilt cartouche, its border engraved, a lapis field, a gem at each end
+        npl = name_poly()
+        with at((0.0, NAME['cy'], 0.0)):
+            slab(npl, 0.0, NAME['z'], K('tplate'), K('gilt'), bev=0.004, uvo=tuple(npl.min(0)))
+            Pc = npl if signed_area(npl) > 0 else npl[::-1]
+            slab(offset_poly(Pc, 0.02), NAME['z'] - 0.002, NAME['z'] + 0.0015, K('lapis'), bev=0.0008)
             for sx in (-1, 1):
-                stud((sx * (w / 2 - h / 2 + 0.004) * 0.0 + sx * (w / 2 - 0.012), y, 0.022), r=0.004, h=0.004, mp=K('gilt'))
-
-
-def emblem(suit):
-    g = K('gilt')
-    if suit == 'cups':
-        with at((0.0, -0.018, 0.0)):
-            B.lathe([(0.012, 0.0), (0.012, 0.003), (0.003, 0.006), (0.003, 0.016), (0.008, 0.02), (0.014, 0.03), (0.015, 0.038), (0.013, 0.039)], g, n=10,
-                    caps=(True, False))
-    elif suit == 'swords':
-        with at((0.0, 0.0, 0.0), roll=-math.pi / 4):
-            slab([(-0.003, -0.012), (0.003, -0.012), (0.003, 0.026), (0.0, 0.034), (-0.003, 0.026)], 0.0, 0.006, K('iron'), bev=0.001)
-            slab([(-0.013, -0.015), (0.013, -0.015), (0.013, -0.011), (-0.013, -0.011)], 0.0, 0.008, g, bev=0.001)
-            slab([(-0.0025, -0.03), (0.0025, -0.03), (0.0025, -0.015), (-0.0025, -0.015)], 0.0, 0.006, K('walnut'), bev=0.001)
-            stud((0.0, -0.032, 0.0), r=0.004, h=0.006, mp=g)
-    elif suit == 'wands':
-        P = np.array([(-0.02, -0.022, 0.004), (0.0, 0.0, 0.006), (0.02, 0.022, 0.004)])
-        tube2(P, np.array([0.004, 0.0035, 0.003]), K('walnut'), n=6)
-        for (x, y, a) in ((-0.004, 0.004, 0.6), (0.008, 0.006, -0.9), (0.014, 0.018, 0.4)):
-            with at((x, y, 0.006), roll=a):
-                slab([(0.0, 0.0), (0.004, 0.004), (0.0, 0.012), (-0.004, 0.004)], 0.0, 0.003, K('brass'), bev=0.0008)
-    else:
-        zlathe((0.0, 0.0, 0.0), [(0.019, 0.0), (0.019, 0.004), (0.017, 0.006), (0.0, 0.006)], g, n=20, caps=(False, True))
-        star = []
-        for i in range(10):
-            a = math.pi / 2 + i * math.pi / 5
-            r = 0.015 if i % 2 == 0 else 0.0062
-            star.append((math.cos(a) * r, math.sin(a) * r))
-        slab(star, 0.006, 0.009, K('lapis'), g, bev=0.0008)
+                gem((sx * (NAME['w'] / 2 - 0.011), 0.0, NAME['z']), 0.0058, 'carn')
+    return crest_y
 
 
 def medallion():
@@ -1245,7 +1837,9 @@ def dividers():
 GL_CHARS = [chr(c) for c in range(0x41, 0x5B)] + [chr(c) for c in range(0x61, 0x7B)] + [chr(c) for c in range(0x30, 0x3A)] + list(".,:;'!?-+%/&()#\"")
 GLYPH = {}
 TEXT_MESHES = {}
+TEXT_OUT = {}
 LOGO = {}
+OUTLINE = 0.04  # the letters' ink outline, em
 
 
 def blender_type():
@@ -1287,18 +1881,23 @@ def blender_type():
     GLYPH['cap'], GLYPH['base'] = cap, base
     GLYPH['space'] = pf.getlength(' ') / 1000 * k
     for ch in GL_CHARS:
-        V, F = mesh(ch, 0.05, 0.012, 1)
+        V, F = mesh(ch, 0.05, 0.012, 0)
         if not len(V):
             continue
         V[:, 2] += 0.05  # the back face at z = 0, the face at +0.112
         TEXT_MESHES['gl_%d' % ord(ch)] = (V, F, pf.getlength(ch) / 1000 * k)
+        # the ink outline: the letter grown by OUTLINE, flat, laid just behind it
+        Vo, Fo = mesh(ch, 0.0, 0.0, 0, offset=OUTLINE)
+        if len(Vo):
+            Vo[:, 2] = 0.0
+            TEXT_OUT['go_%d' % ord(ch)] = (Vo, Fo)
     # the logo: gilt "dust", enamel "UP", on a walnut silhouette board on an iron backing
     adv_dust = pf.getlength('dust') / 1000 * k
-    Vd, Fd = mesh('dust', 0.07, 0.022, 2)
-    Vu, Fu = mesh('UP', 0.07, 0.022, 2)
+    Vd, Fd = mesh('dust', 0.07, 0.022, 1)
+    Vu, Fu = mesh('UP', 0.07, 0.022, 1)
     Vu[:, 0] += adv_dust + 0.03
-    Vb, Fb = mesh('dustUP', 0.03, 0.012, 1, offset=0.07)
-    Vi, Fi = mesh('dustUP', 0.02, 0.008, 1, offset=0.1)
+    Vb, Fb = mesh('dustUP', 0.03, 0.012, 0, offset=0.07)
+    Vi, Fi = mesh('dustUP', 0.02, 0.008, 0, offset=0.1)
     LOGO.update(dust=(Vd, Fd), up=(Vu, Fu), board=(Vb, Fb), iron=(Vi, Fi), adv_dust=adv_dust)
     print('type: %d glyphs, cap %.3f em, k %.3f' % (len(TEXT_MESHES), cap, k))
 
@@ -1308,13 +1907,16 @@ def logo_dims():
     return (2.3, 0.9, 1.3)
 
 
-def emit_text(V, F, front, side, uvo, d_front=1.0, sidez=None):
-    """a Blender type mesh: faces toward +z take the front map (planar), the rest the side map"""
+def emit_text(V, F, front, side, uvo, d_front=1.0, sidez=None, back=True):
+    """a Blender type mesh: faces toward +z take the front map (planar), the rest the side map (back: keep the faces
+    that look away, which a UI piece never shows)"""
     V = np.asarray(V, float)
     Ff, Uf, Fs, Us = [], [], [], []
     for f in F:
         n = face_normal(V, f)
         p = V[list(f)]
+        if not back and n[2] < -0.55:
+            continue
         if n[2] > 0.55:
             Ff.append(f)
             Uf.append(tuple(((q[0] - uvo[0]) * d_front, (q[1] - uvo[1]) * d_front) for q in p))
@@ -1331,7 +1933,12 @@ def emit_text(V, F, front, side, uvo, d_front=1.0, sidez=None):
 def glyphs():
     for nm, (V, F, adv) in TEXT_MESHES.items():
         with obj(nm, extras=dict(role='glyph', adv=round(float(adv), 5))):
-            emit_text(V, F, K('glyph_face'), K('glyph_side'), (0.0, 0.0), d_front=0.5)
+            emit_text(V, F, K('glyph_face'), K('glyph_side'), (0.0, 0.0), d_front=0.5, back=False)
+    for nm, (V, F) in TEXT_OUT.items():
+        with obj(nm, extras=dict(role='outline')):
+            V = np.asarray(V, float)
+            F = [tuple(f) if face_normal(V, f)[2] >= 0 else tuple(reversed(f)) for f in F]
+            emit(V, F, [tuple((q[0], q[1]) for q in V[list(f)]) for f in F], K('hole'))
 
 
 def logo():
@@ -1348,25 +1955,30 @@ def logo():
         cx = (x0 + x1) / 2
         sh = np.array([-cx, -y0, 0.0])
         # the board behind (z 0.03..0.06 + its bevel), the iron under it, the letters in front
-        emit_text(Vi + sh + [0, 0, -0.02], Fi, K('logo_iron', k=60 / D), K('iron'), (x0 - cx - 0.2, -0.2))
-        emit_text(Vb + sh + [0, 0, 0.0], Fb, K('logo_wood', k=120 / D), K('walnut'), (x0 - cx - 0.2, -0.2))
-        emit_text(Vd + sh + [0, 0, 0.03], Fd, K('logo_gilt', k=150 / D), K('glyph_side'), (x0 - cx, 0.0))
-        emit_text(Vu + sh + [0, 0, 0.03], Fu, K('logo_enamel', k=150 / D), K('glyph_side'), (LOGO['adv_dust'] + 0.03 - cx + x0 * 0, 0.0))
+        emit_text(Vi + sh + [0, 0, -0.02], Fi, K('logo_iron', k=60 / D), K('iron'), (x0 - cx - 0.2, -0.2), back=False)
+        emit_text(Vb + sh + [0, 0, 0.0], Fb, K('logo_wood', k=120 / D), K('walnut'), (x0 - cx - 0.2, -0.2), back=False)
+        emit_text(Vd + sh + [0, 0, 0.03], Fd, K('logo_gilt', k=150 / D), K('glyph_side'), (x0 - cx, 0.0), back=False)
+        emit_text(Vu + sh + [0, 0, 0.03], Fu, K('logo_enamel', k=150 / D), K('glyph_side'), (LOGO['adv_dust'] + 0.03 - cx + x0 * 0, 0.0), back=False)
         LOGO['w'], LOGO['h'] = x1 - x0, y1 - y0
     empty('logo_sweep', parent='logo', p=(0.0, (y1 - y0) / 2, 0.15))
 
 
 def kit_meta():
+    xw, yw, ys, ya = tarot_dims()
+    cy = CARD['H'] / 2 - 0.042
     meta = dict(
-        version=1, D=D,
-        wood=dict(FRAME_W, edges=3, fill='pw_fill', tile=FILL_TILE), stone=dict(FRAME_S, edges=3, fill='ps_fill', tile=FILL_TILE),
-        btn=dict(BTN, mids=2, states=['idle', 'hover', 'press']), rib=dict(RIB, mids=2), plq=dict(PLQ, mids=2), sld=dict(SLD, mids=2),
+        version=2, D=D,
+        wood=dict(FRAME_W, edges=3, fill='pw_fill', tile=FILL_TILE, sides=False, title=[TITLE['w'], TITLE['h'], TITLE['cy'], TITLE['z']],
+                  burn=[0.6, 0.4, 0.24]),
+        stone=dict(FRAME_S, edges=3, fill='ps_fill', tile=FILL_TILE, sides=True, crest=[CREST['w'], CREST['h']], burn=[0.7, 0.52, 0.32]),
+        btn=dict(BTN, mids=2, states=['idle', 'hover', 'press'], bed=list(BED)), rib=dict(RIB, mids=2), plq=dict(PLQ, mids=2), sld=dict(SLD, mids=2),
         tip=dict(TIP, mids=2), div=dict(DIV, mids=2),
-        tarot=dict(CARD, window=[-CARD['W'] / 2 + 0.045, -CARD['H'] / 2 + 0.1, CARD['W'] / 2 - 0.045, CARD['H'] / 2 - 0.085],
-                   name=[0.0, -CARD['H'] / 2 + 0.055, 0.36, 0.05, 0.025], num=[0.0, CARD['H'] / 2 - 0.05, 0.1, 0.04, 0.025]),
+        tarot=dict(CARD, window=[-xw, -yw, xw, yw], arch=[xw, ys, ya],
+                   name=[0.0, NAME['cy'], NAME['w'] - 0.08, NAME['h'] - 0.04, NAME['z'] + 0.0015],
+                   num=[0.0, cy, 0.046, 0.026, 0.022 + 0.75 * 0.023 + 0.0008]),
         medallion=dict(r=0.12, well=0.078, z=0.012), coin=dict(r=0.1, inner=0.08),
         toggle=dict(r=0.07, step=60, loaded=[0, 2, 4]),
-        glyph=dict(cap=GLYPH.get('cap', 0.7), base=GLYPH.get('base', 0.0), space=GLYPH.get('space', 0.3), depth=0.112),
+        glyph=dict(cap=GLYPH.get('cap', 0.7), base=GLYPH.get('base', 0.0), space=GLYPH.get('space', 0.3), depth=0.112, outline=OUTLINE),
         logo=dict(w=LOGO.get('w', 3.4), h=LOGO.get('h', 0.8)),
     )
     empty('kit_meta', kit=json.dumps(meta))
@@ -1409,7 +2021,7 @@ def assemble(tex, out):
             im.colorspace_settings.name = 'Non-Color'
         return im
 
-    atl, mr = image(tex['kit']), image(tex['kit_mr'], True)
+    atl, mr, glow = image(tex['kit']), image(tex['kit_mr'], True), image(tex['kit_glow'])
     for name in ('kit', 'kit_ds', 'parch', 'papyrus'):
         m = bpy.data.materials.new(name)
         m.use_nodes = True
@@ -1430,6 +2042,13 @@ def assemble(tex, out):
             nt.links.new(mn.outputs['Color'], sep.inputs['Color'])
             nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
             nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+            # the ember edges of the hovered planks (black everywhere else)
+            gn = nt.nodes.new('ShaderNodeTexImage')
+            gn.image = glow
+            gn.interpolation = 'Closest'
+            gn.extension = 'EXTEND'
+            nt.links.new(gn.outputs['Color'], bsdf.inputs['Emission Color'])
+            bsdf.inputs['Emission Strength'].default_value = 1.0
         else:
             bsdf.inputs['Roughness'].default_value = 0.92
             bsdf.inputs['Metallic'].default_value = 0.0
@@ -1507,6 +2126,50 @@ def assemble(tex, out):
     return tris, byname, MATS
 
 
+# =============================================================================== the burnt inset (UiKit.ts builds the same)
+def _h1(i):
+    return (math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1.0
+
+
+def burn_axis(L):
+    e = [0.0, 0.004, 0.01, 0.018, 0.03, 0.048, 0.072]
+    if L < 0.2:
+        return np.linspace(0, L, 9)
+    n = max(2, int(math.ceil((L - 0.144) / 0.05)))
+    return np.unique(np.round(np.concatenate([e, np.linspace(0.072, L - 0.072, n + 1), [L - v for v in e]]), 6))
+
+
+def burn_col(x, y, fw, fh, burn):
+    """an inset's vertex colour: a soft inner shadow under the frame, an edge burnt brown in a ragged band"""
+    dx, dy = min(x, fw - x), min(y, fh - y)
+    if dx < dy:
+        d, a, sd = dx, y, (0 if x < fw / 2 else 1)
+    else:
+        d, a, sd = dy, x, (2 if y < fh / 2 else 3)
+    c = a / 0.04
+    i = math.floor(c)
+    f = c - i
+    f = f * f * (3 - 2 * f)
+    w = _h1(i + sd * 17) * (1 - f) + _h1(i + 1 + sd * 17) * f
+    b = min(1.0, max(0.0, 1 - max(0.0, d - 0.003) / (0.026 + 0.03 * w))) ** 2
+    k = (1 - 0.3 * math.exp(-d / 0.008)) * (1 - 0.14 * math.exp(-(dx + dy) / 0.05))
+    return [((1 - b * 0.8) + b * 0.8 * burn[j]) * k for j in range(3)]
+
+
+def burn_fill(fw, fh, tile, burn, fz):
+    xs, ys = burn_axis(fw), burn_axis(fh)
+    V, UV, COL = [], [], []
+    for y in ys:
+        for x in xs:
+            u, v = x / fw * 2 - 1, y / fh * 2 - 1
+            V.append((x - fw / 2, y - fh / 2, fz + 0.0015 * (1 - u ** 4) * (1 - v ** 4)))
+            UV.append((x / tile, y / tile))
+            COL.append(burn_col(x, y, fw, fh, burn))
+    nx = len(xs)
+    F = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(len(ys) - 1) for i in range(nx - 1)]
+    return V, F, UV, np.array(COL)
+
+
 # =============================================================================== the contact sheet
 def contact_sheet(byname, MATS, path, size=(1800, 1100)):
     """the kit laid out on a dark velvet ground, lit like the game's UI, rendered in Cycles (CPU)"""
@@ -1528,34 +2191,84 @@ def contact_sheet(byname, MATS, path, size=(1800, 1100)):
         made.append(ob)
         return ob
 
-    def frame(kind, x, y, w, h, s=1.0):
+    INKM = {}
+
+    def ink_mat(style):
+        if style not in INKM:
+            m = bpy.data.materials.new('ink_' + style)
+            m.use_nodes = True
+            b = m.node_tree.nodes.get('Principled BSDF')
+            c, r = dict(bone=((0.82, 0.74, 0.58), 0.55), ink=((0.018, 0.01, 0.006), 0.75))[style]
+            b.inputs['Base Color'].default_value = (*c, 1)
+            b.inputs['Roughness'].default_value = r
+            INKM[style] = m
+        return INKM[style]
+
+    def restyle(ob, style):
+        if style and style != 'gilt':
+            ob.material_slots[0].link = 'OBJECT'
+            ob.material_slots[0].material = ink_mat(style)
+
+    VCM = {}
+
+    def vc_mat(tex):
+        if tex not in VCM:
+            m = MATS[tex].copy()
+            nt = m.node_tree
+            bsdf = nt.nodes.get('Principled BSDF')
+            img = [n for n in nt.nodes if n.type == 'TEX_IMAGE'][0]
+            ca = nt.nodes.new('ShaderNodeVertexColor')
+            ca.layer_name = 'Col'
+            mul = nt.nodes.new('ShaderNodeVectorMath')
+            mul.operation = 'MULTIPLY'
+            nt.links.new(img.outputs['Color'], mul.inputs[0])
+            nt.links.new(ca.outputs['Color'], mul.inputs[1])
+            nt.links.new(mul.outputs[0], bsdf.inputs['Base Color'])
+            VCM[tex] = m
+        return VCM[tex]
+
+    def frame(kind, x, y, w, h, s=1.0, title=None):
         m = meta[kind]
         p = 'pw' if kind == 'wood' else 'ps'
+        side = m.get('sides')
         C, S = m['C'], m['S']
         for (sx, sy) in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
             put_(p + '_corner', x + sx * -w / 2 * s, y + sy * h / 2 * s, sx, sy, s=s)
-        for horiz in (True, False):
-            L = (w if horiz else h) - 2 * C
-            n = max(1, round(L / S))
-            k = L / (n * S)
-            for i in range(n):
-                v = p + '_edge_%d' % ((i * 7 + (0 if horiz else 3)) % 3)
-                if horiz:
-                    for sy in (1, -1):
-                        put_(v, x + (-w / 2 + C + i * S * k) * s, y + sy * h / 2 * s, k, sy, s=s)
-                else:
-                    put_(v, x - w / 2 * s, y + (-h / 2 + C + i * S * k) * s, k, 1, rot=math.pi / 2, s=s)
-                    put_(v, x + w / 2 * s, y + (h / 2 - C - i * S * k) * s, k, 1, rot=-math.pi / 2, s=s)
-        me = byname[m['fill']].data.copy()
+        run = lambda L: (max(1, round(L / S)), L / (max(1, round(L / S)) * S))
+        n, k = run(w - 2 * C)
+        for i in range(n):
+            xx = x + (-w / 2 + C + i * S * k) * s
+            put_(p + '_edge_%d' % ((i * 7) % 3), xx, y + h / 2 * s, k, 1, s=s)
+            put_(p + ('_edge_b_%d' if side else '_edge_%d') % ((i * 7 + 1) % 3), xx, y - h / 2 * s, k, -1, s=s)
+        n, k = run(h - 2 * C)
+        for i in range(n):
+            put_(p + ('_edge_l_%d' if side else '_edge_%d') % ((i * 7 + 2) % 3), x - w / 2 * s, y + (-h / 2 + C + i * S * k) * s, k, 1, rot=math.pi / 2, s=s)
+            put_(p + ('_edge_r_%d' if side else '_edge_%d') % ((i * 7 + 3) % 3), x + w / 2 * s, y + (h / 2 - C - i * S * k) * s, k, 1, rot=-math.pi / 2, s=s)
+        if kind == 'wood' and 'pw_title' in byname:
+            put_('pw_title', x, y + h / 2 * s, s=s)
+            if title:
+                tt = m['title']
+                text(title, x, y + (h / 2 + tt[2]) * s, 0.03 * s, z=tt[3] * s, style='ink')
+        if kind == 'stone' and 'ps_crest' in byname:
+            put_('ps_crest', x, y + h / 2 * s, s=s)
         fw, fh = w - 2 * m['inset'], h - 2 * m['inset']
-        uv = me.uv_layers[0]
-        arr = np.zeros(len(uv.data) * 2, np.float32)
-        uv.data.foreach_get('uv', arr)
-        arr = arr.reshape(-1, 2) * [fw / m['tile'], fh / m['tile']]
-        uv.data.foreach_set('uv', arr.ravel())
-        put_(m['fill'], x, y, fw, fh, s=s, data=me)
+        tex = 'parch' if kind == 'wood' else 'papyrus'
+        V, F, UV, COL = burn_fill(fw, fh, m['tile'], m['burn'], m['fz'])
+        me = bpy.data.meshes.new(p + '_fill_s')
+        me.from_pydata([(v[0], -v[2], v[1]) for v in V], [], F)
+        uvl = me.uv_layers.new(name='UVMap')
+        uvl.data.foreach_set('uv', np.array([UV[i] for f in F for i in f], np.float32).ravel())
+        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        ca.data.foreach_set('color', np.c_[COL, np.ones(len(COL))].astype(np.float32).ravel())
+        me.materials.append(vc_mat(tex))
+        me.shade_smooth()
+        ob = bpy.data.objects.new(p + '_fill_s', me)
+        col.objects.link(ob)
+        ob.location = (x, 0.0, y)
+        ob.scale = (s, s, s)
+        made.append(ob)
 
-    def text(st, x, y, size, s=1.0, z=0.0, center=True):
+    def text(st, x, y, size, s=1.0, z=0.0, center=True, style=None, outline=False):
         g = meta['glyph']
         k = size / g['cap']
         adv = [byname['gl_%d' % ord(c)]['adv'] if ('gl_%d' % ord(c)) in byname else g['space'] for c in st]
@@ -1563,7 +2276,9 @@ def contact_sheet(byname, MATS, path, size=(1800, 1100)):
         cx = x - (W / 2 if center else 0)
         for c, a in zip(st, adv):
             if ('gl_%d' % ord(c)) in byname:
-                put_('gl_%d' % ord(c), cx, y - size / 2 - g['base'] * k, s=k, z=z)
+                restyle(put_('gl_%d' % ord(c), cx, y - size / 2 - g['base'] * k, s=k, z=z), style)
+                if outline and ('go_%d' % ord(c)) in byname:
+                    put_('go_%d' % ord(c), cx, y - size / 2 - g['base'] * k, s=k, z=z + 0.0004)
             cx += a * k
         return W
 
@@ -1581,28 +2296,33 @@ def contact_sheet(byname, MATS, path, size=(1800, 1100)):
             put_(prefix + '_l', x + w * s, y, -1, s=s)
 
     # ---- layout (kit metres on the sheet)
-    frame('wood', -2.05, 0.55, 1.5, 1.05)
-    text('LEDGER', -2.05, 0.62, 0.1)
-    frame('stone', -0.35, 0.55, 1.5, 1.05)
-    text('THOTH', -0.35, 0.62, 0.1)
+    frame('wood', -2.05, 0.6, 1.5, 1.05, title='LEDGER')
+    frame('stone', -0.35, 0.6, 1.5, 1.05)
+    text('THOTH', -0.35, 0.58, 0.11, z=0.016, outline=True)
+    bm_ = meta['btn']
     for i, st in enumerate(('idle', 'hover', 'press')):
-        y = 0.88 - i * 0.3
+        y = 0.92 - i * 0.3
         strip('btn_%s' % st, 0.75, y, 0.8, right='tip' if i == 0 else 'mirror')
-        text(('NEW RUN', 'SETTINGS', 'BACK')[i], 0.75 + 0.4, y - 0.1, 0.075, z=0.05)
-    strip('rib', 0.85, -0.12, 0.75)
-    text('THE NILE', 0.85 + 0.375, -0.2, 0.06, z=0.02)
-    strip('plq', 1.0, -0.4, 0.6)
-    text('HEAT', 1.3, -0.47, 0.06, z=0.024)
-    put_('tarot_frame', -2.25, -0.65)
-    put_('medallion', -1.6, -0.45)
-    put_('coin_rim', -1.6, -0.82)
-    put_('tgl_cyl', -1.15, -0.45)
-    put_('tgl_frame', -1.15, -0.45)
-    strip('sld', -1.35, -0.8, 0.6)
-    put_('sld_lever', -1.35 + 0.42, -0.8 + meta['sld']['rodY'], z=0.012)
+        text(('NEW RUN', 'SETTINGS', 'BACK')[i], 0.75 + 0.4, y - bm_['H'] / 2, 0.08, z=bm_['Z'] - bm_['bed'][2] + 0.0004,
+             style=('gilt', 'bone', 'bone')[i], outline=True)
+    strip('rib', 0.85, -0.1, 0.75)
+    text('THE NILE', 0.85 + 0.375, -0.18, 0.06, z=0.02, outline=True)
+    strip('plq', 1.0, -0.38, 0.6)
+    text('HEAT', 1.3, -0.45, 0.06, z=0.024, outline=True)
+    tm = meta['tarot']
+    for (tx_, ty_, ts) in ((-2.3, -0.62, 1.0), (-1.7, -1.3, 0.4)):
+        put_('tarot_frame', tx_, ty_, s=ts)
+        text('THE TOWER', tx_ + tm['name'][0] * ts, ty_ + tm['name'][1] * ts, tm['name'][3] * 0.62 * ts, z=tm['name'][4] * ts)
+        text('XVI', tx_ + tm['num'][0] * ts, ty_ + tm['num'][1] * ts, tm['num'][3] * 0.62 * ts, z=tm['num'][4] * ts)
+    put_('medallion', -1.6, -0.42)
+    put_('coin_rim', -1.6, -0.8)
+    put_('tgl_cyl', -1.15, -0.42)
+    put_('tgl_frame', -1.15, -0.42)
+    strip('sld', -1.35, -0.78, 0.6)
+    put_('sld_lever', -1.35 + 0.42, -0.78 + meta['sld']['rodY'], z=0.012)
     strip('tip', -0.55, -0.42, 0.55)
     put_('tip_tack', -0.55 - 0.02, -0.42 - 0.07, z=0.01)
-    text('A tooltip', -0.55 + 0.275, -0.49, 0.045, z=0.01)
+    text('A tooltip', -0.55 + 0.275, -0.49, 0.045, z=0.01, style='ink')
     for i in range(3):
         put_('div_gilt_m_%d' % (i % 2), -0.55 + i * 0.25, -0.72)
     put_('div_gilt_mid', -0.55 + 0.375, -0.72 + 0.008, z=0.004)

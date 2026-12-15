@@ -109,11 +109,11 @@ export class StageFork {
     const heatOn = Heat.max() >= 1;
     // kit boards: bleached pine in red paint, river-blue paint in gold leaf, weathered grey in gold, charred in embers
     const defs: Def[] = [
-      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41, slot: 1, yaw: 0.06, roll: 0.03, style: 'blood', stain: 0xfff2e2 },
+      { id: 'desert', label: STAGES.desert.name.toUpperCase(), dir: 1, wood: woods.dunes, ink: red, seed: 41, slot: 1, yaw: 0.06, roll: 0.03, style: 'gilt', stain: 0xfff2e2 },
       { id: 'nile', label: STAGES.nile.name.toUpperCase(), dir: -1, wood: woods.nile, ink: gold, seed: 57, slot: 2, yaw: -0.1, roll: -0.045, style: 'gilt', stain: 0x6f94d0 },
-      { id: 'daily', label: 'DAILY', dir: 1, wood: pine, ink: sunInk, seed: 71, slot: 3, yaw: 0.04, roll: 0.04, style: 'gilt', stain: 0x8c8078 },
+      { id: 'daily', label: 'DAILY', dir: 1, wood: pine, ink: sunInk, seed: 71, slot: 3, yaw: 0.04, roll: 0.04, style: 'bone', stain: 0xc8b8a8 },
       ...(heatOn ? [{ id: 'heat' as const, label: this.heatLabel(), dir: -1 as const, wood: char, ink: ember, seed: 83, slot: 3, yaw: -0.07, roll: -0.05, style: 'ember' as const, stain: 0x5a4842 }] : []),
-      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63, slot: 4, yaw: 0.05, roll: 0.05, style: 'bone', stain: 0x7a6a5c },
+      { id: 'back', label: 'BACK', dir: 1, wood: woods.back, ink: cream, seed: 63, slot: 4, yaw: 0.05, roll: 0.05, style: 'bone', stain: 0xd0c0ac },
     ];
     this.defs = defs;
     defs.forEach((d) => {

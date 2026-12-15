@@ -2,8 +2,11 @@
 // read here by their node names. Everything is in kit metres (x right, y up, the face toward +z).
 //
 //   const kit = await UiKit.load();            // once; never rejects (a carved stand-in kit if the glb fails)
-//   kit.frame('wood', 1.6, 1.0)                // 9-slice: corners never stretch, edges tile, the inset rescales
-//   kit.button('NEW RUN', { arrow: 1 })        // a plank: idle / hover glint / pressed, a 3D Alagard label
+//   kit.frame('wood', 1.6, 1.0).setTitle('LEDGER')   // 9-slice: corners never stretch, edges tile, the inset
+//                                              // rescales with a burnt edge; wood wears a brass title plate,
+//                                              // stone a winged-sun crest
+//   kit.button('NEW RUN', { arrow: 1 })        // a plank: idle / hover (glint, ember edges) / pressed, a 3D
+//                                              // Alagard label in a carved letter bed, inked round its edge
 //   kit.text('THE NILE', { size: 0.08, style: 'gilt' })
 //   kit.strip('rib', 0.8)  kit.strip('plq', 0.6)  kit.strip('tip', 0.5)  kit.divider('gilt', 0.75)
 //   kit.tarot()  kit.medallion()  kit.coinRim()  kit.slider(0.6)  kit.toggle()  kit.logo()
@@ -22,42 +25,68 @@ export type BtnState = 'idle' | 'hover' | 'press';
 export type StripKind = 'rib' | 'plq' | 'sld' | 'tip';
 export type InkStyle = 'gilt' | 'ink' | 'cream' | 'blood' | 'ember' | 'river' | 'jade' | 'bone';
 
-interface FrameMeta { C: number; R: number; S: number; inset: number; fz: number; edges: number; fill: string; tile: number }
+interface FrameMeta {
+  C: number;
+  R: number;
+  S: number;
+  inset: number;
+  fz: number;
+  edges: number;
+  fill: string;
+  tile: number;
+  /** edges carved per side (bottom, left, right variants: `<pre>_edge_<b|l|r>_<i>`) */
+  sides?: boolean;
+  /** the wood frame's brass title plate: w, h, centre below the top edge, its face z */
+  title?: number[];
+  /** the stone frame's winged sun: w, h */
+  crest?: number[];
+  /** the inset's burnt edge colour (a multiplier) */
+  burn?: number[];
+}
 interface StripMeta { H: number; S: number; mids: number; [k: string]: number }
 export interface KitMeta {
   D: number;
   wood: FrameMeta;
   stone: FrameMeta;
-  btn: { H: number; Z: number; S: number; cap: number; tip: number; ch: number; mids: number };
+  btn: { H: number; Z: number; S: number; cap: number; tip: number; ch: number; mids: number; bed?: number[] };
   rib: StripMeta;
   plq: StripMeta;
   sld: StripMeta & { rodY: number; rodZ: number };
   tip: StripMeta;
   div: { S: number; mids: number };
-  tarot: { W: number; H: number; window: number[]; name: number[]; num: number[] };
+  /** window: the art rectangle inside the border (x0, y0, x1, y1; the nameplate and the arch's spandrels lie over it);
+   *  arch: half width, spring height, apex height; name / num: x, y, w, h, z of the label slots */
+  tarot: { W: number; H: number; window: number[]; name: number[]; num: number[]; arch?: number[] };
   medallion: { r: number; well: number; z: number };
   coin: { r: number; inner: number };
   toggle: { r: number; step: number; loaded: number[] };
-  glyph: { cap: number; base: number; space: number; depth: number };
+  glyph: { cap: number; base: number; space: number; depth: number; outline?: number };
   logo: { w: number; h: number };
 }
 
 /** the kit's numbers when the glb is not there (the same as ui_kit.py writes) */
 const DEFAULT_META: KitMeta = {
   D: 256,
-  wood: { C: 0.2, R: 0.1, S: 0.25, inset: 0.09, fz: 0.012, edges: 3, fill: 'pw_fill', tile: 1.5 },
-  stone: { C: 0.2, R: 0.12, S: 0.25, inset: 0.11, fz: 0.012, edges: 3, fill: 'ps_fill', tile: 1.5 },
-  btn: { H: 0.2, Z: 0.05, S: 0.2, cap: 0.07, tip: 0.11, ch: 0.012, mids: 2 },
+  wood: { C: 0.2, R: 0.1, S: 0.25, inset: 0.09, fz: 0.012, edges: 3, fill: 'pw_fill', tile: 1.5, title: [0.34, 0.07, -0.05, 0.062], burn: [0.6, 0.4, 0.24] },
+  stone: { C: 0.2, R: 0.12, S: 0.25, inset: 0.11, fz: 0.012, edges: 3, fill: 'ps_fill', tile: 1.5, sides: true, crest: [0.6, 0.16], burn: [0.7, 0.52, 0.32] },
+  btn: { H: 0.2, Z: 0.05, S: 0.2, cap: 0.07, tip: 0.11, ch: 0.012, mids: 2, bed: [0.044, 0.156, 0.006] },
   rib: { H: 0.16, S: 0.25, mids: 2 },
   plq: { H: 0.14, S: 0.2, mids: 2 },
   sld: { H: 0.07, S: 0.2, mids: 2, rodY: -0.035, rodZ: 0.018 },
   tip: { H: 0.14, S: 0.2, mids: 2 },
   div: { S: 0.25, mids: 2 },
-  tarot: { W: 0.62, H: 1.0, window: [-0.265, -0.4, 0.265, 0.415], name: [0, -0.445, 0.36, 0.05, 0.025], num: [0, 0.45, 0.1, 0.04, 0.025] },
+  tarot: {
+    W: 0.62,
+    H: 1.0,
+    window: [-0.246, -0.436, 0.246, 0.436],
+    arch: [0.246, 0.354, 0.43],
+    name: [0, -0.428, 0.3, 0.045, 0.0315],
+    num: [0, 0.458, 0.046, 0.026, 0.04],
+  },
   medallion: { r: 0.12, well: 0.078, z: 0.012 },
   coin: { r: 0.1, inner: 0.08 },
   toggle: { r: 0.07, step: 60, loaded: [0, 2, 4] },
-  glyph: { cap: 0.733, base: 0, space: 0.33, depth: 0.112 },
+  glyph: { cap: 0.733, base: 0, space: 0.33, depth: 0.112, outline: 0.04 },
   logo: { w: 3.4, h: 0.8 },
 };
 
@@ -215,7 +244,7 @@ export class UiKit {
       nodes.set(o.name, o);
       o.traverse((c) => {
         if (!isMesh(c)) return;
-        for (const m of mats(c)) for (const t of [m.map, m.roughnessMap, m.metalnessMap]) if (t) maps.add(t);
+        for (const m of mats(c)) for (const t of [m.map, m.roughnessMap, m.metalnessMap, m.emissiveMap]) if (t) maps.add(t);
       });
     }
     if (!nodes.has('btn_idle_m_0')) throw new Error('ui kit glb has no button pieces');
@@ -358,13 +387,38 @@ export class UiKit {
       const src = this.nodes.get('gl_65');
       const base = src && isMesh(src) ? (mats(src)[0] as Mat) : null;
       m = base ? base.clone() : new THREE.MeshStandardMaterial({ color: 0xf4c84a, metalness: 1, roughness: 0.25 });
+      // the atlas's emissive map is black under the glyphs: drop it so the letters can light up
+      m.emissiveMap = null;
+      m.emissive.setRGB(0, 0, 0);
       m.envMap = this.env;
-      m.envMapIntensity = 1.3;
+      m.envMapIntensity = 1.9;
     } else {
       const s = INKS[style];
       m = new THREE.MeshStandardMaterial({ color: s.c, roughness: s.r, metalness: s.m, envMap: this.env, envMapIntensity: 0.7 });
     }
     this.inkMats.set(style, m);
+    return m;
+  }
+
+  /** the letters' ink outline (shared) */
+  outlineMaterial(): Mat {
+    let m = this.inkMats.get('_outline');
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: 0x140a05, roughness: 0.85, metalness: 0 });
+      this.inkMats.set('_outline', m);
+    }
+    return m;
+  }
+
+  /** an inset's material with its burnt edge (vertex colours), shared per frame kind */
+  fillMaterial(kind: FrameKind, src: Mat): Mat {
+    const key = '_fill_' + kind;
+    let m = this.inkMats.get(key);
+    if (!m) {
+      m = src.clone();
+      m.vertexColors = true;
+      this.inkMats.set(key, m);
+    }
     return m;
   }
 
@@ -388,10 +442,84 @@ export function kitShadows(o: THREE.Object3D, cast = true, receive = true) {
 }
 
 // ======================================================================= 9-slice frames
+const h1 = (i: number) => {
+  const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** grid lines along an inset side: fine near the frame (where the burn is), coarse inside */
+function burnAxis(L: number): number[] {
+  if (L < 0.2) return Array.from({ length: 10 }, (_, i) => (L * i) / 9);
+  const e = [0, 0.004, 0.01, 0.018, 0.03, 0.048, 0.072];
+  const n = Math.max(2, Math.ceil((L - 0.144) / 0.05));
+  const s = new Set<number>();
+  for (const v of e) {
+    s.add(+v.toFixed(6));
+    s.add(+(L - v).toFixed(6));
+  }
+  for (let i = 0; i <= n; i++) s.add(+(0.072 + ((L - 0.144) * i) / n).toFixed(6));
+  return [...s].sort((a, b) => a - b);
+}
+
+/**
+ * The inset at its real size (the same as ui_kit.py's burn_fill): a gently cushioned sheet whose UVs keep the
+ * texture's density, its vertex colours a soft inner shadow under the frame and an edge burnt brown in a
+ * ragged band of fixed width, darker into the corners.
+ */
+function burnFill(fw: number, fh: number, tile: number, fz: number, burn: number[]) {
+  const xs = burnAxis(fw), ys = burnAxis(fh);
+  const nx = xs.length, ny = ys.length;
+  const pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2), col = new Float32Array(nx * ny * 3);
+  let k = 0;
+  for (const y of ys)
+    for (const x of xs) {
+      const u = (x / fw) * 2 - 1, v = (y / fh) * 2 - 1;
+      pos[k * 3] = x - fw / 2;
+      pos[k * 3 + 1] = y - fh / 2;
+      pos[k * 3 + 2] = fz + 0.0015 * (1 - u ** 4) * (1 - v ** 4);
+      uv[k * 2] = x / tile;
+      uv[k * 2 + 1] = y / tile;
+      const dx = Math.min(x, fw - x), dy = Math.min(y, fh - y);
+      const [d, a, sd] = dx < dy ? [dx, y, x < fw / 2 ? 0 : 1] : [dy, x, y < fh / 2 ? 2 : 3];
+      const c = a / 0.04, i = Math.floor(c);
+      let f = c - i;
+      f = f * f * (3 - 2 * f);
+      const w = h1(i + sd * 17) * (1 - f) + h1(i + 1 + sd * 17) * f;
+      const b = Math.min(1, Math.max(0, 1 - Math.max(0, d - 0.003) / (0.026 + 0.03 * w))) ** 2;
+      const kk = (1 - 0.3 * Math.exp(-d / 0.008)) * (1 - 0.14 * Math.exp(-(dx + dy) / 0.05));
+      for (let j = 0; j < 3; j++) col[k * 3 + j] = (1 - b * 0.8 + b * 0.8 * burn[j]) * kk;
+      k++;
+    }
+  const idx: number[] = [];
+  for (let j = 0; j < ny - 1; j++)
+    for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i;
+      idx.push(a, a + 1, a + nx + 1, a, a + nx + 1, a + nx);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function firstMat(o: THREE.Object3D): Mat | null {
+  let r: Mat | null = null;
+  o.traverse((c) => {
+    if (!r && isMesh(c)) r = mats(c)[0];
+  });
+  return r as Mat | null;
+}
+
 export class KitFrame {
   readonly group = new THREE.Group();
   w = 0;
   h = 0;
+  /** the engraved title on the wood frame's brass plate (see setTitle) */
+  title: KitText | null = null;
+  private titleStr = '';
   private parts = new THREE.Group();
   constructor(private kit: UiKit, readonly kind: FrameKind, w: number, h: number) {
     this.group.add(this.parts);
@@ -403,6 +531,11 @@ export class KitFrame {
   /** the inset's size (where content goes; kit metres, centred) */
   get inner() {
     return { w: this.w - 2 * this.m.R, h: this.h - 2 * this.m.R };
+  }
+  /** engrave a title on the wood frame's brass plate (no-op for stone, or a frame too narrow for the plate) */
+  setTitle(s: string) {
+    this.titleStr = s;
+    return this.resize(this.w, this.h);
   }
   /** rebuild for a new size: corners keep their size, edges tile (stretching at most a little), the inset rescales */
   resize(w: number, h: number) {
@@ -417,6 +550,7 @@ export class KitFrame {
       });
       this.parts.remove(c);
     }
+    this.title = null;
     const pre = this.kind === 'wood' ? 'pw' : 'ps';
     const add = (name: string, x: number, y: number, sx: number, sy: number, rot = 0) => {
       const p = this.kit.piece(name);
@@ -426,6 +560,9 @@ export class KitFrame {
       this.parts.add(p);
       return p;
     };
+    // the sides' own carvings (so the stone's hieroglyphs stand upright all round), else the top edge's
+    const sided = !!this.m.sides && this.kit.has(`${pre}_edge_b_0`);
+    const edge = (side: '' | 'b' | 'l' | 'r', i: number) => (side && sided ? `${pre}_edge_${side}_${i % edges}` : `${pre}_edge_${i % edges}`);
     for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) add(pre + '_corner', (-sx * w) / 2, (sy * h) / 2, sx, sy);
     const run = (L: number) => {
       const n = Math.max(1, Math.round(L / S));
@@ -433,18 +570,45 @@ export class KitFrame {
     };
     const hx = run(w - 2 * C), hy = run(h - 2 * C);
     for (let i = 0; i < hx.n; i++) {
-      const v = `${pre}_edge_${(i * 7) % edges}`;
       const x = -w / 2 + C + i * S * hx.k;
-      add(v, x, h / 2, hx.k, 1);
-      add(`${pre}_edge_${(i * 7 + 1) % edges}`, x, -h / 2, hx.k, -1);
+      add(edge('', i * 7), x, h / 2, hx.k, 1);
+      add(edge('b', i * 7 + 1), x, -h / 2, hx.k, -1);
     }
     for (let i = 0; i < hy.n; i++) {
-      add(`${pre}_edge_${(i * 7 + 2) % edges}`, -w / 2, -h / 2 + C + i * S * hy.k, hy.k, 1, Math.PI / 2);
-      add(`${pre}_edge_${(i * 7 + 3) % edges}`, w / 2, h / 2 - C - i * S * hy.k, hy.k, 1, -Math.PI / 2);
+      add(edge('l', i * 7 + 2), -w / 2, -h / 2 + C + i * S * hy.k, hy.k, 1, Math.PI / 2);
+      add(edge('r', i * 7 + 3), w / 2, h / 2 - C - i * S * hy.k, hy.k, 1, -Math.PI / 2);
     }
-    // the inset: its own copy of the geometry, its UVs scaled so the texture keeps its density
+    // the crown at the top centre: the wood's brass title plate, the stone's winged sun (shrunk to fit)
+    const wood = this.kind === 'wood';
+    const crown = wood ? 'pw_title' : 'ps_crest';
+    const cw = (wood ? this.m.title?.[0] : this.m.crest?.[0]) ?? 0;
+    if (cw && this.kit.has(crown)) {
+      const k = Math.min(1, (w - 2 * (wood ? 0.14 : C)) / cw);
+      if (k > 0.42) {
+        const c = add(crown, 0, h / 2, k, k);
+        c.scale.z = k;
+        if (wood && this.titleStr && this.m.title) {
+          const t = this.m.title;
+          const tx = this.kit.text(this.titleStr, { size: 0.03 * k, style: 'ink' });
+          const room = (t[0] - 0.1) * k;
+          if (tx.width > room) tx.group.scale.set(room / tx.width, room / tx.width, 1);
+          tx.group.position.set(0, h / 2 + t[2] * k, t[3] * k + 0.0004);
+          this.parts.add(tx.group);
+          this.title = tx;
+        }
+      }
+    }
+    // the inset: built at its size, its edge burnt (or the glb's sheet rescaled when the kit is the stand-in)
     const fw = w - 2 * inset, fh = h - 2 * inset;
     const f = this.kit.piece(this.m.fill);
+    const src = this.kit.fallback ? null : firstMat(f);
+    if (src) {
+      const mesh = new THREE.Mesh(burnFill(fw, fh, tile, this.m.fz, this.m.burn ?? [0.6, 0.4, 0.24]), this.kit.fillMaterial(this.kind, src));
+      mesh.receiveShadow = true;
+      mesh.userData.ownGeo = true;
+      this.parts.add(mesh);
+      return this;
+    }
     f.traverse((o) => {
       if (!isMesh(o)) return;
       const g = o.geometry.clone();
@@ -505,6 +669,8 @@ export interface TextOpts {
   depth?: number;
   /** own material (so this text can light up on its own); default shares the ink's material */
   own?: boolean;
+  /** a thin dark ink line round each letter (the flat `go_` outlines laid behind it) */
+  outline?: boolean;
 }
 
 export class KitText {
@@ -551,6 +717,20 @@ export class KitText {
         p.position.set(x, -size / 2 - G.base * k, 0);
         p.scale.set(k, k, k * (this.o.depth ?? 1));
         row.add(p);
+        const on = 'go_' + ch.charCodeAt(0);
+        if (this.o.outline && this.kit.has(on)) {
+          const q = this.kit.piece(on);
+          q.traverse((c) => {
+            if (isMesh(c)) {
+              c.material = this.kit.outlineMaterial();
+              c.castShadow = false;
+              c.receiveShadow = true;
+            }
+          });
+          q.position.set(x, -size / 2 - G.base * k, 0.0004);
+          q.scale.set(k, k, 1);
+          row.add(q);
+        }
       }
       x += gl.adv * k;
     }
@@ -578,12 +758,13 @@ export class KitText {
     this.width = sp.w * s;
     return this;
   }
-  /** light the letters (0..1): the ink warms and glows a little */
+  /** light the letters (0..1): the ink warms and glows a little (gilt keeps a faint lift, so it reads as gold
+   *  even against a low sun) */
   highlight(k: number) {
     if (!this.o.own) return;
     const s = this.o.style ?? 'gilt';
     this.mat.emissive.setHex(s === 'gilt' ? 0xffc060 : INKS[s].e);
-    this.mat.emissiveIntensity = k * (s === 'gilt' ? 0.35 : 0.5);
+    this.mat.emissiveIntensity = s === 'gilt' ? 0.14 + k * 0.3 : k * 0.5;
   }
   dispose() {
     if (this.o.own) this.mat.dispose();
@@ -604,6 +785,8 @@ export interface ButtonOpts {
   style?: InkStyle;
   /** label cap height (default 0.4 of the plank's height) */
   size?: number;
+  /** ink the label's edge (default true) */
+  outline?: boolean;
 }
 
 /**
@@ -636,7 +819,7 @@ export class KitButton {
     this.height = B.H;
     this.group.add(this.body);
     this.body.add(this.plank);
-    this.label = new KitText(kit, label, { size: o.size ?? B.H * 0.4, style: o.style ?? 'ink', own: true });
+    this.label = new KitText(kit, label, { size: o.size ?? B.H * 0.4, style: o.style ?? 'gilt', own: true, outline: o.outline ?? true });
     this.glintU = {
       uGlintM: { value: new THREE.Matrix4() },
       uGlint: { value: new THREE.Vector4(-99, 0.07, 0, 0.22) },
@@ -695,12 +878,14 @@ export class KitButton {
     this.mats = cloneMaterials(this.plank, (c) => {
       patchGlint(c, this.glintU);
       c.color.copy(this.tintC).multiplyScalar(this.dimK);
+      c.emissiveIntensity = 0;
     });
     const c = B.cap + mid / 2;
     if (arrow === 0) this.plank.position.x = -this.length / 2;
     else if (arrow < 0) this.plank.scale.x = -1;
     const cx = arrow === 0 ? c - this.length / 2 : arrow * c;
-    this.label.group.position.set(cx, 0, B.Z);
+    // the label stands in the carved letter bed
+    this.label.group.position.set(cx, 0, B.Z - (B.bed?.[2] ?? 0));
     if (!this.label.group.parent) this.body.add(this.label.group);
     const px = arrow === 0 ? 0 : (arrow * this.length) / 2;
     this.proxy.position.set(px, 0, B.Z / 2);
@@ -764,6 +949,9 @@ export class KitButton {
     this.plank.updateWorldMatrix(true, false);
     // the band runs in the plank's own frame, from its butt end to its tip
     this.glintU.uGlintM.value.copy(this.plank.matrixWorld).invert();
+    // the hovered plank's ember edges breathe and flicker
+    const e = this.hoverK > 0.5 ? Math.min(1, (this.hoverK - 0.5) * 2.4) * (1.25 + 0.22 * Math.sin(this.t * 7.3) + 0.14 * Math.sin(this.t * 17.9 + 1.3)) : 0;
+    for (const m of this.mats) m.emissiveIntensity = e;
   }
   dispose() {
     for (const m of this.mats) m.dispose();
@@ -790,13 +978,19 @@ export class KitTarot {
     this.num = kit.text('', { size: T.num[3] * 0.62, style: 'gilt' });
     this.num.group.position.set(T.num[0], T.num[1], T.num[4]);
     this.group.add(this.name.group, this.num.group);
+    this.nameW = T.name[2];
+    this.numW = T.num[2];
   }
+  private nameW: number;
+  private numW: number;
   set(name: string, num = '') {
     this.name.set(name);
     this.num.set(num);
-    // a long name tucks into the plate
-    const T = this.name.width > 0.34 ? 0.34 / this.name.width : 1;
-    this.name.group.scale.set(T, T, 1);
+    // a long name tucks into the plate, a long number into the sun's well
+    const m = this.name.width > this.nameW ? this.nameW / this.name.width : 1;
+    this.name.group.scale.set(m, m, 1);
+    const n = this.num.width > this.numW ? this.numW / this.num.width : 1;
+    this.num.group.scale.set(n, n, 1);
     return this;
   }
 }

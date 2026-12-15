@@ -496,12 +496,12 @@ export class MenuScene implements GameScene {
     this.place(post, POST.x, POST.z, POST.yaw, 0.06);
     const woods = [R(0xd9c6a2, 0xbca784, 0xeedcbc, 0x8e7a5c), R(0xb07c4a, 0x8e6036, 0xc89660, 0x5e3c1e), R(0x7a5034, 0x5e3c25, 0x93654a, 0x3c2516), R(0x8a7662, 0x6c5a48, 0xa69078, 0x46382c), R(0x9a6a3e, 0x7a512c, 0xb4834f, 0x50331a)];
     const red = R(0xc8442a, 0xa0341e, 0xe2643e, 0x6a2010), cream = R(0xf3e2bc, 0xd8c39a, 0xfff4dc, 0xa48c66);
-    // kit boards: NEW RUN on sun-bleached pine in red paint, the rest gilt-lettered on darker stained pine
-    // (dark ink vanished into the backlit dusk haze)
-    const stains = [0xfff6ea, 0x9c8a76, 0x8a7664, 0x948a80];
+    // kit boards: NEW RUN gilt-lettered on sun-bleached pine, the rest in bone; every label stands in a carved,
+    // dark-stained letter bed with an ink edge, so it reads against the backlit dusk haze
+    const stains = [0xfff6ea, 0xe2d2be, 0xd2bea6, 0xdad2c6];
     LABELS.forEach((label, i) => {
       const dir: 1 | -1 = i % 2 === 0 ? -1 : 1;
-      const look: BoardLook = { wood: woods[i], ink: i === 0 ? red : cream, seed: i * 7 + 3, style: i === 0 ? 'blood' : 'gilt', stain: stains[i] };
+      const look: BoardLook = { wood: woods[i], ink: i === 0 ? red : cream, seed: i * 7 + 3, style: i === 0 ? 'gilt' : 'bone', stain: stains[i] };
       const board = menuBoard(kit, label, dir, look);
       const g = new THREE.Group();
       g.add(board.obj, board.proxy);
