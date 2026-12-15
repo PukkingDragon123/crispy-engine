@@ -51,7 +51,7 @@ export interface OmenDef {
 }
 
 export const OMENS: OmenDef[] = [
-  { id: 'tower', num: 'XVI', name: 'The Tower', god: 'Set', art: 'dynamite', up: 'Free T.N.T. shells', down: 'The dead explode', lore: 'T.N.T. Set is dynamite.', hook: 'tower' },
+  { id: 'tower', num: 'XVI', name: 'The Tower', god: 'Set', art: 'dynamite', up: 'Free TNT shells', down: 'The dead explode', lore: 'T.N.T. Set is dynamite.', hook: 'tower' },
   { id: 'moon', num: 'XVIII', name: 'The Moon', god: 'Khonsu', art: 'moon', up: 'Souls x1.5', down: 'Nights run long', lore: 'Bad moon on the rise. Bring a lantern.', mods: [['bountyGain', 'pct', 0.5]], run: { nightLen: 1.5 } },
   { id: 'wheel', num: 'X', name: 'Wheel of Fortune', god: 'Khepri', art: 'coins', up: '+3 rerolls, +4 luck', down: 'Prices +25%', lore: 'Round and round, like a record, baby.', mods: [['luck', 'flat', 4]], run: { shop: 1.25 } },
   { id: 'chariot', num: 'VII', name: 'The Chariot', god: 'Bes', art: 'board', up: '+15% speed, +25% boost', down: 'Foes 10% faster', lore: 'Born to be wild. So were they.', mods: [['moveSpeed', 'pct', 0.15], ['boostRegen', 'pct', 0.25]], run: { speed: 1.1 } },

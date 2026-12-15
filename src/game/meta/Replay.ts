@@ -8,7 +8,7 @@
 // (scenes/menu/StageFork: the HEAT board, a click turns it up).
 //
 // THE DAILY HUNT: one seed per calendar date (the same dunes for every hunter that day), a fixed omen and
-// Heat II, no omen pick. The best score per date is kept here, with the all-time best.
+// Heat 2, no omen pick. The best score per date is kept here, with the all-time best.
 import { loadSave, writeSave } from './Save';
 
 export interface ReplaySave {
@@ -54,8 +54,6 @@ export const WIN_WAVE = 25;
 
 /** gold and souls per tier, and the banked cut per tier */
 export const HEAT_REWARD = { gain: 0.08, bank: 0.12 };
-
-export const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
 
 function rs(): ReplaySave {
   const s = loadSave();

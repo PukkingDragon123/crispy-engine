@@ -20,7 +20,7 @@ import { STAGES, type StageId } from '../../meta/Stage';
 import { nileOpen, chosenStage, setStage } from '../../meta/StageUnlocks';
 import { hideoutOpen } from '../../meta/HideoutGate';
 import { damp } from '../../../engine/math/rand';
-import { Heat, Daily, ROMAN } from '../../meta/Replay';
+import { Heat, Daily } from '../../meta/Replay';
 
 const R = (base: number, shade: number, hi: number, dark: number): Ramp => ({ base, shade, hi, dark });
 const PS = 0.78;
@@ -133,14 +133,14 @@ export class StageFork {
 
   private heatLabel() {
     const n = Heat.chosen();
-    return n > 0 ? `HEAT ${ROMAN[n]}` : 'HEAT OFF';
+    return n > 0 ? `HEAT ${n}` : 'HEAT OFF';
   }
   private heatSay() {
     const n = Heat.chosen();
     if (n <= 0) return 'HEAT OFF  ·  click to turn it up';
     const def = Heat.def(n)!;
     const r = Heat.reward(n);
-    return `HEAT ${ROMAN[n]}  ·  ${def.name}: ${def.rule}  ·  gold and souls +${Math.round((r.gain - 1) * 100)}%`;
+    return `HEAT ${n}  ·  ${def.name}: ${def.rule}  ·  gold and souls +${Math.round((r.gain - 1) * 100)}%`;
   }
   private dailySay() {
     const b = Daily.best();

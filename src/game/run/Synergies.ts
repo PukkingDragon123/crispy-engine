@@ -42,7 +42,7 @@ export interface SynDef {
 }
 
 export const SYNERGIES: SynDef[] = [
-  { id: 'greatBalls', name: 'Great Balls of Fire', a: 'T.N.T. shells', b: 'The Sun', gem: 0xff7a2a, bonus: '+25% blast radius', mods: [['explosionRadius', 'pct', 0.25]], has: (h) => h.shells() && h.lv('learnDungBomb') > 0 },
+  { id: 'greatBalls', name: 'Great Balls of Fire', a: 'TNT shells', b: 'The Sun', gem: 0xff7a2a, bonus: '+25% blast radius', mods: [['explosionRadius', 'pct', 0.25]], has: (h) => h.shells() && h.lv('learnDungBomb') > 0 },
   { id: 'seekDestroy', name: 'Seek and Destroy', a: 'Venom Rounds', b: 'The Magician', gem: 0x7cff4a, bonus: '+1 poison, +15% status power', mods: [['poisonStacks', 'flat', 1], ['statusPower', 'pct', 0.15]], has: (h) => h.lv('venomRounds') > 0 && h.lv('learnScorpionToss') > 0 },
   { id: 'ringOfFire', name: 'Ring of Fire', a: 'Fire Ants', b: 'The Tower', gem: 0xff4a1a, bonus: '+15% skill damage', mods: [['magicDmg', 'pct', 0.15], ['statusChance', 'flat', 0.05]], has: (h) => h.lv('fireAnts') > 0 && h.lv('learnLocustSwarm') > 0 },
   { id: 'shootThrill', name: 'Shoot to Thrill', a: 'Coach Gun', b: 'Ricochet Rounds', gem: 0x5ad0ff, bonus: '+1 pierce', mods: [['pierce', 'flat', 1]], has: (h) => h.gun('shotgun') && h.lv('ricochet') > 0 },

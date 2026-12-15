@@ -1,5 +1,5 @@
 // RARE EVENTS: a day (from the second on) sometimes brings something nobody planned for. About one day in
-// six, or for sure after the Magical Mystery Tour road (run/Routes), one of these lands on it. They reuse
+// six, or for sure after the Strange Brew road (run/Routes), one of these lands on it. They reuse
 // the ride's own actors and models; run/Replay times and runs them.
 //
 //   MOJO'S WARES        the Fool's scruffy terrier turns up between waves with a bundle of goods

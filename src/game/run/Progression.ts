@@ -42,6 +42,10 @@ export class Progression {
   private tracker: QuestTracker;
   private lesson: Tutorial | null = null;
   private lessonId: LessonId | null = null;
+  /** Serket is teaching a lesson (the break waits for her) */
+  get teaching() {
+    return !!this.lesson;
+  }
   private heldBreak = false;
   private scanT = 0;
   private evalT = -1;

@@ -5,7 +5,7 @@
 //   ROUTES     when a day's last bounty falls the trail forks: the road picked rides the next day (run/Routes)
 //   RARE       a day from the second on may bring a rare event (run/RareEvents)
 //   SYNERGIES  named combos light up as both halves are owned: a callout, a scarab seal on the HUD, a bonus
-//   DAILY      the date's seed, a fixed omen at Heat II, the score kept per date (meta/Replay Daily)
+//   DAILY      the date's seed, a fixed omen at Heat 2, the score kept per date (meta/Replay Daily)
 // Run modifiers live in Balance.RUN_MODS, Shop.SHOP_PRICE, BlastRounds.SHELLS and HEAL below; they are
 // re-derived from scratch (recompute) whenever an omen, a road or the Heat changes, and set back to
 // neutral when the ride ends. Stat parts ride on the stat sheet under 'omen:', 'heat', 'route:', 'syn:'
@@ -31,7 +31,7 @@ import { litSynergies, type SynHave } from './Synergies';
 import { dealRoutes, forkStage, routeById, type RouteDef, type RouteId } from './Routes';
 import { RARE_CHANCE, rareById, rollRare, mojoStage, mojoWares, ECLIPSE_SKY, BLOOD_SKY, type RareId } from './RareEvents';
 import { CoffeeGum } from './MythRoad';
-import { Heat, Daily, Seen, HEAT, DAILY_HEAT, ROMAN, WIN_WAVE, rideScore } from '../meta/Replay';
+import { Heat, Daily, Seen, HEAT, DAILY_HEAT, WIN_WAVE, rideScore } from '../meta/Replay';
 import { hideoutOpen } from '../meta/HideoutGate';
 import { tutorialDone } from './NewGame';
 import { dayOf, slotOf, firstWaveOfDay } from './Days';
@@ -82,7 +82,7 @@ interface RideState {
   /** the daily hunt's date key */
   daily: string | null;
   route: RouteId | null;
-  /** the Magical Mystery Tour: the next day brings a rare event */
+  /** the Strange Brew road: the next day brings a rare event */
   strange: boolean;
   rare: RareId | null;
   rareDay: number;
@@ -122,6 +122,8 @@ export class Replay {
   private eclipseOn = false;
   private bloodOn = false;
   private bloodBoss: Boss | null = null;
+  /** blood-moon bosses still owed their chest (the defeat can land after the wave has closed) */
+  private bloodOwed = new WeakSet<Boss>();
   private skyT = 0;
 
   constructor(private d: ReplayDeps) {
@@ -269,7 +271,7 @@ export class Replay {
       if (o.id === 'wheel') d.upgrades.rerolls += 3;
     }
     this.recompute();
-    if (daily) d.hud.toast("TODAY'S HUNT", '#ffd36b', `${o.name}  ·  Heat ${ROMAN[RIDE.heat]}`, true);
+    if (daily) d.hud.toast("TODAY'S HUNT", '#ffd36b', `${o.name}  ·  Heat ${RIDE.heat}`, true);
     else if (o.none) d.hud.toast('THE FOOL', '#e0b373', o.up);
     else d.hud.toast(`${o.num}  ${o.name.toUpperCase()}`, '#ffd36b', `${o.up}  ·  ${o.down}`, true);
     if (!daily) this.heatCall(2.2);
@@ -279,7 +281,7 @@ export class Replay {
     const h = RIDE.heat;
     if (h <= 0) return;
     const def = HEAT[h - 1];
-    this.d.ctx.engine.tweens.after(delay, () => this.d.hud.toast(`HEAT ${ROMAN[h]}`, '#ff8a4a', def.name), true);
+    this.d.ctx.engine.tweens.after(delay, () => this.d.hud.toast(`HEAT ${h}`, '#ff8a4a', def.name), true);
   }
 
   // ------------------------------------------------------------------ omen hooks
@@ -318,7 +320,8 @@ export class Replay {
       d.hud.toast('JUDGEMENT', '#ffd36b', 'Anubis weighs the heart: gold and a card');
       d.ctx.engine.tweens.after(2.4, () => OWNER === this && d.picker.request());
     }
-    if (bb === this.bloodBoss) {
+    if (this.bloodOwed.has(bb)) {
+      this.bloodOwed.delete(bb);
       d.chest(bb.pos.x - 2.5, bb.pos.z + 2, 'gold');
       d.hud.toast('THE BLOOD MOON SETS', '#ff6a4a', 'An old bounty paid twice');
     }
@@ -440,6 +443,7 @@ export class Replay {
       if (OWNER !== this || !this.bloodOn || !d.player.alive) return;
       try {
         this.bloodBoss = d.boss(Math.max(5, firstWaveOfDay(dayOf(n)) - 1));
+        this.bloodOwed.add(this.bloodBoss);
         d.director.hold = () => !!this.bloodBoss?.alive;
       } catch (err) {
         console.warn('[replay] blood moon boss', err);
@@ -506,7 +510,7 @@ export class Replay {
     RIDE.won = true;
     if (RIDE.daily) return;
     const opened = Heat.win(RIDE.heat);
-    if (opened) this.d.hud.toast(`HEAT ${ROMAN[opened]} OPENED`, '#ff8a4a', HEAT[opened - 1].name, true);
+    if (opened) this.d.hud.toast(`HEAT ${opened} OPENED`, '#ff8a4a', HEAT[opened - 1].name, true);
   }
 
   private onOver(run: { totalBounty: number; wave: number; kills: number }, won: boolean) {

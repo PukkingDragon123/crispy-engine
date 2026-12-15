@@ -120,7 +120,7 @@ export interface RunOptions {
   gun?: GunLoadout;
   /** state carried across sub-area travel (waves 50 → 51, 75 → 76) */
   carry?: RunCarry;
-  /** the daily hunt: the date's seed, a fixed omen, Heat II (meta/Replay Daily) */
+  /** the daily hunt: the date's seed, a fixed omen, Heat 2 (meta/Replay Daily) */
   daily?: boolean;
 }
 
@@ -534,7 +534,7 @@ export class RunScene implements GameScene {
       choice: this.choice, upgrades: this.upgrades, enemies: this.enemies, opts: this.opts,
       chest: (x, z, t) => void this.spawnChest(x, z, t),
       boss: (w) => this.spawnBoss(w),
-      calm: () => !this.gameOver && !this.trial && !this.pausedByUser && !this.ledger.open && !this.shop.active && !this.introOn && !this.dying && !Cinema.busy() && !cineFlags.zone && !cineFlags.choice && !this.cavePit?.stage,
+      calm: () => !this.gameOver && !this.trial && !this.tutorial && !this.progression?.teaching && !this.pausedByUser && !this.ledger.open && !this.shop.active && !this.introOn && !this.dying && !Cinema.busy() && !cineFlags.zone && !cineFlags.choice && !this.cavePit?.stage,
     });
     ThothErrand.unpack((id) => this.items.add(id), (s) => this.hud.toast(s, '#7cf2b4', "From Thoth's satchel"));
 
