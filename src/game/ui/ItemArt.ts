@@ -537,13 +537,15 @@ function subject(key: string, renderer: THREE.WebGLRenderer): ArtSubject | null 
     const g = levelGem(parseInt(id, 16), true);
     return staticSubject(g, m, { yaw: 0.35, pitch: 0.3, noPool: true });
   }
-  if (kind === 'model') {
+  if (kind === 'model' || kind === 'bare') {
+    // ('bare:<key>' is the same picture without its paper plate, for a piece set on a token of its own)
+    const plate = kind === 'model';
     const e = modelEntry(id)?.() as unknown as Record<string, unknown> | undefined;
     if (!e) return null;
-    if (Array.isArray(e.parts)) return rigSubject(e as unknown as RigSpec, m, { yaw: 0.55, plate: true });
+    if (Array.isArray(e.parts)) return rigSubject(e as unknown as RigSpec, m, { yaw: 0.55, plate });
     const sm = (e.model ? e : e.base ? { model: e.base, voxelSize: e.voxelSize } : null) as { model: VoxelModel; voxelSize: number } | null;
     const coin = id === 'gold_coin';
-    return sm ? staticSubject(sm, m, { yaw: coin ? 0.45 : 0.55, noPool: coin, plate: !coin }) : null;
+    return sm ? staticSubject(sm, m, { yaw: coin ? 0.45 : 0.55, noPool: coin || !plate, plate: plate && !coin }) : null;
   }
   return null;
 }
@@ -853,7 +855,8 @@ function boxOf(pts: number[], b: THREE.Box3) {
 /** premultiplied box filter ss → 1, flipped upright */
 // ------------------------------------------------------------------ the pixel grid
 /** device px per picture pixel: about 2 screen px */
-const pixelK = () => 2 * Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+/** device px per picture pixel on the UI pixel grid (about 2 screen px) */
+export const pixelK = () => 2 * Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5);
 const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 /** sRGB (0..255) to OKLab, into o[j..j+2] */
@@ -1006,6 +1009,29 @@ function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray) {
     dst[p * 4 + 1] = rgb[k * 3 + 1];
     dst[p * 4 + 2] = rgb[k * 3 + 2];
   }
+}
+
+/**
+ * A region of an already developed picture (a CardStudio photo, inked and graded) laid on the G x G UI pixel
+ * grid the same way as the item art: resampled to 2G, then pixelArt keeps its ink, snaps its colours to a
+ * small palette and dithers only broad shade. Used to crop a card's picture down to its motif for an icon.
+ */
+export function pixelize(src: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, G: number): HTMLCanvasElement {
+  G = Math.max(6, Math.min(192, Math.round(G)));
+  const W = G * 2;
+  const big = document.createElement('canvas');
+  big.width = big.height = W;
+  const bc = big.getContext('2d', { willReadFrequently: true })!;
+  bc.imageSmoothingEnabled = true;
+  bc.imageSmoothingQuality = 'high';
+  bc.drawImage(src, sx, sy, sw, sh, 0, 0, W, W);
+  const out = document.createElement('canvas');
+  out.width = out.height = G;
+  const c = out.getContext('2d')!;
+  const img = c.createImageData(G, G);
+  pixelArt(bc.getImageData(0, 0, W, W).data, G, img.data);
+  c.putImageData(img, 0, 0);
+  return out;
 }
 
 function downsample(buf: Uint8Array, W: number, ss: number) {

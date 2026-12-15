@@ -939,6 +939,18 @@ function staticOf(key: string): { model: VoxelModel; voxelSize: number } | null 
   const e = modelEntry(key)?.();
   return e && 'model' in e ? e : null;
 }
+/** the sculpted emblem of a trump (its card's central motif), centred; null for an unknown key */
+function arcanaSymGeo(key: string): THREE.BufferGeometry | null {
+  const make = ARCANA_SYM[key];
+  if (!make) return null;
+  return cached('arcana_sym|' + key, () => {
+    const s = make();
+    if (!s) return new THREE.BufferGeometry();
+    const geo = buildVoxelGeometry(s.model, { voxelSize: s.voxelSize, pivot: 'center' });
+    geo.computeBoundingBox();
+    return geo;
+  });
+}
 /** an arcana card standing up: the tarot frame (0.27 x 0.44 m) with its sculpted emblem in the window, or its back */
 export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
   const g = new THREE.Group();
@@ -955,16 +967,8 @@ export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
     card.rotation.y = Math.PI;
     return g;
   }
-  const make = ARCANA_SYM[key];
-  if (!make) return g;
-  const sym = cached('arcana_sym|' + key, () => {
-    const s = make();
-    if (!s) return new THREE.BufferGeometry();
-    const geo = buildVoxelGeometry(s.model, { voxelSize: s.voxelSize, pivot: 'center' });
-    geo.computeBoundingBox();
-    return geo;
-  });
-  if (!sym.boundingBox) return g;
+  const sym = arcanaSymGeo(key);
+  if (!sym?.boundingBox) return g;
   const sz = sym.boundingBox.getSize(new THREE.Vector3());
   const k = Math.min(0.19 / Math.max(1e-3, sz.x), 0.26 / Math.max(1e-3, sz.y));
   const sm = new THREE.Mesh(sym, m);
@@ -975,5 +979,12 @@ export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
 }
 /** the ItemArt pose for 'arcana:<key>' (the bazaar's fortune stall, the HUD's omen badge) */
 export const arcanaArt = (id: string, m: THREE.Material) => ({ obj: arcanaCard(id, m), yaw: 0.32, tilt: 0.05, pitch: 0.12, plate: true, fill: 0.92 });
+/** the ItemArt pose for 'arcanaSym:<key>': the trump's emblem alone, big in its frame (the omen badge's motif when
+ *  its card's photo is not at hand) */
+export const arcanaSymArt = (id: string, m: THREE.Material) => {
+  const geo = arcanaSymGeo(id);
+  if (!geo?.boundingBox) return null;
+  return { obj: new THREE.Mesh(geo, m), yaw: 0.35, pitch: 0.14, fill: 0.86, noPool: true };
+};
 /** the arcana card's look as a thing on the shelf (the ItemArt kind 'arcana' photographs it too) */
 export const ARCANA_KEYS_VIS = Object.keys(ARCANA_SYM);

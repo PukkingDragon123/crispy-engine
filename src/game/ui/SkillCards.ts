@@ -335,27 +335,35 @@ function paintFront(o: Offer) {
   const fl = def.lore ?? FLAVOUR[skillFamily(def)] ?? '';
   const foot = def.omen ? `${def.omen}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}` : def.learn ? `TAROT SKILL  ·  KEY [${def.learn}]` : `${kindLabel(def)}  ·  ${def.gamble && def.maxLv > 5 ? 'A GAME OF CHANCE' : o.fromLv === 0 ? (def.cat === 'evolution' ? 'EVOLVED' : 'NEW') : `LV ${o.fromLv} → ${o.toLv}`}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}`;
   const kindCol = def.gamble ? '#7a4a00' : def.curse ? '#5c1a5a' : '#6a3a14';
-  // an omen's face: its name above, one short line (the upside green, the price red) and its numeral below;
-  // the rest (the exact numbers, the god, the song) waits in the ledger that opens on hover
+  // an omen's face: its name above, the upside and the price each on one line in dark ink, as big as the panel
+  // holds, their signs inked green (+) and red (-) in front; its numeral below. The rest (the exact numbers,
+  // the god, the song) waits in the ledger that opens on hover
   if (def.omen && def.omenTag) {
     const [up, dn] = def.omenTag;
-    const sep = dn ? '   ' : '';
-    let px = 64;
-    c.font = font(px);
-    const wUp = () => c.measureText(up + sep).width, wDn = () => (dn ? c.measureText(dn).width : 0);
-    const one = () => wUp() + wDn() <= W * 0.92;
-    while (px > 40 && !one()) c.font = font((px -= 2));
-    const y0 = H * 0.42;
+    const rows: [string, string, string][] = dn ? [['+', up, GREEN], ['-', dn, RED]] : [['', up, INK]];
+    const SG = 1.3; // the sign is a size up
+    let px = 104;
+    const signW = (sg: string) => (sg ? ((c.font = font(px * SG)), c.measureText(sg).width + px * 0.3) : 0);
+    const rowW = (r: [string, string, string]) => {
+      const w0 = signW(r[0]);
+      c.font = font(px);
+      return w0 + c.measureText(r[1]).width;
+    };
+    while (px > 44 && (rows.some((r) => rowW(r) > W * 0.9) || rows.length * px * 1.2 > H * 0.64)) px -= 2;
+    const lh = px * 1.2;
+    let y = H * 0.45 - (rows.length * lh) / 2 + px * 0.86;
     c.textAlign = 'left';
-    if (one()) {
-      const x = W / 2 - (wUp() + wDn()) / 2;
-      engrave(c, up + sep, x, y0 + px * 0.35, GREEN);
-      if (dn) engrave(c, dn, x + wUp(), y0 + px * 0.35, RED);
-    } else {
-      // too long for one line on this card: the price steps under the upside
-      c.textAlign = 'center';
-      engrave(c, up, W / 2, y0 - px * 0.25, GREEN);
-      engrave(c, dn, W / 2, y0 + px * 0.95, RED);
+    for (const r of rows) {
+      const sw = signW(r[0]);
+      let x = W / 2 - rowW(r) / 2;
+      if (r[0]) {
+        c.font = font(px * SG);
+        engrave(c, r[0], x, y + px * 0.06, r[2], 0.6);
+        x += sw;
+      }
+      c.font = font(px);
+      engrave(c, r[1], x, y, INK, 0.6);
+      y += lh;
     }
     const fp = H * 0.13;
     c.font = font(fp);

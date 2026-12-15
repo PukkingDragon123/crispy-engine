@@ -40,6 +40,7 @@ import { CineKit, GRAIN, SAND } from './CineKit';
 import { VoxelWord } from './VoxelLetters';
 import { pxType } from '../ui/PixelDom';
 import { T3D } from '../ui/Text3D';
+import { UiLayout, type LRect } from '../ui/UiLayout';
 
 export interface StageActor {
   /** rig key (cowboy_<hat>_<outfit>, outlaw_rider_v1, ...) or 'pinch' */
@@ -127,6 +128,9 @@ interface OptObj {
   notice?: THREE.Mesh;
   /** null until the choice; then counts up from minus its delay, revealed at 0 */
   appear: number | null;
+  /** the sign's on-screen fit (scale) and lift (m along the lens's up), eased (declutter) */
+  fit: number;
+  lift: number;
 }
 
 interface Actor {
@@ -143,6 +147,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _r = new THREE.Raycaster();
 const _n = new THREE.Vector2();
+/** a hovered sign swells by this much (FloatText3D): the layout leaves room for it */
+const SWELL = 1.12;
+const _cr = new THREE.Vector3(), _cu = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
 const sat = (k: number) => (k < 0 ? 0 : k > 1 ? 1 : k);
 const ease = (k: number) => {
   k = sat(k);
@@ -509,7 +516,7 @@ export class ChoiceStage {
     }
     a.root.visible = false;
     if (a.root.userData.x) a.root.userData.x.visible = false;
-    this.opts.push({ root: a.root, pick: a.pick, label, detail, focus: a.focus, base: a.root.position.clone(), baseQ: a.root.quaternion.clone(), hover: 0, kind: a.kind, word: a.word, notice: a.notice, appear: null });
+    this.opts.push({ root: a.root, pick: a.pick, label, detail, focus: a.focus, base: a.root.position.clone(), baseQ: a.root.quaternion.clone(), hover: 0, kind: a.kind, word: a.word, notice: a.notice, appear: null, fit: 1, lift: 0 });
   }
 
   // ------------------------------------------------------------------ camera
@@ -601,11 +608,87 @@ export class ChoiceStage {
     // the same in a close-up and a wide shot (as in the opening)
     for (const [t, w] of this.lensAt) t.anchor.copy(cam.position).addScaledVector(_v.copy(w).sub(cam.position).normalize(), 3.1);
     for (const t of this.texts) t.update(rdt, cam);
+    this.declutter(rdt, cam);
     try {
       this.line?.update(rdt, cam, (c, i, s) => this.speakingVoice && Voice.syllable(this.speakingVoice, c, { index: i, text: s, pos: this.speakingPos }));
     } catch (e) {
       console.warn('[stage] line failed', e);
     }
+  }
+  /**
+   * The option signs never sit on one another, at any screen size: each frame (after the camera is final)
+   * every shown sign is measured on screen; when neighbours would meet they shrink together a little
+   * (down to 70%), and what still meets is lifted above the sign it hits, in a stagger. While one is hovered
+   * the others dim so its words read over them. The result goes to
+   * ui/UiLayout as the 'choice' layer (window.__uiLayout.overlaps() lists any pair that still meets).
+   */
+  private declutter(rdt: number, cam: THREE.Camera) {
+    if (this.phase !== 'choose' && this.phase !== 'resolve') {
+      UiLayout.clear('choice');
+      return;
+    }
+    const el = this.ctx.engine.renderer.domElement;
+    const W = el.clientWidth || innerWidth, H = el.clientHeight || innerHeight;
+    _cr.setFromMatrixColumn(cam.matrixWorld, 0);
+    _cu.setFromMatrixColumn(cam.matrixWorld, 1);
+    const proj = (p: THREE.Vector3) => (_pa.copy(p).project(cam), { x: ((_pa.x + 1) / 2) * W, y: ((1 - _pa.y) / 2) * H, z: _pa.z });
+    type Box = { o: OptObj; cx: number; cy: number; hw: number; hh: number; mpp: number; dy: number };
+    const boxes: Box[] = [];
+    for (const o of this.opts) {
+      const m = o.label.mesh;
+      if (!m.visible || o.label.visibleAmount < 0.05) continue;
+      const c = proj(m.position);
+      if (c.z > 1) continue;
+      const r = proj(_pb.copy(m.position).addScaledVector(_cr, m.scale.x / 2));
+      const t = proj(_pb.copy(m.position).addScaledVector(_cu, m.scale.y / 2));
+      const hw = Math.abs(r.x - c.x), hh = Math.abs(t.y - c.y);
+      if (hh < 0.5) continue;
+      boxes.push({ o, cx: c.x, cy: c.y, hw: hw / (1 + o.hover * 0.12), hh: hh / (1 + o.hover * 0.12), mpp: m.scale.y / 2 / hh, dy: 0 });
+    }
+    const gap = Math.max(4, W * 0.012);
+    // 1. shrink together until side-by-side neighbours clear each other (not below 70%)
+    const byX = boxes.slice().sort((a, b) => a.cx - b.cx);
+    let fit = 1;
+    for (let i = 1; i < byX.length; i++) {
+      const a = byX[i - 1], b = byX[i];
+      const need = (a.hw + b.hw) * SWELL, room = b.cx - a.cx - gap;
+      if (need > room && Math.abs(a.cy - b.cy) < (a.hh + b.hh) * 1.2) fit = Math.min(fit, Math.max(0, room) / need);
+    }
+    fit = Math.max(0.7, fit);
+    // 2. stagger what still meets, left to right (a stable order, so hovering never reshuffles them): each
+    //    lifts clear of those placed (measured at rest size: the hovered one's swell never moves the others)
+    const order = byX;
+    const placed: Box[] = [];
+    const top = (q: Box) => q.cy - q.dy - q.hh * fit;
+    const bot = (q: Box) => q.cy - q.dy + q.hh * fit;
+    for (const q of order) {
+      for (let it = 0; it < placed.length + 1; it++) {
+        const hit = placed.find((p) => Math.abs(p.cx - q.cx) < (p.hw + q.hw) * fit * SWELL + gap && top(q) < bot(p) + gap * 0.5 && top(p) < bot(q) + gap * 0.5);
+        if (!hit) break;
+        q.dy += bot(q) - top(hit) + gap * 0.5;
+      }
+      placed.push(q);
+    }
+    const k = Math.min(1, rdt * 9);
+    const rects: LRect[] = [];
+    // while one sign is hovered the others step back, so its words read over them
+    const lit = Math.max(0, ...this.opts.map((o) => o.hover));
+    for (const o of this.opts) {
+      const back = 1 - 0.55 * Math.max(0, lit - o.hover);
+      (o.label.mesh.material as THREE.MeshBasicMaterial).opacity *= back;
+      const q = boxes.find((b) => b.o === o);
+      o.fit += ((q ? fit : 1) - o.fit) * k;
+      o.lift += ((q ? q.dy * q.mpp : 0) - o.lift) * k;
+      for (const t of [o.label, o.detail]) {
+        t.mesh.scale.x *= o.fit;
+        t.mesh.scale.y *= o.fit;
+        t.mesh.position.addScaledVector(_cu, o.lift);
+      }
+      // the detail sits on its sign's shrunk top
+      o.detail.mesh.position.addScaledVector(_cu, -(1 - o.fit) * 0.26);
+      if (q) rects.push({ id: 'sign' + this.opts.indexOf(o), x: q.cx - q.hw * o.fit, y: q.cy - q.dy - q.hh * o.fit, w: q.hw * 2 * o.fit, h: q.hh * 2 * o.fit });
+    }
+    UiLayout.set('choice', rects);
   }
   private lensAt = new Map<FloatText3D, THREE.Vector3>();
   private speakingVoice: VoiceId | null = null;
@@ -962,6 +1045,7 @@ export class ChoiceStage {
 
   dispose() {
     if (this.phase === 'gone') return;
+    UiLayout.clear('choice');
     if (this.phase !== 'linger') {
       this.ccam.release(2);
       this.ctx.engine.letterbox(false, 0.4);

@@ -190,6 +190,12 @@ export class CardPicker {
     this.strap.set(s);
   }
 
+  /** the developed photo of a card's vignette (an omen's picture, for the HUD badge), null until it is baked */
+  photo(key: string): HTMLCanvasElement | null {
+    const img = this.art.textureKey(key)?.image as unknown;
+    return img instanceof HTMLCanvasElement ? img : null;
+  }
+
   dispose() {
     this.hint.remove();
     // a skill still in flight unseals now

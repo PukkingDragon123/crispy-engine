@@ -109,6 +109,8 @@ const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 export class Replay {
   readonly seals: SynergySeals;
   readonly badge: OmenBadge;
+  /** the omen card's developed picture (the badge crops its motif); null when it was not dealt */
+  private omenPhoto: HTMLCanvasElement | null = null;
   private off: (() => void)[] = [];
   private begun = false;
   private dealStart: (() => void) | null = null;
@@ -156,7 +158,7 @@ export class Replay {
     }
     this.recompute();
     this.seals = new SynergySeals(d.hudScene, d.hud);
-    this.badge = new OmenBadge(d.hud, () => ({ omen: RIDE.omen, route: RIDE.route }));
+    this.badge = new OmenBadge(d.hud, () => ({ omen: RIDE.omen, route: RIDE.route, photo: this.omenPhoto }), d.ctx.engine.input);
     for (const id of RIDE.lit) {
       const s = litSynergies(this.have()).find((x) => x.id === id);
       if (s) this.seals.add(s.id, s.gem, true);
@@ -270,6 +272,7 @@ export class Replay {
   private takeOmen(o: OmenDef, daily: boolean) {
     const d = this.d;
     RIDE.omen = o.none ? null : o.id;
+    this.omenPhoto = o.none ? null : d.picker.photo(o.art);
     if (!o.none) {
       Seen.omen(o.id);
       this.ensure('omen:' + o.id, o.mods ?? []);
