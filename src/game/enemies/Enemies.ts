@@ -18,6 +18,7 @@ import { Spring } from '../../engine/Tween';
 import { EnemyAnim, animateEnemy, AnimEnv, GETUP } from '../anim/enemyAnim';
 import { Warnings, WarnTier, MarkHandle } from './Warnings';
 import { Dodge } from './Dodge';
+import { WeakGlow, WEAK, weakHit } from '../combat/WeakPoints';
 import { stoneThink, stoneDeath } from './RollingStone';
 import type { Qte } from '../ui/Qte';
 
@@ -55,6 +56,8 @@ export interface PlayerLink {
   center(out?: THREE.Vector3): THREE.Vector3;
   takeHit(h: Hit, from?: THREE.Vector3): number;
   speed: number;
+  /** 0..1 how far into the sights the hunter is (aim down the sights): weak points light up, aimed weak hits pay more */
+  aimFocus?: number;
 }
 
 export interface ExternalTarget extends EnemyLike {
@@ -435,6 +438,7 @@ export class Enemies implements EnemyApi {
 
   constructor(private ctx: Ctx, private player: PlayerLink) {
     this.render = new EnemyRender(ctx.scene);
+    this.weakGlow = new WeakGlow(ctx.scene);
     this.gore = new Gore(ctx);
     this.gore.partWorld = (e: Enemy, part: number, out: THREE.Matrix4) => {
       if (!e.alive && !this.dying.includes(e)) return false;
@@ -721,6 +725,16 @@ export class Enemies implements EnemyApi {
     if (e.state === 'down' && !DOT.has(hit.source)) mult *= 1.25;
     // the counter window after a dodged blow
     if (e.exposedT > 0 && !DOT.has(hit.source)) mult *= 1.6;
+    // a weak point (combat/WeakPoints): a round whose line runs through it pays more, most of all aimed
+    let weak = false;
+    if (hit.source === 'gun' && point && dir && !hit.tags?.includes('weak') && weakHit(this, e, point, dir)) {
+      weak = true;
+      const aimK = clamp(this.player.aimFocus ?? 0, 0, 1);
+      let wm = WEAK.mul + (WEAK.aimMul - WEAK.mul) * aimK;
+      if (hit.headshot) wm = 1 + (wm - 1) * WEAK.headShare;
+      mult *= wm;
+      hit = { ...hit, tags: [...(hit.tags ?? []), 'weak'] };
+    }
     // mariachi buff makes allies tougher? no — buff = speed/damage only
     const pl = this.player;
     const res = resolveHit(pl.stats, { ...hit, mult: (hit.mult ?? 1) * mult }, {
@@ -757,6 +771,13 @@ export class Enemies implements EnemyApi {
     // feedback
     const pp = point ?? new THREE.Vector3(e.pos.x, e.pos.y + e.height * 0.6, e.pos.z);
     const kind = hit.source === 'poison' ? 'poison' : hit.headshot && e.def.hitKind !== 'chitin' ? 'bone' : e.def.hitKind;
+    if (weak) {
+      // a weak-point hit: a crisp gold spark and a hard, high ping (always shown)
+      ctx.fx.weakHit(pp, dir ?? { x: -e.hitX, y: 0, z: -e.hitZ });
+      ctx.sfx('hit_crit', pp, 0.75, 1.35);
+      ctx.sfx('counter_clang', pp, 0.32, 2.2);
+      ctx.events.emit('weakHit', e, pp);
+    }
     if (hit.source !== 'poison' && hit.source !== 'bleed' && hit.source !== 'burn') {
       // readability: hit sparks are budgeted (crits and headshots always show)
       if (res.crit || hit.headshot || fxGate('hitFx', READ.hitFx)) ctx.fx.hit(pp, { x: -e.hitX, y: 0.4, z: -e.hitZ }, kind, res.crit ? 1.5 : 1);
@@ -774,7 +795,7 @@ export class Enemies implements EnemyApi {
     const venom = hit.source === 'scorpion';
     const col = res.superCrit ? 0xff4a2a : res.crit ? 0xffd040 : venom ? 0xb4ff52 : hit.source === 'swarm' ? 0xd8e070 : hit.source === 'poison' ? 0x9dff3a : hit.source === 'burn' ? 0xffa040 : hit.source === 'bleed' ? 0xe04040 : 0xffffff;
     const dotNum = hit.source === 'poison' || hit.source === 'bleed' || hit.source === 'burn' || hit.source === 'swarm';
-    if (res.crit || hit.headshot || (dotNum ? fxGate('dotNum', READ.dotNumbers) : fxGate('num', READ.numbers))) ctx.fx.number({ x: pp.x, y: pp.y + 0.3, z: pp.z }, amt, col, res.crit ? 1.3 : hit.headshot ? 1.2 : venom ? 1.1 : hit.source === 'poison' ? 0.75 : hit.source === 'swarm' ? 0.8 : 1);
+    if (weak || res.crit || hit.headshot || (dotNum ? fxGate('dotNum', READ.dotNumbers) : fxGate('num', READ.numbers))) ctx.fx.number({ x: pp.x, y: pp.y + 0.3, z: pp.z }, amt, weak && !res.crit ? 0xffb347 : col, res.crit ? 1.3 : weak ? 1.25 : hit.headshot ? 1.2 : venom ? 1.1 : hit.source === 'poison' ? 0.75 : hit.source === 'swarm' ? 0.8 : 1);
     // venom: a sting froths green bubbles (more the deeper the poison), and every 5th stack pops the count
     if (venom && e.hp > 0) {
       const st = e.status.stacks('poison');
@@ -1772,7 +1793,11 @@ export class Enemies implements EnemyApi {
       r.batch.write(r.part, _m, 0, [0, diss, 0, 0], r.tint);
     }
     this.render.end();
+    // aiming down the sights: the weak points of the bodies in view glow from inside
+    this.weakGlow.update(dt, this, ctx.camera, this.player.alive ? this.player.aimFocus ?? 0 : 0, ctx.particles);
   }
+  /** the ADS weak-point reveal (combat/WeakPoints) */
+  weakGlow: WeakGlow;
 
   private updateRag(dt: number) {
     const g = this.ctx.world;
@@ -3184,6 +3209,26 @@ export class Enemies implements EnemyApi {
     out.compose(_v.set(e.pos.x, e.pos.y - spawnSink - a.sink + a.lift + (flip ? e.height * 0.4 : 0), e.pos.z), _q, _s);
     return out;
   }
+
+  /** world matrix of one part of an enemy's current pose (weak points): walks just its chain from the root */
+  partMatrix(e: Enemy, i: number, out: THREE.Matrix4) {
+    const parts = e.batch.geo.parts;
+    const chain = this.chain;
+    chain.length = 0;
+    for (let k = i; k >= 0 && chain.length < 64; k = parts[k].parent) chain.push(k);
+    this.rootMatrix(e, out);
+    for (let c = chain.length - 1; c >= 0; c--) {
+      const j = chain[c];
+      const p = parts[j];
+      _eul.set(p.rest.x + e.rot[j * 3], p.rest.y + e.rot[j * 3 + 1], p.rest.z + e.rot[j * 3 + 2]);
+      _qa.setFromEuler(_eul);
+      _lv.set(p.offset.x + e.posOff[j * 3], p.offset.y + e.posOff[j * 3 + 1], p.offset.z + e.posOff[j * 3 + 2]);
+      _loc.compose(_lv, _qa, _one);
+      out.multiply(_loc);
+    }
+    return out;
+  }
+  private chain: number[] = [];
 
   /** world matrices of every part for this enemy's current pose (ragdoll seeding) */
   private poseWorld(e: Enemy): THREE.Matrix4[] {

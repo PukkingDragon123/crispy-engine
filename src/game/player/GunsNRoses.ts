@@ -6,6 +6,10 @@
 // thorns whose damage grows with the bleeding the storm left on its prey.
 // Cards hook in through `extraRoses`, `bulletMul`, `bloomMul` and `rain` (s of
 // lingering thorn rain after the bloom: November Rain).
+// Combos: the snapped rounds go for the body under your reticle first and strike its
+// weak point (combat/WeakPoints: they pay the weak-point bonus); the storm's last round
+// counts as the last chamber, so T.N.T. Primers, a crate of shells or The Sixth Chamber
+// make it a T.N.T. shell (player/BlastRounds). Each bloom kicks the view and bends the air.
 import * as THREE from 'three';
 import type { Ctx, EnemyLike } from '../Ctx';
 import type { Player } from './Player';
@@ -13,6 +17,8 @@ import { buildRigGeo, RigInstance } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { roseVineRig } from '../models/props/roses';
 import { clamp, rnd } from '../../engine/math/rand';
+import type { Enemies, Enemy } from '../enemies/Enemies';
+import { weakWorld } from '../combat/WeakPoints';
 
 export const ROSES = { bullets: 20, storm: 1.5, range: 17, bulletDmg: 14, roses: 4, rootR: 15, root: 1.6, bloomBase: 34, bloomPerBleed: 9, bloomR: 2.8 };
 
@@ -28,6 +34,7 @@ interface Rose {
 
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _w = new THREE.Vector3();
 
 export class GunsNRoses {
   /** card hooks */
@@ -39,7 +46,8 @@ export class GunsNRoses {
   private roses: Rose[] = [];
   private free: RigInstance[] = [];
   private mat: VoxelMaterial;
-  private shots: { t: number; a: number; aimed: boolean }[] = [];
+  private shots: { t: number; a: number; aimed: boolean; last?: boolean }[] = [];
+  private kickT = 0;
   private stormT = 0;
   private rainT = 0;
   private rainAt = new THREE.Vector3();
@@ -63,7 +71,7 @@ export class GunsNRoses {
     const n = Math.round(ROSES.bullets * this.bulletMul);
     const a0 = Math.atan2(pl.aimPoint.x - pl.pos.x, pl.aimPoint.z - pl.pos.z);
     this.shots = [];
-    for (let i = 0; i < n; i++) this.shots.push({ t: (i / n) * ROSES.storm, a: a0 + (i / n) * Math.PI * 3, aimed: i % 3 === 2 });
+    for (let i = 0; i < n; i++) this.shots.push({ t: (i / n) * ROSES.storm, a: a0 + (i / n) * Math.PI * 3, aimed: i % 3 === 2 || i === n - 1, last: i === n - 1 });
     this.stormT = 0;
     this.active = ROSES.storm;
     pl.playAction('twirl', 0.75);
@@ -140,22 +148,35 @@ export class GunsNRoses {
     }
   }
 
-  private fire(s: { a: number; aimed: boolean }) {
+  private fire(s: { a: number; aimed: boolean; last?: boolean }) {
     const ctx = this.ctx;
     const pl = this.player;
     pl.center(_o);
     _o.y += 0.15;
     let a = s.a;
-    if (s.aimed) {
-      const e = ctx.enemies.nearest(pl.pos, ROSES.range);
-      if (e) a = Math.atan2(e.pos.x - _o.x, e.pos.z - _o.z);
-    }
     _d.set(Math.sin(a), -0.03, Math.cos(a)).normalize();
+    if (s.aimed) {
+      // the body under the reticle first, else the nearest; the round goes for its weak point
+      const under = pl.aimHit?.enemy ?? null;
+      const e = under && under.alive && under.pos.distanceTo(pl.pos) < ROSES.range ? under : ctx.enemies.nearest(pl.pos, ROSES.range);
+      if (e) {
+        a = Math.atan2(e.pos.x - _o.x, e.pos.z - _o.z);
+        _d.set(Math.sin(a), -0.03, Math.cos(a)).normalize();
+        const en = ctx.enemies as unknown as Enemies;
+        const r = typeof en.partMatrix === 'function' && (e as Enemy).hidden ? weakWorld(en, e as Enemy, _w) : 0;
+        if (r > 0 && _w.distanceTo(_o) > 0.5) _d.copy(_w).sub(_o).normalize();
+      }
+    }
     const hit = ctx.enemies.raycast(_o, _d, ROSES.range);
     const len = hit?.t ?? ROSES.range;
     const end = _o.clone().addScaledVector(_d, len);
     ctx.fx.bulletTracer(_o.clone(), end, 0xffc8b0, false);
     if (hit?.enemy) ctx.enemies.damage(hit.enemy, { base: ROSES.bulletDmg, kind: 'phys', source: 'gun', canCrit: true, tags: ['roses'], status: [{ id: 'bleed', stacks: 1, dur: 4 }] }, end, _d.clone());
+    // the storm's last round is the last chamber: a T.N.T. shell when one is loaded
+    if (s.last) {
+      const spec = pl.blast.take('revolver', 0);
+      if (spec) pl.blast.launch(_o.clone(), hit || len < ROSES.range ? end : null, _d, hit?.enemy ?? null, spec);
+    }
     if (rnd.chance(0.5)) ctx.sfx('rev_shot', pl.pos, 0.35, 1.05 + rnd.next() * 0.1);
   }
 
@@ -173,6 +194,15 @@ export class GunsNRoses {
     ctx.particles.emit({ pos: p, count: 22, spread: 2.2, up: 3, life: [0.5, 0.9], size: [0.08, 0.04], sprite: ['dot3'], color: [0x9e1428, 0xc8243a, 0xe8586a, 0x3e0610], gravity: 5, drag: 1.4 });
     ctx.fx.sparkle(p, 0xff5a6a, 8, 0.8);
     ctx.sfx('poison_burst', p, 0.5, 1.4);
+    // the bloom lands like a blow: the air bends, the view kicks, a beat of hit-stop (once per volley)
+    ctx.engine.post.shock(p, ROSES.bloomR * r.sc * 2.4, 0.55, 0.35);
+    const now = ctx.engine.realTime;
+    if (now - this.kickT > 0.25) {
+      this.kickT = now;
+      this.player.cam.punch(-0.01, 0, 1.4, 0);
+      ctx.engine.hitStop(0.04, 0.1);
+      ctx.sfx('hit_crit', p, 0.45, 0.8);
+    }
     ctx.events.emit('roseBloom', e, dmg);
     if (this.rain > 0) {
       this.rainT = Math.max(this.rainT, this.rain);

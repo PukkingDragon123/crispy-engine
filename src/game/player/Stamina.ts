@@ -39,6 +39,10 @@ export const STAMINA = {
   boost: 6,
   /** Mark's glide (jump held in the air) */
   glide: 8,
+  /** focus aim (right mouse held): ads + adsRamp * t^2 per second, t = seconds held, up to adsMax */
+  ads: 3,
+  adsRamp: 2.4,
+  adsMax: 30,
   // ---- one-off costs
   push: 1.2,
   pushPerfect: 0.8,
@@ -104,6 +108,12 @@ export function rideDrain(spd: number) {
   return x > 0 ? S.ride * Math.pow(x, 1.3) : 0;
 }
 
+/** focus-aim drain (per second) after `t` seconds held: gentle at first, steep the longer it is held */
+export function adsDrain(t: number) {
+  if (!(t >= 0)) return 0;
+  return Math.min(S.adsMax, S.ads + S.adsRamp * t * t);
+}
+
 /** carving drain (per second): how hard the board is turned (rad/s) at speed */
 export function carveDrain(spd: number, turn: number) {
   return S.carve * clamp(turn / 2.4, 0, 1) * clamp((spd - 5) / 7, 0, 1);
@@ -157,6 +167,8 @@ export class Stamina {
   /** card hooks (run/UpgradesBuilds): stamina refilled per kill, the jump costs' scale */
   killRefill = 0;
   jumpCostMul = 1;
+  /** seconds of focus aim so far (Player sets it each frame; -1: not aiming) */
+  adsT = -1;
   private lock = 0;
   private ready = 1;
   private lowArmed = true;
@@ -195,6 +207,13 @@ export class Stamina {
   /** can he do this now (winded blocks jumps, dodges and skills) */
   can(kind: StaminaSpend) {
     return !(this.exhausted && GATED.has(kind));
+  }
+
+  /** the focus aim asks here as it starts (winded: refused, the vessel flashes) */
+  canAim() {
+    if (!this.exhausted) return true;
+    this.deny('aim');
+    return false;
   }
 
   /** Skills.tryCast asks here first; a refusal flashes the vessel */
@@ -287,6 +306,11 @@ export class Stamina {
         heavy = true;
       }
     }
+    // the focus aim: steadier, slower time, and a breath held that costs more the longer it is held
+    if (!this.exhausted && this.adsT >= 0) {
+      drain += adsDrain(this.adsT);
+      heavy = true;
+    }
     drain *= this.costMul();
     if (heavy) this.lock = Math.max(this.lock, S.delay.cont);
     this.lock -= dt;
@@ -374,7 +398,7 @@ export class Stamina {
     this.ctx.events.emit('staminaRecovered');
   }
 
-  private deny(kind: StaminaSpend) {
+  private deny(kind: StaminaSpend | 'aim') {
     this.denied = 1;
     this.ctx.events.emit('staminaDenied', kind);
     if (this.denyCd <= 0) {

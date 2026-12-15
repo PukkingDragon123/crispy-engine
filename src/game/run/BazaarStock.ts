@@ -36,6 +36,7 @@ import { itemWare, rareWare, planWare, RARE_KEYS } from './UnlockWares';
 import { dayOf, slotOf, firstWaveOfDay } from './Days';
 import type { StatId } from '../combat/Stats';
 import { rnd } from '../../engine/math/rand';
+import { BLAST } from '../player/BlastRounds';
 
 export type StallId = 'guns' | 'tonics' | 'counter' | 'fortune' | 'curios' | 'black';
 /** the stalls round the hall, left to right as you face the keeper's counter */
@@ -215,6 +216,20 @@ function blueprintWare(id: string, d: BazaarDeps, mul = 1): Ware | null {
     },
   };
 }
+/** the T.N.T. crate: a dozen hand-packed blast shells, the next rounds out of any gun burst on impact */
+export const SHELL_CRATE = 'tnt_crate';
+function shellCrate(d: BazaarDeps): Ware {
+  return {
+    id: SHELL_CRATE, name: 'T.N.T. Shells', short: `${BLAST.crateCount} blast rounds`,
+    desc: `A crate of ${BLAST.crateCount} hand-packed T.N.T. shells. Your next shots, from any gun, burst in a fireball that throws bodies.`,
+    price: Math.round(55 * scaleOf(d.ctx)), model: 'tnt_crate_1',
+    buy: () => {
+      d.player.blast.addCrate(BLAST.crateCount);
+      d.ctx.toast('T.N.T. SHELLS', '#ff7a3a', `${d.player.blast.crate} blast rounds loaded`, false);
+      return true;
+    },
+  };
+}
 function gunPlan(bp: string, d: BazaarDeps): Ware | null {
   const w = planWare(bp, scaleOf(d.ctx), d);
   if (!w) return null;
@@ -227,7 +242,7 @@ const kindOf = (w: Ware): StallId => {
   if (w.id in ITEMS) return 'tonics';
   if (w.id === 'heal' || w.id === 'gum') return 'counter';
   if (w.id === 'card' || w.id.startsWith('arcana:')) return 'fortune';
-  if (w.id.startsWith('plan:') || w.id.startsWith('bp:')) return 'guns';
+  if (w.id.startsWith('plan:') || w.id.startsWith('bp:') || w.id === SHELL_CRATE) return 'guns';
   return 'curios';
 };
 export const slotsOf = (id: StallId) => STALLS[id].slots[Patron.tier()];
@@ -304,10 +319,13 @@ export function arrangeStalls(base: Ware[], d: BazaarDeps, book: { arcanaOwned: 
     if (w.id.startsWith('ware:')) w.limited = 1;
     out[k].push(w);
   }
+  // the gunsmith always racks a crate of T.N.T. shells first, on a slot of its own
+  // (before the rack opens, Ozymandias keeps one under his counter)
+  if (!out.guns.some((w) => w.id === SHELL_CRATE)) (Patron.isOpen('guns') ? out.guns : out.counter).unshift(shellCrate(d));
   for (const s of STALL_ORDER) {
     if (s === 'black' && !book.black) continue;
     if (!Patron.isOpen(s)) continue;
-    const n = slotsOf(s);
+    const n = s === 'guns' ? Math.min(4, slotsOf(s) + 1) : slotsOf(s);
     for (let k = 0; out[s].length < n && k < 12; k++) {
       const w = freshFor(s, [...out[s], ...(s === 'black' ? out.curios : [])], d, book);
       if (!w) break;
@@ -320,9 +338,9 @@ export function arrangeStalls(base: Ware[], d: BazaarDeps, book: { arcanaOwned: 
 
 /** a reroll: new wares for every unsold one on the stall */
 export function rerollStall(stall: StallId, have: Ware[], sold: (w: Ware) => boolean, d: BazaarDeps, book: { arcanaOwned: Set<string> }): Ware[] {
-  const keep = have.filter((w) => sold(w) || w.id === 'card');
+  const keep = have.filter((w) => sold(w) || w.id === 'card' || w.id === SHELL_CRATE);
   const out = keep.slice();
-  const n = Math.max(have.length, slotsOf(stall));
+  const n = Math.max(have.length, stall === 'guns' ? Math.min(4, slotsOf(stall) + 1) : slotsOf(stall));
   for (let k = 0; out.length < n && k < 16; k++) {
     const w = freshFor(stall, [...out, ...have], d, book);
     if (!w) break;

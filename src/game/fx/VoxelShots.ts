@@ -11,9 +11,9 @@ import { sharedVoxelMaterial, ensureInstFx, globalUniforms } from '../../engine/
 import { hash3 } from '../../engine/math/rand';
 import type { Particles } from './Particles';
 
-export type ShotKind = 'bullet' | 'venom' | 'curse' | 'dung' | 'arrow' | 'sand' | 'needle' | 'dynamite' | 'bone' | 'blood' | 'cannon' | 'pod' | 'slug';
+export type ShotKind = 'bullet' | 'venom' | 'curse' | 'dung' | 'arrow' | 'sand' | 'needle' | 'dynamite' | 'bone' | 'blood' | 'cannon' | 'pod' | 'slug' | 'shell';
 /** kinds that fly nose-first; the rest tumble */
-const ORIENTED = new Set<ShotKind>(['bullet', 'arrow', 'needle', 'blood', 'slug', 'venom']);
+const ORIENTED = new Set<ShotKind>(['bullet', 'arrow', 'needle', 'blood', 'slug', 'venom', 'shell']);
 const E = VF.EMISSIVE, G = VF.GLOW, M = VF.METAL;
 const vary = (c: number, x: number, y: number, z: number, a = 0.1) => mulRGB(c, 1 + (hash3(x, y, z) - 0.5) * a);
 
@@ -63,6 +63,31 @@ function model(kind: ShotKind): { m: VoxelModel; vs: number } {
       lathe(m, 12, (t) => (t < 0.6 ? 2.6 : 2.6 * Math.sqrt(Math.max(0, 1 - ((t - 0.6) / 0.42) ** 2)) + 0.3), (x, y, z, t) => (t < 0.16 ? 0xffc070 : vary(y > 0 ? 0xf2c060 : 0xb8862e, x, y, z, 0.06)), M);
       for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) if (Math.hypot(x, y) < 2.4) m.set(x, y, 0, 0xffe2a0, E | G);
       return { m, vs: 1 / 70 };
+    }
+    case 'shell': {
+      // the T.N.T. shell: a drawn-brass case with a rolled crimp, a red-lacquered charge body
+      // (scuffed through to the steel at the shoulder), a black powder band, a knurled brass
+      // percussion nose and a glowing tracer pellet in the base
+      lathe(m, 26, (t) => {
+        if (t < 0.06) return 3.2;
+        if (t < 0.36) return 3.6 - (t - 0.06) * 0.6;
+        if (t < 0.4) return 3.05;
+        if (t < 0.7) return 3.4;
+        const k = (t - 0.7) / 0.3;
+        return 3.4 * Math.sqrt(Math.max(0, 1 - k * k * 0.92)) + 0.35;
+      }, (x, y, z, t, rr) => {
+        if (t < 0.06) return rr < 0.55 ? 0xffd27a : 0x8a6a2c;
+        if (t < 0.36) return vary(y > 1 ? 0xe8c46a : y < -1.5 ? 0x9a7430 : 0xc89c48, x, y, z, 0.07);
+        if (t < 0.4) return 0x6a5024;
+        if (t < 0.46) return vary(0x262220, x, y, z, 0.1);
+        if (t < 0.84) {
+          const wear = hash3(x + 7, y + 3, z) > 0.86 && t > 0.62;
+          return wear ? 0x9aa0a8 : vary(y > 1.2 ? 0xd2382a : y < -1.5 ? 0x7a1812 : 0xa82820, x, y, z, 0.1);
+        }
+        return vary(((x + y + z) & 1) === 0 ? 0xf0cc6a : 0xb8902e, x, y, z, 0.05);
+      }, M);
+      for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) if (Math.hypot(x, y) < 2.2) m.set(x, y, -1, 0xffb050, E | G);
+      return { m, vs: 1 / 64 };
     }
     case 'venom': {
       // a quivering glob of venom: glossy skin, a bright sickly core, a dragging drip tail
@@ -240,7 +265,7 @@ export class VoxelShots {
       geo = buildVoxelGeometry(m, { voxelSize: vs, pivot: [(bb.minX + bb.maxX + 1) / 2, (bb.minY + bb.maxY + 1) / 2, (bb.minZ + bb.maxZ + 1) / 2] });
       geoCache.set(kind, geo);
     }
-    const cap = kind === 'bullet' || kind === 'blood' ? 1200 : kind === 'slug' ? 200 : 400;
+    const cap = kind === 'bullet' || kind === 'blood' ? 1200 : kind === 'slug' ? 200 : kind === 'shell' ? 64 : 400;
     const mesh = new THREE.InstancedMesh(geo.clone(), sharedVoxelMaterial, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.setColorAt(0, _c.setRGB(1, 1, 1));

@@ -178,6 +178,7 @@ export class TouchControls {
   private lastPushT = 9;
   private beatAt = 0;
   private lastTapAt: { x: number; y: number; t: number } | null = null;
+  private lastAimTap: { x: number; y: number; t: number } | null = null;
   private prevTouchAction = '';
   /** tutorial progress counters (TouchTutor reads them) */
   stats = { ride: 0, aim: 0, push: 0, jump: 0, drift: 0, hud: 0 };
@@ -571,6 +572,20 @@ export class TouchControls {
       I.touchTap('fire');
       this.puff(f.x, f.y, GOLD, 10, true);
       return;
+    }
+    // a double tap on the aiming side latches the focus aim on (another double tap lets it go;
+    // the aim also drops by itself when the stamina runs dry)
+    if (f.role === 'aim') {
+      const lt = this.lastAimTap;
+      if (lt && now - lt.t < 330 && Math.hypot(f.x - lt.x, f.y - lt.y) < 70) {
+        this.lastAimTap = null;
+        const on = !I.touchHeld('aim');
+        I.touchHold('aim', on);
+        if (on) I.touchAimAt = now;
+        this.puff(f.x, f.y, on ? GOLD : SAND, 10, on);
+        return;
+      }
+      this.lastAimTap = { x: f.x, y: f.y, t: now };
     }
     // open sand: a kick-push, timed from the moment the finger went down
     I.touchTap('push');

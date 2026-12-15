@@ -1,12 +1,12 @@
 // Ultimate: STAIRWAY TO SERKET (XIII DEATH, the card of transformation).
-// Pinch is Serket in small form; the ultimate lets her grow. A burst cutscene in
-// the Genshin manner: time crawls around the cast, the camera whips round
-// Sundown, Pinch leaps off his hat and swells into a colossal beast scorpion
-// (her own rig, scaled up) in an eruption of sand, the title slams in as cast
-// voxel letters, she speaks (floating 3D words, voiced), roars, and play
-// resumes with the beast fighting beside the hunter: tail strikes on the
-// thickest crowds, claw sweeps, and a closing venom nova over a huge radius.
-// Then she shrinks back into Pinch.
+// Pinch is Serket in small form; the ultimate lets her grow. No cutscene: it all
+// plays in the world, in real time, with the hunter still riding and shooting.
+// Pinch leaps off his hat and swells into a colossal beast scorpion beside him
+// (her own rig, scaled up) in an eruption of sand; her landing throws the crowd
+// off its feet and bends the air (a shock front), the title rises over her as
+// cast voxel letters, she speaks (floating 3D words, voiced) and roars, then
+// fights beside the hunter: tail strikes on the thickest crowds, claw sweeps,
+// and a closing venom nova over a huge radius. Then she shrinks back into Pinch.
 //
 // Charge is a long cooldown that fills from time AND from attacking (hits,
 // kills, streaks, style): run/Balance.ULT. The HUD shows it as the ultimate
@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import type { Ctx, EnemyLike } from '../Ctx';
 import type { Player } from './Player';
 import type { Qte } from '../ui/Qte';
-import type { CameraRig, CineShot } from './CameraRig';
+import type { CameraRig } from './CameraRig';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import { modelEntry } from '../models/lookup';
 import { Ease } from '../../engine/Tween';
@@ -53,6 +53,9 @@ export const BEAST = {
   sweepDmg: 110,
   novaR: 26,
   novaDmg: 240,
+  /** her landing: knocks down and stuns everything this close */
+  landR: 9,
+  landDmg: 60,
 };
 
 /** spoken at the cast (the audio worker can voice them; the words float either way) */
@@ -208,19 +211,18 @@ export class Ultimate {
     if (this.hero) {
       this.active = true;
       ctx.run.ultCharge = 0;
+      // in the world, in real time: a kick of the view, a beat of hit-stop, i-frames while it runs
       this.player.invuln = 999;
-      eng.input.enabled = false;
-      eng.letterbox(true, 0.4);
-      eng.slowMo(0.08, 20);
       ctx.sfx('ult_activate', null, 1);
-      ctx.events.emit('cutin', this.hero.name.toUpperCase(), '#cfe2ff', 'angry');
-      await this.hero.run();
-      eng.slowMo(1, 5);
-      eng.letterbox(false, 0.5);
-      this.cam.setCine(null);
-      eng.input.enabled = true;
-      this.player.invuln = 1.2;
-      this.active = false;
+      this.cam.punch(-0.02, 0, 3, 0);
+      eng.hitStop(0.06, 0.1);
+      try {
+        await this.hero.run();
+      } finally {
+        if (this.cam.cine) this.cam.setCine(null);
+        this.player.invuln = 1.2;
+        this.active = false;
+      }
       return;
     }
     const av = this.ensureBeast();
@@ -228,33 +230,32 @@ export class Ultimate {
     this.active = true;
     ctx.run.ultCharge = 0;
     try {
-      await this.cinematic(av);
+      await this.summon(av);
       await this.rampage(av);
     } finally {
       this.cleanup();
     }
   }
 
-  // ------------------------------------------------------------------ the burst cutscene (real time)
-  private async cinematic(av: RigInstance) {
+  // ------------------------------------------------------------------ the summoning (in the world, real time)
+  private async summon(av: RigInstance) {
     const ctx = this.ctx;
     const eng = ctx.engine;
     const pl = this.player;
-    pl.invuln = 999;
-    eng.input.enabled = false;
-    eng.letterbox(true, 0.25);
-    eng.slowMo(0.1, 30);
+    // i-frames while she grows; the hunter keeps riding, aiming and shooting
+    pl.invuln = Math.max(pl.invuln, 1.6);
     ctx.sfx('ult_activate', null, 1);
-    ctx.sfx('time_slow', null, 0.6, 0.8);
-    pl.express('smug', 4);
-    pl.playAction('ult', 1.6);
+    pl.express('smug', 3);
+    pl.playAction('ult', 1.1);
+    this.cam.punch(-0.022, 0, 3.2, 0);
+    eng.hitStop(0.05, 0.08);
     this.voice('cast');
     const host = Ultimate.pinchHost;
     const from = new THREE.Vector3();
     if (host?.pinch) host.pinch.root.getWorldPosition(from);
     else pl.center(from).add(_v.set(0, 0.9, 0));
     if (host) host.pinchRoot.visible = false;
-    // where the beast will stand: beside and a little behind the hunter
+    // where the beast will stand: beside and a little behind the hunter, facing the way he looks
     const fwd = new THREE.Vector3(Math.sin(this.cam.yaw), 0, Math.cos(this.cam.yaw)).multiplyScalar(-1);
     const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
     const base = pl.pos.clone().addScaledVector(side, 5).addScaledVector(fwd, -2.5);
@@ -264,34 +265,48 @@ export class Ultimate {
     this.holder.rotation.set(0, this.yaw, 0);
     this.holder.scale.setScalar(0.15);
     ctx.scene.add(this.holder);
-    this.holder.visible = false;
-    let last = eng.realTime;
+    this.holder.visible = true;
     this.frameFn = (_dt, rdt) => this.frame(rdt);
     eng.onAfterUpdate.push(this.frameFn);
-    const chest = pl.center(new THREE.Vector3());
-    const shot: CineShot = { pos: chest.clone(), look: chest.clone(), fov: 46 };
-    this.cam.setCine(shot, false);
-    // 1. the whip-pan orbit round Sundown; Pinch glows on his hat and leaps
-    const a0 = this.cam.yaw + 0.5;
-    await eng.tweens.tween(1.05, (k) => {
-      const a = a0 + k * Math.PI * 1.2;
-      const R = 2.6 + k * 1.2;
-      pl.center(chest);
-      shot.pos.set(chest.x + Math.sin(a) * R, chest.y + 0.2 + k * 0.6, chest.z + Math.cos(a) * R);
-      shot.look.copy(chest).add(_v.set(0, 0.25, 0));
-      shot.fov = 46 - k * 6;
-      const now = eng.realTime;
-      if (now - last > 0.12) {
-        last = now;
-        ctx.fx.sparkle(from, 0x9dff3a, 4, 0.5);
+    ctx.fx.sparkle(from, 0xd8ffb0, 18, 1.1);
+    ctx.sfx('scorpion_chitter', from, 0.8, 0.7);
+    // 1. the leap off the hat and the swell into the beast (game time: the fight goes on around it)
+    let sandT = 0;
+    let landed = false;
+    await eng.tweens.tween(0.9, (k) => {
+      const e = Ease.outBack(k);
+      this.holder.scale.setScalar(0.15 + (BEAST.scale - 0.15) * e);
+      const m = Math.min(1, k * 1.5);
+      this.holder.position.lerpVectors(from, base, Ease.outCubic(m));
+      // a hop: up off the hat, down onto the sand
+      this.holder.position.y += Math.sin(m * Math.PI) * 2.2 * (1 - k * 0.5);
+      this.glow = 1 + k * 2;
+      if (k - sandT > 0.12) {
+        sandT = k;
+        ctx.fx.sparkle(this.holder.position, 0x9dff3a, 4, 0.5);
       }
-      if (k > 0.6 && !this.holder.visible) {
-        this.holder.visible = true;
-        ctx.fx.sparkle(from, 0xd8ffb0, 18, 1.1);
-        ctx.sfx('scorpion_chitter', from, 0.8, 0.7);
+      if (k > 0.2 && !this.title) this.showTitle();
+      if (m >= 1 && !landed) {
+        landed = true;
+        this.land(base);
       }
-    }, Ease.inOutCubic, true);
-    // 2. she swells into the beast in an eruption of sand
+      ctx.shake(0.06 + k * 0.12);
+    }, Ease.linear, false);
+    if (!landed) this.land(base);
+    // 2. she speaks, then roars
+    const head = av.sockets['head_top'] ?? this.holder;
+    this.voice('line', ULT_LINES[this.lineI++ % ULT_LINES.length], head);
+    this.motion?.snap();
+    ctx.sfx('boss_roar', base, 0.9, 0.75);
+    this.voice('roar');
+    ctx.shake(0.5);
+    this.cam.punch(-0.012, 0, 1.6, 0);
+    this.title?.leave('crumble');
+  }
+
+  /** the beast lands: an eruption of sand, a shock front that bends the air, the crowd thrown off its feet */
+  private land(base: THREE.Vector3) {
+    const ctx = this.ctx;
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       ctx.fx.sandBurst({ x: base.x + Math.cos(a) * 5, y: base.y, z: base.z + Math.sin(a) * 5 }, 1.4);
@@ -300,54 +315,45 @@ export class Ultimate {
     ctx.events.emit('groundMark', base.x, base.z, 6, 1);
     ctx.sfx('quake_rumble', base, 1);
     ctx.sfx('spectral_scorpion', base, 1, 0.8);
+    ctx.engine.post.shock({ x: base.x, y: base.y + 1, z: base.z }, BEAST.landR * 2.2, 1.3, 0.6);
+    ctx.engine.hitStop(0.06, 0.1);
+    ctx.shake(0.7);
     this.glow = 3;
-    const camFrom = shot.pos.clone();
-    const low = pl.pos.clone().addScaledVector(side, -4.5).addScaledVector(fwd, -5);
-    low.y = ctx.world.groundAt(low.x, low.z) + 1.1;
-    await eng.tweens.tween(1.0, (k) => {
-      const e = Ease.outBack(k);
-      this.holder.scale.setScalar(0.15 + (BEAST.scale - 0.15) * e);
-      this.holder.position.lerpVectors(from, base, Math.min(1, k * 1.6));
-      shot.pos.lerpVectors(camFrom, low, Ease.outCubic(k));
-      shot.look.copy(this.holder.position).add(_v.set(0, 2.2 + k * 2.6, 0));
-      shot.fov = 40 + k * 30;
-      ctx.shake(0.15 + k * 0.25);
-      if (k > 0.2 && !this.title) this.showTitle();
-    }, Ease.linear, true);
-    // 3. she speaks, then roars
-    const head = av.sockets['head_top'] ?? this.holder;
-    this.voice('line', ULT_LINES[this.lineI++ % ULT_LINES.length], head);
-    this.motion?.snap();
-    ctx.sfx('boss_roar', base, 0.9, 0.75);
-    this.voice('roar');
-    ctx.shake(0.9);
-    await eng.tweens.wait(0.75, true);
-    this.title?.leave('crumble');
-    // 4. back to play
-    eng.slowMo(1, 6);
-    eng.letterbox(false, 0.4);
-    this.cam.setCine(null);
-    eng.input.enabled = true;
-    pl.invuln = 1.5;
+    // crowd control: everything close is knocked flat and stunned
+    ctx.enemies.inRadius(_w.set(base.x, base.y, base.z), BEAST.landR, (e) => {
+      const dx = e.pos.x - base.x, dz = e.pos.z - base.z;
+      const d = Math.hypot(dx, dz) || 1;
+      ctx.enemies.damage(e, { base: BEAST.landDmg, kind: 'magic', source: 'ult', knock: 14, dirX: dx / d, dirZ: dz / d, canCrit: false, tags: ['beast'], status: [{ id: 'stun', stacks: 1, dur: 1.2 }] });
+    });
   }
 
-  /** the title card: cast voxel letters slammed in front of the lens */
+  /** the title: cast voxel letters rising over the beast (in the world, turned to the view) */
   private showTitle() {
-    const cam = this.ctx.camera;
     const w = new VoxelWord('STAIRWAY\nTO SERKET', { height: 0.34, style: 'jade', fog: false, castShadow: false, glow: 0.6, track: 0.08 });
-    cam.getWorldDirection(_v);
-    w.group.position.copy(cam.position).addScaledVector(_v, 5.2).add(_w.set(0, -0.55, 0));
-    w.group.quaternion.copy(cam.quaternion);
     w.group.renderOrder = 980;
     this.ctx.scene.add(w.group);
     w.enter('slam', 0.035);
     this.title = w;
+    this.placeTitle();
+  }
+
+  private placeTitle() {
+    const t = this.title;
+    if (!t) return;
+    const cam = this.ctx.camera;
+    const h = this.holder.position;
+    // above her crown, toward the hunter's view; sized to read at its distance
+    t.group.position.set(h.x, h.y + 2.4 + this.holder.scale.x * 0.42, h.z);
+    const d = cam.position.distanceTo(t.group.position);
+    t.group.scale.setScalar(Math.max(1, d / 6.5));
+    t.group.quaternion.copy(cam.quaternion);
   }
 
   /** per real frame: the title card, the beast's glow */
   private frame(rdt: number) {
     const t = this.title;
     if (t) {
+      this.placeTitle();
       t.update(rdt);
       if (t.done) {
         t.group.removeFromParent();
@@ -480,6 +486,7 @@ export class Ultimate {
     ctx.sfx('explosion', p, 0.7, 0.8);
     ctx.shake(0.45);
     ctx.engine.hitStop(0.04);
+    ctx.engine.post.shock(p, BEAST.strikeR * 2, 0.8, 0.4);
     ctx.world.deform(at.x, at.z, BEAST.strikeR * 0.4, 0.9);
     ctx.events.emit('groundMark', at.x, at.z, BEAST.strikeR, 3);
     ctx.enemies.inRadius(_w.set(at.x, y, at.z), BEAST.strikeR, (e) =>
@@ -528,6 +535,7 @@ export class Ultimate {
     ctx.sfx('poison_burst', p, 1, 0.7);
     ctx.shake(1);
     eng.hitStop(0.08);
+    eng.post.shock(p, BEAST.novaR * 1.2, 1.6, 0.8);
     ctx.world.deform(h.x, h.z, 4, 1.2);
     ctx.events.emit('groundMark', h.x, h.z, 8, 3);
     const det = this.variant === 'detonation';
@@ -547,12 +555,6 @@ export class Ultimate {
     this.atk = null;
     const host = Ultimate.pinchHost;
     if (host) host.pinchRoot.visible = true;
-    if (!eng.input.enabled) {
-      eng.slowMo(1, 6);
-      eng.letterbox(false, 0.4);
-      this.cam.setCine(null);
-      eng.input.enabled = true;
-    }
     if (this.player.invuln > 50) this.player.invuln = 1.2;
     // let the title finish crumbling before the frame hook goes
     const fn = this.frameFn;

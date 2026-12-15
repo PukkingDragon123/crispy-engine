@@ -435,7 +435,8 @@ export class MarkSpells implements HeroSpells, HeroUlt {
     ctx.scene.add(moon);
     ctx.sfx('divine_power', p.pos, 1, 0.8);
     ctx.sfx('quake_rumble', null, 0.6, 1.3);
-    cam.setCine({ pos: p.pos.clone().addScaledVector(f, -6).add(new THREE.Vector3(0, 1.4, 0)), look: mPos.clone().add(new THREE.Vector3(0, 20, 0)), fov: 58 });
+    // (no camera cut: it all plays in the world while he rides)
+    cam.punch(-0.016, 0, 2.4, 0);
     await eng.tweens.tween(1.2, (k) => {
       moon.position.copy(mPos).add(new THREE.Vector3(0, -6 + 34 * k, 0));
       moon.rotation.y = k * 0.4;
@@ -446,13 +447,13 @@ export class MarkSpells implements HeroSpells, HeroUlt {
     for (let s = 0; s < 3; s++) {
       const tgt = this.bestTarget() ?? p.pos.clone().add(new THREE.Vector3(rnd.next() * 16 - 8, 0, rnd.next() * 16 - 8));
       tgt.y = ctx.world.groundAt(tgt.x, tgt.z);
-      cam.setCine({ pos: tgt.clone().add(new THREE.Vector3(Math.sin(yaw + 0.7) * -13, 8, Math.cos(yaw + 0.7) * -13)), look: tgt.clone().add(new THREE.Vector3(0, 1.5, 0)), fov: 56 });
       ctx.fx.ring({ x: tgt.x, y: tgt.y + 0.2, z: tgt.z }, 0xcfe2ff, 10, 1.1);
       const r = await this.qte.run({ kind: 'ring', key: 'KeyZ', label: `MOONBEAM ${s + 1}/3`, duration: 1.05 - s * 0.12 });
       res.push(r);
       const mult = r === 'perfect' ? 1.7 : r === 'good' ? 1.1 : 0.5;
       this.dropBeam(tgt, mult * 1.25, 0.05, true);
       eng.hitStop(0.08);
+      eng.post.shock({ x: tgt.x, y: tgt.y + 1, z: tgt.z }, 12, 0.9 * mult, 0.45);
       if (r === 'perfect') ctx.toast('FULL MOON', '#eef7ff');
       await eng.tweens.wait(0.45, true);
     }
@@ -461,7 +462,7 @@ export class MarkSpells implements HeroSpells, HeroUlt {
       ctx.run.ultCharge = 0.35;
     }
     // the moon breaks into a crescent storm round him
-    cam.setCine({ pos: p.pos.clone().addScaledVector(f, -9).add(new THREE.Vector3(0, 6, 0)), look: p.pos.clone().add(new THREE.Vector3(0, 1, 0)), fov: 64 });
+    cam.punch(-0.012, 0, 1.8, 0);
     this.rainOn(p.pos.clone(), 18, 0.1, 10, 1.6);
     await eng.tweens.wait(1.3, true);
     // the moon sets, the day comes back

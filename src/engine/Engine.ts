@@ -66,6 +66,14 @@ export class Engine {
   timeScale = 1;
   /** the admin testing mode's time scale (always 1 in a normal game): multiplies every scaled step */
   adminScale = 1;
+  /**
+   * the hunter's aim slow (ADS bullet time, about 0.75): multiplies every scaled step on top of
+   * slowMo. Eased in real time toward what focusSlow() asked for this frame; a frame nobody asks
+   * eases it back to 1, so a scene switch or a menu can never leave the world crawling.
+   */
+  focusScale = 1;
+  private focusWant = 1;
+  private focusAt = -1;
   private targetScale = 1;
   private scaleLambda = 8;
   private hitStopLeft = 0;
@@ -259,6 +267,7 @@ export class Engine {
     s.camera.aspect = this.width / this.height;
     s.camera.updateProjectionMatrix();
     this.timeScale = this.targetScale = 1;
+    this.focusScale = 1;
     this.hitStopLeft = 0;
     try {
       await s.enter?.();
@@ -369,6 +378,11 @@ export class Engine {
     this.targetScale = scale;
     this.scaleLambda = lambda;
   }
+  /** ADS bullet time: ask for `scale` this frame (call every frame while it should hold) */
+  focusSlow(scale: number) {
+    this.focusWant = Math.min(this.focusWant, Math.max(0.2, Math.min(1, scale)));
+    this.focusAt = this.frame;
+  }
   /** freeze-frame on impact (real-time seconds) */
   hitStop(seconds: number, scale = 0.03) {
     this.hitStopLeft = Math.max(this.hitStopLeft, seconds);
@@ -478,7 +492,12 @@ export class Engine {
       }
       // time scale
       this.timeScale = damp(this.timeScale, this.targetScale, this.scaleLambda, rdt);
-      let scale = this.paused ? 0 : this.timeScale * this.adminScale;
+      // the aim slow: asked for this frame or the last, else it lets go (eases in a touch slower than out)
+      const fw = this.focusAt >= this.frame - 1 ? this.focusWant : 1;
+      this.focusScale = damp(this.focusScale, fw, fw < this.focusScale ? 7 : 9, rdt);
+      if (Math.abs(this.focusScale - 1) < 0.002 && fw === 1) this.focusScale = 1;
+      this.focusWant = 1;
+      let scale = this.paused ? 0 : this.timeScale * this.adminScale * this.focusScale;
       if (this.hitStopLeft > 0) {
         this.hitStopLeft -= rdt;
         scale = Math.min(scale, this.hitStopScale);

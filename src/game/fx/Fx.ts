@@ -13,6 +13,7 @@ export type HitKind = 'flesh' | 'bone' | 'armor' | 'sand' | 'rock' | 'wood' | 'p
 const COMIC_WORDS = false;
 const P_BONE0 = P.bone0;
 const P_BONE1 = P.bone1;
+const P_SAND = P.sand1;
 
 export class Fx {
   lights: { l: THREE.PointLight; t: number; dur: number; i0: number }[] = [];
@@ -240,6 +241,52 @@ export class Fx {
     this.p.emit({ pos, count: 14 + r * 3, spread: r * 4, up: r * 2.5, life: [0.6, 1.4], size: [0.08, 0.05], sprite: ['pebble', 'grain0', 'grain2'], color: [P.sand1, P.stone2, 0xffffff], gravity: 16, ground: true, bounce: 0.3 });
     this.p.emit({ pos, count: 10, spread: r * 6, life: [0.2, 0.5], size: [0.06, 0.01], sprite: 'spark', additive: true, color: pal.fire, stretch: 0.03, gravity: 8 });
     this.light(pos, pal.light, 6 + r * 1.5, 0.3, r * 5);
+  }
+
+  /** a weak-point hit: a crisp, hot star of sparks and a pin-point flash (no haze) */
+  weakHit(pos: V, dir: V) {
+    const P = this.p;
+    const L = Math.hypot(dir.x, dir.y ?? 0, dir.z) || 1;
+    const bx = -dir.x / L, by = -(dir.y ?? 0) / L, bz = -dir.z / L;
+    P.emit({ pos, count: 1, life: [0.05, 0.06], size: [0.42, 0.06], sprite: 'glow16', additive: true, color: 0xfff4d8, sizeJitter: 0 });
+    P.emit({ pos, count: 1, life: [0.09, 0.1], size: [0.16, 0.55], sprite: 'star4', additive: true, color: 0xffd27a, rot: 6.28, sizeJitter: 0 });
+    P.emit({ pos, count: 12, vel: { x: bx * 6, y: by * 6 + 1.5, z: bz * 6 }, spread: 7, life: [0.1, 0.26], size: [0.035, 0.01], sprite: 'spark', additive: true, color: [0xffffff, 0xffe2a0, 0xffb347], stretch: 0.03, gravity: 7, drag: 2 });
+    P.emit({ pos, count: 5, vel: { x: bx * 2, y: 1.2, z: bz * 2 }, spread: 2.5, life: [0.3, 0.6], size: [0.04, 0.01], sprite: 'dot3', additive: true, color: [0xffc060, 0xff9a30], gravity: 4, drag: 2.5 });
+    this.light(pos, 0xffc070, 3.2, 0.08, 6);
+  }
+
+  /**
+   * A high-explosive blast (the T.N.T. shell, dynamite): a white-hot core, a fireball of
+   * licking flame that rolls upward and leaves a heavy self-shadowed smoke column, embers
+   * raining out of it, a fan of fast sparks, a skirt of sand thrown low along the ground and
+   * a ring of dust rolling out after it. Voxel chunks, the shock distortion, the scorch and
+   * the crater belong to the caller (BlastRounds.detonate).
+   */
+  blast(pos: V, r = 3, scale = 1) {
+    const P = this.p;
+    const k = Math.max(0.4, scale);
+    // the flash: small and hot, not a haze
+    P.emit({ pos, count: 1, life: [0.06, 0.07], size: [r * 0.55, r * 1.05], sprite: 'glow32', additive: true, color: 0xfff0c8, alpha: 0.55, sizeJitter: 0 });
+    // fireball: flame tongues bursting out, then a slower rolling body of fire climbing
+    P.emit({ pos, count: Math.round(14 * k), spread: r * 3.4, up: r * 0.8, life: [0.16, 0.34], size: [r * 0.3, r * 0.12], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], animate: true, additive: true, color: [0xffffff, 0xfff0c0], drag: 5, rot: 6.28 });
+    P.emit({ pos, count: Math.round(10 * k), spread: r * 1.2, up: r * 1.4, life: [0.35, 0.65], size: [r * 0.32, r * 0.55], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], animate: true, additive: true, color: [0xffd27a, 0xffa040, 0xff7a2a], drag: 2.6, gravity: -3, rot: 6.28, jitter: r * 0.25, delay: 0.02 });
+    // the smoke column: dark and heavy, born inside the fire, lit by the sun (soft volumetric)
+    P.emit({ pos: { x: pos.x, y: pos.y + r * 0.2, z: pos.z }, count: Math.round(9 * k), spread: r * 0.9, up: r * 0.7, life: [1.6, 2.8], size: [r * 0.35, r * 1.25], sprite: ['cloud0', 'cloud1', 'cloud2'], color: [0x3a322c, 0x4a4038, 0x5c5046], alpha: 0.85, drag: 1.6, gravity: -1.2, rot: 6, rotSpeed: 0.5, jitter: r * 0.3, delay: 0.12, fadeIn: 0.15 });
+    P.emit({ pos: { x: pos.x, y: pos.y + r * 0.5, z: pos.z }, count: Math.round(5 * k), spread: r * 0.5, up: r * 0.6, life: [2.2, 3.4], size: [r * 0.5, r * 1.5], sprite: ['cloud0', 'cloud1'], color: [0x6e6258, 0x7d7064], alpha: 0.55, drag: 1.2, gravity: -1.6, rot: 6, rotSpeed: 0.3, jitter: r * 0.4, delay: 0.3, fadeIn: 0.3 });
+    // embers: glowing grit thrown high, falling slowly out of the smoke
+    P.emit({ pos, count: Math.round(22 * k), spread: r * 3, up: r * 2.6, life: [0.7, 1.6], size: [0.045, 0.015], sprite: 'dot3', additive: true, color: [0xffc060, 0xff9a30, 0xff6a20], gravity: 6, drag: 1.4 });
+    // sparks: a fast fan, stretched by their speed
+    P.emit({ pos, count: Math.round(18 * k), spread: r * 9, up: r * 2, life: [0.12, 0.35], size: [0.05, 0.012], sprite: 'spark', additive: true, color: [0xffffff, 0xffe2a0, 0xffb050], stretch: 0.035, gravity: 9, drag: 1.5 });
+    // the ground skirt: sand thrown low and outward, a rolling ring of dust after it
+    const N = Math.round(18 * k);
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2 + rnd.next() * 0.2;
+      const cx = Math.cos(a), cz = Math.sin(a);
+      const v = r * (3 + rnd.next() * 1.2);
+      P.emit({ pos: { x: pos.x + cx * 0.4, y: pos.y - r * 0.15, z: pos.z + cz * 0.4 }, count: 1, vel: { x: cx * v, y: 0.4 + rnd.next() * 0.6, z: cz * v }, life: [0.5, 0.9], size: [r * 0.12, r * 0.42], sprite: ['puff0', 'puff1', 'puff2'], color: [0xd9c094, 0xc9a97a, 0xe6d0a4], alpha: 0.7, drag: 3.4, rot: 6, rotSpeed: 0.6 });
+    }
+    P.emit({ pos, count: Math.round(14 * k), spread: r * 4.5, up: r * 2.4, life: [0.6, 1.3], size: [0.08, 0.06], sprite: ['pebble', 'grain0', 'grain2'], color: [P_SAND, 0x8a7a66, 0x4a3a2a], gravity: 16, ground: true, bounce: 0.3 });
+    this.light(pos, 0xffa850, 7 + r * 1.6, 0.32, r * 5);
   }
 
   poisonCloud(pos: V, radius = 2.5) {

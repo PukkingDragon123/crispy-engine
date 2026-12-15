@@ -909,7 +909,7 @@ export class Weapons {
     const ads = P.cam.aim;
     const base = F.hip * T.spreadMul * (1 - (1 - T.hipSpreadMul) * (1 - ads)) * P.stats.get('spread');
     const move = (clamp(P.speed / P.board.t.cap, 0, 1) * 0.5 + (P.board.grounded ? 0 : 0.4)) * (1 - ads * 0.6) * (g === 'shotgun' ? 0.6 : 1);
-    return (base + move + this.bloom) * (1 - ads * (1 - F.adsMul));
+    return (base + move + this.bloom) * (1 - ads * (1 - F.adsMul)) * (1 - 0.3 * P.cam.steady);
   }
 
   private jitter(d: THREE.Vector3, coneDeg: number, ring = false) {
@@ -966,6 +966,7 @@ export class Weapons {
     P.ammo--;
     const venom = P.venomRounds > 0;
     if (venom) P.venomRounds--;
+    const shell = P.blast.take('shotgun', P.ammo);
     const ads = P.cam.aim;
     // which barrel: right first, then left
     const b = this.barrel;
@@ -990,6 +991,7 @@ export class Weapons {
     let firstHit: RayHit | null = null;
     let sounded = 0;
     const dragon = Blueprints.hasUpgrade('up_dragonsbreath');
+    let shellAt: { at: THREE.Vector3; enemy: EnemyLike | null; struck: boolean; d: THREE.Vector3 } | null = null;
     for (let i = 0; i < pellets; i++) {
       const d = i === 0 ? dc.clone() : this.jitter(dc, cone, i % 3 === 0);
       const w = this.worldStop(o, d, range);
@@ -1011,6 +1013,8 @@ export class Weapons {
         end = o.clone().addScaledVector(d, w.t);
         if (w.surface !== 'none') this.impact(end, w.surface, w.col, 0.45, sounded++ < 2, d);
       }
+      // the centre pellet carries the shell (if one is loaded)
+      if (i === 0 && shell) shellAt = { at: end.clone(), enemy: hit && hit.t < w.t && hit.enemy ? hit.enemy : null, struck: !!(hit && hit.t < w.t) || w.surface !== 'none', d: d.clone() };
       // a few hot pellet streaks
       if (i < 5) ctx.fx.tracer(P.muzzleWorld, end, venom ? 0xc8ff5a : dragon ? 0xffa040 : 0xffe2a0, 280);
     }
@@ -1053,6 +1057,8 @@ export class Weapons {
     ctx.fx.muzzle(P.muzzleWorld, dc, col, true);
     ctx.fx.revolverMuzzle(P.muzzleWorld, dc, col, false, P.board.vel);
     if (dragon) ctx.particles.emit({ pos: P.muzzleWorld, count: 10, vel: { x: dc.x * 12, y: dc.y * 12, z: dc.z * 12 }, spread: 3.5, life: [0.25, 0.5], size: [0.18, 0.05], sprite: ['flame0', 'flame1'], additive: true, color: 0xffffff, drag: 3 });
+    if (shell && shellAt) P.blast.launch(P.muzzleWorld, shellAt.struck ? shellAt.at : null, shellAt.d, shellAt.enemy, shell);
+    ctx.events.emit('shotRay', o, dc, firstHit ? firstHit.t : range);
     ctx.sfx('shotgun_shot', P.muzzleWorld, 1, 0.96 + rnd.next() * 0.06);
     ctx.sfx('rev_hammer', P.muzzleWorld, 0.3, 0.7);
     P.heat = Math.min(1.6, P.heat + 0.5);
@@ -1081,6 +1087,7 @@ export class Weapons {
     this.roundN++;
     const venom = P.venomRounds > 0;
     if (venom) P.venomRounds--;
+    const shell = P.blast.take('tommy', P.ammo);
     const tracerRound = Blueprints.hasUpgrade('up_drumfire') && this.roundN % 5 === 0;
     const ads = P.cam.aim;
     const r = this.rigs.tommy!;
@@ -1142,6 +1149,8 @@ export class Weapons {
     if (!T.quiet) ctx.fx.revolverMuzzle(P.muzzleWorld, d, col, true, P.board.vel);
     else ctx.particles.emit({ pos: P.muzzleWorld, count: 2, vel: { x: d.x * 2 + P.board.vel.x * 0.8, y: 0.3, z: d.z * 2 + P.board.vel.z * 0.8 }, spread: 0.4, life: [0.3, 0.6], size: [0.06, 0.24], sprite: ['puff1', 'puff2'], color: 0xcfc8bc, alpha: 0.35, drag: 3 });
     if (this.roundN % 2 === 0 || tracerRound || firstHit) ctx.fx.bulletTracer(P.muzzleWorld, last, tracerRound ? 0xb4ff52 : 0xffe2a0, !!firstHit);
+    if (shell) P.blast.launch(P.muzzleWorld, firstHit ? firstHit.point : w.surface !== 'none' ? last : null, d, firstHit?.enemy ?? null, shell);
+    ctx.events.emit('shotRay', o, d, firstHit ? firstHit.t : w.t);
     const ej = r.sockets['ejector']?.getWorldPosition(_v2) ?? P.muzzleWorld;
     const cf = P.cam.forward();
     ctx.fx.shells(ej, { x: -cf.z * 0.9, y: 0, z: cf.x * 0.9 }, 1, P.board.vel);

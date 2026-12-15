@@ -1,15 +1,16 @@
 // THE NECK SLICER: an unlockable board move (not a tarot skill).
 // While you charge a jump (hold JUMP on the sand) with an enemy ahead, a ring
-// of gold pixel sparks closes on its neck. FIRE as the ring snaps shut and the
-// world drops to a crawl: Sundown springs off the dune, turns the board
-// edge-first like a blade, shears the head off on a fountain, then backflips
-// down onto the board, and lands it clean (it scores as a Backflip).
+// of gold pixel sparks closes on its neck. FIRE as the ring snaps shut: in the
+// world, in real time (no camera cut, no slow-mo, the HUD stays), Sundown springs
+// off the dune, turns the board edge-first like a blade, shears the head off on a
+// fountain (a beat of hit-stop and a shock front at the cut), then backflips down
+// onto the board, and lands it clean (it scores as a Backflip).
 import * as THREE from 'three';
 import type { Engine } from '../../engine/Engine';
 import type { Ctx } from '../Ctx';
 import type { Player } from './Player';
 import type { Enemies, Enemy } from '../enemies/Enemies';
-import type { CameraRig, CineShot } from './CameraRig';
+import type { CameraRig } from './CameraRig';
 import { isUnlocked } from './Techniques';
 import { Cinema } from '../cine/Cinema';
 
@@ -17,8 +18,8 @@ import { Cinema } from '../cine/Cinema';
 const RING_T = 0.62;
 const WIN0 = 0.42;
 const WIN1 = 0.76;
-/** the move itself (real seconds; the world runs at ~10% meanwhile) */
-const MOVE_T = 1.8;
+/** the move itself (real seconds, the world at full speed) */
+const MOVE_T = 0.8;
 const CUT_K = 0.34;
 
 const _v = new THREE.Vector3();
@@ -33,7 +34,7 @@ export interface NeckSlicerDeps {
   cam: CameraRig;
   cutIn: (title: string, color: string) => void;
   onStyle: (score: number) => void;
-  /** hide the HUD while the move plays */
+  /** (kept for callers: the HUD stays up now) */
   hud: (on: boolean) => void;
 }
 
@@ -49,7 +50,7 @@ export class NeckSlicer {
   private cool = 0;
   private winFx = false;
   private told = false;
-  // cutscene state
+  // the move's state
   private t = 0;
   private cut = false;
   private slain = false;
@@ -62,7 +63,6 @@ export class NeckSlicer {
   private tgt = new THREE.Vector3();
   private apexH = 2;
   private speed0 = 12;
-  private shot: CineShot = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 48, roll: 0.05 };
 
   constructor(private d: NeckSlicerDeps) {}
 
@@ -174,10 +174,10 @@ export class NeckSlicer {
     this.t = 0;
     this.cut = false;
     this.target = null;
+    // the board is scripted for the leap (under a second): the sticks wait
     eng.input.enabled = false;
-    this.d.hud(false);
     this.slain = false;
-    p.invuln = Math.max(p.invuln, 30);
+    p.invuln = Math.max(p.invuln, MOVE_T + 0.5);
     this.speed0 = Math.max(10, p.speed);
     this.start.copy(b.pos);
     this.neckOf(e, this.neck);
@@ -185,7 +185,7 @@ export class NeckSlicer {
     const dist = this.fwd.length();
     this.fwd.multiplyScalar(1 / Math.max(0.001, dist));
     this.side.set(-this.fwd.z, 0, this.fwd.x);
-    // film from whichever side has the clearer line of sight
+    // the edge trail sweeps out on the clearer side
     if (this.blocked(1) > this.blocked(-1)) this.side.negate();
     this.end.copy(e.pos).addScaledVector(this.fwd, 5);
     this.end.y = ctx.world.groundAt(this.end.x, this.end.z);
@@ -195,30 +195,13 @@ export class NeckSlicer {
     b.heading = Math.atan2(this.fwd.x, this.fwd.z);
     b.trickYaw = b.trickPitch = 0;
     b.spinYaw = b.spinPitch = 0;
-    eng.slowMo(0.1, 40);
-    eng.letterbox(true, 0.18);
     ctx.sfx('qte_perfect', null, 0.8);
     ctx.sfx('whoosh_big', p.pos, 0.8, 1.2);
     ctx.fx.sandBurst(p.pos, 1.2);
-    this.placeShot(0);
-    this.d.cam.setCine(this.shot, false);
+    this.d.cam.punch(-0.018, 0, 2.6, 0);
   }
 
-  private placeShot(k: number) {
-    // a low tracking side shot that drifts along the leap, then rises over the landing
-    const s = this.shot;
-    const mid = _v.copy(this.start).lerp(this.neck, 0.6);
-    s.pos.copy(mid).addScaledVector(this.side, 4.4 - k * 1.0).addScaledVector(this.fwd, -1.2 + k * 4.2);
-    s.pos.y = Math.max(mid.y, this.neck.y) + 0.4 + k * 1.6;
-    s.look.copy(this.neck).lerp(this.end, Math.max(0, k - 0.45) * 1.2);
-    s.look.y = this.neck.y - 0.2 + k * 0.3;
-    // punch in on the cut
-    const punch = Math.exp(-Math.pow((k - CUT_K) / 0.06, 2));
-    s.fov = 46 + k * 10 - punch * 9;
-    s.roll = 0.06 - k * 0.1;
-  }
-
-  /** how much solid stuff stands between a side camera and the neck */
+  /** how much solid stuff stands to this side of the leap */
   private blocked(sign: number) {
     const ctx = this.d.ctx;
     const mid = _a.copy(this.start).lerp(this.neck, 0.6);
@@ -265,7 +248,6 @@ export class NeckSlicer {
     b.trickYaw = (Math.PI / 2) * Math.sin(pre * Math.PI * 0.5) * (1 - ease(post));
     b.trickPitch = -Math.PI * 2 * ease(post);
     b.spinYaw = b.spinPitch = 0;
-    this.placeShot(k);
     // edge trail: a crescent of light along the board's sweep
     if (k > CUT_K - 0.12 && k < CUT_K + 0.1) {
       const a = (k - (CUT_K - 0.12)) / 0.22;
@@ -285,7 +267,9 @@ export class NeckSlicer {
         ctx.sfx('limb_off', this.neck, 1, 0.9);
         ctx.sfx('headshot', this.neck, 0.9, 0.8);
         ctx.sfx('melee_whoosh', this.neck, 0.9, 0.7);
-        eng.hitStop(0.16, 0.02);
+        eng.hitStop(0.1, 0.03);
+        eng.post.shock(this.neck, 5, 1, 0.4);
+        this.d.cam.punch(0.02, 0, 3, (Math.random() - 0.5) * 0.03);
         ctx.shake(0.45);
         ctx.particles.emit({ pos: this.neck, count: 18, spread: 4, life: [0.2, 0.45], size: [0.14, 0.04], sprite: ['star4', 'spark'], color: [0xffffff, 0xfff3d6, 0xffd36b], additive: true, drag: 4 });
         this.slain = true;
@@ -300,7 +284,6 @@ export class NeckSlicer {
     const { engine: eng, player: p } = this.d;
     const b = p.board;
     this.active = false;
-    this.d.hud(true);
     // an in-world voxel title stamp that rides along with him (cine/Cinema.ts), no screen band
     if (this.slain) {
       const cine = Cinema.get();
@@ -314,11 +297,8 @@ export class NeckSlicer {
     b.trickPitch = -Math.PI * 2; // lands as a clean Backflip
     b.vel.copy(this.fwd).multiplyScalar(this.speed0 * 1.05);
     b.vel.y = -3;
-    eng.slowMo(1, 9);
-    eng.letterbox(false, 0.3);
     eng.input.enabled = true;
     p.invuln = 0.7;
-    this.d.cam.setCine(null);
   }
 
   /** abort cleanly (scene exit, death) */

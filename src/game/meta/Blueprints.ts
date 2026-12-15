@@ -111,6 +111,7 @@ export const WEAPON_UPGRADES: Record<string, UpgradeBp> = {
   up_quickdraw: { id: 'up_quickdraw', name: 'Quick-Draw Rig', rarity: 'uncommon', tip: 0xd8c070, desc: 'Weapon swaps are twice as fast, and a holstered gun reloads itself after 2.5 s.' },
   up_dragonsbreath: { id: 'up_dragonsbreath', name: "Dragon's Breath Shells", rarity: 'epic', gun: 'shotgun', tip: 0xff5a1a, desc: 'Coach Gun pellets burn: every pellet that lands sets the target alight.' },
   up_drumfire: { id: 'up_drumfire', name: 'Drum Fire', rarity: 'rare', gun: 'tommy', tip: 0x9dff3a, desc: 'Every 5th Thompson round is a venom tracer (+2 poison stacks).' },
+  up_tnt: { id: 'up_tnt', name: 'T.N.T. Primers', rarity: 'rare', tip: 0xd2382a, desc: 'The last round of every load is a T.N.T. shell: the six-shooter\'s sixth chamber, the Coach Gun\'s second barrel, every 10th Thompson round. It bursts in a fireball that throws bodies.' },
 };
 
 // ------------------------------------------------------------------ the treasure collection

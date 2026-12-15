@@ -13,7 +13,8 @@
 //     front of the prey and a horde of rigged jade scarabs pours out in a living
 //     carpet, swarms up the bodies and eats them (they thrash, cloth and gear are
 //     gnawed off, the eaten fall apart picked pale), then dives back under.
-//  Every cast gets a short camera beat (CAST_CINE) and its own pose (anim/castAnim).
+//  Every cast plays in real time, in the world (no camera cut, no slow-mo): its own pose
+//  (anim/castAnim), a kick of the view and a beat of hit-stop where it lands.
 //  G  Dung Bomb: a heavy, squashing, rolling ball with a sputtering fuse; the blast
 //     throws a ground shockwave, tosses bodies off their feet and leaves a stink
 //     cloud that doubles enemies over coughing.
@@ -26,7 +27,6 @@ import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { VoxelModel, vary } from '../../engine/voxel/VoxelModel';
 import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
 import type { EnemyRender } from '../enemies/EnemyRender';
-import type { CineShot } from './CameraRig';
 import { CAST_POSE } from '../anim/castAnim';
 import { modelEntry } from '../models/lookup';
 import { P } from '../../engine/voxel/palette';
@@ -73,17 +73,9 @@ export function isSkillLearned(key: string) {
 export const SKILL_TUNE = {
   brood: { scale: 0.8, max: 12, gravity: 22, seekSpeed: 10, biteDmg: 8, stingDmg: 6, stingEvery: 0.62, stingStacks: 2, life: 7, hatchLife: 4.5 },
   swarm: { scarabs: 80, maxScarabs: 220, dur: 6, aimRadius: 10, reach: 20, maxHosts: 6, hop: 9, climbSpeed: 1.6, dpsBase: 6, dpsPerScarab: 2.4, dpsCap: 70, tick: 0.4 },
-  bomb: { fuse: 1.7, radius: 4.2, dmg: 40, gravity: 20, cloudLife: 5.5, cloudTick: 0.45, coughChance: 0.6 },
+  /** shotPower: a bomb shot in flight goes off at once, this much bigger; burnLife / igniteDmg: a stink cloud set alight */
+  bomb: { fuse: 1.7, radius: 4.2, dmg: 40, gravity: 20, cloudLife: 5.5, cloudTick: 0.45, coughChance: 0.6, shotPower: 1.35, burnLife: 3.2, igniteDmg: 22 },
 };
-
-/**
- * Cast camera beats: hard cut to an angle on the cast pose at slight slow-mo, then
- * back to play (or a beat on what was thrown / summoned). Real-time seconds.
- * enabled: master switch · slow: time scale during the beat · minGap: no two beats closer
- * than this · clearance: skip when an enemy is this close · followBomb: ride along behind the dung bomb
- */
-export const CAST_CINE = { enabled: true, slow: 0.55, minGap: 2.5, clearance: 3.2, followBomb: true };
-type CineKind = 'flick' | 'grenade' | 'whistle' | 'boil' | 'bomb';
 
 /** the swarm's scarabs: the iridescent jade-and-gold beetle rig, instanced through the enemy renderer */
 const SCARAB_RIG = 'scarab_v1';
@@ -131,6 +123,8 @@ interface Bomb {
   /** an empowered throw (the cast's timing ring hit): blast radius and damage scale */
   power?: number;
   born?: number;
+  /** shot in flight or on the sand: it goes off now, bigger, and the stink burns */
+  shot?: boolean;
 }
 
 interface Cloud {
@@ -139,6 +133,8 @@ interface Cloud {
   life: number;
   t: number;
   tick: number;
+  /** set alight by a blast of yours (a T.N.T. shell, another bomb, a shot bomb): it burns instead of choking */
+  lit?: number;
 }
 
 interface Scarab {
@@ -196,10 +192,6 @@ export class Skills {
   private feastT = new Map<number, number>();
   private hooked = false;
   private shredSfxT = 0;
-  // cast camera
-  private cine: { kind: CineKind; t: number; dur: number; at: THREE.Vector3; shot: CineShot } | null = null;
-  private cineLast = -99;
-  private lastReal = 0;
   private time = 0;
   // Pinch
   pinch: RigInstance | null = null;
@@ -279,6 +271,11 @@ export class Skills {
     ctx.events.on('enemyKilled', (e: EnemyLike & { alpha?: boolean }) => {
       if (!this.hero) this.refund(killRefund(!!e?.alpha, this.refundMul, this.killBonus), true);
     });
+    // combos: a dung bomb can be shot (it goes off at once, bigger), and any blast of yours sets the stink alight
+    ctx.events.on('shotRay', (o: THREE.Vector3, d: THREE.Vector3, t: number) => this.shootBombs(o, d, t));
+    ctx.events.on('explosion', (at: { x: number; y: number; z: number }, r: number, _d: number, owner: string) => {
+      if (owner === 'player') this.igniteClouds(at, r);
+    });
   }
 
   /** take `sec` seconds off every running cooldown; a skill finished by it chimes ready */
@@ -343,7 +340,6 @@ export class Skills {
         this.hooked = true;
       }
     }
-    this.updateCine();
     Ultimate.current?.tickTime(dt);
     this.refundWin += dt;
     if (this.refundWin >= 1) {
@@ -643,7 +639,7 @@ export class Skills {
       pl.castAim = aim;
       pl.playAction('flick', CAST_POSE.flick.dur);
       pl.express('determined', 0.6);
-      this.cineStart('flick', 0.5);
+      this.castKick(-0.006, 0.004, 0.8);
     }
     this.ctx.sfx('scorpion_chitter', pl.pos, 0.6, 1.1);
     // the brood leave the hand at the release of the flick
@@ -999,7 +995,6 @@ export class Skills {
     pl.castAim = aim;
     pl.playAction('whistle', CAST_POSE.whistle.dur);
     pl.express('smug', 1.1);
-    this.cineStart('whistle', 0.95);
     this.castKick(-0.008, 0, 1);
     this.ctx.engine.tweens.after(CAST_POSE.whistle.dur * CAST_POSE.whistle.release, () => this.whistle());
     this.ctx.engine.tweens.after(0.5, () => this.erupt(aim, count, false));
@@ -1131,8 +1126,9 @@ export class Skills {
     if (!this.swarmLoop) this.swarmLoop = ctx.audio.loop('swarm_loop', 0.6);
     this.swarmLoop?.setRate(0.62);
     ctx.shake(0.18);
-    // the camera beat: off Sundown's whistle, onto the boiling sand
-    if (this.cine?.kind === 'whistle') this.cineSwitch('boil', 0.62, boils[0]);
+    // the sand heaves: the air over each boil bends, the hunter feels it
+    for (const b of boils.slice(0, 3)) ctx.engine.post.shock(b, 5.5, 0.55, 0.4);
+    this.castKick(0.006, 0, 0.8);
   }
 
   private nextHost(p: THREE.Vector3) {
@@ -1434,141 +1430,6 @@ export class Skills {
     }
   }
 
-  // ===================================================================== CAST CAMERA
-  /**
-   * Snappy camera beats on a cast: a hard cut to an angle on Sundown's pose at
-   * slight slow-mo (0.4–0.65 s real), then either a hard cut back to play or a
-   * beat on what the cast set loose (the boiling sand, the bomb in flight).
-   * Skipped mid-air, while aiming down sights, with a body right on top of him,
-   * during someone else's shot (ult, intros), and within minGap of the last one.
-   */
-  private cineOk() {
-    const pl = this.player;
-    if (!CAST_CINE.enabled || !pl.alive || !pl.board.grounded || pl.aiming) return false;
-    if (pl.cam.cine) return false;
-    if (this.ctx.engine.realTime - this.cineLast < CAST_CINE.minGap) return false;
-    return !this.ctx.enemies.nearest(pl.pos, CAST_CINE.clearance);
-  }
-
-  private cineStart(kind: CineKind, dur: number, at?: THREE.Vector3) {
-    if (!this.cineOk()) return;
-    this.cine = { kind, t: 0, dur, at: (at ?? this.player.pos).clone(), shot: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50 } };
-    this.cineLast = this.ctx.engine.realTime;
-    this.ctx.engine.slowMo(CAST_CINE.slow, 30);
-    this.frameCine();
-  }
-
-  /** chain to the next beat of a running cine (no-op if the cast wasn't filmed) */
-  private cineSwitch(kind: CineKind, dur: number, at?: THREE.Vector3) {
-    const c = this.cine;
-    if (!c) return;
-    c.kind = kind;
-    c.t = 0;
-    c.dur = dur;
-    if (at) c.at.copy(at);
-    this.frameCine();
-  }
-
-  private cineEnd() {
-    if (!this.cine) return;
-    const shot = this.cine.shot;
-    this.cine = null;
-    if (this.player.cam.cine === shot) this.player.cam.setCine(null, false);
-    this.ctx.engine.slowMo(1, 12);
-  }
-
-  private updateCine() {
-    const now = this.ctx.engine.realTime;
-    const rdt = Math.min(0.1, Math.max(0, now - this.lastReal));
-    this.lastReal = now;
-    const c = this.cine;
-    if (!c) return;
-    const pl = this.player;
-    // something bigger took the camera (the ult, a cutscene): let it have it
-    if (pl.cam.cine && pl.cam.cine !== c.shot) {
-      this.cine = null;
-      return;
-    }
-    c.t += rdt;
-    if (c.t >= c.dur || !pl.alive || this.ctx.engine.paused) {
-      this.cineEnd();
-      return;
-    }
-    // no firing blind and no cheap hits while the view is away
-    pl.fireCd = Math.max(pl.fireCd, 0.06);
-    pl.invuln = Math.max(pl.invuln, 0.12);
-    this.frameCine();
-  }
-
-  /** place this frame's shot relative to Sundown (he keeps riding) / the subject */
-  private frameCine() {
-    const c = this.cine;
-    if (!c) return;
-    const pl = this.player;
-    const s = c.shot;
-    const k = Math.min(1, c.t / c.dur);
-    const ch = pl.center(_v3);
-    const yaw = pl.cam.yaw;
-    const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const rx = -Math.cos(yaw), rz = Math.sin(yaw);
-    switch (c.kind) {
-      case 'flick': {
-        // low three-quarter front from his right, looking past him down the throw
-        const d = 2.4 - k * 0.35;
-        s.pos.set(ch.x + rx * d + fx * 1.1, ch.y + 0.05, ch.z + rz * d + fz * 1.1);
-        s.look.set(ch.x + fx * 1.8, ch.y + 0.25, ch.z + fz * 1.8);
-        s.fov = 52 - k * 4;
-        break;
-      }
-      case 'grenade': {
-        // over the right shoulder, high and out: the wind-up and the arc leaving
-        s.pos.set(ch.x - fx * 1.25 + rx * (2 - k * 0.3), ch.y + 0.8, ch.z - fz * 1.25 + rz * (2 - k * 0.3));
-        s.look.set(ch.x + fx * 4, ch.y + 0.6, ch.z + fz * 4);
-        s.fov = 56;
-        break;
-      }
-      case 'whistle': {
-        // push in on the skull as he whistles
-        const hx = ch.x, hy = ch.y + 0.5, hz = ch.z;
-        const d = 1.45 - k * 0.3;
-        s.pos.set(hx + fx * d + rx * 0.62, hy - 0.02, hz + fz * d + rz * 0.62);
-        s.look.set(hx, hy + 0.04, hz);
-        s.fov = 44 - k * 3;
-        break;
-      }
-      case 'boil': {
-        // the sand bursting at the prey, seen from the hunter's side, drifting
-        const b = c.at;
-        let dx = b.x - ch.x, dz = b.z - ch.z;
-        const L = Math.hypot(dx, dz) || 1;
-        dx /= L;
-        dz /= L;
-        const back = Math.min(6, L * 0.6);
-        s.pos.set(b.x - dx * back - dz * (2 + k * 0.7), b.y + 2.3, b.z - dz * back + dx * (2 + k * 0.7));
-        s.look.set(b.x, b.y + 0.45, b.z);
-        s.fov = 56;
-        break;
-      }
-      case 'bomb': {
-        // ride along behind the ball
-        const bomb = this.bombs[this.bombs.length - 1];
-        if (!bomb) {
-          this.cineEnd();
-          return;
-        }
-        const hs = Math.hypot(bomb.vel.x, bomb.vel.z) || 1;
-        const vx = bomb.vel.x / hs, vz = bomb.vel.z / hs;
-        s.pos.set(bomb.pos.x - vx * 3.2 + vz * 0.8, bomb.pos.y + 1.3, bomb.pos.z - vz * 3.2 - vx * 0.8);
-        s.look.set(bomb.pos.x + vx * 1.5, bomb.pos.y - 0.2, bomb.pos.z + vz * 1.5);
-        s.fov = 58;
-        break;
-      }
-    }
-    // never inside a dune
-    s.pos.y = Math.max(s.pos.y, this.ctx.world.groundAt(s.pos.x, s.pos.z) + 0.4);
-    pl.cam.setCine(s, false);
-  }
-
   // ===================================================================== DUNG BOMB
   throwBomb(echo = false, at?: THREE.Vector3) {
     if (!echo) {
@@ -1582,7 +1443,6 @@ export class Skills {
       pl.castAim = aim;
       pl.playAction('grenade', CAST_POSE.grenade.dur);
       pl.express('determined', 0.7);
-      this.cineStart('grenade', 0.62);
       this.ctx.sfx('dung_kick', pl.pos, 0.3, 0.8);
     }
     // it leaves the hand at the top of the overhand whip
@@ -1616,8 +1476,6 @@ export class Skills {
     ctx.sfx('dynamite_fuse', o, 0.55);
     pl.smear(o.clone(), 1.2);
     this.castKick(0.012, -0.008, 0.9);
-    // the camera rides along behind it for a beat
-    if (!echo && this.cine?.kind === 'grenade' && CAST_CINE.followBomb) this.cineSwitch('bomb', 0.5);
   }
 
   private bombSlot(i: number) {
@@ -1715,10 +1573,13 @@ export class Skills {
   private detonate(b: Bomb) {
     const ctx = this.ctx;
     const Bt = SKILL_TUNE.bomb;
-    const pw = b.power ?? 1;
+    const pw = (b.power ?? 1) * (b.shot ? SKILL_TUNE.bomb.shotPower : 1);
     const r = Bt.radius * this.stats.get('explosionRadius') * pw;
     const p = b.pos;
     ctx.fx.explosion(p, r * 0.7, 'fire');
+    if (b.shot) ctx.fx.blast(p, r * 0.8, 1);
+    // the air bends off the blast
+    ctx.engine.post.shock(p, r * 2.4, b.shot ? 1.2 : 0.85, 0.5);
     if (pw > 1) ctx.fx.explosion({ x: p.x, y: p.y + 0.5, z: p.z }, r * 0.5, 'divine');
     ctx.fx.explosion({ x: p.x, y: p.y + 0.35, z: p.z }, r * 0.45, 'poison');
     this.shockwave(p, r);
@@ -1735,8 +1596,57 @@ export class Skills {
     // the blast tosses bodies off their feet (Enemies.explosion: heavy hit → knockdown)
     ctx.events.emit('explosion', { x: p.x, y: p.y, z: p.z }, r, Bt.dmg * pw, 'player');
     ctx.enemies.inRadius(p, r, (e) => ctx.enemies.damage(e, { base: 0.01, kind: 'magic', source: 'poison', status: [{ id: 'poison', stacks: 5, dur: 5, power: 2.4 }, { id: 'burn', stacks: 1, dur: 3, power: 1.5 }], canCrit: false }));
-    this.clouds.push({ pos: p.clone(), r: r * 0.85, life: Bt.cloudLife, t: 0, tick: 0.25 });
+    const cloud: Cloud = { pos: p.clone(), r: r * 0.85, life: Bt.cloudLife, t: 0, tick: 0.25 };
+    this.clouds.push(cloud);
     ctx.fx.poisonCloud(p, r * 0.7);
+    // a shot bomb lights its own stink
+    if (b.shot) this.light(cloud);
+  }
+
+  /** a round's line (player.shoot / Weapons): a dung bomb in it is struck and goes off */
+  private shootBombs(o: THREE.Vector3, d: THREE.Vector3, t: number) {
+    if (!this.bombs.length || !(t > 0)) return;
+    const hitR = Math.max(0.45, this.bombR * 2.6);
+    for (const b of this.bombs) {
+      if (b.shot) continue;
+      _v.copy(b.pos).sub(o);
+      const along = _v.dot(d);
+      if (along < 0 || along > t + hitR) continue;
+      const off = _v.addScaledVector(d, -along).length();
+      if (off > hitR) continue;
+      b.shot = true;
+      b.fuse = Math.min(b.fuse, 0.03);
+      this.ctx.sfx('ricochet', b.pos, 0.6, 0.8);
+      this.ctx.fx.weakHit(b.pos, d);
+      this.ctx.toast('POWDER KEG', '#ff9a4a', undefined, false);
+    }
+  }
+
+  /** a blast of yours reaching a stink cloud sets it alight */
+  private igniteClouds(at: { x: number; y: number; z: number }, r: number) {
+    for (const c of this.clouds) {
+      if (c.lit !== undefined || c.t < 0.05) continue;
+      const dd = Math.hypot(c.pos.x - at.x, c.pos.z - at.z);
+      if (dd > c.r + r * 0.6) continue;
+      this.light(c);
+    }
+  }
+
+  /** the stink catches: a whoomph of flame, a burst of fire damage, then it burns down */
+  private light(c: Cloud) {
+    const ctx = this.ctx;
+    const Bt = SKILL_TUNE.bomb;
+    c.lit = 0;
+    c.life = Math.min(c.life, Bt.burnLife);
+    c.tick = 0.05;
+    const p = { x: c.pos.x, y: ctx.world.groundAt(c.pos.x, c.pos.z) + 0.4, z: c.pos.z };
+    ctx.fx.blast(p, c.r * 0.75, 0.75);
+    ctx.fx.flames(p, 6, c.r * 0.35);
+    ctx.engine.post.shock(p, c.r * 2, 0.7, 0.45);
+    ctx.sfx('explosion', p, 0.6, 1.25);
+    ctx.sfx('whoosh_big', p, 0.7, 0.7);
+    ctx.enemies.inRadius(c.pos, c.r, (e) => ctx.enemies.damage(e, { base: Bt.igniteDmg, kind: 'magic', source: 'explosion', status: [{ id: 'burn', stacks: 3, dur: 3.5, power: 2 }], canCrit: true, knock: 3, dirX: e.pos.x - c.pos.x, dirZ: e.pos.z - c.pos.z }));
+    ctx.fx.word(p, 'w_boom');
   }
 
   /** a ring of sand thrown out along the ground, dung chunks and grit flung high */
@@ -1766,6 +1676,24 @@ export class Skills {
       c.tick -= dt;
       const fade = clamp(c.life / 1.2, 0, 1) * clamp(c.t / 0.3, 0, 1);
       const near = ctx.camera.position.distanceTo(c.pos) < 70;
+      if (c.lit !== undefined) {
+        // burning: licking flame tongues low over the sand, black smoke, embers; fire ticks instead of stink
+        c.lit += dt;
+        if (near && rnd.chance(Math.min(1, dt * 26 * fade))) {
+          const a = rnd.next() * TAU, rr = Math.sqrt(rnd.next()) * c.r * 0.8;
+          const x = c.pos.x + Math.cos(a) * rr, z = c.pos.z + Math.sin(a) * rr;
+          const gy = ctx.world.groundAt(x, z);
+          P.emit({ pos: { x, y: gy + 0.15, z }, count: 1, vel: { x: 0, y: 1.6 + rnd.next(), z: 0 }, spread: 0.4, life: [0.35, 0.7], size: [0.35, 0.12], sprite: ['flame0', 'flame1', 'flame2', 'flame3'], animate: true, additive: true, color: [0xffd890, 0xff9a40, 0xff6a20], drag: 1.5, gravity: -2 });
+          if (rnd.chance(0.35)) P.emit({ pos: { x, y: gy + 0.9, z }, count: 1, vel: { x: 0, y: 1.2, z: 0 }, spread: 0.5, life: [1.2, 2], size: [0.4, 1.3], sprite: ['cloud0', 'cloud1', 'cloud2'], color: [0x2a2420, 0x3a322a], alpha: 0.45 * fade, drag: 1, rot: 6, rotSpeed: 0.3 });
+          if (rnd.chance(0.3)) P.emit({ pos: { x, y: gy + 0.4, z }, count: 2, vel: { x: 0, y: 2.4, z: 0 }, spread: 1.2, life: [0.6, 1.2], size: [0.04, 0.01], sprite: 'dot3', additive: true, color: [0xffc060, 0xff8a30], gravity: -1, drag: 1 });
+        }
+        if (c.tick <= 0) {
+          c.tick = Bt.cloudTick;
+          ctx.enemies.inRadius(c.pos, c.r, (e) => ctx.enemies.damage(e, { base: 0.01, kind: 'magic', source: 'burn', status: [{ id: 'burn', stacks: 1, dur: 2.5, power: 2 }], canCrit: false }));
+        }
+        if (c.life <= 0) this.clouds.splice(i, 1);
+        continue;
+      }
       // a low, rolling, sickly-green fog with flies buzzing in it and bubbles popping out of the sand
       if (near && rnd.chance(Math.min(1, dt * 12 * fade))) {
         const a = rnd.next() * TAU, rr = Math.sqrt(rnd.next()) * c.r * 0.8;

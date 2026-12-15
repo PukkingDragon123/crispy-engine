@@ -25,10 +25,10 @@ export const CD = {
   alpha: 2,
   boss: 0.22,
   /** base cooldowns (s): longer than before, attacking earns them back */
-  scorp: 9,
-  swarm: 18,
-  bomb: 9,
-  roses: 16,
+  scorp: 8,
+  swarm: 15,
+  bomb: 8,
+  roses: 14,
 };
 
 /** the hit sources that count as "you attacked" (DOT ticks and pets count half) */

@@ -460,6 +460,15 @@ export class ExtraUpgradeEffects {
       ev.on('melee', () => this.onMelee()),
       ev.on('explosion', (at: { x: number; y: number; z: number }, r: number, _d: number, owner: string) => this.onBlast(at, r, owner)),
     );
+    // The Sixth Chamber loads a T.N.T. shell in the last chamber (player/BlastRounds flies and bursts it);
+    // the Thunderclap Chamber calls the storm down on that blast
+    const br = player?.blast;
+    if (br) {
+      br.sixth = () => this.lv('sixthChamber');
+      br.onBlast = (at: THREE.Vector3, r: number, spec: { from: string }) => {
+        if (spec.from === 'card' && this.lv('thunderChamber')) this.storm(at, r + 4);
+      };
+    }
   }
 
   /** an upgrade's power: levels × dealt-tier multipliers (0 when not taken) */
@@ -494,22 +503,7 @@ export class ExtraUpgradeEffects {
         });
       }
     }
-    // the sixth chamber: the last round goes off
-    const sc = this.lv('sixthChamber');
-    if (sc && pl.ammo === 0) {
-      const p = (hit?.point as THREE.Vector3 | undefined) ?? aim;
-      if (p && p.distanceTo(pl.pos) < 70) {
-        const r = (2.6 + 0.6 * sc) * pl.stats.get('explosionRadius');
-        const at = { x: p.x, y: p.y, z: p.z };
-        ctx.engine.tweens.after(0.04, () => {
-          ctx.fx.explosion(at, r);
-          ctx.sfx('explosion', at, 0.9);
-          ctx.shake(0.35);
-          ctx.events.emit('explosion', at, r, 35 + 25 * sc, 'player');
-          if (this.lv('thunderChamber')) this.storm(at, r + 4);
-        });
-      }
-    }
+    // the sixth chamber: player/BlastRounds (the hook set in the constructor)
   }
 
   /** Live and Let Die: your own blasts singe you */

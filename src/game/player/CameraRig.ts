@@ -31,6 +31,8 @@ export class CameraRig {
   recoil = 0;
   roll = 0;
   aim = 0; // 0..1 aim blend
+  /** 0..1 the focus aim settling in (held breath): a little more zoom, the speed widening tamed */
+  steady = 0;
   scope = 0;
   /** aim assist: look-sensitivity multiplier (1 = none, lower = sticky) */
   assistSens = 1;
@@ -237,7 +239,7 @@ export class CameraRig {
       cam.rotateZ(noise.n2(t * 19, 3.1) * 0.08 * s);
     }
     // FOV (ADS zooms; the shot punch pops it for a frame or two)
-    const targetFov = cb > 0.5 && this.cine ? this.cine.fov : 72 + clamp(speed - 10, 0, 34) * 0.42 - this.aim * ADS.fov - this.scope * 26 + this.airK * 3 + this.surge * ride - this.focusW * 5 * ride;
+    const targetFov = cb > 0.5 && this.cine ? this.cine.fov : 72 + clamp(speed - 10, 0, 34) * 0.42 * (1 - this.aim * 0.6) - this.aim * ADS.fov - this.steady * 5 - this.scope * 26 + this.airK * 3 + this.surge * ride - this.focusW * 5 * ride;
     this.fov = damp(this.fov, targetFov, this.aim > 0.05 ? 11 : 6, dt);
     cam.fov = this.fov + this.fovKick * (1 - cb);
     cam.updateProjectionMatrix();

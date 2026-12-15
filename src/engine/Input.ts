@@ -74,6 +74,9 @@ function readFlag(key: string) {
   }
 }
 
+/** gamepad triggers on top of the key bindings (no save change): left trigger aims down the sights, right fires */
+const PAD: Partial<Record<Action, string>> = { aim: 'PadLT', fire: 'PadRT' };
+
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -417,14 +420,46 @@ export class Input {
   }
   held(a: Action) {
     if (!this.enabled && a !== 'pause') return false;
-    return this.tHeld.has(a) || this.bindings[a].some((c) => this.down.has(c));
+    const pc = PAD[a];
+    return this.tHeld.has(a) || this.bindings[a].some((c) => this.down.has(c)) || (!!pc && this.down.has(pc));
   }
   hit(a: Action) {
     if (!this.enabled && a !== 'pause') return false;
-    return this.tHit.has(a) || this.bindings[a].some((c) => this.pressed.has(c));
+    const pc = PAD[a];
+    return this.tHit.has(a) || this.bindings[a].some((c) => this.pressed.has(c)) || (!!pc && this.pressed.has(pc));
   }
   up(a: Action) {
-    return this.tUp.has(a) || this.bindings[a].some((c) => this.released.has(c));
+    const pc = PAD[a];
+    return this.tUp.has(a) || this.bindings[a].some((c) => this.released.has(c)) || (!!pc && this.released.has(pc));
+  }
+  /** the first connected gamepad's triggers become key codes (edges included), read once a frame */
+  private padFrame() {
+    let lt = 0, rt = 0;
+    try {
+      const pads = navigator.getGamepads?.();
+      if (pads)
+        for (const g of pads) {
+          if (!g?.connected) continue;
+          lt = Math.max(g.buttons[6]?.value ?? 0, g.buttons[6]?.pressed ? 1 : 0);
+          rt = Math.max(g.buttons[7]?.value ?? 0, g.buttons[7]?.pressed ? 1 : 0);
+          break;
+        }
+    } catch {
+      /* no gamepad API */
+    }
+    const set = (code: string, v: number) => {
+      const on = this.down.has(code) ? v > 0.25 : v > 0.4;
+      if (on && !this.down.has(code)) {
+        this.pressed.add(code);
+        this.down.add(code);
+        this.anyKeyPressed = true;
+      } else if (!on && this.down.has(code)) {
+        this.down.delete(code);
+        this.released.add(code);
+      }
+    };
+    set('PadLT', lt);
+    set('PadRT', rt);
   }
   /** raw click (for 3D UI) regardless of enabled flag */
   clicked(button = 0) {
@@ -462,6 +497,7 @@ export class Input {
     this.anyKeyPressed = false;
     this.gesture = null;
     if (this.touchDevice) this.touchFrame();
+    this.padFrame();
   }
   keyName(a: Action) {
     const c = this.bindings[a][0] ?? '?';

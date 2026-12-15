@@ -34,6 +34,8 @@ const GradeShader = {
     uLookS: { value: new THREE.Color(0.93, 0.965, 1.08) },
     uLookH: { value: new THREE.Color(1.045, 1.0, 0.935) },
     uLookP: { value: new THREE.Vector4(1, 0, 0.22, 0) },
+    /** blast shock rings (PostStack.shock): screen centre uv, radius (uv heights), strength */
+    uShock: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -44,10 +46,29 @@ const GradeShader = {
     uniform vec3 uTintShadows, uTintHighlights, uLookS, uLookH;
     uniform vec4 uFlash, uLookP;
     uniform vec2 uRadialCenter, uResolution;
+    uniform vec4 uShock[4];
     varying vec2 vUv;
     float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
       vec2 uv = vUv;
+      // blast shock rings: the air itself bends (a lens ring pushing the image outward), no drawn ring
+      float asp = uResolution.x / max(1.0, uResolution.y);
+      float shockLift = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec4 s = uShock[i];
+        if (s.w > 0.0002) {
+          vec2 d = uv - s.xy;
+          d.x *= asp;
+          float L = length(d);
+          float w = 0.035 + s.z * 0.32;
+          float x = (L - s.z) / w;
+          float prof = x * exp(-x * x * 1.6);
+          vec2 n = d / max(L, 1e-4);
+          n.x /= asp;
+          uv -= n * prof * s.w;
+          shockLift += exp(-x * x * 2.2) * s.w * 2.5;
+        }
+      }
       vec2 dc = uv - 0.5;
       float r2 = dot(dc, dc);
       // radial speed blur
@@ -72,6 +93,8 @@ const GradeShader = {
         col.r = texture2D(tDiffuse, uv + dc * ca * 0.04).r;
         col.b = texture2D(tDiffuse, uv - dc * ca * 0.04).b;
       }
+      // a faint heat sheen on the shock front
+      col *= 1.0 + shockLift;
       // split toning
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col *= mix(uTintShadows, uTintHighlights, smoothstep(0.1, 0.8, l));
@@ -318,6 +341,7 @@ export class SunShaftPass extends Pass {
 
 const _sv = new THREE.Vector3();
 const _fw = new THREE.Vector3();
+const _sp = new THREE.Vector3();
 
 export class PostStack {
   composer: EffectComposer;
@@ -372,6 +396,43 @@ export class PostStack {
 
   get u() {
     return this.grade.uniforms as typeof GradeShader.uniforms;
+  }
+
+  // ---------------------------------------------------------------- blast shock rings
+  private shocks: { p: THREE.Vector3; r: number; s: number; t: number; dur: number }[] = [];
+  /**
+   * A shock front rippling out from a world point: a distortion ring in the image (the air bends),
+   * not a drawn ring. `radius` is the world radius it reaches, `strength` about 1 for a grenade.
+   */
+  shock(p: { x: number; y: number; z: number }, radius: number, strength = 1, dur = 0.5) {
+    if (!(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && radius > 0)) return;
+    if (this.shocks.length >= 4) this.shocks.shift();
+    this.shocks.push({ p: new THREE.Vector3(p.x, p.y, p.z), r: radius, s: strength, t: 0, dur: Math.max(0.1, dur) });
+  }
+  private updateShocks(dt: number) {
+    const arr = this.u.uShock.value as THREE.Vector4[];
+    const cam = this.renderPass.camera as THREE.PerspectiveCamera;
+    let i = 0;
+    for (let k = this.shocks.length - 1; k >= 0; k--) {
+      const s = this.shocks[k];
+      s.t += dt;
+      if (s.t >= s.dur) this.shocks.splice(k, 1);
+    }
+    if (cam.isPerspectiveCamera)
+      for (const s of this.shocks) {
+        _sp.copy(s.p).project(cam);
+        const dist = cam.position.distanceTo(s.p);
+        if (_sp.z > 1 || dist < 0.5) continue;
+        const k = s.t / s.dur;
+        const grow = 1 - Math.pow(1 - k, 2.6);
+        const half = Math.tan((cam.fov * Math.PI) / 360);
+        const rUv = (s.r * grow) / (dist * half * 2);
+        // near blasts bend hard, far ones barely: the strength follows the ring's size on screen
+        const amp = 0.022 * s.s * Math.pow(1 - k, 1.5) * Math.min(1, 0.35 + rUv * 2.2);
+        arr[i++].set(_sp.x * 0.5 + 0.5, _sp.y * 0.5 + 0.5, Math.min(1.6, rUv), amp);
+        if (i >= arr.length) break;
+      }
+    for (; i < arr.length; i++) arr[i].w = 0;
   }
 
   setSceneCamera(scene: THREE.Scene, camera: THREE.Camera) {
@@ -429,6 +490,7 @@ export class PostStack {
 
   render(dt: number) {
     this.updateLook(dt);
+    this.updateShocks(dt);
     this.motion.dt = dt;
     // the blur writes into the scene target while sampling its depth: only safe while that
     // target is multisampled (its depth texture is the resolve target, not the draw buffer)

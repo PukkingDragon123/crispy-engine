@@ -28,6 +28,7 @@ import { CigSmoke } from './CigSmoke';
 import type { HeroKit } from './heroes/HeroKit';
 import { CHEATS } from '../admin/Cheats';
 import { Stamina } from './Stamina';
+import { BlastRounds } from './BlastRounds';
 
 export interface PlayerVisuals {
   rig: RigSpec;
@@ -94,6 +95,8 @@ export const GUN_FEEL = {
   /** hit-stop on a kill (s): body / head or crit */
   killStop: 0.045,
   killStopHead: 0.075,
+  /** the focus aim's time scale (Engine.focusSlow) */
+  focusSlow: 0.75,
 };
 
 /**
@@ -158,6 +161,14 @@ export class Player {
   aimPoint = new THREE.Vector3();
   aimHit: RayHit | null = null;
   aiming = false;
+  /** the focus aim (player/Stamina drains it): time slows a little, the reticle steadies, weak points glow */
+  focusAim = false;
+  /** seconds of focus aim held */
+  adsT = 0;
+  /** the aim dropped (winded): held off until the aim button is let go */
+  private adsLock = false;
+  /** T.N.T. rounds: explosive shells for every gun */
+  blast!: BlastRounds;
   firing = false;
   fanning = false;
   gunKick = new KickSpring(0, 260, 18);
@@ -284,6 +295,9 @@ export class Player {
     this.weapons = new Weapons(ctx, this, input, holder);
     this.wireBoardEvents();
     this.staminaSys = new Stamina(ctx, this);
+    this.blast = new BlastRounds(ctx, this);
+    // a weak point struck: the reticle pings like a headshot
+    ctx.events.on('weakHit', () => (this.reticle.head = Math.max(this.reticle.head, 0.85)));
     this.bail = new RiderBail(ctx, this);
     this.bail.onRecovered = () => this.pa.prevVel.copy(this.board.vel);
     // crits are rolled inside the enemy damage resolve: listen so the shot can feel them
@@ -537,6 +551,7 @@ export class Player {
     // push rhythm feedback, drift spray + board slash, move unlocks, the style combo
     (this.moves ??= new BoardMoves(this.ctx, this)).update(dt);
     this.staminaSys.update(dt);
+    this.blast.update(dt);
 
     // timers
     this.invuln = Math.max(0, this.invuln - dt);
@@ -560,9 +575,26 @@ export class Player {
     }
 
     // aim (ADS on right mouse): zoom in fast, settle out a touch slower
+    // Focus aim: time eases to GUN_FEEL.focusSlow, the reticle steadies, enemy weak points glow, and the held
+    // breath costs stamina that climbs the longer it is held (player/Stamina adsDrain). Run dry and the
+    // aim drops until the button is let go; winded, it is refused.
     const wasAiming = this.aiming;
-    this.aiming = inp.held('aim') && this.alive;
+    const wantAim = inp.held('aim') && this.alive;
+    const wind = this.staminaSys;
+    if (!wantAim) this.adsLock = false;
+    else if (!wasAiming && !this.adsLock && !wind.canAim()) this.adsLock = true;
+    if (wasAiming && wantAim && wind.exhausted && !this.adsLock) {
+      this.adsLock = true;
+      this.cam.punch(-0.006, (rnd.next() - 0.5) * 0.006, -0.8, 0);
+      if (inp.touchHeld('aim')) inp.touchHold('aim', false);
+    }
+    this.aiming = wantAim && !this.adsLock;
+    this.focusAim = this.aiming && this.skillAimLock <= 0 && !this.weapons.dig && !this.bail.active;
+    this.adsT = this.focusAim ? this.adsT + dt : 0;
+    wind.adsT = this.focusAim ? this.adsT : -1;
+    if (this.focusAim) this.ctx.engine.focusSlow(GUN_FEEL.focusSlow);
     this.cam.aim = damp(this.cam.aim, this.aiming ? 1 : 0, this.aiming ? 14 : 9, dt);
+    this.cam.steady = damp(this.cam.steady, this.focusAim ? clamp(this.adsT / 0.8, 0, 1) : 0, this.focusAim ? 4 : 10, dt);
     this.updateAim();
     this.updateAssist(dt, this.aiming && !wasAiming);
     if (inp.touchMode) this.touchAssist(dt);
@@ -895,7 +927,12 @@ export class Player {
     const laser = this.weapons ? this.weapons.tune('revolver').hipSpreadMul : 1;
     const base = (fanned ? G.fanSpread : G.hipSpread) * this.stats.get('spread') * rested * (1 - (1 - laser) * (1 - ads));
     const move = (clamp(this.speed / this.board.t.cap, 0, 1) * 0.55 + (this.board.grounded ? 0 : 0.45)) * (1 - ads * 0.6);
-    return (base + move + this.spreadBloom) * (1 - ads * (1 - G.adsSpreadMul));
+    return (base + move + this.spreadBloom) * (1 - ads * (1 - G.adsSpreadMul)) * (1 - 0.3 * this.cam.steady);
+  }
+
+  /** 0..1 how deep into the focus aim (enemies light weak points by it) */
+  get aimFocus() {
+    return this.focusAim ? this.cam.aim : 0;
   }
 
   /** wisps curling off a hot barrel (heat builds per shot, fanning cooks it) */
@@ -1065,6 +1102,8 @@ export class Player {
     this.ammo--;
     const venom = this.venomRounds > 0;
     if (venom) this.venomRounds--;
+    // a T.N.T. shell rides this round (a crate round, the blueprint's last chamber, The Sixth Chamber)
+    const shell = this.blast.take('revolver', this.ammo);
     const ads = this.cam.aim;
     // spread: a rested first shot is near pin-point; fanning sprays a sideways sweep
     const spreadDeg = this.coneDeg(fanned);
@@ -1161,6 +1200,9 @@ export class Player {
     const bv = this.board.vel;
     ctx.fx.revolverMuzzle(muzzle, d, col, fanned, bv);
     ctx.fx.bulletTracer(muzzle, lastPoint, venom ? 0xc8ff5a : 0xffe2a0, !!firstHit);
+    if (shell) this.blast.launch(muzzle, firstHit ? firstHit.point : surface !== 'none' ? lastPoint : null, d, firstHit?.enemy ?? null, shell);
+    // the round's line (Skills: a dung bomb in flight or on the sand can be shot)
+    ctx.events.emit('shotRay', o, d, firstHit ? firstHit.t : endT);
     ctx.sfx('rev_shot', muzzle, 1, fanned ? 1.03 + Math.min(6, this.fanCount) * 0.008 : 1);
     if (fanned) ctx.sfx('rev_hammer', muzzle, 0.45, 1.05 + rnd.next() * 0.08); // the palm slapping the hammer
     else if (rnd.chance(0.5)) ctx.sfx('rev_hammer', muzzle, 0.25);
@@ -1576,6 +1618,7 @@ export class Player {
 
   dispose() {
     this.staminaSys.dispose();
+    this.blast.clear();
     this.smoke.dispose();
     this.kit?.dispose();
     this.weapons?.dispose();
