@@ -65,6 +65,9 @@
   field, film grade, then the ink pass. All UI (main menu, HUD frames, panels, buttons, plaques, card frames,
   pause, results, settings) is remade absolutely beautiful, with its frames and pieces modelled in Blender (headless
   `bpy`) as rugged, ornate, hand-crafted 3D assets (glTF, crisp pixel-art textures), not flat canvas frames.
+- Main menu (newest user note): a new, cinematic scene with a cooler, dramatic camera angle, stylish and
+  interactive like a slick action-RPG menu (original, not a copy): menu choices read as revolver bullets, with
+  drifting gun smoke, muzzle flashes and live reactions to hover and click.
 - Shop (newest user note): a full, rugged, weathered model built in Blender (headless `bpy`, pip wheel), exported
   as glTF with crisp pixel-art textures so it matches the game's look.
 - Voxel models and environments carry detailed pixel-art surface textures (PixelTex), subtle and crisp.
