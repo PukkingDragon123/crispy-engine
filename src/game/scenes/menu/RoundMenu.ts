@@ -15,6 +15,7 @@ import type { Particles } from '../../fx/Particles';
 import type { Fx } from '../../fx/Fx';
 import { mergeKit, disposeMerged, patchGlint, type GlintU, type InkStyle, type KitText, type UiKit, type KitLogo } from '../../ui/kit/UiKit';
 import type { MenuSet } from './MenuSet';
+import type { Logo3D } from '../../ui/Logo3D';
 import { clamp, damp } from '../../../engine/math/rand';
 
 export type Tip = 'lead' | 'copper' | 'lapis' | 'nickel' | 'spent';
@@ -180,6 +181,8 @@ export class RoundMenu {
   private capW = 1;
   // the logo
   logo: KitLogo | null = null;
+  /** the live title (dust cloud and rising sun): it takes over from the kit's logo when it loads */
+  logo3d: Logo3D | null = null;
   private logoGroup = new THREE.Group();
   /** the logo's size on its stroke (menu units, before the layout's scale) */
   private logoSize = new THREE.Vector2(0.6, 0.16);
@@ -301,6 +304,18 @@ export class RoundMenu {
     holder.visible = false;
     this.logoGroup.add(holder);
     this.logoT = 0;
+    this.layout();
+  }
+
+  /** the live title: "dust" billowing in out of cloud, "UP" rising in gold with its sun (top left, the same frame) */
+  setLogo3D(logo: Logo3D) {
+    this.logo3d = logo;
+    const lw = 0.68;
+    const s = lw / logo.size.x;
+    logo.group.scale.setScalar(s);
+    this.logoSize.set(lw, logo.size.y * s);
+    this.logoGroup.add(logo.group);
+    logo.intro(0.4);
     this.layout();
   }
 
@@ -691,6 +706,15 @@ export class RoundMenu {
       if (inp.wasPressed('Escape') || inp.wasPressed('Backspace') || pad.back) back = true;
       document.body.style.cursor = this.sel >= 0 && !this.kb ? 'pointer' : 'default';
     }
+    // ---- the live title: the cloud parts under the pointer, the sun flares, a click blows through it
+    if (this.logo3d) {
+      const L = this.logo3d;
+      const free = this.enabled && !this.kb && this.sel < 0;
+      const over = L.pointer(this.h.camera, free ? { x: inp.ndcX, y: inp.ndcY } : null, free && inp.wasPressed('Mouse0'));
+      if (over) document.body.style.cursor = 'pointer';
+      L.update(dt);
+      this.kick = Math.max(this.kick, L.kick);
+    }
     // ---- springs: the cylinder clicks round, the fan leans toward the choice, the hammer falls and re-cocks
     springTo(this.spin, this.spinTo, 260, 17, dt);
     this.cyl.rotation.z = this.spin.x;
@@ -986,6 +1010,7 @@ export class RoundMenu {
     this.wipes = [];
     this.cap?.dispose();
     this.logo?.dispose();
+    this.logo3d?.dispose();
     this.baseMat.dispose();
     this.slashMat.dispose();
     this.bevelMat.dispose();

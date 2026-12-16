@@ -32,6 +32,7 @@ import { ThothHall } from './ThothHall';
 import { KitPause } from '../ui/kit/KitPause';
 import { MenuSet, type MenuSetMeta } from './menu/MenuSet';
 import { RoundMenu, type RoundDef } from './menu/RoundMenu';
+import { Logo3D, type LogoAsset } from '../ui/Logo3D';
 import { STAGES, type StageId } from '../meta/Stage';
 import { nileOpen, chosenStage, setStage } from '../meta/StageUnlocks';
 import { Heat, Daily } from '../meta/Replay';
@@ -124,6 +125,7 @@ export class MenuScene implements GameScene {
   private smoke: CigSmoke | null = null;
   private set: MenuSet | null = null;
   private kit: UiKit | null = null;
+  private logoAsset: LogoAsset | null = null;
   private menu: RoundMenu | null = null;
   private sky!: THREE.Mesh;
   private skyU!: Record<string, THREE.IUniform>;
@@ -162,6 +164,7 @@ export class MenuScene implements GameScene {
     const eng = this.engine;
     const kitP = UiKit.load();
     const setP = MenuSet.load();
+    const logoP = Logo3D.load();
     this.buildSky();
     this.buildLights();
     this.scene.add(this.particles.group, this.cloth.mesh, this.camera);
@@ -169,6 +172,7 @@ export class MenuScene implements GameScene {
       const tk = performance.now();
       this.kit = await kitP;
       this.set = await setP;
+      this.logoAsset = await logoP;
       this.kitMs = Math.round(performance.now() - tk);
     } catch (e) {
       console.warn('[menu] ui kit', e);
@@ -475,7 +479,9 @@ export class MenuScene implements GameScene {
       back: () => this.back(),
     });
     this.camera.add(menu.root);
-    menu.setLogo(kit.logo());
+    // the title: dust cloud and rising sun (the kit's carved logo stands in if its glb is missing)
+    if (this.logoAsset) menu.setLogo3D(new Logo3D(this.logoAsset, { particles: this.particles, audio: this.engine.audio }));
+    else menu.setLogo(kit.logo());
     this.menu = menu;
     menu.setPage(this.mainPage(), -1, 0.9);
     // the first menu after the first ride: the chains fall off the HIDEOUT round, the seal off THOTH
