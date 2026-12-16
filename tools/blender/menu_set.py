@@ -932,14 +932,14 @@ def fallen():
     """a papyrus column toppled across the sand at the foot of the stair: the long lower shaft and its broken-off
     drum, both half buried"""
     with obj('ms_fallen', p=(-2.3, 0.0, 3.35), extras=dict(role='set')):
-        # the shaft came down the stair: it lies on the step nosings along the left of the flight, its foot on the
-        # landing's lip, its broken top three steps down
+        # the shaft came down the stair: it lies on the step nosings along the left of the lower flight, its broken
+        # top at the foot
         sl = math.atan2(STEP_R, STEP_T)
-        r = 0.41
-        z0 = LAND_Z - 0.1
+        r = 0.36
+        z0 = LAND_Z + STEP_T * 1.6
         y0 = LAND_Y + (LAND_Z - z0) * STEP_R / STEP_T + r / math.cos(sl)
-        with at((-1.05 + 2.3, y0, z0 - 3.35), pitch=math.pi / 2 + sl, sc=(0.71, 1.0, 0.71)):
-            papyrus(2.1, base_break=False, seed=1)
+        with at((-1.1 + 2.3, y0, z0 - 3.35), pitch=math.pi / 2 + sl, sc=(0.62, 1.0, 0.62)):
+            papyrus(1.55, base_break=False, seed=1)
         with at((-1.55, 0.28, -1.2), yaw=-0.5, roll=-math.pi / 2):
             papyrus(0.85, base_break=True, seed=3)
         # chips knocked off where it struck
