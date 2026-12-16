@@ -580,16 +580,39 @@ export class Qte {
       this.ring(cx, cy, rt + 3, 1.2, mid, false, false);
       c.globalAlpha = alpha;
     }
-    // afterimages
+    // the closing ring: the kit's braided gilt lasso drawing in (a faint trail of it behind), flaring as it
+    // meets the sight; the inked line only until the kit is in
+    const lasso = (rr: number, a: number, glow = false) => {
+      const D = 112;
+      const p = KitBake.piece('ring_rope', D, D, this.K * 0.5);
+      if (!p) return false;
+      // (the bake's square holds the clasps' outer edge: the rope's centre line sits at 0.1 / 0.1116 of the half width)
+      const s = rr / ((D / 2) * (0.1 / 0.1116));
+      c.save();
+      c.globalAlpha = a;
+      if (glow) c.globalCompositeOperation = 'lighter';
+      c.translate(cx, cy);
+      c.rotate(k * 1.4);
+      c.scale(s, s);
+      drawKit(c, p, -D / 2, -D / 2);
+      c.restore();
+      return true;
+    };
     for (let i = 2; i >= 1; i--) {
       const rr = r + i * 2.5 * (1 - Math.min(1, k));
       if (rr <= 2) continue;
-      c.globalAlpha = alpha * (0.22 / i);
-      this.ring(cx, cy, rr, 1.2, mid, false, false);
+      if (!lasso(rr, alpha * (0.16 / i))) {
+        c.globalAlpha = alpha * (0.22 / i);
+        this.ring(cx, cy, rr, 1.2, mid, false, false);
+      }
     }
     c.globalAlpha = alpha;
-    const col = k < 0.45 ? BONE_D : k < Qte.RING_PERFECT - 0.1 ? mid : hot;
-    this.ring(cx, cy, r, 2, col, false);
+    if (lasso(r, alpha)) {
+      if (k >= Qte.RING_PERFECT - 0.1) lasso(r, alpha * 0.45 * near, true);
+    } else {
+      const col = k < 0.45 ? BONE_D : k < Qte.RING_PERFECT - 0.1 ? mid : hot;
+      this.ring(cx, cy, r, 2, col, false);
+    }
     c.globalAlpha = 1;
   }
 

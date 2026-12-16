@@ -644,8 +644,27 @@ class Pen {
     for (let x = x0; x < x1; x += 14) c.fillRect(x, y, 6, 3);
   }
   /** nothing written here yet */
+  /** an empty page: Khepri waiting with his sun (the kit's scarab), the word, a gilt rule under it */
   empty(word: string) {
-    this.text(word, this.cx, (this.y0 + this.y1) / 2, 56, DIM);
+    const c = this.c, k = 4;
+    const my = (this.y0 + this.y1) / 2;
+    const sc = KitBake.piece('scarab_tok', 40, 54, k);
+    if (sc) {
+      c.save();
+      c.translate(this.cx - 20 * k, my - 54 * k - 70);
+      c.scale(k, k);
+      drawKit(c, sc, 0, 0, 0.9);
+      c.restore();
+    } else this.missing++;
+    this.text(word, this.cx, my, 56, DIM);
+    const rl = KitBake.rule(120, k);
+    if (rl) {
+      c.save();
+      c.translate(this.cx - 60 * k, my + 40);
+      c.scale(k, k);
+      drawKit(c, rl, 0, 0, 0.9);
+      c.restore();
+    } else this.missing++;
   }
 }
 

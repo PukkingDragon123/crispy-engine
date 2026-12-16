@@ -11,7 +11,7 @@ import type { HourglassView, ProgressMode } from './loading/HourglassView';
 import { px, text, measure, UI } from './PixelUI';
 import { LOADING_LORE } from '../meta/Lore';
 import type { MemoryEvent } from './loading/MemoryShards';
-import { KitBake, drawKit } from './kit/KitBake';
+import { KitBake, drawKit, type KitPanel } from './kit/KitBake';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
@@ -500,10 +500,14 @@ export class LoadingScreen implements LoadingCover {
     const f = this.shownV;
     const moving = Math.min(1, Math.abs(this.shownV - prev) / Math.max(dt, 1e-3) * 6);
     this.walk += dt * (2.5 + moving * 9);
-    // set in the UI kit's gilt stone frame once the kit is up (a Blender kit bake; the first boot has the tablet alone)
-    const kf = KitBake.frame('stone', w + 14, TH + 10, 1, { rail: 4, gilt: true });
-    if (kf) drawKit(c, kf, x0 - 7, y0 - 5);
-    c.drawImage(tablet(w), x0 - 4, y0 - 4);
+    // once the kit is up the track is all Blender kit: the gilt stone frame carved as the channel (its papyrus
+    // dyed night-dark), Khepri the kit's sculpted gilt scarab rolling his carnelian sun along it. Until then (the
+    // first boot) the pixel tablet stands in.
+    const tok = KitBake.piece('scarab_tok', 62, 30, 2, { roll: -Math.PI / 2 });
+    const kf = tok ? KitBake.frame('stone', w + 14, TH + 10, 1, { rail: 4, gilt: true, stain: [0.13, 0.11, 0.22] }) : null;
+    const kitTrack = !!(tok && kf);
+    if (kitTrack) drawKit(c, kf!, x0 - 7, y0 - 5);
+    else c.drawImage(tablet(w), x0 - 4, y0 - 4);
     const tw = w - 6;
     const ix = x0 + R + 2, iw = tw - 2 * R - 4;
     const fx = ix + Math.round(iw * f); // the sand reaches here; the scarab's nose
@@ -525,6 +529,10 @@ export class LoadingScreen implements LoadingCover {
         if (wave > 0.85 && depth < 4) k++;
         px(c, x, y0 + y, 1, 1, SAND[Math.max(0, Math.min(5, k))]);
       }
+    }
+    if (kitTrack) {
+      this.drawKhepri(c, tok!, ix, iw, fx, y0, t, dt, moving);
+      return;
     }
     // ---- glyphs over the channel wake up as he passes
     let lit = 0;
@@ -595,6 +603,32 @@ export class LoadingScreen implements LoadingCover {
       this.motes.push({ x: sxL + 1, y: syT + 5 + Math.random() * 5, vx: -8 - Math.random() * 22, vy: -18 - Math.random() * 22, life: 0, max: 0.5 + Math.random() * 0.4, col: SAND[2 + Math.floor(Math.random() * 4)], g: 90 });
     if (Math.random() < dt * (3 + home * 10))
       this.motes.push({ x: sx + (Math.random() - 0.5) * 14, y: sy + (Math.random() - 0.5) * 14, vx: (Math.random() - 0.5) * 8, vy: -6 - Math.random() * 10, life: 0, max: 0.6 + Math.random() * 0.6, col: Math.random() < 0.5 ? GD.h : GD.w, g: -4 });
+    this.drawMotes(c, y0, t, dt);
+  }
+
+  /** the kit track's runner: the sculpted scarab (sun ahead) at the sand's front, rocking as he walks; grains
+   *  kicked off his heels, sparks off the sun */
+  private drawKhepri(c: CanvasRenderingContext2D, tok: KitPanel, ix: number, iw: number, fx: number, y0: number, t: number, dt: number, moving: number) {
+    const end = ix + iw + 6;
+    const nose = Math.min(end, Math.max(fx, ix + tok.w - 6) + 6);
+    const cx = nose - tok.w / 2, cy = y0 + MID;
+    const step = Math.sin(this.walk * Math.PI);
+    c.save();
+    c.translate(Math.round(cx), Math.round(cy + (moving > 0.2 ? Math.abs(step) * 0.8 : 0)));
+    c.rotate(step * 0.05 * Math.min(1, moving + 0.3));
+    drawKit(c, tok, -tok.w / 2, -tok.h / 2);
+    c.restore();
+    const heel = cx - tok.w / 2 + 3;
+    if (moving > 0.05 && Math.random() < dt * (6 + moving * 30))
+      this.motes.push({ x: heel, y: cy - 3 + Math.random() * 6, vx: -8 - Math.random() * 22, vy: -18 - Math.random() * 22, life: 0, max: 0.5 + Math.random() * 0.4, col: SAND[2 + Math.floor(Math.random() * 4)], g: 90 });
+    const home = Math.max(0, 1 - (end - nose) / 8);
+    if (Math.random() < dt * (3 + home * 10))
+      this.motes.push({ x: nose - 5 + (Math.random() - 0.5) * 10, y: cy + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 8, vy: -6 - Math.random() * 10, life: 0, max: 0.6 + Math.random() * 0.6, col: Math.random() < 0.5 ? GD.h : GD.w, g: -4 });
+    this.drawMotes(c, y0, t, dt);
+  }
+
+  /** the grains and sparks in the air over the track */
+  private drawMotes(c: CanvasRenderingContext2D, y0: number, t: number, dt: number) {
     for (let k = this.motes.length - 1; k >= 0; k--) {
       const m = this.motes[k];
       m.life += dt;

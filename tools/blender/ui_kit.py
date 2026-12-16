@@ -2023,15 +2023,17 @@ def keycaps():
         slab(cap, 0.0, 0.0345, K('ivory'), K('ivory'), bev=0.01)
 
 
-def back_scarab(wsx=0.8):
+def back_scarab(wsx=0.8, wings=True, shen=True):
     """Khepri for the card back: a domed gilt scarab (ribbed wing cases, an onyx seam, a lapis-inlaid pronotum, a
-    toothed head) lifting a carnelian sun in a rope-rimmed gilt disk with its fore legs, a shen ring in its hind legs"""
+    toothed head) lifting a carnelian sun in a rope-rimmed gilt disk with its fore legs, a shen ring in its hind legs
+    (wings / shen off: the walking token the loading track and the empty pages use)"""
     g = K('gilt')
     # the wings, behind the body: four feather rows each side, gilt cells with enamel inlays (the winged sun's)
-    with at((0.0, 0.012, 0.0), sc=(wsx, 0.86, 0.8)):
-        for sg in (-1, 1):
-            with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
-                wing()
+    if wings:
+        with at((0.0, 0.012, 0.0), sc=(wsx, 0.86, 0.8)):
+            for sg in (-1, 1):
+                with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
+                    wing()
     with at((0.0, 0.0, 0.02)):
         # the wing cases: two domes, a seam between them, two gilt ribs along each
         for sg in (-1, 1):
@@ -2075,6 +2077,8 @@ def back_scarab(wsx=0.8):
                    caps=(False, False))
             zlathe((0, 0, 0), [(0.028, 0.012), (0.0265, 0.017), (0.02, 0.0215), (0.011, 0.024), (0.0, 0.0248)], K('carn'), n=32, caps=(False, True))
         # the shen ring: a gilt torus, its bar under it
+        if not shen:
+            return
         with at((0.0, -0.142, 0.0)):
             t = np.linspace(0, 2 * math.pi, 28)
             tube2(np.stack([0.022 * np.cos(t), 0.022 * np.sin(t), np.full(28, 0.006)], 1), 0.0048, g, n=7, caps=(False, False))
@@ -2089,6 +2093,70 @@ def lotus(sc, flip=False):
             with at((0.0, 0.0, z), roll=-math.radians(ang)):
                 petal(L, wd, inl)
         zlathe((0.0, 0.0, 0.0), [(0.016, 0.0), (0.016, 0.004), (0.013, 0.0085), (0.007, 0.0108), (0.0, 0.0112)], K('gilt'), n=16, caps=(False, True))
+
+
+def scarab_token():
+    """Khepri walking, wings folded, rolling the carnelian sun ahead of him (the loading track's runner, the soul
+    book's empty-page ornament)"""
+    with obj('scarab_tok', extras=dict(role='token')):
+        back_scarab(wings=False, shen=False)
+
+
+def ring_rope():
+    """the QTE's closing ring: a gilt lasso, two strands braided round a 0.1 m circle, four studded clasps on the
+    diagonals"""
+    with obj('ring_rope', extras=dict(role='ring')):
+        R, n = 0.1, 240
+        t = np.linspace(0.0, 2 * math.pi, n)
+        for st in range(2):
+            a = t * 22 + st * math.pi
+            r = R + 0.0052 * np.cos(a)
+            pts = np.stack([r * np.cos(t), r * np.sin(t), 0.009 + 0.0052 * np.sin(a)], 1)
+            tube2(pts, 0.0049, K('gilt_rope' if st == 0 else 'gilt'), n=6, caps=(False, False))
+        for i in range(4):
+            q = math.pi / 4 + i * math.pi / 2
+            for d in (-0.012, 0.012):
+                tube2([(math.cos(q + d / R) * (R - 0.009), math.sin(q + d / R) * (R - 0.009), 0.009),
+                       (math.cos(q + d / R) * (R + 0.009), math.sin(q + d / R) * (R + 0.009), 0.009)], 0.0026, K('brass'), n=5)
+            stud((math.cos(q) * R, math.sin(q) * R, 0.0165), r=0.0072, h=0.0045, mp=K('gilt'))
+
+
+def stamp_face():
+    """the DONE rubber stamp, face up (MissionPaper photographs it and inks the print): the word in raised Alagard
+    between two five-point stars, inside a worn double border"""
+    if not TEXT_MESHES:
+        return
+    em, word = 0.12, 'DONE'
+    keys = ['gl_%d' % ord(c) for c in word]
+    tw = sum(TEXT_MESHES[k][2] for k in keys) * em
+    cap = GLYPH['cap'] * em
+    with obj('stamp_done', extras=dict(role='stamp')):
+        x = -tw / 2
+        for k in keys:
+            V, F, adv = TEXT_MESHES[k]
+            V2 = np.array(V, float).copy()
+            V2[:, :2] *= em
+            V2[:, 2] *= em
+            V2[:, 0] += x
+            V2[:, 1] -= GLYPH['base'] * em + cap / 2
+            emit_text(V2, F, K('ivory'), K('ivory'), (0.0, 0.0), back=False)
+            x += adv * em
+        W2, H2 = tw / 2 + 0.07, cap / 2 + 0.042
+        prof = [(0.0, 0.0), (0.0, 0.0085), (0.002, 0.0115), (0.007, 0.0118), (0.0095, 0.0085), (0.0095, 0.0)]
+        for ins in (0.0, 0.017):
+            w2, h2, rr = W2 - ins, H2 - ins, 0.022 - ins * 0.6
+            P = []
+            for cx, cy, a0 in ((w2 - rr, h2 - rr, 0.0), (-w2 + rr, h2 - rr, math.pi / 2), (-w2 + rr, -h2 + rr, math.pi), (w2 - rr, -h2 + rr, 1.5 * math.pi)):
+                P += [tuple(p) for p in arc((cx, cy), rr, a0, a0 + math.pi / 2, 6)]
+            rail(np.array(P), prof if ins == 0.0 else prof[:3] + [(0.005, 0.0105), (0.0065, 0.0075), (0.0065, 0.0)], K('ivory'), inward='ccw', closed=True)
+        for sg in (-1, 1):
+            cx0 = sg * (tw / 2 + 0.032)
+            pts = []
+            for k in range(10):
+                a = math.pi / 2 + k * math.pi / 5
+                rr = 0.016 if k % 2 == 0 else 0.0068
+                pts.append((cx0 + math.cos(a) * rr, math.sin(a) * rr))
+            slab(np.array(pts), 0.0, 0.0115, K('ivory'), bev=0.0014)
 
 
 def card_back():
@@ -2167,6 +2235,9 @@ def kit_meta():
 def build_kit():
     keycaps()
     card_back()
+    scarab_token()
+    ring_rope()
+    stamp_face()
     frame_wood()
     frame_stone()
     buttons()

@@ -1,6 +1,7 @@
-// The gunsmith's screen when a gun is on the turntable: stylized pixel-art
-// panels (the PixelUI kit) that frame the 3D gun in the middle without
-// covering it.
+// The gunsmith's screen when a gun is on the turntable: the Blender UI kit's
+// panels (KitBake: walnut and stone frames, plaques, ribbons, plank buttons,
+// carved keys, medallions and coins) that frame the 3D gun in the middle
+// without covering it.
 //  - top: the gun's name on a ribbon, and how it rides;
 //  - left: the component list (each slot, the part in it, what you own and
 //    what is still locked), the sling switch and the exploded-view switch;
@@ -9,9 +10,10 @@
 //  - right: the selected component: the part's name, what it does, its stats
 //    against what is fitted now (comparison bars), and every part for that slot
 //    (fitted, owned, for sale with its price, or a blueprint still out there).
-// Panels are low-res sprites blitted at an integer scale; type is set at its
-// native size on top. hit() tells Bench3D what a click landed on.
-import { UI, FONT, woodPanel, parchment, ribbon, keycap, barFrame, text, measure, px, ironPlate } from '../../ui/PixelUI';
+// Panels are kit bakes drawn at the UI scale; type is set at its native size on
+// top. hit() tells Bench3D what a click landed on.
+import { UI, FONT } from '../../ui/PixelUI';
+import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
 
 export interface SmithSlot {
   label: string;
@@ -63,37 +65,6 @@ export interface RackInfo {
 export type SmithHit = { kind: 'slot'; i: number } | { kind: 'opt'; i: number } | { kind: 'explode' } | { kind: 'sling' } | { kind: 'panel' } | null;
 
 type Rect = { x: number; y: number; w: number; h: number };
-const cache = new Map<string, HTMLCanvasElement>();
-function sprite(key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  let cv = cache.get(key);
-  if (!cv) {
-    cv = document.createElement('canvas');
-    cv.width = Math.max(1, Math.ceil(w));
-    cv.height = Math.max(1, Math.ceil(h));
-    const c = cv.getContext('2d')!;
-    c.imageSmoothingEnabled = false;
-    draw(c);
-    cache.set(key, cv);
-    if (cache.size > 220) cache.delete(cache.keys().next().value!);
-  }
-  return cv;
-}
-const scratch = document.createElement('canvas').getContext('2d')!;
-const low = (s: string) => Math.ceil(measure(scratch, s, 16));
-
-/** a padlock, 7 x 8, iron with a brass keyhole */
-const LOCK = ['.ooo...', 'o...o..', 'o...o..', 'ooooooo', 'ommmmmo', 'omm.mmo', 'omm.mmo', 'ooooooo'];
-/** a jade gem, 7 x 7 (the fitted marker) */
-const GEM = ['..ooo..', '.ohlmo.', 'ohllmmo', 'olmmmdo', '.ommdo.', '..odo..', '...o...'];
-function icon(rows: string[], pal: Record<string, string>) {
-  return sprite('i:' + rows.join('|') + Object.values(pal).join(''), rows[0].length, rows.length, (c) => {
-    rows.forEach((r, y) => {
-      for (let x = 0; x < r.length; x++) if (pal[r[x]]) px(c, x, y, 1, 1, pal[r[x]]);
-    });
-  });
-}
-const ICON_LOCK = () => icon(LOCK, { o: UI.iron.o, m: UI.iron.m, '.': '' });
-const ICON_GEM = () => icon(GEM, { o: '#0e3a2a', h: '#e8fff4', l: '#8affd0', m: '#3ad89a', d: '#1a8a5a' });
 
 export class GunsmithUI {
   readonly canvas = document.createElement('canvas');
@@ -169,26 +140,28 @@ export class GunsmithUI {
   private drawTag(tg: { text: string; x: number; y: number }, a: number) {
     const S = this.S;
     const tw = this.tw(tg.text, 16);
-    const w = Math.ceil((tw + 22) / S), h = 12;
-    const img = sprite(`ctag:${w}`, w, h, (c) => {
-      px(c, 0, 0, w, h, '#0e3a2a');
-      px(c, 1, 1, w - 2, h - 2, '#1e4e3a');
-      px(c, 1, 1, w - 2, 1, '#6affc0');
-      px(c, 1, h - 2, w - 2, 1, '#0e2a1e');
-      for (const [x, y] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) px(c, x, y, 1, 1, '#ffcf5a');
-    });
+    const w = Math.ceil((tw + 26) / S), h = 14;
     let x = tg.x + 16, y = tg.y + 14;
     if (x + w * S > this.W - 8) x = tg.x - w * S - 10;
-    this.blit(img, x, y, a);
-    this.ink(tg.text, x + (w * S) / 2, y + (h * S - 16) / 2 + 1, '#e8fff4', 16, 'center', false, a);
+    // the kit's pinned paper slip, the name inked on it
+    this.kit(KitBake.strip('tip', w, h, this.K), x, y, a);
+    this.ink(tg.text, x + (w * S) / 2, y + (h * S - 16) / 2 + 1, '#2a160a', 16, 'center', false, a);
   }
 
   // ---------------------------------------------------------------- drawing helpers
-  private blit(img: HTMLCanvasElement, x: number, y: number, alpha = 1, w?: number, h?: number) {
+  /** device px per UI px (the kit bakes' resolution) */
+  private get K() {
+    return this.S * this.dpr;
+  }
+  /** a kit bake with its top-left at (x, y) css px, at the UI scale */
+  private kit(p: KitPanel | null, x: number, y: number, alpha = 1) {
+    if (!p || alpha <= 0.01) return;
     const c = this.c;
-    c.globalAlpha = Math.max(0, Math.min(1, alpha));
-    c.drawImage(img, Math.round(x), Math.round(y), w ?? img.width * this.S, h ?? img.height * this.S);
-    c.globalAlpha = 1;
+    c.save();
+    c.translate(Math.round(x), Math.round(y));
+    c.scale(this.S, this.S);
+    drawKit(c, p, 0, 0, Math.max(0, Math.min(1, alpha)));
+    c.restore();
   }
   private ink(s: string, x: number, y: number, col: string, size = 16, align: CanvasTextAlign = 'left', outline = false, alpha = 1) {
     const c = this.c;
@@ -229,16 +202,16 @@ export class GunsmithUI {
 
   // ---------------------------------------------------------------- the title ribbon
   private drawTitle(d: SmithView, a: number) {
+    // the gun's name in gilt 3D type on the kit's blood-red ribbon
     const S = this.S;
-    const w = low(d.name.toUpperCase()) + 26;
-    const img = sprite(`smith-title:${d.name}`, w + 16, 20, (c) => {
-      c.drawImage(ribbon(w, UI.blood, 5), 0, 0);
-      text(c, d.name.toUpperCase(), (w + 16) / 2, 0, '#ffe9a8', 16, 'center');
-    });
-    const x = this.W / 2 - (img.width * S) / 2, y = 10 - (1 - a) * 50;
-    this.blit(img, x, y, a);
+    const name = KitBake.text(d.name.toUpperCase(), 10, this.K, 'gilt');
+    const w = Math.ceil((name ? name.w : this.tw(d.name.toUpperCase(), 16) / S) + 44), h = 20;
+    const x = this.W / 2 - (w * S) / 2, y = 10 - (1 - a) * 50;
+    this.kit(KitBake.strip('rib', w, h, this.K, { tint: 0xc8402a }), x, y, a);
+    if (name) this.kit(name, this.W / 2 - (name.w * S) / 2, y + ((h - name.h) / 2) * S, a);
+    else this.ink(d.name.toUpperCase(), this.W / 2, y + 6, '#ffe9a8', 16, 'center', true, a);
     const sub = d.sling ? `${d.title}   ·   ${d.sling}` : d.title;
-    this.ink(sub, this.W / 2, y + img.height * S + 4, UI.text, 16, 'center', true, a);
+    this.ink(sub, this.W / 2, y + h * S + 4, UI.text, 16, 'center', true, a);
   }
 
   // ---------------------------------------------------------------- the component list
@@ -248,63 +221,50 @@ export class GunsmithUI {
     const extra = (d.sling ? 1 : 0) + 1;
     const h = head + d.slots.length * rowH + extra * 40 + 18;
     const pw = Math.ceil(w / S), ph = Math.ceil(h / S);
-    this.blit(woodPanel(pw, ph, 21, { iron: true, dark: true }), x, y, a);
+    this.kit(KitBake.frame('wood', pw, ph, this.K, { rail: 5, dark: true }), x, y, a);
     this.rects.panels.push({ x, y, w: pw * S, h: ph * S });
-    this.ink('COMPONENTS', x + (pw * S) / 2, y + 10, '#ffd36b', 16, 'center', true, a);
+    const ttl = KitBake.text('COMPONENTS', 8, this.K, 'gilt');
+    if (ttl) this.kit(ttl, x + (pw * S) / 2 - (ttl.w * S) / 2, y + 9, a);
+    else this.ink('COMPONENTS', x + (pw * S) / 2, y + 10, '#ffd36b', 16, 'center', true, a);
     let ry = y + head;
     d.slots.forEach((s, i) => {
       const sel = i === d.sel, hot = this.hov('slot', i);
-      const rw = pw - 8, rh = Math.ceil((rowH - 4) / S);
-      const plate = sprite(`row:${rw}:${rh}:${sel}:${hot}`, rw, rh, (c) => {
-        const P = sel ? UI.brass : UI.wood;
-        px(c, 0, 0, rw, rh, P.o);
-        px(c, 1, 1, rw - 2, rh - 2, sel ? '#4a3212' : hot ? UI.wood.m : UI.wood.d);
-        px(c, 1, 1, rw - 2, 1, sel ? UI.brass.l : UI.wood.l);
-        px(c, 1, rh - 2, rw - 2, 1, '#140a04');
-        if (sel) {
-          px(c, 0, 0, 2, rh, UI.brass.l);
-          px(c, rw - 2, 0, 2, rh, UI.brass.m);
-        }
-      });
-      const rx = x + 4 * S;
-      this.blit(plate, rx, ry, a);
+      const rw = pw - 12, rh = Math.ceil((rowH - 4) / S);
+      // each slot a carved walnut plaque (warm brass-lit when selected, a shade brighter under the pointer)
+      const rx = x + 6 * S;
+      this.kit(KitBake.strip('plq', rw, rh, this.K, { tint: sel ? 0xffe2a0 : hot ? 0xc8b49a : 0x8a7868 }), rx, ry, a);
       this.rects.slots.push({ x: rx, y: ry, w: rw * S, h: rh * S });
-      // a jade gem on the selected row (it matches the glow on the gun)
-      if (sel) this.blit(ICON_GEM(), rx + 5, ry + (rh * S) / 2 - 7, a);
+      // the kit's gilt medallion on the selected row (it matches the glow on the gun)
+      if (sel) this.kit(KitBake.medal('medallion', 9, this.K), rx + 4, ry + (rh * S) / 2 - 4.5 * S, a);
       const tx = rx + (sel ? 22 : 10);
       this.ink(s.label, tx, ry + 4, sel ? '#ffe9a8' : UI.text, 16, 'left', true, a);
       this.ink(s.part, tx, ry + 21, sel ? '#d8f8e0' : UI.textDim, 15, 'left', false, a);
       // what you own (brass pips) and what is still locked (a padlock with a count)
       let px0 = rx + rw * S - 10;
       if (s.locked) {
-        const ic = ICON_LOCK();
-        px0 -= ic.width * S;
-        this.blit(ic, px0, ry + 5, a);
-        this.ink(String(s.locked), px0 - 4, ry + 5, UI.textDim, 15, 'right', false, a);
-        px0 -= this.tw(String(s.locked), 15) + 10;
+        const lw = this.tw(`${s.locked} locked`, 14);
+        this.ink(`${s.locked} locked`, px0, ry + 5, UI.textDim, 14, 'right', false, a);
+        px0 -= lw + 8;
       }
+      // what you own: the kit's reeded gold coins in a row
+      const coin = KitBake.medal('coin', 6, this.K);
       for (let k = 0; k < s.owned; k++) {
-        px0 -= 8;
-        this.c.globalAlpha = a;
-        this.c.fillStyle = UI.brass.o;
-        this.c.fillRect(px0, ry + 9, 6, 6);
-        this.c.fillStyle = k === 0 ? UI.brass.h : UI.brass.l;
-        this.c.fillRect(px0 + 1, ry + 10, 4, 4);
-        this.c.globalAlpha = 1;
+        px0 -= 6 * S + 1;
+        this.kit(coin, px0, ry + 6, a);
       }
       ry += rowH;
     });
     // the sling and the exploded view, as two buttons
+    // the kit's carved key, then its plank button (jade lettering when it is on)
     const button = (label: string, key: string, on: boolean, hot: boolean, kind: 'sling' | 'explode') => {
-      const bw = pw - 8, bh = 17;
-      const kc = keycap(key);
-      const img = sprite(`btn:${label}:${key}:${on}:${hot}:${bw}`, bw, bh, (c) => {
-        c.drawImage(woodPanel(bw, bh, 9, { dark: !hot }), 0, 0);
-        c.drawImage(kc, 3, 1);
-        text(c, label, kc.width + 7, 1, on ? '#9affd0' : '#ffe9a8', 16, 'left');
-      });
-      const bx = x + 4 * S;
-      this.blit(img, bx, ry + 4, a);
+      const bw = pw - 12, bh = 17;
+      const bx = x + 6 * S;
+      const kc = KitBake.key(key, 14, this.K, hot);
+      const kw = kc ? kc.w + 3 : 0;
+      this.kit(kc, bx, ry + 4 + ((bh - (kc?.h ?? 0)) / 2) * S, a);
+      const b = KitBake.button(label, bh, this.K, hot ? 'hover' : 'idle', { w: bw - kw, style: on ? 'jade' : 'gilt' });
+      this.kit(b, bx + kw * S, ry + 4, a);
+      if (!b) this.ink(label, bx + kw * S + 6, ry + 6, on ? '#9affd0' : '#ffe9a8', 16, 'left', true, a);
       this.rects[kind] = { x: bx, y: ry + 4, w: bw * S, h: bh * S };
       ry += 40;
     };
@@ -317,7 +277,7 @@ export class GunsmithUI {
   private drawSchematic(d: SmithView, x: number, y: number, w: number, h: number, a: number) {
     const S = this.S;
     const pw = Math.ceil(w / S), ph = Math.ceil(h / S);
-    this.blit(ironPlate(pw, ph, 31), x, y, a);
+    this.kit(KitBake.frame('stone', pw, ph, this.K, { rail: 4, dark: true }), x, y, a);
     this.rects.panels.push({ x, y, w: pw * S, h: ph * S });
     const img = d.schematic;
     const ix = x + 4 * S, iy = y + 4 * S, iw = pw * S - 8 * S, ih = ph * S - 8 * S;
@@ -338,21 +298,13 @@ export class GunsmithUI {
       c.globalCompositeOperation = 'source-over';
       c.imageSmoothingEnabled = false;
       c.globalAlpha = 1;
-    } else {
-      c.globalAlpha = a;
-      c.fillStyle = '#14202c';
-      c.fillRect(ix, iy, iw, ih);
-      c.globalAlpha = 1;
-      this.ink('the schematic is drying...', ix + iw / 2, iy + ih / 2 - 8, '#9ab8d8', 15, 'center', false, a);
-    }
-    // a little brass tab with the word on it
-    const tab = sprite('schem-tab', low('SCHEMATIC') + 12, 14, (c2) => {
-      px(c2, 0, 0, low('SCHEMATIC') + 12, 14, UI.brass.o);
-      px(c2, 1, 1, low('SCHEMATIC') + 10, 12, UI.brass.m);
-      px(c2, 1, 1, low('SCHEMATIC') + 10, 1, UI.brass.h);
-      text(c2, 'SCHEMATIC', (low('SCHEMATIC') + 12) / 2, -1, UI.wood.o, 16, 'center', false);
-    });
-    this.blit(tab, x + 6 * S, y - 7 * S + 4, a);
+    } else this.ink('the schematic is drying...', ix + iw / 2, iy + ih / 2 - 8, '#e8d8b8', 15, 'center', true, a);
+    // a little walnut plaque tab with the word in gilt
+    const word = KitBake.text('SCHEMATIC', 7, this.K, 'gilt');
+    const tw = Math.ceil((word ? word.w : this.tw('SCHEMATIC', 14) / S) + 18);
+    const tx = x + 6 * S, ty = y - 7 * S + 2;
+    this.kit(KitBake.strip('plq', tw, 13, this.K), tx, ty, a);
+    if (word) this.kit(word, tx + ((tw - word.w) / 2) * S, ty + ((13 - word.h) / 2) * S, a);
   }
 
   // ---------------------------------------------------------------- the part on the right
@@ -367,7 +319,7 @@ export class GunsmithUI {
     const optH = d.options.length * 30;
     const h = 22 + 34 + 22 + DESC * 19 + 10 + NOTES * 18 + (statH ? statH + 26 : 0) + 30 + optH + 18;
     const pw = Math.ceil(w / S), ph = Math.ceil(h / S);
-    this.blit(parchment(pw, ph, 17), x, y, a);
+    this.kit(KitBake.frame('wood', pw, ph, this.K, { rail: 5 }), x, y, a);
     this.rects.panels.push({ x, y, w: pw * S, h: ph * S });
     const sel = d.slots[d.sel];
     let ty = y + 12;
@@ -390,8 +342,9 @@ export class GunsmithUI {
       for (const st of d.stats) {
         this.ink(st.label, x + 16, ty + 1, '#3a2414', 15, 'left', false, a);
         const bx = x + 16 + lw, by = ty;
-        this.blit(barFrame(bw, bh), bx, by, a);
-        const ix = bx + 7 * S, iw = (bw - 14) * S, iy = by + 3 * S - 1, ih = (bh - 6) * S + 2;
+        // the well: the kit's walnut plaque; the fills are the figures themselves
+        this.kit(KitBake.strip('plq', bw, bh + 2, this.K, { tint: 0x6a5a4a }), bx, by - S, a);
+        const ix = bx + 5 * S, iw = (bw - 10) * S, iy = by + 2 * S, ih = (bh - 4) * S;
         const f0 = Math.max(0, Math.min(1, st.now / st.max)), f1 = Math.max(0, Math.min(1, st.then / st.max));
         const snap = (v: number) => Math.round(v / S) * S;
         const c = this.c;
@@ -425,34 +378,29 @@ export class GunsmithUI {
     ty += 24;
     d.options.forEach((o, i) => {
       const hot = this.hov('opt', i);
-      const rw = pw - 10, rh = 13;
-      const plate = sprite(`opt:${rw}:${o.state}:${hot}:${!!o.armed}`, rw, rh, (c) => {
-        const fitted = o.state === 'fitted';
-        px(c, 0, 0, rw, rh, fitted ? '#0e3a2a' : UI.parch.o);
-        px(c, 1, 1, rw - 2, rh - 2, fitted ? '#2a6a4a' : hot ? UI.parch.h : o.state === 'blueprint' ? '#c8b088' : UI.parch.l);
-        px(c, 1, rh - 2, rw - 2, 1, fitted ? '#1a4a32' : UI.parch.d);
-        if (o.armed) {
-          px(c, 0, 0, rw, 1, UI.blood.l);
-          px(c, 0, rh - 1, rw, 1, UI.blood.l);
-        }
-      });
-      const rx = x + 5 * S;
-      this.blit(plate, rx, ty - 3, a);
-      this.rects.opts.push({ x: rx, y: ty - 3, w: rw * S, h: rh * S });
+      const rw = pw - 14, rh = 13;
+      const rx = x + 7 * S;
       const fitted = o.state === 'fitted';
-      const tcol = fitted ? '#e8fff4' : o.state === 'blueprint' ? '#7a6a52' : '#2a160a';
+      // the fitted part on a jade-lit walnut plaque, a hovered one on the kit's paper slip, an armed buy on the
+      // blood-red ribbon
+      const plate = o.armed
+        ? KitBake.strip('rib', rw, rh, this.K, { tint: 0xc8402a })
+        : fitted
+          ? KitBake.strip('plq', rw, rh, this.K, { tint: 0x9ad8b0 })
+          : hot
+            ? KitBake.strip('tip', rw, rh, this.K)
+            : null;
+      this.kit(plate, rx, ty - 3, a);
+      this.rects.opts.push({ x: rx, y: ty - 3, w: rw * S, h: rh * S });
+      const tcol = fitted || o.armed ? '#fff3d6' : o.state === 'blueprint' ? '#7a6a52' : '#2a160a';
       let lx = rx + 8;
       if (fitted) {
-        this.blit(ICON_GEM(), lx, ty + 2, a);
-        lx += 18;
+        this.kit(KitBake.medal('medallion', 8, this.K), lx, ty, a);
+        lx += 10 * S;
       }
-      if (o.state === 'buy' || o.state === 'blueprint') {
-        this.blit(ICON_LOCK(), lx, ty + 1, a);
-        lx += 20;
-      }
-      this.ink(o.name, lx, ty + 1, tcol, 16, 'left', false, a);
+      this.ink(o.name, lx, ty + 1, tcol, 16, 'left', fitted || !!o.armed, a);
       const right = fitted ? 'FITTED' : o.state === 'owned' ? 'FIT IT' : o.state === 'buy' ? (o.armed ? `BUY? ${o.price}` : `${o.price} GOLD`) : 'BLUEPRINT';
-      this.ink(right, rx + rw * S - 8, ty + 2, fitted ? '#9affd0' : o.state === 'buy' ? '#8a5a10' : o.state === 'blueprint' ? '#7a6a52' : '#1a7a4a', 15, 'right', false, a);
+      this.ink(right, rx + rw * S - 8, ty + 2, fitted ? '#9affd0' : o.armed ? '#ffe9a8' : o.state === 'buy' ? '#8a5a10' : o.state === 'blueprint' ? '#7a6a52' : '#1a7a4a', 15, 'right', fitted || !!o.armed, a);
       ty += 30;
     });
   }
@@ -467,7 +415,7 @@ export class GunsmithUI {
     const h = 20 + 36 + 24 + desc.length * 19 + (fit.length ? 8 + fit.length * 18 : 0) + 50;
     const pw = Math.ceil(w / S), ph = Math.ceil(h / S);
     const x = 16 - (1 - a) * (w + 30), y = Math.round(this.H * 0.22);
-    this.blit(parchment(pw, ph, 27), x, y, a);
+    this.kit(KitBake.frame('wood', pw, ph, this.K, { rail: 5 }), x, y, a);
     let ty = y + 12;
     this.ink(r.title.toUpperCase(), x + 16, ty, '#8a2a14', 15, 'left', false, a);
     ty += 20;
@@ -485,9 +433,10 @@ export class GunsmithUI {
       this.ink(l, x + 16, ty, '#6a4a2a', 15, 'left', false, a);
       ty += 18;
     }
-    const kc = keycap(r.found ? 'CLICK' : '...');
-    this.blit(kc, x + 14, y + ph * S - kc.height * S - 8, a);
-    this.ink(r.found ? 'work on it' : 'find its blueprint', x + 22 + kc.width * S, y + ph * S - kc.height * S - 2, '#3a2414', 16, 'left', false, a);
+    const kc = r.found ? KitBake.key('CLICK', 14, this.K) : null;
+    const kh = 14 * S;
+    if (kc) this.kit(kc, x + 14, y + ph * S - kh - 10, a);
+    this.ink(r.found ? 'work on it' : 'find its blueprint', x + 22 + (kc ? kc.w * S : 0) - (kc ? 0 : 8), y + ph * S - kh - 8, '#3a2414', 16, 'left', false, a);
   }
 
   dispose() {

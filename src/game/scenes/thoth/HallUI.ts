@@ -520,7 +520,7 @@ export class HallUI {
    *  with its ember edges and glint, a call to action that breathes); returns its width (css px) */
   private button(id: string, label: string, x: number, y: number, o: { state?: number; dim?: boolean; size?: number; align?: 'left' | 'right' | 'center' } = {}) {
     const S = this.S;
-    const size = o.size ?? (this.narrow ? 16 : 19);
+    const size = o.size ?? (this.narrow ? 16 : 26);
     const hot = this.hover === id;
     const st = o.state ?? (hot ? 1 : 0);
     const hPx = Math.ceil((size + 10) / S);

@@ -36,6 +36,8 @@ interface Built {
 }
 
 const cache = new Map<string, KitPanel>();
+/** the inked stamp prints (KitBake.stamp) */
+const stampPrints = new Map<string, KitPanel>();
 const MAX = 360;
 /** bakes per frame (each one reads its pixels back) */
 const BUDGET = 4;
@@ -380,6 +382,109 @@ export const KitBake = {
       const p = kind === 'medallion' ? K.medallion() : K.coinRim();
       return { obj: p, rect: [-r, -r, r, r], inner: [-well, -well, well, well] };
     });
+  },
+
+  /**
+   * Any one kit piece photographed whole (the loading track's scarab, the QTE's rope ring, an empty page's
+   * ornament): its bounds fit into w x h UI px (centred, true to its aspect), turned by `roll` in its plane.
+   * Null while the kit loads, when the kit has no such piece, or when this frame's bakes are spent.
+   */
+  piece(name: string, w: number, h: number, k: number, o: { roll?: number; ink?: boolean; shadow?: boolean } = {}) {
+    const K0 = kit();
+    if (!K0 || K0.fallback || !K0.has(name)) return null;
+    w = Math.round(w);
+    h = Math.round(h);
+    const roll = o.roll ?? 0;
+    return bake(`p:${name}:${roll.toFixed(3)}:${o.ink ?? 1}:${o.shadow ?? 1}`, w, h, k, (K) => {
+      const g = new THREE.Group();
+      const pc = K.piece(name);
+      pc.rotation.z = roll;
+      g.add(pc);
+      g.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(g);
+      const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2;
+      let hw = (b.max.x - b.min.x) / 2, hh = (b.max.y - b.min.y) / 2;
+      if (hw / hh > w / h) hh = (hw * h) / w;
+      else hw = (hh * w) / h;
+      return { obj: g, rect: [cx - hw, cy - hh, cx + hw, cy + hh] };
+    }, { ink: o.ink, shadow: o.shadow });
+  },
+
+  /** the kit's gilt divider (a lotus boss between reeded gilt rods), w UI px long */
+  rule(w: number, k: number) {
+    const K0 = kit();
+    if (!K0 || K0.fallback) return null;
+    w = Math.round(w);
+    const len = 0.6;
+    const probe = K0.divider('gilt', len);
+    const pb = new THREE.Box3().setFromObject(probe);
+    const h = Math.max(4, Math.round((w * (pb.max.y - pb.min.y)) / (pb.max.x - pb.min.x)));
+    return bake('rule', w, h, k, (K) => {
+      const d = K.divider('gilt', len);
+      const b = new THREE.Box3().setFromObject(d);
+      return { obj: d, rect: [b.min.x, b.min.y, b.max.x, b.max.y] };
+    });
+  },
+
+  /**
+   * The DONE stamp's print, h UI px tall: the kit's rubber stamp (stamp_done) photographed face on, its raised
+   * face taken as the ink (no contour, no shadow), then inked in red with the rubber's uneven pressure: grain
+   * knocked out of it, heavier where the face stood highest. Cached; null until the kit and its bake are in.
+   */
+  stamp(h: number, k: number, ink = '#b01810') {
+    h = Math.round(h);
+    const ck = `${h}@${k}:${ink}`;
+    const hit = stampPrints.get(ck);
+    if (hit) return hit;
+    const K0 = kit();
+    if (!K0 || K0.fallback || !K0.has('stamp_done')) return null;
+    const box = new THREE.Box3().setFromObject(K0.piece('stamp_done'));
+    const w = Math.round((h * (box.max.x - box.min.x)) / (box.max.y - box.min.y));
+    const p = KitBake.piece('stamp_done', w, h, k, { ink: false, shadow: false });
+    if (!p) return null;
+    const cv = document.createElement('canvas');
+    cv.width = p.cv.width;
+    cv.height = p.cv.height;
+    const c = cv.getContext('2d')!;
+    c.drawImage(p.cv, 0, 0);
+    const img = c.getImageData(0, 0, cv.width, cv.height);
+    const d = img.data;
+    const col = new THREE.Color(ink);
+    const R = col.r * 255, G = col.g * 255, B = col.b * 255;
+    const hs = (x: number, y: number, s: number) => {
+      let n = (x * 374761393 + y * 668265263 + s * 1442695041) | 0;
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    // smooth value noise for the rubber's pressure (a few UI px across)
+    const vn = (x: number, y: number, f: number, s: number) => {
+      const X = x * f, Y = y * f, x0 = Math.floor(X), y0 = Math.floor(Y), fx = X - x0, fy = Y - y0;
+      const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const a = hs(x0, y0, s), b = hs(x0 + 1, y0, s), cc = hs(x0, y0 + 1, s), dd = hs(x0 + 1, y0 + 1, s);
+      return a + (b - a) * u + (cc - a) * v + (a - b - cc + dd) * u * v;
+    };
+    const f1 = 0.18 / k, f2 = 0.55 / k;
+    for (let y = 0; y < cv.height; y++)
+      for (let x = 0; x < cv.width; x++) {
+        const i = (y * cv.width + x) * 4;
+        const a = d[i + 3] / 255;
+        if (a <= 0.02) continue;
+        // the lit face (high) prints darker than the bevels' flanks
+        const lum = (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) / 255;
+        const press = 0.55 * vn(x, y, f1, 3) + 0.3 * vn(x, y, f2, 7) + 0.15 * hs(x, y, 11);
+        let ia = a * Math.min(1, 0.45 + lum * 0.9);
+        if (press < 0.24) ia *= 0.05;
+        else if (press < 0.34) ia *= 0.55;
+        const dk = 0.82 + 0.18 * hs(x >> 1, y >> 1, 5);
+        d[i] = R * dk;
+        d[i + 1] = G * dk;
+        d[i + 2] = B * dk;
+        d[i + 3] = Math.round(255 * Math.min(1, ia));
+      }
+    c.putImageData(img, 0, 0);
+    const out: KitPanel = { ...p, cv };
+    stampPrints.set(ck, out);
+    return out;
   },
 
   /** the hero tarot frame, w x h UI px (h = w / 0.62 keeps it true); inner: its art window */

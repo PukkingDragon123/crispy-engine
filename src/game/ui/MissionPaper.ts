@@ -23,6 +23,7 @@ import { blitObj, blitShear, blitShearObj, shadowOffset, variant, pixelText, pix
 import { sprite, nine } from './PixelUI';
 import { HUD_ART as ART } from './HudArt';
 import { text3d, uiMark, T3D } from './Text3D';
+import { KitBake } from './kit/KitBake';
 
 /** what one note says */
 export interface PaperQuest {
@@ -102,7 +103,7 @@ function notePaper(w: number, h: number, seed: number, coffee: [number, number, 
   return cv;
 }
 
-/** the red DONE stamp: Alagard in a broken double frame, inked unevenly (HUD px) */
+/** the DONE stamp's stand-in until the kit is in: the word alone in red Alagard, inked unevenly (HUD px) */
 function stampCanvas(fs: number) {
   const tw = Math.ceil(pixelTextWidth('DONE', fs));
   const w = tw + Math.round(fs * 0.9), h = Math.round(fs * 1.55);
@@ -112,14 +113,6 @@ function stampCanvas(fs: number) {
   const c = cv.getContext('2d')!;
   const red = '#b01810';
   pixelText(c, 'DONE', w / 2, Math.round(h / 2 - fs * 0.55), { size: fs, color: red, align: 'center' });
-  c.fillStyle = red;
-  const t = Math.max(1, Math.round(fs / 16));
-  for (const [i, th] of [[0, t + 1], [t + 2, t]] as [number, number][]) {
-    c.fillRect(i, i, w - i * 2, th);
-    c.fillRect(i, h - i - th, w - i * 2, th);
-    c.fillRect(i, i, th, h - i * 2);
-    c.fillRect(w - i - th, i, th, h - i * 2);
-  }
   // uneven rubber: knock some of the ink out
   const img = c.getImageData(0, 0, w, h);
   for (let y = 0; y < h; y++)
@@ -384,7 +377,11 @@ class Note {
 }
 
 const stamps = new Map<number, HTMLCanvasElement>();
+/** the stamp's print at this size: the kit's rubber stamp photographed and inked (KitBake.stamp), the stand-in
+ *  word until its bake is in */
 const stampFor = (fs: number) => {
+  const kp = KitBake.stamp(Math.round(fs * 1.55), 1);
+  if (kp) return kp.cv;
   let s = stamps.get(fs);
   if (!s) stamps.set(fs, (s = stampCanvas(fs)));
   return s;

@@ -8,7 +8,10 @@ import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { touchText } from './TouchControls';
-import { pxPaperStyle, pxStrap } from './PixelDom';
+import { pxStrap } from './PixelDom';
+import { KitBake, drawKit } from './kit/KitBake';
+import { uiK, uiScale } from './InkPanel';
+import { FONT } from './PixelUI';
 import { Hints } from '../meta/Save';
 import { ItemArt, itemKey } from './ItemArt';
 import type { CameraRig } from '../player/CameraRig';
@@ -162,22 +165,18 @@ export class MeerkatTrade {
   private group = new THREE.Group();
   private slots: Slot[] = [];
   private hovered: Slot | null = null;
-  private tip: HTMLDivElement;
-  /** the offered item's inked illustration (ui/ItemArt) and the words beside it */
-  private tipArt = document.createElement('canvas');
-  private tipText = document.createElement('div');
+  /** the offer's card: what you give, the kit's arrow plank, what you get, on the kit's walnut frame (a canvas) */
+  private tip: HTMLCanvasElement;
   private tipKey = '';
+  private tipTries = 0;
   private bar: HTMLDivElement;
   private t = 0;
   private busy = 0;
 
   constructor(private ctx: Ctx, private input: Input, private cam: CameraRig) {
-    this.tip = document.createElement('div');
-    // the UI kit's hand (ui/PixelDom): the offer on torn parchment, the controls on the stitched strap
-    this.tip.style.cssText = pxPaperStyle('position:absolute;z-index:7;pointer-events:none;display:none;min-width:210px;max-width:320px;padding:0 4px;font-size:15px;line-height:1.25');
-    this.tipArt.width = this.tipArt.height = 128;
-    this.tipArt.style.cssText = 'float:left;width:64px;height:64px;margin:0 8px 2px -4px';
-    this.tip.append(this.tipArt, this.tipText);
+    this.tip = document.createElement('canvas');
+    // the UI kit's hand: the offer on the kit's walnut frame, the controls on the kit's key strap
+    this.tip.style.cssText = 'position:absolute;z-index:7;pointer-events:none;display:none';
     this.bar = document.createElement('div');
     this.bar.style.cssText = 'position:absolute;left:0;right:0;bottom:5vh;z-index:7;pointer-events:none;display:none;text-align:center';
     ctx.engine.overlay.appendChild(this.tip);
@@ -342,26 +341,75 @@ export class MeerkatTrade {
     }
     if (best && !best.gone) {
       const of = best.offer;
-      const giveNames = of.giveIds.map((id) => ITEMS[id].name);
-      const giveTxt = giveNames.length > 1 && giveNames[0] === giveNames[1] ? `2 × ${giveNames[0]}` : giveNames.join(' + ');
-      const head = of.kind === 'twoForOne' ? 'Two-for-one!' : 'Tier-up swap';
-      const tk = `${head}|${giveTxt}|${of.get}`;
+      const tk = `${of.kind}|${of.giveIds.join('+')}|${of.get}`;
       if (tk !== this.tipKey) {
         this.tipKey = tk;
-        this.tipText.innerHTML = `<div style="font-size:19px;color:#8a2a18">${head}</div><div style="margin:4px 0 2px">Give: <span style="color:#6a3a14">${giveTxt}</span></div><div style="margin:0 0 6px">Get: <span style="color:#2a6a18">${ITEMS[of.get].name}</span></div><div style="font-size:13px;color:#5a3a1a">${ITEMS[of.get].desc}</div>`;
+        this.tipTries = 0;
       }
-      const art = ItemArt.get(itemKey(of.get), 128);
-      const ac = this.tipArt.getContext('2d')!;
-      ac.clearRect(0, 0, 128, 128);
-      if (art) {
-        ac.imageSmoothingQuality = 'high';
-        ac.drawImage(art, 0, 0, 128, 128);
-      }
+      // (repainted until every bake and photograph is in)
+      if (this.tipTries >= 0 && this.tipTries++ < 90) if (this.paintTip(of)) this.tipTries = -1;
       this.tip.style.display = 'block';
-      this.tip.style.left = `${inp.mouseX + 18}px`;
-      this.tip.style.top = `${inp.mouseY - 10}px`;
+      // beside the pointer, kept on screen
+      const tw = this.tip.offsetWidth || 280, th = this.tip.offsetHeight || 170;
+      this.tip.style.left = `${Math.max(4, Math.min(window.innerWidth - tw - 4, inp.mouseX + 18))}px`;
+      this.tip.style.top = `${Math.max(4, Math.min(window.innerHeight - th - 4, inp.mouseY - 10))}px`;
       if (inp.wasPressed('Mouse0') && this.busy <= 0) this.swap(best);
     } else this.tip.style.display = 'none';
+  }
+
+  /** the offer's card (UI px): the heading in red 3D type, the items you give, the kit's arrow plank, the prize
+   *  big, its name under it; true once nothing was missing */
+  private paintTip(of: TradeOffer) {
+    const S = uiScale(), K = uiK(S);
+    const W = 132, H = 78, P = 6;
+    const cv = this.tip;
+    const cw = Math.round((W + P * 2) * K), ch = Math.round((H + P * 2) * K);
+    if (cv.width !== cw || cv.height !== ch) {
+      cv.width = cw;
+      cv.height = ch;
+      cv.style.width = `${(W + P * 2) * S}px`;
+      cv.style.height = `${(H + P * 2) * S}px`;
+    }
+    const c = cv.getContext('2d')!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, cw, ch);
+    c.setTransform(K, 0, 0, K, P * K, P * K);
+    let ok = true;
+    const fr = KitBake.frame('wood', W, H, K, { rail: 4 });
+    if (fr) drawKit(c, fr, 0, 0);
+    else ok = false;
+    const head = KitBake.text(of.kind === 'twoForOne' ? 'Two-for-one!' : 'Tier-up swap', 9, K, 'blood');
+    if (head) drawKit(c, head, (W - head.w) / 2, 6);
+    else ok = false;
+    // what you give (small), the arrow plank, what you get (big)
+    const gs = of.giveIds.length > 1 ? 22 : 26, big = 34;
+    const arrow = KitBake.button('', 11, K, 'idle', { arrow: 1 });
+    const aw = arrow ? arrow.w : 18;
+    const rowW = of.giveIds.length * gs + aw + big + 8;
+    let x = (W - rowW) / 2;
+    const midY = 38;
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    for (const id of of.giveIds) {
+      const a = ItemArt.get(itemKey(id), 96);
+      if (a) c.drawImage(a, x, midY - gs / 2, gs, gs);
+      else ok = false;
+      x += gs;
+    }
+    x += 4;
+    if (arrow) drawKit(c, arrow, x, midY - arrow.h / 2);
+    else ok = false;
+    x += aw + 4;
+    const g = ItemArt.get(itemKey(of.get), 128);
+    if (g) c.drawImage(g, x, midY - big / 2, big, big);
+    else ok = false;
+    // the prize's name, inked (the only words besides the heading)
+    c.font = `8px '${FONT}'`;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = '#2a1608';
+    c.fillText(ITEMS[of.get].name, W / 2, H - 9);
+    return ok;
   }
 
   dispose() {

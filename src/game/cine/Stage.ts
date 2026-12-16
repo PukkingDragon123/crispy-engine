@@ -38,7 +38,7 @@ import { Cinema } from './Cinema';
 import { CineCam } from './CineCam';
 import { CineKit, GRAIN, SAND } from './CineKit';
 import { VoxelWord } from './VoxelLetters';
-import { pxType } from '../ui/PixelDom';
+import { pxStrap, pxTitle, pxType } from '../ui/PixelDom';
 import { T3D } from '../ui/Text3D';
 import { UiLayout, type LRect } from '../ui/UiLayout';
 
@@ -700,9 +700,14 @@ export class ChoiceStage {
     this.pt = 0;
     if (p === 'choose') {
       const n = this.options.length;
-      // the keys under the heading on the first few choices only (the numbers ride on the labels anyway)
-      const help = Hints.visit('choice', 3) ? `<div style="font-size:15px;opacity:.8;margin-top:6px">press 1-${n}, click or tap${this.canCancel ? '  ·  ESC to walk away' : ''}</div>` : '';
-      this.hint.innerHTML = touchText(`${escapeHtml(this.heading)}${help}`);
+      // the heading in gilt 3D type between brass lotus marks; the kit's carved keys under it on the first few
+      // choices only (the numbers ride on the labels anyway)
+      this.hint.replaceChildren(pxTitle(this.heading, { size: 18, marks: true }));
+      if (Hints.visit('choice', 3)) {
+        const strap = pxStrap(touchText(`1-${n}: choose${this.canCancel ? ' · ESC: walk away' : ''}`));
+        strap.style.marginTop = '6px';
+        this.hint.append(document.createElement('br'), strap);
+      }
       this.hint.style.display = 'block';
       this.opts.forEach((o, i) => (o.appear = -(0.12 + i * 0.14)));
       this.ctx.engine.audio.play('paper_flutter', { volume: 0.45 });
@@ -1098,10 +1103,6 @@ export class ChoiceStage {
 function isAncestor(a: THREE.Object3D, b: THREE.Object3D) {
   for (let o: THREE.Object3D | null = b; o; o = o.parent) if (o === a) return true;
   return false;
-}
-
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
 /** the gist of an option title for a word scratched into the sand */
