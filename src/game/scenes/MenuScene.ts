@@ -13,7 +13,7 @@ import type { Engine, GameScene } from '../../engine/Engine';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial, ATMO } from '../../engine/render/VoxelMaterial';
-import { ClothRenderer } from '../../engine/physics/Cloth';
+import { Cloth, ClothRenderer } from '../../engine/physics/Cloth';
 import * as CH from '../models/characters';
 import { installHairSway } from '../models/characters/hairSway';
 import { modelEntry } from '../models/lookup';
@@ -37,14 +37,14 @@ import { nileOpen, chosenStage, setStage } from '../meta/StageUnlocks';
 import { Heat, Daily } from '../meta/Replay';
 
 // ---------------------------------------------------------------- the shot
-const FOV = 36;
+const FOV = 34;
 /** the low sun, straight behind his shoulders as the lens sees it */
-const SUN_DIR = new THREE.Vector3(-0.2, 0.33, -0.92).normalize();
-const CAM = new THREE.Vector3(0.9, 0.6, 5.9);
-const LOOK = new THREE.Vector3(0.9, 2.3, -0.3);
+const SUN_DIR = new THREE.Vector3(-0.37, 0.39, -0.84).normalize();
+const CAM = new THREE.Vector3(0.85, 0.72, 5.0);
+const LOOK = new THREE.Vector3(0.8, 2.72, -0.2);
 const ROLL = -0.07;
 /** where he stands on the landing, turned three-quarters toward the menu */
-const STAND = { x: -0.52, z: -0.3, yaw: 0.36 };
+const STAND = { x: -0.42, z: -0.08, yaw: 0.36 };
 /** the wind (m/s), from the right */
 const WIND = new THREE.Vector3(-1.1, 0, 0.25);
 
@@ -88,12 +88,12 @@ void main(){
     c = mix(c, cl, cov * 0.88);
   }
   // the sun: huge and low, limb-darkened, its foot sliced by the hot air; a wide corona round it
-  float sunR = 0.11;
+  float sunR = 0.08;
   float ang = acos(clamp(sd, -1.0, 1.0));
-  c += uSunCol * 0.4 * exp(-pow(max(ang - sunR, 0.0) / 0.045, 1.3)) * step(sunR, ang);
+  c += uSunCol * 0.32 * exp(-pow(max(ang - sunR, 0.0) / 0.04, 1.3)) * step(sunR, ang);
   if (ang < sunR) {
     float r = ang / sunR;
-    vec3 sc = mix(vec3(1.0, 0.93, 0.72), vec3(1.0, 0.56, 0.2), r * r) * (4.6 - r * r * 2.4);
+    vec3 sc = mix(vec3(1.0, 0.93, 0.72), vec3(1.0, 0.56, 0.2), r * r) * (3.2 - r * r * 1.6);
     float slice = step(0.78, fract((y - uSun.y) * 110.0 + uTime * 0.25)) * step(y, uSun.y - sunR * 0.25);
     sc *= 1.0 - slice * 0.55;
     c = mix(c, sc, 1.0 - smoothstep(0.96, 1.0, r));
@@ -120,6 +120,7 @@ export class MenuScene implements GameScene {
   private fx: Fx;
   private cloth = new ClothRenderer();
   private garments: Garments | null = null;
+  private banner: Cloth | null = null;
   private smoke: CigSmoke | null = null;
   private set: MenuSet | null = null;
   private kit: UiKit | null = null;
@@ -196,7 +197,7 @@ export class MenuScene implements GameScene {
     const post: any = eng.post;
     if (post?.bloom) {
       this.postSaved.bloom = post.bloom.strength;
-      post.bloom.strength = 0.15;
+      post.bloom.strength = 0.13;
     }
     if (post?.u?.uVignette) {
       this.postSaved.vignette = post.u.uVignette.value;
@@ -206,7 +207,7 @@ export class MenuScene implements GameScene {
     if (post?.u?.uContrast && post?.u?.uSaturation) {
       this.postSaved.contrast = post.u.uContrast.value;
       this.postSaved.sat = post.u.uSaturation.value;
-      post.u.uContrast.value = 1.17;
+      post.u.uContrast.value = 1.22;
       post.u.uSaturation.value = 1.2;
     }
     // god rays through the smoke: the sun is in frame, behind him
@@ -214,7 +215,7 @@ export class MenuScene implements GameScene {
     ATMO.scene = this.scene;
     ATMO.sunDir.copy(SUN_DIR);
     ATMO.sunColor.setRGB(1.0, 0.7, 0.42);
-    ATMO.shafts = 0.11;
+    ATMO.shafts = 0.085;
     (window as any).__music?.setMood('menu');
     this.wind = eng.audio.loop('wind_loop', 0.3);
     eng.input.setWantLock(false);
@@ -264,7 +265,7 @@ export class MenuScene implements GameScene {
 
   private buildLights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0x7c78b8, 0x6a4030, 0.48));
+    s.add(new THREE.HemisphereLight(0x7c78b8, 0x5a3424, 0.4));
     // the sun: a back light and a rim on everything, long shadows down the stair at the lens
     this.sun = new THREE.DirectionalLight(0xffa860, 5.2);
     this.sun.position.copy(SUN_DIR).multiplyScalar(60);
@@ -283,7 +284,7 @@ export class MenuScene implements GameScene {
     this.sun.position.add(this.sun.target.position);
     s.add(this.sun, this.sun.target);
     // a warm key from low behind the lens (the glow off the sand) and a cool sky fill: his face and the steps read
-    const key = new THREE.DirectionalLight(0xffc896, 0.5);
+    const key = new THREE.DirectionalLight(0xffc896, 0.22);
     key.position.set(5, 3, 12);
     s.add(key);
     const fill = new THREE.DirectionalLight(0x8c9cff, 0.32);
@@ -295,6 +296,12 @@ export class MenuScene implements GameScene {
     kick.position.set(STAND.x + 1.7, ly + 2.6, STAND.z - 2.5);
     kick.target.position.set(STAND.x, ly + 0.95, STAND.z);
     s.add(kick, kick.target);
+    // a warm fill from low in front, tight on him: the skull, the hat, the claw, the tail and the iron all read. It
+    // stands behind the revolver's plane (the menu rides 2.2 m before the lens), so the brass never sits in its beam
+    const fillS = new THREE.SpotLight(0xffb27a, 15, 9, 0.24, 0.7, 2);
+    fillS.position.set(1.6, 1.05, 2.2);
+    fillS.target.position.set(STAND.x, ly + 1.0, STAND.z);
+    s.add(fillS, fillS.target);
   }
 
   /** ground height under a point (the landing, the steps, the side walls, the sand) */
@@ -318,11 +325,51 @@ export class MenuScene implements GameScene {
       if (!set.has(name)) continue;
       this.scene.add(set.piece(name));
     }
-    // the broken column frames the left of the shot
+    // the broken column frames the left of the shot; its fallen twin lies across the sand in front
     const col = set.piece('ms_column');
     col.position.set(-2.35, 0, 1.25);
     col.rotation.y = 0.5;
     this.scene.add(col);
+    if (set.has('ms_fallen')) this.scene.add(set.piece('ms_fallen'));
+    // a war standard on the landing, its torn banner streaming in the wind
+    if (set.has('ms_standard')) {
+      const std = set.piece('ms_standard');
+      const ss = 0.72;
+      std.rotation.y = 0.75;
+      std.scale.setScalar(ss);
+      this.scene.add(std);
+      std.updateMatrixWorld(true);
+      const bar = (set.meta as MenuSetMeta & { STD_BAR?: [number, number, number] }).STD_BAR ?? [-0.4, 0.4, 2.55];
+      const w = 8, h = 14;
+      const ban = new Cloth({ w, h, width: (bar[1] - bar[0] - 0.04) * ss, length: 1.3, colors: [0x8e1a14, 0x4e0e0c, 0xd8a640], pattern: 'cape', fray: 0.45, stiffness: 0.85, drag: 2.2, gravity: 5 });
+      for (let i = 0; i < w; i++) ban.anchors[i].copy(std.localToWorld(new THREE.Vector3(bar[0] + 0.02 + ((bar[1] - bar[0] - 0.04) * i) / (w - 1), bar[2] - 0.03, 0)));
+      // woven: gilt selvedges and a gilt band under the bar; torn: a rip up from the hem, a hole shot through it
+      const gold = new THREE.Color(0xd8a640), dark = new THREE.Color(0x3e0a08);
+      for (let j = 0; j < h - 1; j++)
+        for (let i = 0; i < w - 1; i++) {
+          const t = i + j * (w - 1);
+          const c = i === 0 || i === w - 2 || j === 1 ? gold : j === 2 || j === 7 ? dark : null;
+          if (c) ban.tileColor.set([c.r, c.g, c.b], t * 3);
+          if ((j >= 8 && Math.abs(i - 4.4) < (j - 8) * 0.42) || (j === 5 && i === 2) || (j === 6 && i === 2) || (j === 5 && i === 3)) ban.tileVisible[t] = 0;
+        }
+      this.banner = ban;
+      this.cloth.add(ban);
+    }
+    // spent cases in the dust where he stood and on the steps below, catching the low sun
+    if (set.has('ms_case')) {
+      const M = set.meta;
+      const at: [number, number, number, number][] = [
+        [-0.08, M.LAND_Y, 0.12, 0.4], [0.22, M.LAND_Y, -0.18, 2.1], [-0.9, M.LAND_Y, 0.16, 4.0], [0.42, M.LAND_Y - M.STEP_R, 0.62, 1.2],
+        [-0.62, M.LAND_Y - M.STEP_R, 0.66, 5.1], [0.12, M.LAND_Y - M.STEP_R * 2, 1.06, 2.8], [-0.34, M.LAND_Y - M.STEP_R * 3, 1.48, 0.9],
+      ];
+      for (const [x, y, z, yaw] of at) {
+        const c = set.part('ms_case');
+        c.scale.setScalar(0.36);
+        c.position.set(x, y + M.R_RIM * 0.36 + 0.002, z);
+        c.rotation.set(0, yaw, 0.04);
+        this.scene.add(c);
+      }
+    }
   }
 
   private rigOf(keys: string[]): RigSpec | null {
@@ -706,10 +753,13 @@ export class MenuScene implements GameScene {
     const r = new THREE.Vector3().crossVectors(f, cam.up).normalize();
     const u = new THREE.Vector3().crossVectors(r, f).normalize();
     const col = dark ? [0x3a2e28, 0x2a221e, 0x4a3c34] : [0xb8a898, 0x9c8c7c, 0xd0c2b0];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 15) * 2 - 1;
-      const p = cam.position.clone().addScaledVector(f, 1.1 + Math.random() * 0.6).addScaledVector(r, 1.6 + Math.random() * 0.4).addScaledVector(u, a * 0.8);
-      this.particles.emit({ pos: p, count: 1, vel: { x: -r.x * 9, y: -r.y * 9 + 0.2, z: -r.z * 9 }, life: [0.7, 0.9], size: [0.6, 1.6], sprite: ['cloud0', 'cloud1', 'puff2'], color: col, alpha: dark ? 0.95 : 0.85, drag: 3.2, rot: 6, rotSpeed: 2, delay: i * 0.008 });
+    // a rolling wall: dense cores, thinner lit edges ahead of them, layered in depth
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 25) * 2 - 1;
+      const d = 1.0 + Math.random() * 0.9;
+      const p = cam.position.clone().addScaledVector(f, d).addScaledVector(r, 1.5 + Math.random() * 0.5).addScaledVector(u, a * 0.85 + (Math.random() - 0.5) * 0.2);
+      const core = i % 3 !== 0;
+      this.particles.emit({ pos: p, count: 1, vel: { x: -r.x * 9.5, y: -r.y * 9.5 + 0.3, z: -r.z * 9.5 }, life: [0.7, 1.0], size: core ? [0.5, 1.5] : [0.3, 1.1], sprite: ['cloud0', 'cloud1', 'cloud2', 'puff2', 'puff3'], color: core ? col : dark ? [0x5a4a40, 0x4a3c34] : [0xe8dccb, 0xd6c8b4], alpha: core ? (dark ? 0.95 : 0.88) : 0.6, drag: 3.2, rot: 6, rotSpeed: 2.4, delay: i * 0.006 });
     }
   }
 
@@ -753,6 +803,7 @@ export class MenuScene implements GameScene {
       this.garments.update(WIND.x * 2.4 * this.gust, WIND.z * 2.4 * this.gust, new THREE.Vector3());
     }
     this.smoke?.update(dt, true, true);
+    if (this.banner) this.banner.wind.set(WIND.x * 2.8 * this.gust, 0.25, WIND.z * 2.8 * this.gust);
     this.cloth.update(dt, this.engine.realTime);
     // the cursor parts the smoke
     if (!this.leaving) {
@@ -910,10 +961,10 @@ export class MenuScene implements GameScene {
     const wx = WIND.x * g, wz = WIND.z * g;
     // gun smoke hanging in banks between the lens and the stair, drifting across the sun
     for (let i = this.rate('bank', 0.7, dt); i > 0; i--)
-      P.emit({ pos: { x: 4.5 + Math.random() * 2, y: 0.6 + Math.random() * 3, z: -3.5 + Math.random() * 4.5 }, count: 1, vel: { x: wx * 0.55, y: 0.05, z: wz * 0.3 }, spread: 0.1, life: [8, 11], size: [1.1, 2.6], sprite: ['cloud0', 'cloud1', 'cloud2', 'puff3'], color: SMOKE, alpha: 0.06 + Math.random() * 0.04, drag: 0.05, rot: 6, rotSpeed: 0.08, fadeIn: 1.6 });
+      P.emit({ pos: { x: 4.5 + Math.random() * 2, y: 0.6 + Math.random() * 3, z: -3.5 + Math.random() * 4.5 }, count: 1, vel: { x: wx * 0.55, y: 0.05, z: wz * 0.3 }, spread: 0.1, life: [8, 11], size: [1.1, 2.6], sprite: ['cloud0', 'cloud1', 'cloud2', 'puff3'], color: SMOKE, alpha: 0.04 + Math.random() * 0.03, drag: 0.05, rot: 6, rotSpeed: 0.08, fadeIn: 1.6 });
     // low haze rolling over the foot of the stair
     for (let i = this.rate('haze', 0.7, dt); i > 0; i--)
-      P.emit({ pos: { x: 3.5 + Math.random() * 2, y: 0.15 + Math.random() * 0.3, z: 2 + Math.random() * 3 }, count: 1, vel: { x: wx * 0.7, y: 0.02, z: 0 }, spread: 0.1, life: [7, 9], size: [1.4, 3.2], sprite: ['cloud0', 'cloud1'], color: [0xe8c89c, 0xdcb88a], alpha: 0.08, drag: 0.05, rot: 6, rotSpeed: 0.05, fadeIn: 1.5 });
+      P.emit({ pos: { x: 3.5 + Math.random() * 2, y: 0.15 + Math.random() * 0.3, z: 2 + Math.random() * 3 }, count: 1, vel: { x: wx * 0.7, y: 0.02, z: 0 }, spread: 0.1, life: [7, 9], size: [1.4, 3.2], sprite: ['cloud0', 'cloud1'], color: [0xe8c89c, 0xdcb88a], alpha: 0.05, drag: 0.05, rot: 6, rotSpeed: 0.05, fadeIn: 1.5 });
     // dust motes turning in the sun shafts round him
     for (let i = this.rate('mote', 9, dt); i > 0; i--)
       P.emit({ pos: { x: -2.5 + Math.random() * 5, y: 1.2 + Math.random() * 3, z: -1.5 + Math.random() * 4 }, count: 1, vel: { x: wx * 0.15, y: 0.02, z: 0 }, spread: 0.06, life: [2.5, 4.5], size: [0.012, 0.008], sprite: ['dot2', 'glow8'], color: [0xfff0c0, 0xffd890], alpha: 0.75, additive: true, drag: 0.3, fadeIn: 0.8 });

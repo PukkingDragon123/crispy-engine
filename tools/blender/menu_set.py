@@ -26,6 +26,10 @@ The set (world metres, x right, y up, z toward the camera):
   ms_column        a broken papyrus-bundle column on its base; ms_drum a fallen drum; ms_blocks tumbled blocks
   ms_sand          sand drifted over the ground and the lower steps; ms_far the dunes out to the horizon
   ms_pyramid, ms_obelisk   far silhouettes in the haze
+  ms_fallen        a papyrus column fallen down the stair (its shaft on the step nosings), its top drum in the sand
+  ms_standard      a war standard planted on the landing: a gilt-banded staff, a crossbar for the banner (cloth at
+                   runtime), a lotus-bud finial, a cairn of broken stone round its foot
+  ms_wipe          a dry-brush ink stroke (alpha-cut texture, grey: tinted at runtime) for the menu's way out
   ms_meta          an empty whose extras hold the dimensions (JSON)
 """
 import sys, os, math, time, json, tempfile, shutil
@@ -347,8 +351,8 @@ def paint_all():
 SETFILL = {}
 
 
-def setfill(name, img, ppm=64, rough=0.92, metal=0.0):
-    SETFILL[name] = dict(img=img, ppm=ppm, rough=rough, metal=metal)
+def setfill(name, img, ppm=64, rough=0.92, metal=0.0, alpha=False):
+    SETFILL[name] = dict(img=img, ppm=ppm, rough=rough, metal=metal, alpha=alpha)
 
 
 def SF(name, off=(0.0, 0.0)):
@@ -387,11 +391,98 @@ def tex_ashlar(W=512, H=512, seed=101):
     corner = ((lx <= 2) | (lx >= L - 3)) & ((ly <= 2) | (ly >= Hh - 3))
     t[corner & (hsh(sid, (lx < 3) * 2 + (ly < 3), seed + 9) < 0.45)] = 1
     t[(lx == 0) | (ly == 0)] = 0
-    B.crack_walks(t, sid, 0.22, seed + 10, 1, 46)
+    B.crack_walks(t, sid, 0.42, seed + 10, 1, 52)
+    B.crack_walks(t, sid, 0.2, seed + 13, 1, 30, vertical=True)
     img = SANDST[t]
     vs = (vn(x, y, 3, 30, seed + 11, W, H) > 0.78) & (hsh(sid, 6, seed + 12) < 0.3)
     img[vs] = (img[vs].astype(int) * 0.78).astype(np.uint8)
+    # desert varnish run down from the blocks' tops in thin dark streaks, longest where the rain once ran
+    run = (hsh(x // 2, sid, seed + 14) < 0.1) & (ly < 4 + (hsh(x // 2, sid, seed + 15) * Hh * 0.8).astype(int))
+    img[run] = (img[run].astype(int) * 0.8).astype(np.uint8)
+    # sand caught in the joints and the chisel pits
+    sj = ((ly == 0) | (lx == 0)) & (hsh(x, y, seed + 16) < 0.35)
+    img[sj] = SANDG[4]
     return img
+
+
+def tex_frieze(W=288, H=24, seed=151):
+    """a riser's carved band: a row of signs sunk between two incised lines, traces of paint in the cuts, the stone
+    weathered and chipped round them"""
+    R = B.Relief(H, W)
+    BLU, RED, GRN, YEL, BLK = B.BLU, B.RED, B.GRN, B.YEL, B.BLK
+    R.rect(0, 2, W, 1, BLK)
+    R.rect(0, H - 3, W, 1, BLK)
+    rng = np.random.default_rng(seed)
+    COL = ['reed', 'water', 'loaf', 'owl', 'chick', 'mouth', 'hand', 'neb', 'djed', 'was', 'ankh', 'sun', 'basket', 'viper', 'duck', 'house', 'shen',
+           'eye', 'star', 'falcon', 'scarab', 'jackal', 'ibis', 'cobra']
+    pigs = [BLU, RED, GRN, YEL]
+    x = 4
+    while True:
+        nm = str(rng.choice(COL))
+        F, _ = B.glyph(nm, 15, 16)
+        if x + F.shape[1] > W - 4:
+            break
+        R.sign(nm, x, H - 5, 15, 16, pig=pigs[int(rng.integers(4))], flip=bool(rng.random() < 0.2))
+        x += F.shape[1] + 3 + int(rng.integers(0, 4))
+        # a column stop now and then
+        if rng.random() < 0.12 and x < W - 12:
+            R.rect(x, 5, 1, H - 9, BLK)
+            x += 4
+    face = B.stone_face(H, W, seed + 100) * np.array([1.02, 0.94, 0.82])
+    return R.cut(np.clip(face, 0, 255), seed + 200)
+
+
+def tex_wipe(W=512, H=96, seed=161):
+    """a dry-brush stroke of ink, u from its head to its tail, v across; grey (tinted at runtime), the alpha its marks:
+    a round loaded head with a pooled rim and spatter, a full body with glossy bristle streaks and grain in the ink,
+    the rows of bristles running dry one by one toward the ragged, split tail"""
+    y, x = np.mgrid[0:H, 0:W]
+    u = (x + 0.5) / W
+    vv = (y + 0.5) / H - 0.5
+    z0 = 0 * y
+    hw = np.interp(u, [0.0, 0.015, 0.06, 0.45, 0.78, 1.0], [0.08, 0.36, 0.47, 0.45, 0.33, 0.16])
+    hw = hw + (vn(x, z0, 23, 1, seed) - 0.5) * 0.05
+    lean = (vn(x, z0, 61, 1, seed + 1) - 0.5) * 0.06
+    d = np.abs(vv - lean)
+    rag = (hsh(x, y, seed + 2) - 0.5) * 0.035 + (vn(x, y, 3, 2, seed + 3) - 0.5) * 0.05
+    e = d / np.maximum(hw, 1e-3)
+    ink = (d + rag) < hw
+    # each row of bristles holds its own load and runs dry at its own point along the stroke
+    load = vn(0 * x, y, 1, 3, seed + 4)
+    dry_at = 0.32 + load * 0.85 - (e > 0.7) * 0.22
+    run = np.clip((u - dry_at) * 2.6, 0, 0.93)
+    gaps = (u > dry_at) & (hsh(x // (2 + (load * 5).astype(int)), y, seed + 5) < run)
+    ink &= ~gaps
+    split = (u > 0.68) & (vn(0 * x, y, 1, 5, seed + 6) < 0.28 + (u - 0.68))
+    ink &= ~split
+    ink &= ~((e > 0.82) & (hsh(x // 2, y, seed + 7) < 0.45))
+    sp = (hsh(x, y, seed + 8) < 0.014) & (((u < 0.05) & (d < 0.5)) | ((e > 1.02) & (e < 1.4) & (u < 0.6)))
+    ink |= sp
+    t = np.full((H, W), 4)
+    t += (vn(x, y, 9, 2, seed + 9) > 0.62).astype(int)
+    t -= ((u < 0.08) & (e > 0.55)).astype(int) * 2
+    t -= (u < 0.04).astype(int)
+    t += ((u > dry_at - 0.12) & (u < dry_at)).astype(int)
+    g = hsh(x, y, seed + 10)
+    t += (g > 0.86).astype(int) - (g < 0.1).astype(int)
+    G = np.array([62, 96, 132, 170, 204, 232, 255], np.uint8)
+    gv = G[np.clip(t, 0, 6)]
+    img = np.zeros((H, W, 4), np.uint8)
+    img[..., 0] = gv
+    img[..., 1] = gv
+    img[..., 2] = gv
+    img[..., 3] = np.where(ink, 255, 0)
+    return img
+
+
+WIPE_T = (512, 96)
+
+
+def wipe():
+    with obj('ms_wipe', extras=dict(role='slash')):
+        hm = WIPE_T[1] / WIPE_T[0]
+        sheet(48, 3, lambda u, v: np.stack([u, (v - 0.5) * hm + 0.025 * np.sin(u * math.pi), 0.012 * np.sin(u * math.pi * 2) * (v * 0 + 1)], 2), SF('wipe'),
+              uvfn=lambda U_, V_, P: (U_ * 1.0, V_ * hm))
 
 
 def tex_sand(W=256, H=256, seed=121):
@@ -703,6 +794,9 @@ def stair():
             for i in range(len(edges) - 1):
                 wear = 0.05 + 0.04 * (abs((edges[i] + edges[i + 1]) / 2) < 0.6)
                 stone_block((edges[i] + 0.008, y1 - STEP_R - 0.25, z0 - 0.3), (edges[i + 1] - 0.008, y1, z1), 50 + k * 5 + i, c=wear, jit=0.02)
+                if k in (2, 4):
+                    frieze(edges[i] + 0.07, edges[i + 1] - 0.07, y1, z1, k * 1.3 + i * 0.9)
+        frieze(-HALF_W + 0.05, HALF_W - 0.05, LAND_Y, LAND_Z, 0.0)
         # the side walls: sloped blocks stepping down beside the stair, a torus coping on top
         for sx in (-1, 1):
             xa, xb = sorted((sx * HALF_W, sx * (HALF_W + WALL_W)))
@@ -715,6 +809,15 @@ def stair():
                 B.tube(np.array(cop), 0.11, SF('ashlar', (1.3, 0.7)), n=10, caps=(True, True))
             # a chip knocked out of the coping, a block fallen from the wall's foot
             stone_block(((xa + xb) / 2 + sx * 0.9 - 0.3, 0.0, LAND_Z + 1.6), ((xa + xb) / 2 + sx * 0.9 + 0.3, 0.34, LAND_Z + 2.3), 90 + sx, c=0.06, jit=0.04)
+
+
+FRIEZE_H = 0.25
+
+
+def frieze(x0, x1, ytop, z, off):
+    """a carved band of signs on a riser, a hair proud of the block's face"""
+    y0 = ytop - 0.03 - FRIEZE_H
+    sheet(max(2, int((x1 - x0) * 6)), 1, lambda u, v: np.stack([x0 + (x1 - x0) * u, y0 + FRIEZE_H * v, z + 0.024 + 0.0 * u], 2), SF('frieze', (off, 0.0)))
 
 
 PYL = dict(x0=1.3, x1=7.6, z0=-5.0, z1=-2.0, h=9.6, h0=7.0, bat=0.55, pw=4.43, ph=6.2)
@@ -798,6 +901,78 @@ def column():
         emit(Vc, Fc, [tuple((Vc[i][0], Vc[i][2]) for i in f) for f in Fc], SF('ashlar', (0.4, 0.4)))
 
 
+def papyrus(H, base_break=False, seed=0, mp=None):
+    """a papyrus-bundle shaft round +y from 0 to H: eight round stems, broken off ragged at the top (and the foot)"""
+    prof = [(0.56, 0.0), (0.58, H * 0.3), (0.55, H * 0.7), (0.52, H)]
+    n = 48
+    t = np.arange(n + 1) / n * 2 * math.pi
+    rings = []
+    for k, (r, y) in enumerate(prof):
+        rr = r * (1 + 0.07 * np.abs(np.cos(4 * t)) ** 0.5 - 0.035)
+        yy = np.full(n + 1, y)
+        if k == len(prof) - 1:
+            yy = y - 0.3 * (np.sin(t * 2 + 1 + seed) * 0.5 + 0.5) - 0.1 * np.abs(np.sin(t * 7 + seed)) - 0.2 * (np.cos(t + seed) > 0.4)
+        if k == 0 and base_break:
+            yy = y + 0.22 * (np.sin(t * 3 + seed) * 0.5 + 0.5) + 0.08 * np.abs(np.sin(t * 5 + seed))
+        rings.append(np.stack([rr * np.cos(t), yy, -rr * np.sin(t)], 1))
+    rings = np.array(rings)
+    V, F, UV, c0, c1 = loft(rings, closed=False)
+    emit(V, F, [tuple((b, a) for a, b in uv) for uv in UV], mp or SF('colm'))
+    # the ends: a rough fan of facets into the break, or the drum's flat bed
+    for ring, up, brk in ((rings[-1][:-1], 1, True), (rings[0][:-1], -1, base_break)):
+        m = len(ring)
+        cen = np.array([0.06, (float(ring[:, 1].min()) - 0.05) if up > 0 else (float(ring[:, 1].max()) + 0.04 if brk else float(ring[0, 1])), -0.04])
+        Vc = np.vstack([ring, cen])
+        Fc = [(i, m, (i + 1) % m) for i in range(m)]
+        Fc, _ = U.fix_facing(Vc, Fc, [((0, 0),) * 3] * m, (0, up, 0), 0)
+        emit(Vc, Fc, [tuple((Vc[i][0], Vc[i][2]) for i in f) for f in Fc], SF('ashlar', (0.4 + seed, 0.4)))
+
+
+def fallen():
+    """a papyrus column toppled across the sand at the foot of the stair: the long lower shaft and its broken-off
+    drum, both half buried"""
+    with obj('ms_fallen', p=(-2.3, 0.0, 3.35), extras=dict(role='set')):
+        # the shaft came down the stair: it lies on the step nosings along the left of the flight, its foot on the
+        # landing's lip, its broken top three steps down
+        sl = math.atan2(STEP_R, STEP_T)
+        r = 0.41
+        z0 = LAND_Z - 0.1
+        y0 = LAND_Y + (LAND_Z - z0) * STEP_R / STEP_T + r / math.cos(sl)
+        with at((-1.05 + 2.3, y0, z0 - 3.35), pitch=math.pi / 2 + sl, sc=(0.71, 1.0, 0.71)):
+            papyrus(2.1, base_break=False, seed=1)
+        with at((-1.55, 0.28, -1.2), yaw=-0.5, roll=-math.pi / 2):
+            papyrus(0.85, base_break=True, seed=3)
+        # chips knocked off where it struck
+        for k, (x, z, s) in enumerate(((-0.1, 0.75, 0.1), (0.3, 0.65, 0.07), (-1.4, 0.2, 0.08))):
+            with at((x, s * 0.5, z), yaw=k * 1.7):
+                stone_block((-s * 1.3, -s * 0.5, -s), (s * 1.3, s * 0.5, s), 640 + k, c=0.03, jit=0.025)
+
+
+STD_AT = (-1.45, LAND_Y, -0.9)
+STD_H = 2.75
+STD_BAR = (-0.4, 0.4, STD_H - 0.2)  # the crossbar (standard space): x0, x1, y
+
+
+def standard():
+    """a war standard: a bronze staff shod and banded in gilt, a crossbar with turned knob ends (the banner hangs
+    from it at runtime), a lotus-bud finial, a cairn of broken stone round its foot"""
+    with obj('ms_standard', p=STD_AT, extras=dict(role='set')):
+        B.lathe([(0.0, -0.05), (0.05, -0.05), (0.048, 0.1), (0.034, 0.16), (0.03, STD_H - 0.1), (0.034, STD_H - 0.06), (0.0, STD_H - 0.05)], K('iron'), n=10)
+        for yb in (0.14, 1.1, 2.0, STD_H - 0.32):
+            B.lathe([(0.0, yb - 0.035), (0.038, yb - 0.032), (0.046, yb - 0.01), (0.046, yb + 0.01), (0.038, yb + 0.032), (0.0, yb + 0.035)], K('gilt'), n=12)
+        x0, x1, yb = STD_BAR
+        tube2([(x0 - 0.03, yb, 0.0), (x1 + 0.03, yb, 0.0)], 0.017, K('iron'), n=8)
+        for sx in (-1, 1):
+            with at((x0 - 0.03 if sx < 0 else x1 + 0.03, yb, 0.0), roll=-sx * math.pi / 2):
+                B.lathe([(0.0, 0.0), (0.022, 0.0), (0.016, 0.02), (0.03, 0.045), (0.024, 0.075), (0.0, 0.085)], K('gilt'), n=10)
+        # the lotus bud: six lobed petals closing over a gilt knop
+        B.lathe([(0.0, STD_H - 0.08), (0.04, STD_H - 0.07), (0.03, STD_H - 0.03), (0.07, STD_H + 0.04), (0.068, STD_H + 0.12), (0.035, STD_H + 0.2), (0.0, STD_H + 0.24)],
+                K('gilt'), n=18, lobes=6, lobe_amp=0.14)
+        for k, (x, z, sc) in enumerate(((0.17, 0.06, 0.12), (-0.15, 0.1, 0.1), (0.03, -0.17, 0.11), (-0.11, -0.1, 0.08), (0.14, -0.12, 0.07))):
+            with at((x, sc * 0.55, z), yaw=k * 1.3):
+                stone_block((-sc * 1.2, -sc * 0.55, -sc), (sc * 1.2, sc * 0.55, sc), 600 + k, c=0.03, jit=0.02)
+
+
 def drum():
     with obj('ms_drum', p=(2.35, 0.47, 3.4), extras=dict(role='set')):
         with at((0.0, 0.0, 0.0), yaw=0.5, roll=math.pi / 2):
@@ -830,10 +1005,10 @@ def sand():
         sheet(60, 54, lambda u, v: np.stack([x0 + (x1 - x0) * u, hgt(x0 + (x1 - x0) * u, z0 + (z1 - z0) * v), z0 + (z1 - z0) * v], 2), SF('sand'), flip=True,
               keep=lambda u, v, i, j: not (abs(x0 + (x1 - x0) * u) < HALF_W + WALL_W - 0.15 and z0 + (z1 - z0) * v < FOOT - 0.15))
         # sand lying on the steps: drifted against each riser, heavier to the left
-        for k in range(2, NSTEP + 1):
+        for k in range(1, NSTEP + 1):
             y1 = LAND_Y - STEP_R * k
             z0s = LAND_Z + STEP_T * (k - 1)
-            amt = 0.05 + 0.035 * k
+            amt = 0.07 + 0.04 * k
 
             def drift(u, v, y1=y1, z0s=z0s, amt=amt, k=k):
                 x = -HALF_W + 2 * HALF_W * u
@@ -866,14 +1041,17 @@ def build():
     cartridge()
     lock()
     ink_slash()
+    wipe()
     stair()
     pylon()
     column()
     drum()
     blocks()
+    fallen()
+    standard()
     sand()
     far()
-    meta = dict(CL=CL, R_RIM=R_RIM, R_B0=R_B0, R_B1=R_B1, R_BUL=R_BUL, BL=BL, LABEL=LABEL, CYL_R=CYL_R, CYL_HZ=CYL_HZ, CH_R=CH_R, PIVOT=PIVOT,
+    meta = dict(STD_AT=STD_AT, STD_BAR=STD_BAR, CL=CL, R_RIM=R_RIM, R_B0=R_B0, R_B1=R_B1, R_BUL=R_BUL, BL=BL, LABEL=LABEL, CYL_R=CYL_R, CYL_HZ=CYL_HZ, CH_R=CH_R, PIVOT=PIVOT,
                 FRAME_Z0=FRAME_Z0, COL_AT=COL_AT, FOOT=FOOT, LAND_Y=LAND_Y, LAND_Z=LAND_Z, STEP_R=STEP_R, STEP_T=STEP_T, NSTEP=NSTEP, HALF_W=HALF_W, WALL_W=WALL_W, PYL=PYL)
     B.empty('ms_meta', kit=json.dumps(meta))
     return meta
@@ -903,8 +1081,20 @@ def assemble(tex, out):
         img = nt.nodes.new('ShaderNodeTexImage')
         img.image = atl if name == 'kit' else image(tex[name])
         img.interpolation = 'Closest'
-        img.extension = 'EXTEND' if name == 'kit' else 'REPEAT'
+        img.extension = 'EXTEND' if name == 'kit' or SETFILL.get(name, {}).get('alpha') else 'REPEAT'
         nt.links.new(img.outputs['Color'], bsdf.inputs['Base Color'])
+        if SETFILL.get(name, {}).get('alpha'):
+            # cut out at half alpha (glTF MASK)
+            rnd = nt.nodes.new('ShaderNodeMath')
+            rnd.operation = 'ROUND'
+            nt.links.new(img.outputs['Alpha'], rnd.inputs[0])
+            nt.links.new(rnd.outputs[0], bsdf.inputs['Alpha'])
+            m.use_backface_culling = False
+            for at_, v in (('blend_method', 'CLIP'), ('surface_render_method', 'DITHERED')):
+                try:
+                    setattr(m, at_, v)
+                except Exception:
+                    pass
         if name == 'kit':
             mn = nt.nodes.new('ShaderNodeTexImage')
             mn.image = mr
@@ -986,6 +1176,8 @@ def main():
     setfill('sand', tex_sand(), rough=0.97)
     setfill('relief', tex_relief(), ppm=448 / PYL['ph'])
     setfill('colm', tex_column(int(2 * math.pi * 0.58 * 64), 176), ppm=64)
+    setfill('frieze', tex_frieze(), ppm=24 / FRIEZE_H)
+    setfill('wipe', tex_wipe(*WIPE_T), ppm=WIPE_T[0], rough=0.6, alpha=True)
     tmp = tempfile.mkdtemp(prefix='menuset_tex_')
     try:
         tex = U.write_textures(tmp)

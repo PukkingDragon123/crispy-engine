@@ -57,7 +57,9 @@ const STEP = THREE.MathUtils.degToRad(20);
 const HUB_S = 0.9;
 const HUB_TILT = new THREE.Euler(-0.22, 0.5, 0, 'YXZ');
 /** the label's cap height, at most */
-const CAP = 0.034;
+const CAP = 0.037;
+/** the engraving's lit lower wall: how far the bright brass shows under each letter (menu units) */
+const BEVEL = new THREE.Vector2(-0.0007, -0.0031);
 const GRAV = 4.2;
 
 interface Lock {
@@ -151,6 +153,8 @@ export class RoundMenu {
   private bits: Bit[] = [];
   private baseMat: THREE.MeshStandardMaterial;
   private slashMat: THREE.MeshStandardMaterial;
+  /** the engraving's bevel: polished brass catching the light under each cut letter */
+  private bevelMat: THREE.MeshStandardMaterial;
   private key = new THREE.PointLight(0xffd6a0, 2.4, 4.5, 2);
   private rim = new THREE.PointLight(0xff9a5a, 1.4, 4.5, 2);
   // springs
@@ -177,6 +181,8 @@ export class RoundMenu {
   // the logo
   logo: KitLogo | null = null;
   private logoGroup = new THREE.Group();
+  /** the logo's size on its stroke (menu units, before the layout's scale) */
+  private logoSize = new THREE.Vector2(0.6, 0.16);
   private logoSlash: THREE.Object3D | null = null;
   private logoT = -1;
   private t = 0;
@@ -205,6 +211,7 @@ export class RoundMenu {
     this.slashMat.envMapIntensity = 0.25;
     this.slashMat.emissive.setHex(0x3a0606);
     this.slashMat.emissiveIntensity = 1;
+    this.bevelMat = new THREE.MeshStandardMaterial({ color: 0xffe2a0, metalness: 1, roughness: 0.16, envMap: h.kit.env, envMapIntensity: 1.7, emissive: 0x5a3c12 });
     this.root.add(this.fan, this.capGroup, this.logoGroup);
     // the hub: the cylinder turning in its frame, the hammer cocked behind it
     const M = set.meta;
@@ -240,7 +247,8 @@ export class RoundMenu {
     const hh = Math.tan(THREE.MathUtils.degToRad(this.h.fov / 2)) * DIST;
     this.Hm = hh * 2;
     this.W = cam.aspect;
-    this.k = clamp(cam.aspect / (16 / 9), 0.6, 1.05);
+    // narrow frames shrink the fan; small ones (a phone held flat) grow it a little so the words still read
+    this.k = clamp(cam.aspect / (16 / 9), 0.6, 1.05) * (this.h.engine.height < 500 ? 1.1 : 1);
     const k = this.k, W = this.W;
     this.root.position.set(0, 0, -DIST);
     this.root.scale.setScalar(this.Hm);
@@ -252,11 +260,13 @@ export class RoundMenu {
     // the caption: bottom left, on its stroke
     this.capW = Math.min(1.05, W / 2 + 0.25 - 0.3 * k);
     this.capGroup.position.set(-W / 2 + 0.05, -0.425, 0.02);
-    // the logo: top left, big, tilted
+    // the logo: top left, tilted, the whole of it inside the frame with a margin
     const lg = this.logoGroup;
-    lg.position.set(-W / 2 + 0.055 + 0.3 * Math.min(1, k * 1.1), 0.375, 0);
-    lg.rotation.set(0.06, 0.12, 0.07);
-    lg.scale.setScalar(Math.min(1, k * 1.1));
+    const ls = Math.min(1, k * 1.1);
+    const lw = this.logoSize.x * ls, lh = this.logoSize.y * ls;
+    lg.position.set(-W / 2 + 0.07 + lw / 2, 0.5 - 0.055 - lh / 2 - lw * 0.035, 0);
+    lg.rotation.set(0.04, 0.1, 0.05);
+    lg.scale.setScalar(ls);
   }
 
   // ================================================================ the logo
@@ -271,7 +281,9 @@ export class RoundMenu {
     const bw = new THREE.Box3().setFromObject(logo.group).getSize(new THREE.Vector3()).x || logo.width;
     logo.group.scale.setScalar(lw / bw);
     logo.group.updateMatrixWorld(true);
-    const c = new THREE.Box3().setFromObject(logo.group).getCenter(new THREE.Vector3());
+    const lb = new THREE.Box3().setFromObject(logo.group);
+    const c = lb.getCenter(new THREE.Vector3());
+    this.logoSize.set(lw, Math.max(0.08, lb.max.y - lb.min.y) + 0.03);
     const holder = new THREE.Group();
     holder.add(logo.group);
     logo.group.position.set(-c.x, -c.y, 0.03);
@@ -289,6 +301,7 @@ export class RoundMenu {
     holder.visible = false;
     this.logoGroup.add(holder);
     this.logoT = 0;
+    this.layout();
   }
 
   // ================================================================ pages
@@ -315,7 +328,7 @@ export class RoundMenu {
     if (old.length) this.h.engine.audio.play('rev_spin', { volume: 0.55 });
   }
   private retiring: Round[] = [];
-  private wipes: { g: THREE.Group; sl: THREE.Object3D; t: number; len: number; mat: THREE.Material }[] = [];
+  private wipes: { g: THREE.Group; sl: THREE.Object3D; t: number; len: number; mat: THREE.Material; rev: { value: number } }[] = [];
 
   get page() {
     return this.rounds.map((r) => r.def);
@@ -333,7 +346,7 @@ export class RoundMenu {
     const mat = this.baseMat.clone();
     const glint = patchGlint(mat, {
       uGlintM: { value: new THREE.Matrix4() },
-      uGlint: { value: new THREE.Vector4(-99, 0.04, 1.25, 0.2) },
+      uGlint: { value: new THREE.Vector4(-99, 0.035, 0.85, 0.2) },
       uGlintCol: { value: new THREE.Color(1.0, 0.9, 0.7) },
     });
     const cs = set.part('ms_case');
@@ -376,40 +389,49 @@ export class RoundMenu {
       r.label = null;
     }
     const str = kitSafe(text.toUpperCase());
-    const band = (M.LABEL[1] - M.LABEL[0]) * PS - 0.018;
+    const band = (M.LABEL[1] - M.LABEL[0]) * PS - 0.02;
     const R = M.R_B0 * PS * RS;
-    let size = Math.min(CAP, R * 0.86);
-    let kt = this.h.kit.text(str, { size, style: 'ink', align: 'center', depth: 0.7 });
+    let size = Math.min(CAP, R * 0.92);
+    const make = (sz: number) => this.h.kit.text(str, { size: sz, style: 'ink', align: 'center', depth: 0.3 });
+    let kt = make(size);
     if (kt.width > band) {
       size *= band / kt.width;
       kt.dispose();
-      kt = this.h.kit.text(str, { size, style: 'ink', align: 'center', depth: 0.7 });
+      kt = make(size);
     }
-    const g = mergeKit(kt.group);
+    // cut letters: the dark ink filling each cut, and under it the cut's lower wall, polished brass catching the
+    // light (the same letters, a hair lower and left), so every word reads as engraved even small and in shade
+    const fill = mergeKit(kt.group);
+    const wall = mergeKit(kt.group);
     kt.dispose();
-    g.traverse((c) => {
-      const mesh = c as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.material = r.labelMat;
-      mesh.castShadow = mesh.receiveShadow = false;
-      const geo = mesh.geometry;
-      geo.computeBoundingBox();
-      const z0 = geo.boundingBox!.min.z;
-      const P = geo.getAttribute('position') as THREE.BufferAttribute;
-      const N = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
-      for (let i = 0; i < P.count; i++) {
-        const y = P.getY(i), z = P.getZ(i) - z0 - 0.0016;
-        const a = y / R, rr = R + z;
-        P.setXYZ(i, P.getX(i), rr * Math.sin(a), rr * Math.cos(a));
-        if (N) {
-          const ny = N.getY(i), nz = N.getZ(i), ca = Math.cos(a), sa = Math.sin(a);
-          N.setXYZ(i, N.getX(i), ny * ca + nz * sa, -ny * sa + nz * ca);
+    const bend = (g: THREE.Group, mat: THREE.Material, lift: number, off: THREE.Vector2 | null) =>
+      g.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.material = mat;
+        mesh.castShadow = mesh.receiveShadow = false;
+        const geo = mesh.geometry;
+        geo.computeBoundingBox();
+        const z0 = geo.boundingBox!.min.z;
+        const P = geo.getAttribute('position') as THREE.BufferAttribute;
+        const N = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+        for (let i = 0; i < P.count; i++) {
+          const y = P.getY(i) + (off?.y ?? 0), z = (P.getZ(i) - z0) * 0.5 + lift;
+          const a = y / R, rr = R + z;
+          P.setXYZ(i, P.getX(i) + (off?.x ?? 0), rr * Math.sin(a), rr * Math.cos(a));
+          if (N) {
+            const ny = N.getY(i), nz = N.getZ(i), ca = Math.cos(a), sa = Math.sin(a);
+            N.setXYZ(i, N.getX(i), ny * ca + nz * sa, -ny * sa + nz * ca);
+          }
         }
-      }
-      P.needsUpdate = true;
-      if (N) N.needsUpdate = true;
-      geo.computeBoundingSphere();
-    });
+        P.needsUpdate = true;
+        if (N) N.needsUpdate = true;
+        geo.computeBoundingSphere();
+      });
+    bend(fill, r.labelMat, 0.0009, null);
+    bend(wall, this.bevelMat, 0.0002, BEVEL.clone().multiplyScalar(size / CAP));
+    const g = new THREE.Group();
+    g.add(wall, fill);
     // reads left to right: turned end for end in the slot (the round points out from the hub)
     g.rotation.z = Math.PI;
     r.labelGroup.add(g);
@@ -552,23 +574,39 @@ export class RoundMenu {
     return true;
   }
 
-  /** the way out: three brush slashes of ink torn across the frame, right to left, a beat ahead of the host's fade */
+  /** the way out: three dry-brush strokes of ink dragged across the frame, right to left, each drawn on from its
+   *  loaded head to its split tail, gun smoke boiling off the heads (a beat ahead of the host's fade) */
   wipe(dark: boolean) {
     const W = this.W;
+    const src = this.h.set.part('ms_wipe');
+    let map: THREE.Texture | null = null;
+    src.traverse((c) => {
+      const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!map && m?.map) map = m.map;
+    });
+    const tints = dark ? [0x3a2418, 0x241612, 0x3a2418] : [0xb01c16, 0x40241a, 0x8a1410];
     for (let i = 0; i < 3; i++) {
-      // wet ink, no grain: at this size the stroke's sculpted taper, bristle splits and spatters carry it
-      const deep = dark || i === 1;
-      const mat = new THREE.MeshStandardMaterial({ color: deep ? (dark ? 0x1c120d : 0x2a1610) : 0x9a1612, emissive: deep ? 0x000000 : 0x3a0606, roughness: 0.5, metalness: 0 });
-      const sl = this.h.set.part('ms_slash');
+      const rev = { value: 0 };
+      const mat = new THREE.MeshBasicMaterial({ map, color: tints[i], alphaTest: 0.5, side: THREE.DoubleSide, fog: false });
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uReveal = rev;
+        sh.fragmentShader = 'uniform float uReveal;\n' + sh.fragmentShader.replace(
+          '#include <map_fragment>',
+          // the stroke is drawn on as the brush travels: its head rounded, the middle of the bristles leading
+          '#include <map_fragment>\n  { float a = abs(vMapUv.y * 2.0 - 1.0); if (vMapUv.x > uReveal - 0.05 * a * a) discard; }'
+        );
+      };
+      mat.customProgramCacheKey = () => 'menu-wipe';
+      const sl = i === 0 ? src : this.h.set.part('ms_wipe');
       useMat(sl, mat);
-      sl.scale.set(0.001, 6.2 - i * 0.8, 1);
+      sl.scale.set(W + 1.3, 2.3 - i * 0.25, 1);
       const g = new THREE.Group();
       g.add(sl);
-      g.position.set(W / 2 + 0.22, -0.78 + i * 0.43, 0.16 + i * 0.012);
-      g.rotation.z = Math.PI - 0.33 + (i - 1) * 0.05;
+      g.position.set(W / 2 + 0.2, -0.8 + i * 0.5, 0.16 + i * 0.012);
+      g.rotation.z = Math.PI - 0.33 + (i - 1) * 0.06;
       g.visible = false;
       this.root.add(g);
-      this.wipes.push({ g, sl, t: -0.05 - i * 0.05, len: W + 1.25, mat });
+      this.wipes.push({ g, sl, t: -0.04 - i * 0.05, len: W + 1.3, mat, rev });
     }
   }
 
@@ -719,8 +757,9 @@ export class RoundMenu {
         holder.scale.setScalar(s);
         this.logo.group.visible = t > 0.08;
         if (t > 0.12 && t - dt <= 0.12) {
-          eng.audio.play('kick', { volume: 0.5, pitch: 0.8 });
+          eng.audio.play('kick', { volume: 0.55, pitch: 0.75 });
           this.logoDust();
+          this.kick = Math.max(this.kick, 0.4);
         }
       }
       this.logo.update(dt);
@@ -728,9 +767,18 @@ export class RoundMenu {
     // ---- the wipe out
     for (const w of this.wipes) {
       w.t += dt;
-      const k = clamp(w.t / 0.2, 0, 1);
+      const k = clamp(w.t / 0.22, 0, 1);
       w.g.visible = w.t > 0;
-      w.sl.scale.x = Math.max(0.001, w.len * (1 - Math.pow(1 - k, 3)));
+      const e = 1 - Math.pow(1 - k, 2.4);
+      w.rev.value = e * 1.06;
+      // smoke torn off the brush's head as it drags
+      if (w.t > 0 && k < 1) {
+        const m = this.Hm;
+        w.sl.updateMatrixWorld(true);
+        const head = w.sl.localToWorld(_v.set(Math.min(1, e), 0, 0.02));
+        head.addScaledVector(_w.copy(this.h.camera.getWorldPosition(_w)).sub(head).normalize(), 0.12 * m);
+        this.h.particles.emit({ pos: head, count: 3, vel: { x: 0, y: 0.05 * m, z: 0 }, spread: 0.06 * m, jitter: 0.05 * m, life: [0.35, 0.6], size: [0.09 * m, 0.26 * m], sprite: ['puff1', 'puff2', 'cloud0', 'cloud1'], color: [0x8a7c70, 0x6a5e54, 0xa89888], alpha: 0.55, drag: 2.5, rot: 6, rotSpeed: 1.5 });
+      }
     }
     if (fire && this.sel >= 0) {
       const r = this.rounds[this.sel];
@@ -741,7 +789,8 @@ export class RoundMenu {
   private logoDust() {
     const p = this.logoGroup.getWorldPosition(new THREE.Vector3());
     const m = this.Hm;
-    this.h.particles.emit({ pos: p, count: 10, spread: 0.35 * m, up: 0.1, jitter: 0.25 * m, life: [0.5, 1.0], size: [0.03 * m, 0.12 * m], sprite: ['puff0', 'puff1', 'puff2'], color: [0xe8d0a8, 0xd8b890], alpha: 0.35, drag: 3, rot: 6, rotSpeed: 1 });
+    this.h.particles.emit({ pos: p, count: 16, spread: 0.45 * m, up: 0.12, jitter: 0.3 * m, life: [0.6, 1.2], size: [0.035 * m, 0.16 * m], sprite: ['puff0', 'puff1', 'puff2', 'cloud0'], color: [0xe8d0a8, 0xd8b890, 0xc8a478], alpha: 0.42, drag: 3, rot: 6, rotSpeed: 1 });
+    this.h.particles.emit({ pos: p, count: 22, spread: 0.7 * m, up: 0.25, jitter: 0.3 * m, life: [0.4, 0.9], size: [0.004 * m, 0.002 * m], sprite: ['grain0', 'grain1', 'grain2'], color: [0xf0d29a, 0xe0b06e], gravity: 0.6 * m, drag: 2 });
     this.h.particles.emit({ pos: p, count: 14, spread: 0.6 * m, jitter: 0.25 * m, life: [0.3, 0.6], size: [0.006 * m, 0.002 * m], sprite: ['spark', 'dot2'], color: [0xffe0a0, 0xffc060], additive: true, drag: 3 });
   }
 
@@ -899,7 +948,7 @@ export class RoundMenu {
     r.mat.color.setScalar(r.dim);
     r.mat.emissive.setRGB(0.07, 0.035, 0.01).multiplyScalar(r.hover);
     r.labelMat.emissiveIntensity = r.hover * 0.95 + Math.sin(r.punch * Math.PI) * 0.6;
-    r.labelMat.color.setHex(r.def.locked ? 0x4a3a30 : 0x2a160c);
+    r.labelMat.color.setHex(r.def.locked ? 0x3a2c24 : 0x100604);
   }
 
   /** the flash, smoke and light of a round going off (world metres; sized for the menu's distance) */
@@ -939,6 +988,7 @@ export class RoundMenu {
     this.logo?.dispose();
     this.baseMat.dispose();
     this.slashMat.dispose();
+    this.bevelMat.dispose();
     this.root.removeFromParent();
     document.body.style.cursor = 'default';
   }
