@@ -16,7 +16,7 @@
 // then "a hundred waves stand between you and your name", she leaves, and the
 // run begins. The rest comes later, one LESSON at a time (`lesson` below): she
 // rises out of the sand during a wave break, shows one thing hands-on, and goes:
-//   dodge (the QTE ring: she hurls a spear of sand), guns (switching, 3 / 4 / 5),
+//   dodge (she hurls a spear of sand; he reads it and board-slide dodges, no QTE), guns (switching, 3 / 4 / 5),
 //   tarot (she lends THE SUN: cast it, empower it on its ring), ult (she fills the
 //   XIII card, he unleashes Serket's Wrath), dig (she buries a glint, he digs it up),
 //   and each move as it unlocks: sand kick, wall ride, nose manual, dune surf, the
@@ -43,7 +43,7 @@ import { Voice } from '../audio/Voice';
 import { GlyphRings, SandVortex, SerketSpirit, guideSpot, spiritMotes, type SpiritPose } from '../fx/SerketSpirit';
 import { isTouchDevice } from '../ui/TouchControls';
 import { Skills } from '../player/Skills';
-import type { Dodge, DodgeResult } from '../enemies/Dodge';
+
 import { Unlocks, type LessonId } from '../meta/Unlocks';
 import { technique, type TechniqueId } from '../player/Techniques';
 
@@ -150,7 +150,6 @@ export class Tutorial {
   private drifts = 0;
   private tricks = 0;
   private swaps = 0;
-  private dodgeRes: DodgeResult | null = null;
   private ledgerSeen = false;
   private ledgerRestore: (() => void) | null = null;
   private dig: { site: any; tr: any } | null = null;
@@ -400,7 +399,7 @@ export class Tutorial {
     this.clearGoals();
     yield* this.line('Lovely form. Very... bony.', 'laugh', 'open');
 
-    // (the dodge ring, guns, the tarot, the ultimate card and digging come later, as lessons)
+    // (the dodge, guns, the tarot, the ultimate card and digging come later, as lessons)
 
     // 6. grapple the totem
     sp.pose = 'raise';
@@ -529,20 +528,20 @@ export class Tutorial {
   }
 
   private *dodgeLesson(): Script {
-    const dg = (this.ctx.enemies as unknown as { dodge?: Dodge }).dodge;
-    if (!dg) return;
-    this.setGoals([say('DODGE   SPACE as the ring closes', 'DODGE   do what the ring says')]);
+    // no QTE ring: she hurls a spear of sand at where he rides; he reads the wind-up
+    // himself and slips it with the board-slide dodge (hold drift, steer, tap jump)
+    this.setGoals([say('DODGE   hold SHIFT, steer, tap SPACE', 'DODGE   flick sideways, then tap')]);
     yield* this.line(
       say(
-        'The big brutes wind up before they strike. Time slows and a ring closes on you: hit SPACE as it meets the mark and you slip the blow, with a counter waiting.',
-        'The big brutes wind up before they strike. Time slows and a ring closes on you: do what it says as it meets the mark, and you slip the blow with a counter waiting.'
+        'The big brutes wind up before they strike. Watch the sand, not me. Hold SHIFT, lean left or right and tap SPACE to hop clear.',
+        'The big brutes wind up before they strike. Watch the sand, not me. Flick sideways and tap to hop clear.'
       ),
       'stern',
       'raise'
     );
     let ok = false;
     for (let tries = 0; tries < 3 && !ok && !this.stepSkip; tries++) {
-      // she draws a spear of sand out of the dune ahead of him
+      // she draws a spear of sand out of the dune and marks where he will be
       const f = this.cam.forward();
       const from = new THREE.Vector3(this.player.pos.x + f.x * 7 + f.z * 2, 0, this.player.pos.z + f.z * 7 - f.x * 2);
       from.y = this.ground(from.x, from.z);
@@ -551,19 +550,31 @@ export class Tutorial {
       this.ctx.sfx('spectral_scorpion', from, 0.6, 1.3);
       this.ctx.fx.sandBurst(from, 1.0);
       spiritMotes(this.ctx.particles, from, 12, 0.6, 2);
-      yield 0.5;
-      this.dodgeRes = null;
-      void dg.offer({ from, label: 'DODGE!' }).then((r) => (this.dodgeRes = r));
-      yield () => this.dodgeRes !== null || this.stepSkip;
+      const v = this.player.board.vel;
+      const at = new THREE.Vector3(this.player.pos.x + v.x * 0.9, 0, this.player.pos.z + v.z * 0.9);
+      at.y = this.ground(at.x, at.z);
+      // the wind-up: the mark tightens three times, then the spear lands
+      let dodged = false;
+      for (let k = 0; k < 3; k++) {
+        this.ctx.fx.ring({ x: at.x, y: at.y + 0.15, z: at.z }, 0xff6a3a, 3.2 - k * 0.7, 0.4);
+        this.ctx.sfx('ui_tick', at, 0.35, 0.9 + k * 0.15);
+        for (let t = 0; t < 0.4; t += 0.05) {
+          if (this.player.dodgeT > 0) dodged = true;
+          yield 0.05;
+        }
+        if (this.stepSkip) break;
+      }
       if (this.stepSkip) break;
-      const r = this.dodgeRes as DodgeResult | null;
-      if (r === 'good' || r === 'perfect') {
+      if (this.player.dodgeT > 0) dodged = true;
+      this.ctx.fx.sandBurst(at, 1.3);
+      this.ctx.sfx('sand_slam', at, 0.7);
+      const clear = Math.hypot(this.player.pos.x - at.x, this.player.pos.z - at.z) > 2.4;
+      if (dodged || clear) {
         ok = true;
         this.check(0, true);
-      } else if (r === 'none') yield 1.5; // the ring was busy: try again shortly
-      else if (r === 'fail') {
+      } else {
         this.ctx.fx.sandBurst(this.player.pos, 0.8);
-        this.quip(tries === 0 ? 'Too slow. That one was made of sand. The next won\'t be. Again.' : 'Watch the ring, not me. Again.');
+        this.quip(tries === 0 ? 'Too slow. That one was made of sand. The next won\'t be. Again.' : 'Watch the mark on the sand. Again.');
         yield 2.0;
       }
     }
