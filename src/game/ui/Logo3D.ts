@@ -1,7 +1,13 @@
 // The title logo, live in 3D (tools/blender/logo.py -> public/models/ui/logo.glb): "dust" is four letters of
 // billowing desert dust cloud, "UP" is cast in molten sun gold in front of a rising sun.
 //
-// The cloud is a fused heap of metaball puffs, cel shaded in four painted tones on the pixel grid (cream and gold
+// The letters are the title's own Egyptian display face, drawn on a fine pixel grid (24 art pixels to the cloud's
+// x-height, 42 to a capital): shen-ring d, ka-arm u and U, cobra s, papyrus-and-lotus t with ankh arms, a P whose
+// bowl rings a round sun counter. Each glyph is raised into a solid with crisp pixel-stepped walls; the face's pixel
+// class map rides along in the glb, so both shaders paint its hand-placed anti-alias steps, engraved inner line, inlay
+// bands (gold wire, lapis, carnelian) and wear on the same art-pixel grid.
+//
+// The cloud letters' faces billow in heaped puffs, cel shaded in four painted tones on the pixel grid (cream and gold
 // where the logo's own sun reaches them, dusky rose and lilac underneath), a thin plum ink line round it. Every puff
 // breathes on its own, the surface churns slowly, and the wisps trailing off it undulate downwind and thin out into
 // soft dust drifting away. The capitals are poured gold: molten bands sliding down them, a hard glint, drips that
@@ -32,6 +38,8 @@ interface LogoMeta {
   sun: { c: number[]; r: number; rayA: number; rayB: number; root: number };
   bounds: number[];
   word: number[];
+  /** the face's pixel class map: origin (logo units), size (pixels), pixel size, base64 bytes (row 0 at the bottom) */
+  glyph: { o: number[]; w: number; h: number; px: number; data: string };
 }
 
 export interface LogoAsset {
@@ -42,6 +50,8 @@ export interface LogoAsset {
   disc: THREE.BufferGeometry;
   rays: THREE.BufferGeometry;
   flames: THREE.BufferGeometry;
+  /** the face's pixel class map (0 none, 1 body, 2 anti-alias step, 3 engraved line, 4 gold wire, 5 lapis, 6 carnelian, 7 wear) */
+  glyph: THREE.DataTexture;
 }
 
 interface AudioLike {
@@ -69,6 +79,17 @@ float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); 
 float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 float backOut(float k){ k = clamp(k, 0.0, 1.0); float m = k - 1.0; return 1.0 + 2.9 * m * m * m + 1.9 * m * m; }
 `;
+
+/** the face's pixel class at a rest position (logo units) */
+const GLYPH = /* glsl */ `
+uniform sampler2D uGlyph;
+uniform vec4 uGlyphB;
+float glyphClass(vec2 p){
+  vec2 uv = (p - uGlyphB.xy) / uGlyphB.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  float m = floor(texture2D(uGlyph, uv).r * 255.0 + 0.5);
+  return m < 0.5 ? 1.0 : m;
+}`;
 
 /** the ink line: the back faces pushed out a fixed number of screen pixels along the normal */
 const HULL_V = /* glsl */ `
@@ -98,8 +119,10 @@ uniform vec2 uSpan;
 uniform vec4 uHover, uBurst;
 varying vec3 vPos;
 varying vec3 vN;
+varying vec2 vRest;
 void main(){
   vec3 p = position;
+  vRest = position.xy;
 #ifdef WISP
   // downwind: the tendril undulates, its tail streams out and lifts
   float s = aS;
@@ -116,8 +139,9 @@ void main(){
   // the breath: every puff swells and settles on its own
   float br = 0.5 * sin(uTime * 0.85 + aSeed * 6.283 + aCore.x * 1.3) + 0.5 * sin(uTime * 0.47 + aCore.y * 2.1 + aSeed * 3.0);
   p = aCore + (p - aCore) * grow * (1.0 + 0.05 * br + uPuff * (0.05 + 0.06 * aSeed));
-  // the churn
-  p += normal * (vn3(p * 2.6 + vec3(uTime * 0.22, -uTime * 0.05, uTime * 0.1)) - 0.5) * 0.07 * grow;
+  // the churn, on the billowing face only: the pixel-stepped walls hold the letter's outline
+  float face = smoothstep(0.35, 0.8, normal.z);
+  p += normal * (vn3(p * 2.6 + vec3(uTime * 0.22, -uTime * 0.05, uTime * 0.1)) - 0.5) * 0.06 * grow * face;
 #endif
   // parting round the cursor
   vec2 dv = p.xy - uHover.xy;
@@ -142,7 +166,8 @@ void main(){
 
 const CLOUD_F = /* glsl */ `
 ${COMMON}
-uniform vec3 uSunL, cInk, cLilac, cRose, cGold, cCream, cWhite, cRim;
+${GLYPH}
+uniform vec3 uSunL, cInk, cLilac, cRose, cGold, cCream, cWhite, cRim, cLapis, cCarn;
 uniform float uFlare;
 #ifdef WISP
 uniform float uWispK;
@@ -151,6 +176,7 @@ varying float vS;
 varying vec3 vPos;
 varying vec3 vN;
 varying float vCrease;
+varying vec2 vRest;
 void main(){
   vec2 cell = floor(gl_FragCoord.xy / uPx);
   float bd = bayer4(cell);
@@ -184,6 +210,17 @@ void main(){
   // the edges turned to the sun catch it
   float rim = (1.0 - clamp(n.z, 0.0, 1.0)) * smoothstep(0.05, 0.6, sun);
   if (rim + (bd - 0.5) * 0.16 > 0.56) col = cRim;
+#ifndef WISP
+  // the face's own pixels: inlays dyed into the dust, the engraved line and the anti-alias steps pressed in soft
+  float m = glyphClass(vRest);
+  float sh = t < 0.46 ? 0.8 : 1.0;
+  if (m > 1.5 && m < 2.5) col = mix(col, cInk, 0.3);
+  else if (m < 3.5 && m > 2.5) col = mix(col, cInk, 0.2);
+  else if (m < 4.5 && m > 3.5) col = mix(col, cRim * sh, 0.75);
+  else if (m < 5.5 && m > 4.5) col = mix(col, cLapis * sh, 0.72);
+  else if (m < 6.5 && m > 5.5) col = mix(col, cCarn * sh, 0.72);
+  else if (m > 6.5) col = mix(col, cLilac * 0.8, 0.6);
+#endif
   col *= 1.0 + (h21(cell + 17.0) - 0.5) * 0.05;
   gl_FragColor = vec4(col * uGain, 1.0);
 }`;
@@ -222,7 +259,8 @@ void main(){
 
 const GOLD_F = /* glsl */ `
 ${COMMON}
-uniform vec3 cInk, cDeep, cAmber, cGold, cPale, cHot;
+${GLYPH}
+uniform vec3 cInk, cDeep, cAmber, cGold, cPale, cHot, cLap0, cLap1, cLap2, cLap3, cCar0, cCar1, cCar2, cCar3;
 uniform float uCap, uGlint, uHeat;
 varying vec3 vPos;
 varying vec3 vN;
@@ -239,15 +277,25 @@ void main(){
   float h = clamp(vPos.y / uCap, -0.4, 1.0);
   // molten bands sliding down
   float flow = vn3(vec3(vPos.x * 2.4, vPos.y * 3.0 + uTime * 0.45, uTime * 0.12));
-  float t = 0.2 + 0.34 * key + 0.3 * h + (flow - 0.5) * 0.4 + uHeat * 0.1;
+  float t = 0.15 + 0.34 * key + 0.3 * h + (flow - 0.5) * 0.4 + uHeat * 0.1;
   t += (bd - 0.47) * 0.09;
   vec3 col = t < 0.22 ? cDeep : t < 0.42 ? cAmber : t < 0.63 ? cGold : t < 0.84 ? cPale : cHot;
+  // the face's own pixels: lapis and carnelian set in gold wire, the engraved line, wear, the anti-alias steps
+  float m = vPos.y < 0.0 ? 1.0 : glyphClass(vPos.xy);
+  bool stone = m > 4.5 && m < 6.5;
+  vec3 hi = cHot;
+  if (m > 4.5 && m < 5.5) { col = t < 0.3 ? cLap0 : t < 0.55 ? cLap1 : t < 0.8 ? cLap2 : cLap3; hi = cLap3; }
+  else if (m > 5.5 && m < 6.5) { col = t < 0.3 ? cCar0 : t < 0.55 ? cCar1 : t < 0.8 ? cCar2 : cCar3; hi = cCar3; }
+  else if (m > 3.5 && m < 4.5) col = t < 0.5 ? cPale : cHot;
+  else if (m > 2.5 && m < 3.5) col = mix(col, cDeep, 0.78);
+  else if (m > 6.5) col = cDeep;
+  else if (m > 1.5) col = mix(col, cInk, 0.38);
   // a hard glint
   float sp = pow(max(dot(n, normalize(K + vec3(0.0, 0.0, 1.0))), 0.0), 38.0);
-  if (sp + (bd - 0.5) * 0.2 > 0.55) col = cHot;
+  if (sp + (bd - 0.5) * 0.2 > 0.55) col = hi;
   // the light sweep
   float sw = exp(-pow((vPos.x + vPos.y * 0.35 - uGlint) * 2.4, 2.0));
-  if (sw + (bd - 0.5) * 0.3 > 0.62) col = mix(col, cHot, 0.85);
+  if (sw + (bd - 0.5) * 0.3 > 0.62) col = mix(col, hi, stone ? 0.55 : 0.85);
   // the drips run hotter as they hang
   if (vPos.y < -0.02) col = mix(col, cPale, clamp(-vPos.y * 1.4, 0.0, 0.55));
   col *= 1.0 + (h21(cell + 5.0) - 0.5) * 0.04;
@@ -368,13 +416,16 @@ const hash = (i: number) => {
   return x - Math.floor(x);
 };
 
-/** each cloud vertex: the puff it belongs to (a soft blend of the nearest puffs' centres) and that puff's seed */
+/**
+ * each cloud vertex: the puff it belongs to (a soft blend of the nearest puffs' centres, across the face, so the walls
+ * and back move with it) and that puff's seed; and the creases, where two puffs' domes meet on the face
+ */
 function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
   const pos = geo.getAttribute('position');
   const n = pos.count;
   const core = new Float32Array(n * 3);
   const seed = new Float32Array(n);
-  const q = new Float32Array(n);
+  const crease = new Float32Array(n);
   const L = meta.lobes;
   const boxes = meta.letters;
   const byLetter: number[][] = boxes.map(() => []);
@@ -383,15 +434,23 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     let li = 0;
     for (let k = 0; k < boxes.length; k++) if (x >= boxes[k][0] - 0.05) li = k;
-    let ws = 0, cx = 0, cy = 0, cz = 0, sd = 0, best = 1e9, bi = 0;
+    let ws = 0, cx = 0, cy = 0, cz = 0, sd = 0, best = 1e9, bi = 0, h1 = -9, h2 = -9;
     for (const j of byLetter[li]) {
       const l = L[j];
-      const qq = Math.hypot(x - l[0], y - l[1], z - l[2]) / l[3];
+      const d2 = (x - l[0]) ** 2 + (y - l[1]) ** 2;
+      const qq = Math.sqrt(d2) / l[3];
       if (qq < best) {
         best = qq;
         bi = j;
       }
-      const w = Math.max(0, 1 - qq / 1.8);
+      if (d2 < l[3] * l[3]) {
+        const h = l[2] + Math.sqrt(l[3] * l[3] - d2);
+        if (h > h1) {
+          h2 = h1;
+          h1 = h;
+        } else if (h > h2) h2 = h;
+      }
+      const w = Math.max(0, 1 - qq / 1.6);
       if (w <= 0) continue;
       const w3 = w * w * w;
       ws += w3;
@@ -400,7 +459,6 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
       cz += w3 * l[2];
       sd += w3 * hash(j);
     }
-    q[i] = best;
     if (ws < 1e-6) {
       const l = L[bi];
       core.set([l[0], l[1], l[2]], i * 3);
@@ -409,18 +467,28 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
       core.set([cx / ws, cy / ws, cz / ws], i * 3);
       seed[i] = sd / ws;
     }
-  }
-  // the creases: where the surface bridges between puffs it stands well off every puff's own ball
-  const sorted = Array.from(q).sort((a, b) => a - b);
-  const lo = sorted[Math.floor(n * 0.62)], hi = sorted[Math.floor(n * 0.96)];
-  const crease = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const k = Math.min(1, Math.max(0, (q[i] - lo) / (hi - lo)));
-    crease[i] = k * k * (3 - 2 * k);
+    // a crease where the two highest domes stand level, on the face only
+    if (h2 > -9 && z > 0.02) {
+      const k = Math.min(1, Math.max(0, 1 - (h1 - h2) / 0.03));
+      crease[i] = k * k * (3 - 2 * k);
+    }
   }
   geo.setAttribute('aCore', new THREE.BufferAttribute(core, 3));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
   geo.setAttribute('aCrease', new THREE.BufferAttribute(crease, 1));
+}
+
+/** the face's pixel class map as a texture (nearest: one texel an art pixel) */
+function glyphTexture(g: LogoMeta['glyph']) {
+  const bin = atob(g.data);
+  const data = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+  const tex = new THREE.DataTexture(data, g.w, g.h, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.unpackAlignment = 1;
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** each wisp vertex: how far along its wisp it lies (0 anchor, 1 tip) and which wisp */
@@ -541,6 +609,7 @@ export class Logo3D {
             disc: geo.get('lg_disc')!,
             rays: ring([geo.get('lg_ray_a')!, geo.get('lg_ray_b')!], N_RAYS, 0.05),
             flames: ring([geo.get('lg_flame')!], N_FLAMES, 0.12),
+            glyph: glyphTexture(M.glyph),
           };
         } catch (e) {
           console.warn('[logo] glb failed', e);
@@ -574,6 +643,8 @@ export class Logo3D {
     uPx: { value: 2 },
     uGain: { value: 1.22 },
     uRes: { value: new THREE.Vector2(1280, 720) },
+    uGlyph: { value: null as THREE.Texture | null },
+    uGlyphB: { value: new THREE.Vector4() },
   };
   private cloudU: Record<string, THREE.IUniform>;
   private goldU: Record<string, THREE.IUniform>;
@@ -605,6 +676,9 @@ export class Logo3D {
     this.group.add(this.body);
     this.span = [M.letters[0][0], M.letters[M.letters.length - 1][1]];
     const sc = M.sun.c;
+    const G = M.glyph;
+    this.U.uGlyph.value = a.glyph;
+    this.U.uGlyphB.value.set(G.o[0], G.o[1], G.w * G.px, G.h * G.px);
     // the cloud and its wisps
     this.cloudU = {
       ...this.U,
@@ -624,6 +698,8 @@ export class Logo3D {
       cCream: col(0xffdfac),
       cWhite: col(0xfff4dc),
       cRim: col(0xffcf78),
+      cLapis: col(0x7488cc),
+      cCarn: col(0xe07a64),
     };
     const dust = this.mesh(a.dust, CLOUD_V, CLOUD_F, this.cloudU, {});
     const dustInk = this.mesh(a.dust, CLOUD_V, CLOUD_F, this.cloudU, { HULL: '' }, THREE.BackSide);
@@ -648,6 +724,14 @@ export class Logo3D {
       cGold: col(0xf39a1c),
       cPale: col(0xffcc48),
       cHot: col(0xfff0b4),
+      cLap0: col(0x121c58),
+      cLap1: col(0x243f9e),
+      cLap2: col(0x4570d4),
+      cLap3: col(0xa8c6ff),
+      cCar0: col(0x5a1006),
+      cCar1: col(0xa02c16),
+      cCar2: col(0xd85630),
+      cCar3: col(0xffb490),
     };
     const gold = this.mesh(a.up, GOLD_V, GOLD_F, this.goldU, {});
     const goldInk = this.mesh(a.up, GOLD_V, GOLD_F, this.goldU, { HULL: '' }, THREE.BackSide);

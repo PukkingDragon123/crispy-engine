@@ -310,8 +310,9 @@ export class RoundMenu {
   /** the live title: "dust" billowing in out of cloud, "UP" rising in gold with its sun (top left, the same frame) */
   setLogo3D(logo: Logo3D) {
     this.logo3d = logo;
-    const lw = 0.68;
-    const s = lw / logo.size.x;
+    // sized by its letters' scale (logo units to menu units), so a narrower or wider word keeps the same type size
+    const s = 0.064;
+    const lw = logo.size.x * s;
     logo.group.scale.setScalar(s);
     this.logoSize.set(lw, logo.size.y * s);
     this.logoGroup.add(logo.group);

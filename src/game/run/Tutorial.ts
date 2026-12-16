@@ -40,7 +40,7 @@ import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { modelEntry } from '../models/lookup';
 import { FloatText3D } from '../fx/FloatText3D';
 import { Voice } from '../audio/Voice';
-import { GlyphRings, SandVortex, SerketSpirit, guideSpot, spiritMotes, type SpiritPose } from '../fx/SerketSpirit';
+import { GlyphRings, LightSigil, SandVortex, SerketSpirit, guideSpot, spiritMotes, type SpiritPose } from '../fx/SerketSpirit';
 import { isTouchDevice } from '../ui/TouchControls';
 import { Skills } from '../player/Skills';
 
@@ -107,6 +107,8 @@ export class Tutorial {
   private spirit: SerketSpirit;
   private halo: GlyphRings;
   private sand: SandVortex;
+  /** the dodge lesson's landing mark (traced into the sand, gone once the spear lands) */
+  private mark: LightSigil | null = null;
   private texts: FloatText3D[] = [];
   private speech: FloatText3D | null = null;
   private goals: Goal[] = [];
@@ -553,21 +555,36 @@ export class Tutorial {
       const v = this.player.board.vel;
       const at = new THREE.Vector3(this.player.pos.x + v.x * 0.9, 0, this.player.pos.z + v.z * 0.9);
       at.y = this.ground(at.x, at.z);
-      // the wind-up: the mark tightens three times, then the spear lands
+      // the wind-up: her light-sigil traces itself into the sand where the spear will land (its rim is the blast's
+      // reach) in three beats, then the spear lands
+      this.mark?.dispose();
+      const mark = (this.mark = new LightSigil(this.ctx.scene, at, Math.atan2(at.x - from.x, at.z - from.z), this.ground, 0.6));
       let dodged = false;
       for (let k = 0; k < 3; k++) {
-        this.ctx.fx.ring({ x: at.x, y: at.y + 0.15, z: at.z }, 0xff6a3a, 3.2 - k * 0.7, 0.4);
         this.ctx.sfx('ui_tick', at, 0.35, 0.9 + k * 0.15);
         for (let t = 0; t < 0.4; t += 0.05) {
+          mark.reveal = Math.min(1, (k * 0.4 + t + 0.05) / 1.1);
+          mark.update();
           if (this.player.dodgeT > 0) dodged = true;
           yield 0.05;
         }
         if (this.stepSkip) break;
       }
-      if (this.stepSkip) break;
       if (this.player.dodgeT > 0) dodged = true;
-      this.ctx.fx.sandBurst(at, 1.3);
-      this.ctx.sfx('sand_slam', at, 0.7);
+      if (!this.stepSkip) {
+        this.ctx.fx.sandBurst(at, 1.3);
+        this.ctx.sfx('sand_slam', at, 0.7);
+      }
+      // the sigil burns out with the blow
+      for (let f = 1; f > 0; f -= 0.2) {
+        mark.reveal = 1;
+        mark.fade = f;
+        mark.update();
+        yield 0.04;
+      }
+      mark.dispose();
+      this.mark = null;
+      if (this.stepSkip) break;
       const clear = Math.hypot(this.player.pos.x - at.x, this.player.pos.z - at.z) > 2.4;
       if (dodged || clear) {
         ok = true;
@@ -1089,5 +1106,7 @@ export class Tutorial {
     this.spirit.dispose();
     this.halo.dispose();
     this.sand.dispose();
+    this.mark?.dispose();
+    this.mark = null;
   }
 }
