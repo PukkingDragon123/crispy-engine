@@ -315,9 +315,9 @@ export class ProgressLadder {
       if (!spec?.parts) return null;
       const ck = 'ledger:' + key;
       const rig = new RigInstance(buildRigGeo(spec, ck), { material: this.bank.material() });
-      // head and shoulders: the top of the rig fills the badge
+      // head and shoulders: the top of the rig fills the badge, a bright rim cutting it off the dark well
       return {
-        obj: wrap(rig.root), w: S, h: S, yaw: 0.45, pitch: 0.08, fill: 2.2, dy: 0.3,
+        obj: wrap(rig.root), w: S, h: S, yaw: 0.45, pitch: 0.08, fill: 2.2, dy: 0.3, rim: '#fff0c8',
         after: () => {
           rig.root.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
           clearRigCache(ck);
@@ -454,7 +454,7 @@ export class ProgressLadder {
       const m = make();
       const geo = buildVoxelGeometry(m.model, { voxelSize: m.voxelSize, pivot: 'center' });
       const mesh = new THREE.Mesh(geo, this.bank.material());
-      return { obj: wrap(mesh), w: S, h: S, yaw, pitch, fit: true, after: () => geo.dispose() };
+      return { obj: wrap(mesh), w: S, h: S, yaw, pitch, fit: true, rim: '#fff0c8', after: () => geo.dispose() };
     });
   }
 
@@ -471,11 +471,13 @@ export class ProgressLadder {
     if (!L) return;
     const K = this.s;
     const D = L.d, cx = L.cx + x0 - 4;
-    const icS = Math.round(D * 0.72);
+    // each picture fills its medallion, standing a little proud of the rope rim
+    const icS = Math.round(D * 0.94);
     const icons: (Sprite | null)[] = [
       null,
       this.boss(S.boss.model, icS),
-      this.model3d('sign', icS, () => signpost(2), 0.28, 0.12),
+      // (a three-armed post, pointing both ways: it reads as a signpost, never as a numeral)
+      this.model3d('sign1', icS, () => signpost(1), 0.12, 0.1),
       this.model3d('scroll', icS, () => blueprintScroll('gun'), 0.9, 0.35),
     ];
     let figR = cx + D / 2;
@@ -510,6 +512,9 @@ export class ProgressLadder {
     }
     this.figR = figR;
     this.colSpan = [L.y0 - L.pitch - D / 2, L.y0 + (this.rows.length - 1) * L.pitch + D / 2];
+    // world text (enemy callouts) keeps off the column (css px)
+    const s = this.s;
+    UiLayout.zone('ledger', [{ x: 0, y: (L.y0 - D / 2 - 4) * s, w: (figR + 8) * s, h: ((this.rows.length - 1) * L.pitch + D + 8) * s }]);
   }
 
   /** the row's line on a hanging paper slip (the kit's torn tip strip on its brass tack), clear of the medallions */
@@ -559,8 +564,8 @@ export class ProgressLadder {
       const overTip = !!tr && x > tr.x - 16 && x < tr.x + tr.w + 16 && y > tr.y - 24 && y < tr.y + tr.h + 12;
       const overAction = (this.d.hud as unknown as { inAction?: (x: number, y: number) => boolean }).inAction?.(x, y) ?? false;
       // (and never over the left column's medallions and plaques)
-      const overCol = x - 30 < this.figR && y + 20 > this.colSpan[0] && y - 30 < this.colSpan[1];
-      const under = overTip || overAction || overCol || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
+      const overCol = x - 34 < this.figR && y + 24 > this.colSpan[0] && y - 34 < this.colSpan[1];
+      const under = overCol ? 0 : overTip || overAction || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
       C.under += (under - C.under) * Math.min(1, dt * 8);
       const bob = Math.round(Math.sin(this.t * 2.2) * 1.5);
       const al = C.show * this.show * C.under;

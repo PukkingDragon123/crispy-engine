@@ -21,6 +21,7 @@ export interface LRect extends URect {
 }
 
 const owners = new Map<string, { rects: LRect[]; t: number; f: number }>();
+const zones = new Map<string, { rects: URect[]; t: number; f: number }>();
 /** a layer's rects stay valid until it has missed a few frames and a quarter second (a slow frame never drops them) */
 const FRESH = 250;
 const now = () => performance.now();
@@ -60,6 +61,18 @@ export const UiLayout = {
         if (overlapArea(a.r, b.r) > 1) out.push([a.o + ':' + a.r.id, b.o + ':' + b.r.id]);
       }
     return out;
+  },
+  /**
+   * KEEP-OUT ZONES: pieces of the HUD that world text (enemy callouts) fades off rather than covering (css px).
+   * Kept apart from the panel rects, so the overlap check and the panels' own placement never see them.
+   */
+  zone(owner: string, rects: URect[]) {
+    zones.set(owner, { rects, t: now(), f: frame() });
+  },
+  /** is the point (css px) over a fresh keep-out zone, within `padX` / `padY` */
+  inZone(x: number, y: number, padX = 0, padY = padX) {
+    for (const o of zones.values()) if (fresh(o)) for (const r of o.rects) if (x > r.x - padX && x < r.x + r.w + padX && y > r.y - padY && y < r.y + r.h + padY) return true;
+    return false;
   },
   /** every fresh rect (QA) */
   dump() {

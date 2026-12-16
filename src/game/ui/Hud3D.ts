@@ -54,7 +54,7 @@ export interface CutInOpts {
 }
 
 /** the beating heart's height on screen, HUD px */
-const HEART_PX = 34;
+const HEART_PX = 38;
 const CR = 14; // cylinder radius in voxels
 const CL = 10; // cylinder length in voxels
 const CH = 8.4; // chamber distance from axis
@@ -371,8 +371,9 @@ export class Hud3D implements HudPainter {
   private paintCoin(c: CanvasRenderingContext2D, dt: number) {
     const co = this.hud.anchors.coin;
     this.coinSpin += dt * (1.1 + co.pop * 22);
-    const S = 17 + co.pop * 4;
-    const cv = ItemArt.get('model:gold_coin', S * this.hud.res);
+    // the coin fills its medallion (the column's matched set)
+    const S0 = Math.round((this.hud.leftCol?.d ?? 28) * 0.84), S = S0 + co.pop * 4;
+    const cv = ItemArt.get('model:gold_coin', S0 * this.hud.res);
     if (!cv) return;
     const sx = Math.max(0.12, Math.abs(Math.cos(this.coinSpin)));
     const y = co.y - co.pop * 3;

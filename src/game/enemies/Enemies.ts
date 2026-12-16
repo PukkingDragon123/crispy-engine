@@ -25,6 +25,10 @@ import { Dodge } from './Dodge';
 import { WeakGlow, WEAK, weakHit } from '../combat/WeakPoints';
 import { stoneThink, stoneDeath } from './RollingStone';
 import type { Qte } from '../ui/Qte';
+import { KitBake, drawKit } from '../ui/kit/KitBake';
+import { pixelText, pixelTextWidth } from '../ui/HudSprites';
+import { uiScale } from '../ui/InkPanel';
+import { UiLayout } from '../ui/UiLayout';
 
 /** attacks that fire something: they wind up with a muzzle glint and share the ranged fairness cap */
 const RANGED = new Set(['burst', 'fan', 'ring', 'spiral', 'snipe', 'lob', 'volley', 'stream']);
@@ -96,13 +100,15 @@ interface Hazard {
 }
 
 /**
- * Song-title skill callouts: small Alagard pixel text that pops above an enemy
- * when it uses a move (typography only; screen-constant size at 1x pixel scale, a boss's at 2x).
- * Calm combat text: short-lived, a small rise, dimmed under the bloom, only for bodies near the hunter.
+ * Song-title skill callouts: the title in Alagard on a little torn paper tag (the UI kit's tip slip on its brass
+ * tack, baked from the 3D kit) that pops above an enemy when it uses a move (screen-constant size on the HUD's
+ * pixel grid, a boss's bigger). Calm combat text: short-lived, a small rise, dimmed under the bloom, only for
+ * bodies near the hunter, and it fades off the HUD's keep-out zones (the ledger column, the vitals case).
  */
+const _cp = new THREE.Vector3();
 class SkillCallouts {
-  private pool: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; t: number; life: number; x: number; y: number; z: number; w: number; h: number; on: boolean; px: number }[] = [];
-  private tex = new Map<string, { tex: THREE.CanvasTexture; w: number; h: number; fontOk: boolean }>();
+  private pool: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; t: number; life: number; x: number; y: number; z: number; w: number; h: number; on: boolean; px: number; clear: number }[] = [];
+  private tex = new Map<string, { tex: THREE.CanvasTexture; w: number; h: number; fontOk: boolean; tag: boolean }>();
   constructor(scene: THREE.Scene, n = 7) {
     for (let i = 0; i < n; i++) {
       const mat = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false });
@@ -113,7 +119,7 @@ class SkillCallouts {
       sp.renderOrder = 30;
       sp.frustumCulled = false;
       scene.add(sp);
-      this.pool.push({ sp, mat, t: 0, life: 1, x: 0, y: 0, z: 0, w: 1, h: 1, on: false, px: 1 });
+      this.pool.push({ sp, mat, t: 0, life: 1, x: 0, y: 0, z: 0, w: 1, h: 1, on: false, px: 1, clear: 1 });
     }
   }
   get active() {
@@ -121,12 +127,44 @@ class SkillCallouts {
     for (const c of this.pool) if (c.on) n++;
     return n;
   }
+  /** the title on its paper tag (null while the kit's slip is still baking) */
+  private tagTexture(text: string, ink: string) {
+    const k = uiScale();
+    const tw = Math.ceil(pixelTextWidth(text, 16));
+    const W = Math.ceil((tw + 24) / 8) * 8, H = 24;
+    const pp = KitBake.strip('tip', W, H, k, { tack: true });
+    if (!pp) return null;
+    const m = pp.m;
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil((W + 2 * m) * k);
+    cv.height = Math.ceil((H + 2 * m) * k);
+    const c = cv.getContext('2d')!;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.imageSmoothingEnabled = false;
+    drawKit(c, pp, m, m);
+    c.imageSmoothingEnabled = false;
+    pixelText(c, text, m + Math.round((W - tw) / 2) + 2, m + 3, { size: 16, color: ink, lip: '#f6e8c4' });
+    return cv;
+  }
   private texture(text: string, color: string) {
     const key = text + '|' + color;
     const fontOk = typeof document !== 'undefined' && !!document.fonts?.check?.("16px 'Alagard'");
     const hit = this.tex.get(key);
-    if (hit && (hit.fontOk || !fontOk)) return hit;
+    if (hit && (hit.fontOk || !fontOk) && hit.tag) return hit;
+    // the paper tag (dark ink; a dangerous body's title in red ink)
+    const tagCv = fontOk ? this.tagTexture(text, color === '#ffd36b' ? '#3a1c0a' : '#8a2016') : null;
+    if (hit && !tagCv && (hit.fontOk || !fontOk)) return hit;
     hit?.tex.dispose();
+    if (tagCv) {
+      const tex = new THREE.CanvasTexture(tagCv);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const out = { tex, w: tagCv.width, h: tagCv.height, fontOk, tag: true };
+      this.tex.set(key, out);
+      return out;
+    }
     const cv = document.createElement('canvas');
     const c = cv.getContext('2d')!;
     c.font = "16px 'Alagard'";
@@ -150,7 +188,7 @@ class SkillCallouts {
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
     tex.colorSpace = THREE.SRGBColorSpace;
-    const out = { tex, w, h, fontOk };
+    const out = { tex, w, h, fontOk, tag: false };
     this.tex.set(key, out);
     return out;
   }
@@ -163,7 +201,8 @@ class SkillCallouts {
     c.w = tx.w;
     c.h = tx.h;
     c.t = 0;
-    c.px = big ? 2 : 1;
+    c.px = tx.tag ? (big ? 1.5 : 1) : big ? 2 : 1;
+    c.clear = 1;
     c.life = (big ? 1.5 : 0.95) + Math.min(0.35, text.length * 0.012);
     c.x = x;
     c.y = y;
@@ -188,7 +227,12 @@ class SkillCallouts {
       const rise = (1 - Math.pow(1 - Math.min(1, c.t / 0.7), 3)) * 0.35;
       c.sp.position.set(c.x, c.y + rise, c.z);
       c.sp.scale.set(c.w * k * c.px * pop, c.h * k * c.px * pop, 1);
-      c.mat.opacity = (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1) * 0.92;
+      // off the HUD's keep-out zones: where it would land on the ledger column or the vitals case, it fades away
+      _cp.copy(c.sp.position).project(cam);
+      const sx = ((_cp.x + 1) / 2) * window.innerWidth, sy = ((1 - _cp.y) / 2) * window.innerHeight;
+      const over = _cp.z < 1 && UiLayout.inZone(sx, sy, (c.w * c.px) / 2, (c.h * c.px) / 2);
+      c.clear += ((over ? 0 : 1) - c.clear) * Math.min(1, dt * 14);
+      c.mat.opacity = (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1) * 0.95 * c.clear;
     }
   }
   clear() {

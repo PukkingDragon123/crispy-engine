@@ -271,11 +271,12 @@ export const KitBake = {
   /**
    * A 9-slice frame at w x h UI px: carved walnut with a parchment inset (a brass title plate when `title`),
    * or Egyptian gilt stone with a papyrus inset and a winged sun. `rail`: the frame's rail width in UI px.
+   * `dark`: the inset stained to dark oiled leather (a case for glowing pieces laid over it).
    */
-  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean } = {}) {
+  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean; dark?: boolean } = {}) {
     w = Math.round(w);
     h = Math.round(h);
-    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}`, w, h, k, (K) => {
+    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}:${o.dark ? 1 : 0}`, w, h, k, (K) => {
       const M = K.meta[kind];
       const rail = o.rail ?? (kind === 'wood' ? 6 : 7);
       // a small panel shrinks the frame until its corners fit
@@ -298,6 +299,23 @@ export const KitBake = {
             n.color.setRGB(1.42, 1.1, 0.5);
             n.metalness = 0.55;
             n.roughness = 0.34;
+            cl.set(src, n);
+            mats.push(n);
+          }
+          m.material = n;
+        });
+      }
+      if (o.dark) {
+        const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+        f.group.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh || !m.userData.fill) return;
+          const src = m.material as THREE.MeshStandardMaterial;
+          let n = cl.get(src);
+          if (!n) {
+            n = src.clone();
+            n.color.multiply(new THREE.Color(0.22, 0.15, 0.11));
+            n.roughness = 0.62;
             cl.set(src, n);
             mats.push(n);
           }

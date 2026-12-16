@@ -13,7 +13,7 @@ import type { PaperQuest } from './MissionPaper';
 import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
 import { BossBar, type BossBarState } from './BossBar';
-import { bossBarLayout, railReady, type BossBarAnchor, type RailAnchor } from './BossBar3D';
+import { bossBarLayout, railReady, railExtent, type BossBarAnchor, type RailAnchor } from './BossBar3D';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
 import { isTouchDevice } from './TouchControls';
@@ -733,15 +733,6 @@ export class Hud {
         this.anchors.soul = { x, cy, len: sLen, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: this.hpFade, z };
         const vx = x + 14 * z;
         this.anchors.venom = { x: vx, cy: vcy, len: vLen, frac: stam, speed: s.speed, empty: this.stamEmpty, fade: this.stFade, z };
-        {
-          const sw = vesselWidth('soul', sLen) * z, vw = vesselWidth('venom', vLen) * z;
-          const ph = Math.round((2 * 7 + 9) * z), vh = Math.round((2 * 5 + 8) * z);
-          const pa = KitBake.strip('plq', Math.round(sw - 10 * z), ph, this.res);
-          const pb = KitBake.strip('plq', Math.round(vw + 6 * z), vh, this.res);
-          const al = Math.max(this.hpFade, this.stFade);
-          if (pb) drawKit(c, pb, vx - 4 * z, vcy - vh / 2, al);
-          if (pa) drawKit(c, pa, x + 14 * z, cy - ph / 2, al);
-        }
         const sk = soulSocket(x, cy);
         // (the heart rig's pivot sits up and left of its middle: this centres it on the medallion)
         this.anchors.heart = { x: x + (sk.x - x) * z + 5 * z, y: sk.y + 5 * z, frac, z };
@@ -750,13 +741,31 @@ export class Hud {
         const pulse = low && Math.sin(this.t * 9) > 0;
         const hpS = `${Math.ceil(s.hp)}`;
         const hw = Math.ceil(measure(c, hpS, 16));
+        const mx = `/${Math.round(s.maxHp)}`;
+        // the whole reliquary in one carved walnut case lined with dark oiled leather: the heart's medallion, both
+        // vessels on their gilt-beaded plaques and the reading, sized to the fullest figure so it never jumps
+        const fullW = Math.ceil(measure(c, `${Math.round(s.maxHp)}${mx}`, 16));
+        const fx = Math.max(1, Math.round(x - 5)), fy = Math.round(cy - 12 * z - 6);
+        const fw = Math.ceil((tx + 10 + fullW + 7 - fx) / 4) * 4, fh = Math.round(H - 1 - fy);
+        UiLayout.zone('vitals', [{ x: fx * this.scale, y: (fy - 34) * this.scale, w: fw * this.scale, h: (fh + 34) * this.scale }]);
         {
-          const hA = this.hpFade, hpCol = pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : UI.text, mx = `/${Math.round(s.maxHp)}`;
+          const sw = vesselWidth('soul', sLen) * z, vw = vesselWidth('venom', vLen) * z;
+          const ph = Math.round((2 * 7 + 9) * z), vh = Math.round((2 * 5 + 8) * z);
+          const al = Math.max(this.hpFade, this.stFade);
+          const fr = KitBake.frame('wood', fw, fh, this.res, { rail: Math.max(4, Math.round(4 * z)), dark: true });
+          if (fr) drawKit(c, fr, fx, fy, Math.min(1, 0.35 + al * 0.65));
+          const pa = KitBake.strip('plq', Math.round(sw - 10 * z), ph, this.res);
+          const pb = KitBake.strip('plq', Math.round(vw + 6 * z), vh, this.res);
+          if (pb) drawKit(c, pb, vx - 4 * z, vcy - vh / 2, al);
+          if (pa) drawKit(c, pa, x + 14 * z, cy - ph / 2, al);
+        }
+        {
+          const hA = this.hpFade, hpCol = pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : '#ffe9b0';
           this.lt(() => {
             blitObj(c, sprite(ART.glyph_ankh), tx + sx, cy - 5 + sy + (pulse ? -1 : 0), 1, hA);
             c.globalAlpha = hA;
-            text(c, hpS, tx + 10 + sx, cy - 8 + sy, hpCol, 16);
-            text(c, mx, tx + 10 + hw + sx, cy - 8 + sy, UI.textDim, 16);
+            pixelText(c, hpS, tx + 10 + sx, cy - 8 + sy, { size: 16, color: hpCol, outline: '#1a0e06' });
+            pixelText(c, mx, tx + 10 + hw + sx, cy - 8 + sy, { size: 16, color: '#c9a97c', outline: '#1a0e06' });
             c.globalAlpha = 1;
           });
         }
@@ -771,8 +780,8 @@ export class Hud {
           });
         }
         itemX = x + 30;
-        itemY = Math.round(cy - 12 * z - 26);
-        stx = tx + 10 + hw + Math.ceil(measure(c, `/${Math.round(s.maxHp)}`, 16)) + 8;
+        itemY = Math.round(fy - 28);
+        stx = fx + fw + 6;
         sty = cy - 10;
       } else {
         x = 8 - slide * 200;
@@ -866,7 +875,8 @@ export class Hud {
         // the live rail: the star medallion over the column's centre line, the plank running right; the running
         // bounty sits under the plank's far end
         const live = railReady();
-        const RD = Math.round(34 * k), rcx = x + 20 * k, rcy = y + 17 * k, RL = Math.round(118 * k);
+        // (the star medallion stands proud of the plank: it reads at a glance)
+        const RD = Math.round(36 * k), rcx = x + 25 * k, rcy = y + 18 * k, RL = Math.round(110 * k);
         this.anchors.rail = live ? { x: rcx, y: rcy, d: RD, len: RL, rank: s.rank, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)) } : null;
         this.outlawBase.railLive = live;
         if (live) this.outlawBase.tally.amtAt = { x: rcx + RL, y: rcy + Math.round(RD * 0.3) + 1 };
@@ -892,7 +902,7 @@ export class Hud {
       if (this.use3D) {
         // the column's first row: the purse, a kit icon medallion (the coin turns in its well, Hud3D) and a walnut
         // plaque with the count, matched to the ledger's counters under it
-        const L = (this.leftCol = { cx: x + 20 * k, y0: Math.round(y + 60 * k), pitch: Math.round(32 * k), d: Math.round(28 * k), plq: 30 });
+        const L = (this.leftCol = { cx: x + 25 * k, y0: Math.round(y + 64 * k), pitch: Math.round(37 * k), d: Math.round(32 * k), plq: 30 });
         this.anchors.coin = { x: L.cx, y: L.y0, pop: this.goldPop };
         const gs = String(Math.round(this.goldShown));
         const pl = KitBake.strip('plq', Math.max(L.plq, Math.ceil((measure(c, gs, 16) + 20) / 6) * 6), 15, this.res);
@@ -992,11 +1002,14 @@ export class Hud {
     } else {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
-      const lc = 6 + 163 * k + 10;
-      const room = 2 * (cx - lc) - 26, below = Math.round(19 + 15 * k) - slide * 60;
+      // (the rail's real right end, its cap: the bar takes all the room the rail leaves it)
+      const lc = (this.anchors.rail ? railExtent(this.anchors.rail).right : 6 + 163 * k) + 10;
+      const room = 2 * (cx - lc), below = Math.round(19 + 15 * k) - slide * 60;
       // the live 3D bar (ui/BossBar3D, drawn by the 3D layer); the painted one while its pieces load
       const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below) : null;
       this.anchors.boss = live;
+      // a keep-out for the world's skill-callout tags (enemies/Enemies): they fade rather than slide under the bar
+      if (live?.x0 !== undefined && live.x1 !== undefined) UiLayout.zone('bossbar', [{ x: live.x0 * this.scale, y: live.top * this.scale, w: (live.x1 - live.x0) * this.scale, h: (live.bottom - live.top) * this.scale }]);
       if (live) this.bossBottom = live.bottom;
       else this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, room, below);
       const glass = this.slots.get('hourglass');
@@ -1272,6 +1285,9 @@ export class Hud {
       .map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));
     const dpl = this.plaque;
     if (dpl) blockers.push(...dpl.rects());
+    // (and the boss's bar across the top)
+    const bb = this.anchors.boss;
+    if (bb?.x0 !== undefined && bb.x1 !== undefined) blockers.push({ x: bb.x0, y: bb.top, w: bb.x1 - bb.x0, h: bb.bottom - bb.top });
     const glassSlot = this.slots.get('hourglass');
     if (glassSlot?.k) blockers.push({ x: glassSlot.x - (glassSlot.w / 2) * glassSlot.k, y: glassSlot.y - (glassSlot.h / 2) * glassSlot.k, w: glassSlot.w * glassSlot.k, h: glassSlot.h * glassSlot.k });
     const placed: LRect[] = [];

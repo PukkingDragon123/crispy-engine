@@ -63,6 +63,10 @@ interface Look {
   rim: number;
 }
 const L = (liq: RGB[], hot: RGB[], cloth: number, heat: number, shard: number[], sky: [number, number, number], rim: number): Look => ({ liq, hot, cloth, heat, shard, sky, rim });
+/** what lives in each family's liquid: 0 embers and sparks, 1 river murk, 2 bubbles, 3 motes, 4 glittering sand */
+const FX: Record<BarFam, number> = { sun: 0, moon: 3, cobra: 2, croc: 1, set: 0, sphinx: 4, iron: 0, cave: 3, thorn: 0, oasis: 2, mini: 0, star: 0 };
+/** the chip trail's bruise: a colour that stands off the liquid (bone white on the red liquids, crimson on the rest) */
+const CHIP: Record<BarFam, number> = { sun: 0xe0362a, moon: 0xe0362a, cobra: 0xfff0d0, croc: 0xe0362a, set: 0xfff0d0, sphinx: 0xe0362a, iron: 0xfff0d0, cave: 0xe0362a, thorn: 0xfff0d0, oasis: 0xe0362a, mini: 0xe0362a, star: 0xffffff };
 const HOT_RED: RGB[] = [[60, 6, 4], [150, 20, 12], [226, 60, 26], [255, 150, 60], [255, 236, 190]];
 const LOOKS: Record<BarFam, Look> = {
   sun: L([[96, 30, 4], [196, 84, 10], [246, 152, 28], [255, 214, 92], [255, 250, 214]], HOT_RED, 0xa8261a, 0xff8a24, [0xf4c84a, 0xdaa42e, 0xb0781c, 0xff9a2a], [0x3a1406, 0xd8602a, 0xffd890], 0xffc070),
@@ -163,8 +167,10 @@ class BarKit {
 }
 
 // ======================================================================= layout (Hud, HUD px)
-const NAME = 0.088; // the name's cap height (kit m)
-const MEDK = 1.14; // the medallion's scale on a major boss's bar
+const NAME = 0.1; // the name's cap height (kit m)
+const MEDK = 1.32; // the medallion's scale on a major boss's bar (the portrait well grows with it)
+const BIGK = 1.18; // a boss's bar over the kit's base scale: a taller tube, a bigger crest
+const RAIL_MEDK = 1.2; // the bounty rail's star medallion over its plank
 const RIBK = 0.55; // the ribbon's scale (the kit ribbon is 0.16 tall)
 const RIB_H = 0.16 * RIBK;
 const PX_PER_M = 146;
@@ -181,6 +187,9 @@ export interface BossBarAnchor {
   len: number;
   top: number;
   bottom: number;
+  /** the whole bar's left and right ends (HUD px; the crest and the cap included) */
+  x0?: number;
+  x1?: number;
   /** the HUD's bounty rail, not a boss: the rank on the star, no portrait, name, ribbon or seals; money
    * pouring in sparkles, a rank-up empties it with a flash */
   rail?: boolean;
@@ -195,9 +204,10 @@ export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number
   }
   const fam = bossFamily(st);
   const mini = fam === 'mini';
-  const sc = PX_PER_M * k * (mini ? 0.84 : 1);
+  const sc = PX_PER_M * k * (mini ? 0.96 : BIGK);
   const md = kit.bounds(`bb_${fam}_medal`).map((v) => v * (mini ? 1 : MEDK)), cp = kit.bounds(`bb_${fam}_cap`);
-  let bw = Math.round(Math.max(210, Math.min(mini ? 290 : 350, W * 0.52)));
+  // a boss's bar spans about half the screen (a miniboss's a little less)
+  let bw = Math.round(Math.max(210, Math.min(mini ? 320 : 400, W * (mini ? 0.42 : 0.48))));
   if (bw > room) {
     if (room >= 180) bw = Math.floor(room);
     else y = below;
@@ -210,7 +220,7 @@ export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number
   const down = Math.max(-md[1], H + RIB_H - 0.012) * sc;
   const my = Math.round(y + 3 + up);
   const mx = Math.round(cx - span / 2 + left);
-  return { st, fam, mini, mx, my, sc, len, top: my - up, bottom: Math.round(my + down) };
+  return { st, fam, mini, mx, my, sc, len, top: my - up, bottom: Math.round(my + down), x0: Math.round(cx - span / 2), x1: Math.round(cx + span / 2) };
 }
 
 // ======================================================================= the shaders
@@ -339,9 +349,10 @@ void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(p
 const LIQ_FRAG = /* glsl */ `
 uniform vec2 uSize;     // the quad on the HUD's pixel grid
 uniform vec2 uSpan;     // where the liquid starts and ends (quad px)
-uniform float uFront, uTrail, uHold, uTime, uFlash, uLow, uHot, uCrack, uFill, uLean;
+uniform float uFront, uTrail, uHold, uTime, uFlash, uLow, uHot, uCrack, uFill, uLean, uFx;
 uniform vec3 uA[5];
 uniform vec3 uB[5];
+uniform vec3 uChip;
 uniform vec4 uCrumb;    // amount, chunk (px)
 varying vec2 vUv;
 
@@ -365,6 +376,16 @@ vec3 liq(float i){
   if (uLow > 0.0) r = mix(r, r * vec3(1.25, 0.82, 0.78) + vec3(0.06, 0.0, 0.0), uLow * (0.35 + 0.35 * sin(uTime * 8.0)));
   if (uFlash > 0.0) r = mix(r, vec3(1.0, 0.97, 0.92), uFlash * 0.45);
   return r;
+}
+
+// one particle per column cell, rising from the bottom through the liquid (cell width cw, speed rate)
+float riser(vec2 pc, float cw, float seed, float rate, float y0, float y1, out float life){
+  float c = floor(pc.x / cw);
+  float ph = fract(uTime * rate * (0.6 + h21(vec2(c, seed)) * 0.8) + h21(vec2(c, seed + 1.0)));
+  life = ph;
+  float bx = c * cw + 1.0 + floor(h21(vec2(c, seed + 2.0)) * (cw - 2.0)) + floor(sin(ph * 6.2832 + c) * 1.2);
+  float by = floor(mix(y1, y0, ph));
+  return (abs(pc.x - (bx + 0.5)) < 0.6 && abs(pc.y - (by + 0.5)) < 0.6) ? 1.0 : 0.0;
 }
 
 void main(){
@@ -394,7 +415,6 @@ void main(){
   } else if (p.y == bot) {
     col = GL_D;
   } else {
-    float span = max(1.0, uSpan.y - uSpan.x);
     float x = pc.x;
     float q = clamp((pc.y - cy) / max(1.0, (bot - top) * 0.5), -1.0, 1.0);
     // the meniscus: a rounded front that sloshes and leans with the drain
@@ -402,8 +422,9 @@ void main(){
     // the surface: one row of air under the top glass, rolling
     float surf = top + 1.0 + step(0.55, sin(x * 0.29 + t * 2.4) * 0.5 + sin(x * 0.11 - t * 1.6) * 0.5);
     vec3 glass = mix(vec3(14.0, 11.0, 22.0) / 255.0, liq(0.0) * 0.6, 0.35);
-    float spill = x > front ? clamp(1.0 - (x - front) / 6.0, 0.0, 1.0) : 0.0;
-    if (bayer4(p) < spill * 0.5) glass = mix(glass, liq(1.0), 0.6);
+    // the light of the liquid spills a little way into the empty glass ahead of the front
+    float spill = x > front ? clamp(1.0 - (x - front) / 7.0, 0.0, 1.0) : 0.0;
+    if (bayer4(p) < spill * 0.6) glass = mix(glass, liq(2.0), 0.45 + spill * 0.3);
     col = glass;
     if (x < front && pc.y >= surf) {
       float d = pc.y - surf;
@@ -416,26 +437,69 @@ void main(){
         float e = sin(length(vec2(fract((x - t * 9.0) / 23.0) * 23.0 - 11.5, (pc.y - cy) * 2.2)) * 1.3 - t * 6.0);
         if (n > 0.78 || (e > 0.86 && d > 1.0)) li = 3.0;
         else if (n < -0.84) li = 1.0;
+        // slow spiral vortices drifting down the tube: bright arms round a dark eye
+        float cell = 30.0;
+        float drift = t * 7.0;
+        float vx = (floor((x + drift) / cell) + 0.5) * cell - drift;
+        vec2 dv = vec2(x - vx, (pc.y - cy) * 2.4);
+        float rr = length(dv);
+        float arm = sin(atan(dv.y, dv.x) * 2.0 - rr * 0.5 + t * 3.4) * smoothstep(13.0, 3.0, rr);
+        if (arm > 0.6) li = max(li, 3.0);
+        else if (rr < 1.6 || arm < -0.72) li = min(li, 1.0);
         if (pc.y > bot - 1.0) li = min(li, 1.0);
         if (d > 1.0 && pc.y < bot - 1.0 && bayer4(p + vec2(floor(t * 4.0), 0.0)) < 0.08) li = max(li - 1.0, 1.0);
       }
-      // bubbles rising through it (faster and more when it boils)
-      float cw = 6.0;
-      float c = floor(x / cw);
-      float bx = c * cw + 1.0 + floor(h21(vec2(c, 9.0)) * (cw - 2.0));
-      float rate = 0.6 + h21(vec2(c, 4.0)) * 0.9 + uHot * 1.2 + uLow * 0.8;
-      float by = bot - 1.0 - floor(fract(t * rate * 0.5 + h21(vec2(c, 2.0))) * (bot - surf));
-      if (abs(pc.x - (bx + 0.5)) < 0.6 && abs(pc.y - (by + 0.5)) < 0.6 && h21(vec2(c, 6.0)) < 0.55 + uHot * 0.4) li = 4.0;
-      // the front glows
-      if (x > front - 1.2) li = max(li, 3.0);
-      if (uFlash > 0.0 && x > front - 3.0) li = 4.0;
+      // what lives in the liquid, by family
+      float lf;
+      if (uFx < 0.5) {
+        // EMBERS: hot sparks swept up through the liquid, a dim tail under each, twinkling gold stars in it
+        if (riser(pc, 7.0, 11.0, 0.9 + uHot, surf, bot, lf) > 0.5) li = 4.0;
+        else if (riser(pc + vec2(0.0, -1.0), 7.0, 11.0, 0.9 + uHot, surf, bot, lf) > 0.5 && lf < 0.85) li = max(li, 3.0);
+        float tw = h21(vec2(floor(x / 5.0), floor(pc.y / 3.0)) + floor(t * 6.0));
+        if (tw > 0.985 && d > 0.5) li = 4.0;
+      } else if (uFx < 1.5) {
+        // MURK: the river's silt rolling in dark clouds, weed flecks drifting, slow fat bubbles
+        float m = sin(x * 0.09 - t * 0.9 + sin(pc.y * 0.7 + x * 0.05) * 1.4) + sin(x * 0.21 + t * 1.3 - pc.y * 0.4) * 0.6;
+        if (m > 0.9 && d > 1.0) li = min(li, bayer4(p) < 0.5 ? 0.0 : 1.0);
+        float fl = h21(vec2(floor((x + t * 4.0) / 3.0), floor(pc.y / 2.0)));
+        if (fl > 0.975 && d > 1.0) li = 3.0;
+        float b0 = riser(pc, 11.0, 21.0, 0.35, surf, bot, lf), b1 = riser(pc + vec2(1.0, 0.0), 11.0, 21.0, 0.35, surf, bot, lf);
+        float b2 = riser(pc + vec2(0.0, 1.0), 11.0, 21.0, 0.35, surf, bot, lf);
+        if (b0 > 0.5) li = 4.0;
+        else if (b1 + b2 > 0.5) li = 3.0;
+      } else if (uFx < 2.5) {
+        // BUBBLES: streams of bubbles with a lit rim
+        if (riser(pc, 6.0, 31.0, 0.8 + uHot, surf, bot, lf) > 0.5) li = 4.0;
+        else if (riser(pc + vec2(-1.0, 0.0), 6.0, 31.0, 0.8 + uHot, surf, bot, lf) > 0.5) li = 3.0;
+        if (riser(pc, 9.0, 41.0, 1.3, surf, bot, lf) > 0.5) li = 4.0;
+      } else if (uFx < 3.5) {
+        // MOTES: pale motes drifting and twinkling like dust in moonlight
+        float mx = floor((x + t * 3.0) / 6.0), my = floor(pc.y / 2.0);
+        float hh = h21(vec2(mx, my));
+        if (hh > 0.93 && sin(t * 5.0 + hh * 40.0) > 0.2) li = 4.0;
+        if (riser(pc, 10.0, 51.0, 0.5, surf, bot, lf) > 0.5) li = 4.0;
+      } else {
+        // SAND: grains glittering as they turn in the current
+        float g = h21(vec2(floor((x + t * 5.0) / 2.0), floor(pc.y)) + floor(t * 9.0) * 0.37);
+        if (g > 0.955 && d > 0.5) li = 4.0;
+        else if (g < 0.04) li = min(li, 1.0);
+      }
+      // the meniscus: a white-hot leading edge with a glint running up and down it, its light ahead of it
+      if (x > front - 1.0) li = 4.0;
+      else if (x > front - 2.6) li = max(li, 3.0);
       col = liq(li);
+      if (x > front - 1.0 && abs(pc.y - (cy + sin(t * 3.1) * (bot - top) * 0.4)) < 1.0) col = vec3(1.0, 0.99, 0.94);
+      if (uFlash > 0.0 && x > front - 3.0) col = liq(4.0);
     } else if (x >= front && x < uTrail && pc.y >= top + 1.0) {
-      // the chip: what was just lost, pale at first, then bruised and dissolving
+      // the chip: what was just lost, white hot at first, then a bruise that drains away from its far end,
+      // cut off from the liquid by a dark seam
       float k = clamp((uTrail - x) / max(1.0, uTrail - front), 0.0, 1.0);
-      if (uHold > 0.0) {
-        if (bayer4(p) < 0.85) col = mix(vec3(1.0, 0.95, 0.86), liq(3.0), 0.25);
-      } else if (bayer4(p + floor(t * 6.0)) < 0.12 + 0.5 * k * k) col = mix(liq(0.0), liq(2.0), 0.35);
+      vec3 cc = uHold > 0.0 ? vec3(1.0, 0.97, 0.9) : uChip;
+      float sh = pc.y < top + 2.0 ? 1.18 : pc.y > bot - 1.0 ? 0.62 : 0.92 + 0.08 * sin(x * 0.4 - t * 6.0);
+      cc *= sh;
+      if (x < front + 1.0) cc = ink;
+      else if (uHold <= 0.0 && x > uTrail - 2.5 && bayer4(p + floor(t * 8.0)) > 0.55) cc = glass;
+      col = cc;
     }
   }
   // the death: cracks run through the glass
@@ -463,10 +527,11 @@ void main(){
   if (r > 1.0) discard;
   vec3 col;
   if (uHas > 0.5) {
-    col = texture2D(uTex, vUv).rgb;
-    // set into the well: a soft inner shadow under the ring, a warm rim catching the top left
-    col *= 1.0 - smoothstep(0.78, 1.0, r) * 0.55;
-    col += uRim * smoothstep(0.82, 0.98, r) * max(0.0, dot(normalize(q + 1e-4), vec2(-0.6, 0.8))) * 0.35;
+    // a hair inside the ring, so the print's own edge never shows
+    col = texture2D(uTex, (vUv - 0.5) * 0.94 + 0.5).rgb * 1.06;
+    // set into the well: a thin crisp shadow under the ring, the family's light catching the top left
+    col *= 1.0 - smoothstep(0.86, 1.0, r) * 0.45;
+    col += uRim * smoothstep(0.84, 0.97, r) * max(0.0, dot(normalize(q + 1e-4), vec2(-0.6, 0.8))) * 0.55;
     col = mix(col * 0.2, col, uIn);
   } else {
     // waiting for the photograph: an enamel well lit from within by the family's light, slow rays turning
@@ -499,6 +564,8 @@ interface Shard {
   t: number;
   life: number;
   col: THREE.Color;
+  /** gravity (an ember floats up: negative) */
+  g: number;
 }
 const MAX_SHARDS = 180;
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
@@ -563,11 +630,13 @@ class BarInstance {
   private portIn = 0;
   done = false;
   private rail = false;
+  private emberT = 0.5;
+  private awayT = 0;
 
   constructor(private kit: BarKit, a: BossBarAnchor, private scene: THREE.Scene) {
     this.lastA = a;
     this.rail = !!a.rail;
-    this.medk = a.mini || this.rail ? 1 : MEDK;
+    this.medk = a.mini ? 1 : this.rail ? RAIL_MEDK : MEDK;
     this.key = barKey(a.st);
     this.look = lookOf(a.fam, a.st);
     const heat = new THREE.Color(this.look.heat);
@@ -599,6 +668,8 @@ class BarInstance {
       uCrack: { value: 0 },
       uFill: { value: 0 },
       uLean: { value: 0 },
+      uFx: { value: FX[a.fam] },
+      uChip: { value: new THREE.Color(CHIP[a.fam]) },
       uA: { value: this.look.liq.map(vec) },
       uB: { value: this.look.hot.map(vec) },
       uCrumb: { value: new THREE.Vector4(0, 2, 0, 0) },
@@ -621,7 +692,8 @@ class BarInstance {
     };
     const PR = kit.meta.PR;
     this.portrait = new THREE.Mesh(new THREE.PlaneGeometry(2 * PR + 0.004, 2 * PR + 0.004), new THREE.ShaderMaterial({ vertexShader: LIQ_VERT, fragmentShader: PORT_FRAG, uniforms: this.portU, toneMapped: false }));
-    this.portrait.position.z = 0.0015;
+    // (in front of the first segment's channel, which starts under the medallion; still inside the ring's lip)
+    this.portrait.position.z = 0.012;
     this.portrait.scale.setScalar(this.medk);
     this.portrait.frustumCulled = false;
     this.root.add(this.portrait);
@@ -726,18 +798,33 @@ class BarInstance {
     for (const m of this.labelMats) m.dispose();
     this.labelMats = [];
     const g = new THREE.Group();
-    // the name stands on the top rail, after the crest
-    const nm = kit.text(name, { size: this.rail ? 0.082 : NAME, style: 'gilt', own: true, outline: true });
-    const room = this.rail ? 0.086 : this.tubeX1 - this.tubeX0 - 0.04;
-    if (nm.width > room) nm.group.scale.set(room / nm.width, room / nm.width, 1);
+    // the name stands on the top rail, after the crest: deep-cut gilt letters (a thick carved bevel) in their
+    // ink line, over a hard dark drop shadow (the ink silhouettes again, set down-right and behind), so the gold
+    // reads crisp against any sky
+    const size = this.rail ? 0.082 * this.medk : NAME;
+    const nm = kit.text(name, { size, style: 'gilt', own: true, outline: true, depth: 2.2 });
+    const shadow = kit.text(name, { size, style: 'ink', outline: true, depth: 0.4 });
+    const ol = kit.outlineMaterial();
+    const drop: THREE.Object3D[] = [];
+    shadow.group.traverse((o) => {
+      const mm = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (mm && mm !== ol) drop.push(o);
+    });
+    for (const o of drop) o.removeFromParent();
+    const room = this.rail ? 0.086 * this.medk : this.tubeX1 - this.tubeX0 - 0.04;
+    const fit = nm.width > room ? room / nm.width : 1;
+    nm.group.scale.set(fit, fit, 1);
+    shadow.group.scale.set(fit, fit, 1);
+    const off = size * 0.085;
     // (the rail: the rank stands on the star's sunk boss)
     if (this.rail) nm.group.position.set(0, -0.002, 0.04);
     else nm.group.position.set((this.tubeX0 + this.tubeX1) / 2, M.H + 0.016 + NAME / 2, 0.012);
-    g.add(nm.group);
+    shadow.group.position.copy(nm.group.position).add(new THREE.Vector3(off * 0.8, -off, -0.006));
+    g.add(shadow.group, nm.group);
     let nameMat: THREE.Material | null = null;
     nm.group.traverse((o) => {
       const mm = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (mm && mm !== kit.outlineMaterial()) nameMat ??= mm;
+      if (mm && mm !== ol) nameMat ??= mm;
     });
     // the epithet on a dyed silk ribbon hanging under the bar
     let ep: KitText | null = null;
@@ -758,6 +845,7 @@ class BarInstance {
     }
     const merged = mergeKit(g);
     nm.dispose();
+    shadow.dispose();
     ep?.dispose();
     // own materials: the bar's crumble on everything, the name's glint, the ribbon dyed
     const swap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -769,6 +857,12 @@ class BarInstance {
         m = src.clone();
         const isName = src === nameMat;
         if (isName) {
+          // a deeper, warmer leaf than the kit's (the pale sky washed it to beige): saturated gold in the faces,
+          // bright where the bevel catches the key light
+          m.color.multiply(new THREE.Color(1.0, 0.84, 0.5));
+          m.roughness = Math.min(m.roughness, 0.3);
+          m.envMapIntensity = 1.6;
+          m.emissive.setRGB(0.2, 0.1, 0.01);
           patchGlint(m, this.glintU);
           this.nameMat = m;
         }
@@ -799,7 +893,7 @@ class BarInstance {
   }
 
   // ---------------------------------------------------------------- shards
-  private burst(x: number, y: number, n: number, cols: number[], o: { spread?: number; up?: number; size?: number; life?: number; z?: number } = {}) {
+  private burst(x: number, y: number, n: number, cols: number[], o: { spread?: number; up?: number; size?: number; life?: number; z?: number; g?: number; glow?: number } = {}) {
     for (let i = 0; i < n && this.shards.length < MAX_SHARDS; i++) {
       const sp = o.spread ?? 0.6;
       this.shards.push({
@@ -816,7 +910,8 @@ class BarInstance {
         s: (o.size ?? 0.011) * (0.6 + Math.random() * 0.8),
         t: 0,
         life: (o.life ?? 0.9) * (0.7 + Math.random() * 0.6),
-        col: new THREE.Color(cols[(Math.random() * cols.length) | 0]),
+        col: new THREE.Color(cols[(Math.random() * cols.length) | 0]).multiplyScalar(o.glow ?? 1),
+        g: o.g ?? 2.6,
       });
     }
   }
@@ -840,8 +935,18 @@ class BarInstance {
     const st = a.st;
     const M = this.kit.meta;
     const frac = this.out >= 0 && this.died ? 0 : Math.max(0, Math.min(1, st.frac));
+    // a cinematic up (the HUD away, the letterbox down): the arrival waits to be forged and a fall waits, cracked,
+    // to crumble until the HUD is back, so both are seen (never longer than a long cutscene)
+    const away = !visible || cineUp();
+    this.awayT = away ? this.awayT + dt : 0;
+    const hold = away && this.awayT < 30;
     // ------------------------------------------ arrival: the slam, then the forge
-    this.intro = Math.min(1.6, this.intro + dt);
+    if (!hold) this.intro = Math.min(1.6, this.intro + dt);
+    else if (this.intro < 0.32 && !this.rail) {
+      // (a cinematic cut in before the slam: it lands again when the HUD is back)
+      this.intro = 0;
+      this.slammed = false;
+    }
     const drop = this.intro < 0.32 ? 1 - easeBack(this.intro / 0.32) : 0;
     if (!this.slammed && this.intro >= 0.3 && this.rail) this.slammed = true;
     if (!this.slammed && this.intro >= 0.3) {
@@ -861,7 +966,8 @@ class BarInstance {
     const fillX = this.intro < 1.3 ? xa + (xb - xa) * ease((this.intro - 0.45) / 0.95) : 99;
     if (this.intro > 0.55 && !this.glintT && this.nameMat) this.glintT = 0.001;
     // ------------------------------------------ hits, the chip trail
-    if (this.lastFrac < 0) this.lastFrac = frac;
+    // (the first reading sets the level: a rail at 0 or a bar rebuilt mid-fight shows no chip from a full start)
+    if (this.lastFrac < 0) this.lastFrac = this.shown = this.trail = frac;
     if (this.rail && frac < this.lastFrac - 0.0004) {
       // a rank-up: the rail empties at once in a flash of gold, a shower off the star
       this.flash = 1;
@@ -874,7 +980,7 @@ class BarInstance {
       const dmg = this.lastFrac - frac;
       this.shake = Math.min(1.4, this.shake + 0.22 + dmg * 16);
       this.flash = 1;
-      this.hold = 0.42;
+      this.hold = 0.6;
       const fx = this.tubeAt(frac);
       if (Math.random() < 0.6 + dmg * 20) this.burst(fx, (Math.random() - 0.5) * M.TH, 1 + Math.min(4, (dmg * 60) | 0), [rgbHex(this.look.liq[3]), rgbHex(this.look.liq[4]), 0xe8f4f0], { up: 0.3, spread: 0.5, size: 0.007, life: 0.45, z: 0.03 });
     }
@@ -882,7 +988,7 @@ class BarInstance {
     this.lastFrac = frac;
     this.shown += (frac - this.shown) * Math.min(1, dt * 14);
     this.hold -= dt;
-    if (this.hold <= 0) this.trail = Math.max(this.shown, this.trail - dt * 0.55);
+    if (this.hold <= 0) this.trail = Math.max(this.shown, this.trail - dt * 0.3);
     if (this.trail < this.shown) this.trail = this.shown;
     this.flash = Math.max(0, this.flash - dt * 7);
     this.shake = Math.max(0, this.shake - dt * 3.4);
@@ -943,7 +1049,7 @@ class BarInstance {
     // ------------------------------------------ the end: crumble or lift away
     let lift = 0, sag = 0;
     if (this.out >= 0) {
-      this.out += dt;
+      if (!(hold && this.out > 0.3)) this.out += dt;
       if (this.died) {
         const k = Math.max(0, (this.out - 0.35) / 1.4);
         this.U.uCrumb.value.set(k, 0.018, xa, xb);
@@ -1012,6 +1118,15 @@ class BarInstance {
     lu.uHot.value += (hot - lu.uHot.value) * Math.min(1, dt * 3);
     lu.uLean.value = Math.max(-1, Math.min(1, (this.trail - this.shown) * 20));
     this.liquid.visible = fillX > this.tubeX0 - 0.1;
+    // the hot families throw embers off the meniscus, a few a second (more when it boils)
+    if (FX[a.fam] === 0 && !this.rail && this.out < 0 && this.intro > 1.3 && this.shown > 0.004) {
+      this.emberT -= dt * (1 + hot * 1.5 + low);
+      if (this.emberT <= 0) {
+        this.emberT = 0.16 + Math.random() * 0.3;
+        const lk = hot ? this.look.hot : this.look.liq;
+        this.burst(this.tubeAt(this.shown) - 0.006, (Math.random() - 0.3) * M.TH, 1, [rgbHex(lk[4]), rgbHex(lk[3]), rgbHex(lk[3])], { up: 0.12, spread: 0.18, size: 0.0065, life: 0.9, z: 0.05, g: -0.35, glow: 1.9 });
+      }
+    }
     // ------------------------------------------ the portrait
     this.portIn = Math.min(1, this.portIn + dt * 1.5);
     this.portU.uIn.value = this.portIn;
@@ -1031,7 +1146,8 @@ class BarInstance {
         this.shards.splice(i, 1);
         continue;
       }
-      p.vy -= 2.6 * dt;
+      p.vy -= p.g * dt;
+      if (p.g < 0) p.vx *= 1 - dt * 1.5;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
@@ -1070,10 +1186,15 @@ class BarInstance {
 }
 
 const rgbHex = (c: RGB) => (c[0] << 16) | (c[1] << 8) | c[2];
+/** the engine's cinematic letterbox is down */
+const cineUp = () => {
+  const h = (window as unknown as { __engine?: { barTop?: HTMLElement } }).__engine?.barTop?.style.height;
+  return !!h && parseFloat(h) > 0.5;
+};
 const barKey = (st: BossBarState) => `${st.id ?? 0}|${st.name}`;
 
 // ======================================================================= the portrait photograph
-const PORT_PX = 48;
+const PORT_PX = 60;
 
 /** a cinematic head-and-shoulders photograph of the boss's own rig */
 function portraitShot(geo: RigGeo, look: Look, mat: VoxelMaterial): { shot: Shot; rig: RigInstance } {
@@ -1093,34 +1214,43 @@ function portraitShot(geo: RigGeo, look: Look, mat: VoxelMaterial): { shot: Shot
   });
   const size = box.getSize(new THREE.Vector3());
   const ctr = box.getCenter(new THREE.Vector3());
-  const head = rig.nodes['head'] ?? rig.nodes['skull'] ?? rig.nodes['neck'] ?? null;
-  const tall = size.y > Math.max(size.x, size.z) * 0.9;
+  // (a ship has no head: its prow is its face)
+  const head = rig.nodes['head'] ?? rig.nodes['skull'] ?? rig.nodes['bow'] ?? null;
+  // the head's own box (its skull, jaw, eyes and crown): a tight hero crop on the face
+  const hb = new THREE.Box3();
+  head?.traverseVisible((o) => {
+    if ((o as THREE.Mesh).isMesh) hb.expandByObject(o);
+  });
   let focus: THREE.Vector3, span: number;
-  if (head && tall) {
-    const hp = head.getWorldPosition(new THREE.Vector3());
-    span = Math.max(0.5, Math.min(size.y * 0.42, (box.max.y - hp.y) * 2.6 + 0.3));
-    focus = new THREE.Vector3(hp.x, Math.min(box.max.y - span * 0.42, hp.y + span * 0.16), hp.z);
+  if (head && !hb.isEmpty()) {
+    const hs = hb.getSize(new THREE.Vector3());
+    const hc = hb.getCenter(new THREE.Vector3());
+    // the face fills the well: a little of the crown and the jaw cut by the ring, never the whole body
+    span = Math.max(0.35, Math.min(Math.max(size.x, size.y, size.z) * 0.5, Math.max(hs.y, hs.x * 0.85, hs.z * 0.6) * 1.12));
+    focus = new THREE.Vector3(hc.x, hc.y - span * 0.04, hc.z);
   } else {
-    span = Math.max(size.y, Math.max(size.x, size.z) * 0.6) * 0.72;
-    focus = new THREE.Vector3(ctr.x, box.max.y - span * 0.5, ctr.z);
+    span = Math.max(size.y, Math.max(size.x, size.z) * 0.6) * 0.62;
+    focus = new THREE.Vector3(ctr.x, box.max.y - span * 0.52, ctr.z);
   }
   // a hero angle: a little low, three-quarters, looking up into the light
-  const yaw = 0.42;
-  const d = span * 3.2;
-  const cam: [number, number, number] = [focus.x + Math.sin(yaw) * d, focus.y - span * 0.22, focus.z + Math.cos(yaw) * d];
-  const fov = (2 * Math.atan((span * 0.56) / d) * 180) / Math.PI;
+  const yaw = 0.5;
+  const d = span * 3.4;
+  const cam: [number, number, number] = [focus.x + Math.sin(yaw) * d, focus.y - span * 0.2, focus.z + Math.cos(yaw) * d];
+  const fov = (2 * Math.atan((span * 0.54) / d) * 180) / Math.PI;
   const shot: Shot = {
     root,
     cam: { pos: cam, look: [focus.x, focus.y + span * 0.02, focus.z], fov },
-    sky: { zenith: look.sky[0], mid: look.sky[1], horizon: look.sky[2], ground: look.sky[0], sunDir: [-0.5, 0.25, -1], sunColor: look.rim, sunSize: 0, sunGlow: 0.6, sunGain: 1.3, gain: 0.9 },
-    key: { dir: [-0.55, 0.75, 0.6], color: 0xffe8c8, intensity: 3.2, center: [focus.x, focus.y, focus.z], radius: span },
-    hemi: { sky: look.sky[1], ground: 0x1a1008, intensity: 0.35 },
-    rim: { dir: [0.75, 0.5, -0.9], color: look.rim, intensity: 4.2 },
-    kicker: { dir: [-0.9, 0.1, -0.5], color: look.rim, intensity: 1.4 },
-    grade: { exposure: 1.0, contrast: 1.18, sat: 1.12, vignette: 0.55, bloom: [0.3, 0.35, 1.4], grain: 0 },
-    ink: { thick: 0.85 },
-    env: 0.25,
-    cine: { teal: 0.45, punch: 1, hatch: 0.45, colors: 40, grain: 0.03, fringe: 0, haze: { density: 0.02 } },
+    // (a bright sky behind the head: a dark face still cuts a clean silhouette against it)
+    sky: { zenith: look.sky[1], mid: look.sky[2], horizon: look.sky[2], ground: look.sky[0], sunDir: [-0.5, 0.25, -1], sunColor: look.rim, sunSize: 0, sunGlow: 1.0, sunGain: 1.6, gain: 1.2 },
+    // a bright key on the face, a hard coloured rim cutting the silhouette off the sky, a kicker on the far cheek
+    key: { dir: [-0.5, 0.7, 0.75], color: 0xfff0d8, intensity: 3.8, center: [focus.x, focus.y, focus.z], radius: span },
+    hemi: { sky: look.sky[2], ground: 0x3a2a18, intensity: 0.9 },
+    rim: { dir: [0.8, 0.55, -0.85], color: look.rim, intensity: 7.0 },
+    kicker: { dir: [-0.9, 0.15, -0.6], color: look.rim, intensity: 2.6 },
+    grade: { exposure: 1.28, contrast: 1.14, sat: 1.18, vignette: 0.2, bloom: [0.32, 0.3, 1.2], grain: 0 },
+    ink: { thick: 1.0 },
+    env: 0.35,
+    cine: { teal: 0.35, punch: 1, hatch: 0.35, colors: 48, grain: 0.02, fringe: 0, haze: { density: 0.01 } },
     display: 'screen',
   };
   return { shot, rig };
@@ -1200,7 +1330,7 @@ export class BossBar3D {
     const nm = String(geo.spec.name ?? '');
     // a boss still wearing its placeholder rig waits for the real one
     if (/placeholder|pending/i.test(nm) && this.seen < 25) return;
-    const key = Prints.key('bossbar', nm, bar.key.split('|')[1] ?? '', PORT_PX);
+    const key = Prints.key('bossbar2', nm, bar.key.split('|')[1] ?? '', PORT_PX);
     const hit = Prints.get(key);
     if (hit) return bar.setPortrait(hit);
     if (this.waitKey === key) return;
@@ -1253,6 +1383,15 @@ export interface RailAnchor {
 
 /** the kit's medallion radius (kit m), once the pieces are in */
 export const railReady = () => !!BarKit.loaded && !!UiKit.peek();
+
+/** the bounty rail's extent (HUD px): its star medallion's left and top edges and its cap's right end */
+export function railExtent(a: RailAnchor) {
+  const kit = BarKit.loaded;
+  if (!kit) return { left: a.x - a.d / 2, top: a.y - a.d / 2, right: a.x + a.len + 18 };
+  const sc = a.d / (2 * kit.meta.MR);
+  const md = kit.bounds('bb_star_medal');
+  return { left: a.x + md[0] * RAIL_MEDK * sc, top: a.y - md[3] * RAIL_MEDK * sc, right: a.x + a.len + kit.bounds('bb_star_cap')[2] * sc };
+}
 
 /**
  * THE BOUNTY RAIL (top left of the HUD): the boss bar's machinery on the 'star' pieces (boss_bars.glb): a
