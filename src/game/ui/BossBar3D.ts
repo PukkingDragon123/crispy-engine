@@ -1016,9 +1016,11 @@ class BarInstance {
         const isName = src === nameMat;
         if (isName) {
           // a deep, saturated leaf, bright where the bevel catches the key light (then the family's metal)
-          m.color.multiply(new THREE.Color(1.0, 0.8, 0.36));
+          m.color.multiply(new THREE.Color(1.0, 0.78, 0.32));
           m.roughness = Math.min(m.roughness, 0.3);
-          m.envMapIntensity = 1.45;
+          m.envMapIntensity = 1.05;
+          // (out of the AgX curve: it greys a gold this bright; the leaf is graded by hand instead)
+          m.toneMapped = false;
           m.emissive.setRGB(0.2, 0.1, 0.01);
           patchGlint(m, this.glintU);
           this.nameMat = m;
@@ -1402,11 +1404,11 @@ class BarInstance {
       const throb = this.lowK * (0.5 + 0.5 * Math.sin(this.t * 5.2));
       // a warm leaf of its own (the family's metal where it is tinted), so the gold never reads as grey on a pale sky
       const mt = this.look.metal;
-      const lum = 0.188 * 1.35 * mt[3];
+      const lum = 0.19 * 1.35;
       e.setRGB(0.3 + (lum * mt[0] - 0.3) * mt[3], 0.17 + (lum * mt[1] - 0.17) * mt[3], 0.03 + (lum * mt[2] - 0.03) * mt[3]);
-      e.r += hc.r * 0.08;
-      e.g += hc.g * 0.08;
-      e.b += hc.b * 0.06;
+      e.r += hc.r * 0.06;
+      e.g += hc.g * 0.06;
+      e.b += hc.b * 0.05;
       e.lerp(new THREE.Color(1.0, 0.9, 0.7), Math.min(1, this.nameFlash));
       e.r += throb * 0.45;
       e.g += throb * 0.04;
