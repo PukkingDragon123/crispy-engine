@@ -51,6 +51,7 @@ import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { sprite, nine, SWAP_DIM, HUD_PAL } from './PixelUI';
 import { uiScale } from './InkPanel';
 import { UiLayout } from './UiLayout';
+import { KitBake, drawKit } from './kit/KitBake';
 import { HUD_ART as ART } from './HudArt';
 import { Blueprints } from '../meta/Blueprints';
 import { SUBAREAS } from '../world/RegionGen';
@@ -447,84 +448,91 @@ export class ProgressLadder {
     this.paintSparks(c, dt);
   }
 
-  private paintLedger(c: CanvasRenderingContext2D, dt: number, x0: number, top: number, open: boolean, S: ReturnType<ProgressLadder['compute']>, k: number) {
-    void k;
-    const sx = x0 + 9;
-    const strap = this.strap();
-    if (strap) blitObj(c, strap, sx, top + strap.h / 2 - 9, 2, this.show);
-    const pitch = 32;
-    const y0 = top + 22;
-    let figR = sx + 30;
-    for (const r of this.rows) if (r.short) figR = Math.max(figR, sx + 14 + pixelTextWidth(r.short, 16));
-    this.figR = figR;
-    this.colSpan = [top - 16, y0 + this.rows.length * pitch];
-    const icons: (Sprite | null)[] = [
-      this.concho(26),
-      this.boss(S.boss.model, 28),
-      this.prop('sign', 28, () => signpost(2), 0.55, 0.12, { fill: 2.0, dy: 0.3 }),
-      this.prop('scroll', 28, () => blueprintScroll('gun'), 0.95, 0.42),
-    ];
-    this.rows.forEach((r, i) => {
-      const cy = y0 + i * pitch;
-      r.pop = Math.max(0, r.pop - dt * 1.6);
-      // the tag slides out from behind the strap (a little stagger down the strap)
-      const want = open ? 1 : 0;
-      r.slide += (want - r.slide) * Math.min(1, dt * (want ? 7 - i : 9));
-      if (r.slide > 0.02) this.paintTag(c, r, i, sx + 8, cy, S);
-      // the badge on the strap
-      const ic = icons[i];
-      const bounce = Math.sin(r.pop * Math.PI) * 3;
-      const sz = 1 + 0.25 * Math.sin(r.pop * Math.PI);
-      if (ic) {
-        blitObj(c, ic, sx, cy - bounce, 2 + bounce, this.show, ic.w * sz, ic.h * sz);
-        if (r.pop > 0.6 && Math.random() < dt * 30) this.spark(sx + (Math.random() - 0.5) * 16, cy + (Math.random() - 0.5) * 14);
-      }
-      // in a fight: just the figure beside the badge
-      const fig = 1 - r.slide;
-      if (fig > 0.05 && r.short && i !== 2) {
-        c.globalAlpha = fig * this.show;
-        pixelText(c, r.short, sx + 14, cy - 8, { size: 16, color: i === 1 && S.fighting ? '#ff8a6a' : '#fff3d6', outline: '#1a0e06' });
-        c.globalAlpha = 1;
-      }
+  /** a 3D prop photographed for a medallion's well (IconFactory via the sprite bank: inked, the HUD palette) */
+  private model3d(name: string, S: number, make: () => { model: import('../../engine/voxel/VoxelModel').VoxelModel; voxelSize: number }, yaw = 0.5, pitch = 0.18) {
+    return this.bank.get('lg:' + name, S, 30, (): Shot | null => {
+      const m = make();
+      const geo = buildVoxelGeometry(m.model, { voxelSize: m.voxelSize, pivot: 'center' });
+      const mesh = new THREE.Mesh(geo, this.bank.material());
+      return { obj: wrap(mesh), w: S, h: S, yaw, pitch, fit: true, after: () => geo.dispose() };
     });
   }
 
+  /**
+   * THE COUNTERS: the left column under the bounty rail, one matched set with the purse the HUD draws on top of
+   * it (hud.leftCol): each a kit icon medallion (rope rim, studs, enamel well) holding a 3D photograph (the next
+   * boss's head, the signpost to the next zone, a blueprint scroll) and a walnut plaque with its figure in big
+   * type beside it. When the tags are out (a break, a change) each figure's plaque gives way to a hanging paper tag
+   * with its line, set clear right of the medallions.
+   */
+  private paintLedger(c: CanvasRenderingContext2D, dt: number, x0: number, _top: number, open: boolean, S: ReturnType<ProgressLadder['compute']>, k: number) {
+    void k;
+    const L = (this.d.hud as unknown as { leftCol?: { cx: number; y0: number; pitch: number; d: number; plq: number } }).leftCol;
+    if (!L) return;
+    const K = this.s;
+    const D = L.d, cx = L.cx + x0 - 4;
+    const icS = Math.round(D * 0.72);
+    const icons: (Sprite | null)[] = [
+      null,
+      this.boss(S.boss.model, icS),
+      this.model3d('sign', icS, () => signpost(2), 0.28, 0.12),
+      this.model3d('scroll', icS, () => blueprintScroll('gun'), 0.9, 0.35),
+    ];
+    let figR = cx + D / 2;
+    // (the rank lives on the bounty rail's star: rows 1..3 follow the purse)
+    for (let i = 1; i < this.rows.length; i++) {
+      const r = this.rows[i];
+      const cy = Math.round(L.y0 + i * L.pitch);
+      r.pop = Math.max(0, r.pop - dt * 1.6);
+      const want = open ? 1 : 0;
+      r.slide += (want - r.slide) * Math.min(1, dt * (want ? 7 - i : 9));
+      const bounce = Math.sin(r.pop * Math.PI) * 3;
+      // the plaque and its figure (fading as the tag comes out)
+      const fig = (1 - r.slide) * this.show;
+      if (fig > 0.03 && r.short) {
+        const tw = pixelTextWidth(r.short, 16);
+        const pw = Math.max(L.plq, Math.ceil((tw + 20) / 6) * 6);
+        const pl = KitBake.strip('plq', pw, 15, K);
+        c.globalAlpha = fig;
+        if (pl) drawKit(c, pl, cx + 6, cy - 7.5);
+        pixelText(c, r.short, cx + D / 2 + 3, cy - 8, { size: 16, color: i === 1 && S.fighting ? '#ff8a6a' : '#ffe9b0', outline: '#1a0e06' });
+        c.globalAlpha = 1;
+        figR = Math.max(figR, cx + 6 + pw);
+      }
+      if (r.slide > 0.02) this.paintTag(c, r, i, cx + D / 2 + 4, cy, S);
+      // the medallion and its picture
+      const md = KitBake.medal('medallion', D, K);
+      const sz = 1 + 0.18 * Math.sin(r.pop * Math.PI);
+      if (md) drawKit(c, md, cx - D / 2, cy - D / 2 - bounce, this.show);
+      const ic = icons[i];
+      if (ic) blitObj(c, ic, cx, cy - bounce, 1, this.show, ic.w * sz, ic.h * sz);
+      if (r.pop > 0.6 && Math.random() < dt * 30) this.spark(cx + (Math.random() - 0.5) * D * 0.7, cy + (Math.random() - 0.5) * D * 0.6);
+    }
+    this.figR = figR;
+    this.colSpan = [L.y0 - L.pitch - D / 2, L.y0 + (this.rows.length - 1) * L.pitch + D / 2];
+  }
+
+  /** the row's line on a hanging paper slip (the kit's torn tip strip on its brass tack), clear of the medallions */
   private paintTag(c: CanvasRenderingContext2D, r: Row, i: number, x: number, cy: number, S: ReturnType<ProgressLadder['compute']>) {
-    const tw = Math.max(pixelTextWidth(r.title, 16), pixelTextWidth(r.sub, 16) + 4 + (i === 0 ? 52 : 0));
-    const W = Math.min(220, Math.ceil((tw + 22) / 16) * 16);
+    void S;
+    const tw = Math.max(pixelTextWidth(r.title, 16), pixelTextWidth(r.sub, 16) + 4);
+    const W = Math.min(230, Math.ceil((tw + 26) / 8) * 8);
     const H = 30;
-    const pp = this.paper(W, H, 'left');
-    if (!pp) return;
+    const pp = KitBake.strip('tip', W, H, this.s, { tack: true });
     const e = 1 - Math.pow(1 - r.slide, 3);
     const px = Math.round(x - (W + 10) * (1 - e));
     const swing = Math.sin(this.t * 1.3 + i) * 0.4 + Math.sin(r.pop * Math.PI * 3) * r.pop * 2;
-    // clip to the right of the strap so it seems to come out from behind it
+    // it slides out from behind the medallion
     c.save();
     c.beginPath();
-    c.rect(x - 3, cy - 30, this.w, 60);
+    c.rect(x - 2, cy - 30, this.w, 60);
     c.clip();
-    blitObj(c, pp, px + pp.w / 2 - 2, cy + Math.round(swing), 2, this.show * Math.min(1, r.slide * 2));
-    const tx = px + 10, ty = cy - 14 + Math.round(swing);
-    const al = this.show * clamp01(r.slide * 1.6 - 0.4);
-    c.globalAlpha = al;
+    if (pp) drawKit(c, pp, px, cy - H / 2 + Math.round(swing), this.show * Math.min(1, r.slide * 2));
+    const tx = px + 14, ty = cy - 14 + Math.round(swing);
+    c.globalAlpha = this.show * clamp01(r.slide * 1.6 - 0.4);
     pixelText(c, r.title, tx, ty, { size: 16, color: '#3a1c0a', lip: '#f6e8c4' });
-    pixelText(c, r.sub, tx + (i === 0 ? 52 : 0), ty + 13, { size: 16, color: i === 1 ? '#8a2016' : '#6a4a28' });
+    pixelText(c, r.sub, tx, ty + 13, { size: 16, color: i === 1 ? '#8a2016' : '#6a4a28' });
     c.globalAlpha = 1;
-    // the rank row: eight cartridges in their loops, one per eighth of the bounty to the next rank
-    if (i === 0) {
-      const cart = this.cartridge();
-      if (cart) {
-        const n = 8, filled = Math.floor(S.frac * n + 1e-6);
-        const cx0 = tx + 3;
-        for (let j = 0; j < n; j++) {
-          const on = j < filled;
-          const xx = cx0 + j * 6, yy = ty + 20;
-          c.globalAlpha = al * (on ? 1 : 0.35);
-          blitC(c, on ? cart : variant(cart, 'shadow'), xx, yy);
-        }
-        c.globalAlpha = 1;
-      }
-    }
     c.restore();
   }
 
@@ -550,7 +558,9 @@ export class ProgressLadder {
       const tr = this.tipRect;
       const overTip = !!tr && x > tr.x - 16 && x < tr.x + tr.w + 16 && y > tr.y - 24 && y < tr.y + tr.h + 12;
       const overAction = (this.d.hud as unknown as { inAction?: (x: number, y: number) => boolean }).inAction?.(x, y) ?? false;
-      const under = overTip || overAction || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
+      // (and never over the left column's medallions and plaques)
+      const overCol = x - 30 < this.figR && y + 20 > this.colSpan[0] && y - 30 < this.colSpan[1];
+      const under = overTip || overAction || overCol || (col && x + 26 > col.left && y - 30 < col.bottom) ? 0.18 : 1;
       C.under += (under - C.under) * Math.min(1, dt * 8);
       const bob = Math.round(Math.sin(this.t * 2.2) * 1.5);
       const al = C.show * this.show * C.under;

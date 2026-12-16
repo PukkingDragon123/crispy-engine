@@ -25,6 +25,8 @@ export type VesselKind = 'soul' | 'venom';
 export interface VesselAnchor {
   /** 0..1 how present it is (a full, still vessel fades back) */
   fade?: number;
+  /** drawn this many times its own pixel grid (chunkier pixels, about (x, cy)): whole screen px per pixel */
+  z?: number;
   /** the left edge of the whole piece and the tube's centre line */
   x: number;
   cy: number;
@@ -463,8 +465,9 @@ export class LiquidVessel {
     this.shakeE = Math.max(0, this.shakeE - dt * 3);
     const sh = Math.max(a.shake ?? 0, this.shakeE);
     const ox = Math.round((rnd() - 0.5) * 5 * sh), oy = Math.round((rnd() - 0.5) * 3 * sh);
-    m.position.set((qx + ox + qw / 2) * s, -(qy + oy + qh / 2) * s, -1000);
-    m.scale.set(qw * s, qh * s, 1);
+    const z = a.z ?? 1;
+    m.position.set((a.x + (qx + ox + qw / 2 - a.x) * z) * s, -(a.cy + (qy + oy + qh / 2 - a.cy) * z) * s, -1000);
+    m.scale.set(qw * s * z, qh * s * z, 1);
     const u = this.u;
     u.uFade.value = a.fade ?? 1;
     (u.uSize.value as THREE.Vector2).set(qw, qh);

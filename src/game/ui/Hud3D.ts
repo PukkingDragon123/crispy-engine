@@ -38,7 +38,7 @@ import { coarseGeo, coarseRig, flatMat, outline, setOutlinePx, HUD_COARSE } from
 import { PixelFx } from './HudKit';
 import { LiquidVessel } from './HudVessels';
 import { ItemArt } from './ItemArt';
-import { BossBar3D } from './BossBar3D';
+import { BossBar3D, BountyRail3D } from './BossBar3D';
 
 export interface CutInOpts {
   /** the subject's rig (a boss cut-in passes the boss rig) */
@@ -199,6 +199,7 @@ export class Hud3D implements HudPainter {
   private venomV: LiquidVessel;
   /** the boss's live bar across the top (ui/BossBar3D) */
   private bossBar: BossBar3D;
+  private rail: BountyRail3D;
 
   constructor(private hud: Hud) {
     this.tex = this.makeTex();
@@ -260,6 +261,7 @@ export class Hud3D implements HudPainter {
     this.soulV = new LiquidVessel('soul', this.scene);
     this.venomV = new LiquidVessel('venom', this.scene);
     this.bossBar = new BossBar3D(this.scene);
+    this.rail = new BountyRail3D(this.scene);
 
   }
 
@@ -486,7 +488,8 @@ export class Hud3D implements HudPainter {
       const ph = this.beat;
       const lub = Math.exp(-(((ph - 0.02) / 0.06) ** 2)) + 0.6 * Math.exp(-(((ph - 0.27) / 0.07) ** 2));
       const height = (hr.geo.spec.meta?.height as number) ?? 0.14;
-      const sz = (HEART_PX * s) / height;
+      const hz = hh.z ?? 1;
+      const sz = (HEART_PX * hz * s) / height;
       const sq = 1 + lub * 0.085 - this.heartHurt * 0.12;
       hr.root.scale.setScalar(sz);
       const n = hr.nodes;
@@ -507,13 +510,14 @@ export class Hud3D implements HudPainter {
       const tint = this.heartMat.userData.tint.value;
       const low = frac < 0.3 ? 0.5 + 0.5 * Math.sin(this.t * 10) : 0;
       tint.setRGB(1 + this.heartHurt * 0.4 + low * 0.25, 1 - this.heartHurt * 0.2, 1 - this.heartHurt * 0.2);
-      this.heartFx?.update(dt, Math.min(1, lub), frac, this.heartHurt, this.t, hh.x, hh.y, HEART_PX * 0.45, s, visible);
+      this.heartFx?.update(dt, Math.min(1, lub), frac, this.heartHurt, this.t, hh.x, hh.y, HEART_PX * 0.45 * hz, s, visible);
     }
 
     // ------------------------------------------------ the soul and venom vessels
     this.soulV.update(dt, A.soul, s, visible);
     this.venomV.update(dt, A.venom, s, visible);
     this.bossBar.update(dt, A.boss ?? null, s, visible);
+    this.rail.update(dt, A.rail ?? null, s, visible && A.slide < 0.98);
 
 
     // ------------------------------------------------ bullet row, outlaw readouts, mission paper
@@ -558,6 +562,7 @@ export class Hud3D implements HudPainter {
     this.soulV.dispose();
     this.venomV.dispose();
     this.bossBar.dispose();
+    this.rail.dispose();
     this.bullets.dispose();
     this.heartFx?.dispose();
     this.paper.dispose();

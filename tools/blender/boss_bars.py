@@ -228,6 +228,8 @@ FAM = {
     'thorn': dict(rope='horn_rope', rail='hide', band='hide', cells=None, gem='blood', floor='onyx', seal='blood', lip='horn', thorns=True),
     'oasis': dict(rope='gilt_rope', rail='stone', band='turq', cells=('turq', 'lotus'), gem='turq', floor='onyx', seal='turq', lip='gilt'),
     'mini': dict(rope='brass_rope', rail='iron', band='iron', cells=None, gem='brass', floor='onyx', seal='carn', lip='brass', rivets=True),
+    # the HUD's bounty rail (not a boss): a carved gilt plank, the sheriff's star pinned on its medallion
+    'star': dict(rope='gilt_rope', rail='gilt', band='brass', cells=('lapis', 'carn'), gem='carn', floor='onyx', seal='carn', lip='gilt'),
 }
 
 # dimensions (kit metres)
@@ -612,6 +614,49 @@ def medal_mini():
             gem((c * (r0 + L * 0.3), s_ * (r0 + L * 0.3), 0.0075), 0.0042, 'carn')
 
 
+def star_pts(ro, ri, n=6, rot=math.pi / 2, cx=0.0, cy=0.0):
+    out = []
+    for i in range(2 * n):
+        a = rot + i * math.pi / n
+        r = ro if i % 2 == 0 else ri
+        out.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    return out
+
+
+def sheriff_star(R, z, mat='gilt', boss='onyx'):
+    """a pressed six-point star: a bevelled plate, a raised ridge star on it, a ball on each tip and a sunk boss
+    with a rope rim at its heart (the rank goes on the boss)"""
+    slab(poly(star_pts(R, R * 0.52)), z, z + 0.008, K(mat), bev=0.003)
+    slab(poly(star_pts(R * 0.8, R * 0.4)), z + 0.008, z + 0.012, K(mat), bev=0.002)
+    for i in range(6):
+        a = math.pi / 2 + i * math.pi / 3
+        c, s_ = math.cos(a), math.sin(a)
+        zlathe((c * R, s_ * R, z + 0.002), [(0.0105, 0.0), (0.0105, 0.004), (0.009, 0.009), (0.005, 0.012), (0.0, 0.013)], K(mat), n=12)
+    rb = R * 0.44
+    zlathe((0.0, 0.0, z + 0.008), [(rb, 0.0), (rb, 0.006), (rb - 0.003, 0.008), (rb - 0.006, 0.006)], K('gilt_rope'), n=32, caps=(False, False))
+    zlathe((0.0, 0.0, z + 0.008), [(rb - 0.006, 0.006), (rb - 0.008, 0.003), (0.0, 0.002)], K(boss), n=32)
+
+
+def medal_star():
+    M = FAM['star']
+    with obj('bb_star_medal', extras=dict(role='medal', fam='star')):
+        medal_ring(M, bezel='gilt')
+        ring_gems(M, 6, MR - 0.0075, skip=right_side, mat='lapis')
+        # the tin star itself pinned over the well, its points over the ring
+        sheriff_star(0.118, 0.014, mat='silver')
+        # two revolver barrels crossed behind the ring, muzzles out to the upper and lower left
+        for sg in (1, -1):
+            a = math.pi + sg * 0.62
+            c, s_ = math.cos(a), math.sin(a)
+            p0 = (c * 0.06, s_ * 0.06, -0.01)
+            p1 = (c * 0.2, s_ * 0.2, -0.01)
+            tube2([p0, p1], np.array([0.0115, 0.0105]), K('iron'), n=8)
+            zlathe(p1, [(0.0125, -0.004), (0.0125, 0.004)], K('brass'), n=10, caps=(False, False))
+            for t in (0.45, 0.7):
+                q = (p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, 0.002)
+                stud(q, r=0.0042, h=0.004, mp=K('brass'), n=8)
+
+
 # =============================================================================== the end caps
 def collar(M):
     slab(B.chamfer_rect(0.025, H + 0.01, 0.012) + [0.008, 0.0], -0.006, 0.032, K(M['rail']), bev=0.005)
@@ -701,6 +746,9 @@ def cap(fam):
                     continue
                 c, s_ = math.cos(a), math.sin(a)
                 cone((X + 0.04 + c * 0.03, s_ * 0.03, 0.012), (X + 0.04 + c * 0.066, s_ * 0.066, 0.016), 0.009, K('horn'), n=5, bend=(-s_ * 0.004, c * 0.004, 0.0))
+        elif fam == 'star':
+            with at((X + 0.042, 0.0, 0.0)):
+                sheriff_star(0.04, 0.0, mat='gilt', boss='carn')
         elif fam == 'oasis':
             tube2([(X - 0.004, 0.0, 0.006), (X + 0.03, 0.004, 0.006), (X + 0.05, 0.0, 0.006)], np.array([0.008, 0.007, 0.007]), K('turq'), n=6)
             for k, a in enumerate((-0.5, 0.0, 0.5)):
@@ -732,9 +780,9 @@ def stub(fam):
             slab(poly(jag), 0.0, 0.03, K(M['lip'] if M['lip'] != 'molten' else 'gilt'), bev=0.002)
 
 
-FAMS = ['sun', 'moon', 'cobra', 'croc', 'set', 'sphinx', 'iron', 'cave', 'thorn', 'oasis', 'mini']
+FAMS = ['sun', 'moon', 'cobra', 'croc', 'set', 'sphinx', 'iron', 'cave', 'thorn', 'oasis', 'mini', 'star']
 MEDALS = dict(sun=medal_sun, moon=medal_moon, cobra=medal_cobra, croc=medal_croc, set=medal_set, sphinx=medal_sphinx, iron=medal_iron, cave=medal_cave,
-              thorn=medal_thorn, oasis=medal_oasis, mini=medal_mini)
+              thorn=medal_thorn, oasis=medal_oasis, mini=medal_mini, star=medal_star)
 
 
 def bounds_of(d):

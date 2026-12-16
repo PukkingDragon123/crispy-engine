@@ -243,7 +243,7 @@ export class TouchTutor {
     }
     const half = this.title.offsetWidth / 2 + 10;
     // (clear of the HUD's left column: its medallions and figures keep their own strip)
-    const colR = 66 * s;
+    const colR = 92 * s;
     const lo = W - half > half + colR ? half + colR : half;
     this.title.style.left = Math.min(W - half, Math.max(lo, p.x)) + 'px';
     this.title.style.top = Math.max(8, p.y - 104) + 'px';

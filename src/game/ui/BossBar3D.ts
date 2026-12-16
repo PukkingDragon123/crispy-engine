@@ -27,7 +27,7 @@ import { uiSfx } from './HudKit';
 
 export const BOSS_BARS_URL = 'models/ui/boss_bars.glb';
 
-export type BarFam = 'sun' | 'moon' | 'cobra' | 'croc' | 'set' | 'sphinx' | 'iron' | 'cave' | 'thorn' | 'oasis' | 'mini';
+export type BarFam = 'sun' | 'moon' | 'cobra' | 'croc' | 'set' | 'sphinx' | 'iron' | 'cave' | 'thorn' | 'oasis' | 'mini' | 'star';
 
 const FAM_BY_NAME: [RegExp, BarFam][] = [
   [/cleopatra|daughter of the sun/i, 'cobra'],
@@ -76,6 +76,8 @@ const LOOKS: Record<BarFam, Look> = {
   thorn: L([[52, 8, 8], [122, 18, 16], [192, 42, 30], [238, 104, 82], [255, 204, 184]], HOT_RED, 0x5a1610, 0xff6a2a, [0x885022, 0xaa6e34, 0x845c32, 0xd0ae78], [0x1a0c06, 0x6a3418, 0xe0a060], 0xffc890),
   oasis: L([[6, 40, 52], [16, 100, 112], [40, 170, 170], [120, 230, 210], [222, 255, 246]], [[6, 60, 30], [20, 130, 70], [60, 200, 120], [160, 250, 190], [236, 255, 240]], 0x146a64, 0x7cf2d4, [0xcca874, 0x46b496, 0xe494aa, 0xf4c84a], [0x08201e, 0x1e6a62, 0xd8e8a8], 0xd8ffe8),
   mini: L([[70, 30, 8], [150, 70, 16], [214, 132, 40], [246, 200, 100], [255, 246, 212]], HOT_RED, 0x8a2a18, 0xff8a2a, [0x404048, 0x585862, 0xb8862c, 0xdcaa40], [0x1a1008, 0x6a3a1a, 0xe0a060], 0xffc080),
+  // the bounty rail: molten reward gold
+  star: L([[92, 52, 6], [178, 112, 14], [236, 176, 40], [255, 226, 112], [255, 252, 224]], HOT_RED, 0x8a2a18, 0xffc040, [0xf4c84a, 0xdaa42e, 0xc6ccd4, 0xfff0b0], [0x1a1008, 0x6a3a1a, 0xe0a060], 0xffd890),
 };
 /** a miniboss keeps its old theme's colour in the liquid */
 function lookOf(fam: BarFam, st: BossBarState): Look {
@@ -179,6 +181,9 @@ export interface BossBarAnchor {
   len: number;
   top: number;
   bottom: number;
+  /** the HUD's bounty rail, not a boss: the rank on the star, no portrait, name, ribbon or seals; money
+   * pouring in sparkles, a rank-up empties it with a flash */
+  rail?: boolean;
 }
 
 /** where the bar goes (null until its pieces have loaded: the painted bar stands in) */
@@ -367,6 +372,8 @@ void main(){
   vec2 pc = p + 0.5;
   // the glass is forged with the bar: nothing of the tube shows ahead of the pour
   if (pc.x > uFill + 3.0) discard;
+  // (the quad starts under the medallion's rim: nothing of it shows in the portrait well)
+  if (pc.x < uSpan.x - 1.0) discard;
   if (uCrumb.x > 0.0) {
     float hh = h21(floor(p / uCrumb.y) + 7.0);
     float sw = clamp(pc.x / uSize.x, 0.0, 1.0);
@@ -555,10 +562,12 @@ class BarInstance {
   portraitWanted = true;
   private portIn = 0;
   done = false;
+  private rail = false;
 
   constructor(private kit: BarKit, a: BossBarAnchor, private scene: THREE.Scene) {
     this.lastA = a;
-    this.medk = a.mini ? 1 : MEDK;
+    this.rail = !!a.rail;
+    this.medk = a.mini || this.rail ? 1 : MEDK;
     this.key = barKey(a.st);
     this.look = lookOf(a.fam, a.st);
     const heat = new THREE.Color(this.look.heat);
@@ -709,7 +718,7 @@ class BarInstance {
     if (!kit) return;
     const M = this.kit.meta;
     const name = a.st.name.toUpperCase();
-    const sub = stamp || a.st.title || '';
+    const sub = this.rail ? '' : stamp || a.st.title || '';
     const lk = name + '|' + sub + '|' + Math.round(a.len * 40) + (stamp ? '!' : '');
     if (lk === this.labelKey) return;
     this.labelKey = lk;
@@ -718,10 +727,12 @@ class BarInstance {
     this.labelMats = [];
     const g = new THREE.Group();
     // the name stands on the top rail, after the crest
-    const nm = kit.text(name, { size: NAME, style: 'gilt', own: true, outline: true });
-    const room = this.tubeX1 - this.tubeX0 - 0.04;
+    const nm = kit.text(name, { size: this.rail ? 0.082 : NAME, style: 'gilt', own: true, outline: true });
+    const room = this.rail ? 0.086 : this.tubeX1 - this.tubeX0 - 0.04;
     if (nm.width > room) nm.group.scale.set(room / nm.width, room / nm.width, 1);
-    nm.group.position.set((this.tubeX0 + this.tubeX1) / 2, M.H + 0.016 + NAME / 2, 0.012);
+    // (the rail: the rank stands on the star's sunk boss)
+    if (this.rail) nm.group.position.set(0, -0.002, 0.04);
+    else nm.group.position.set((this.tubeX0 + this.tubeX1) / 2, M.H + 0.016 + NAME / 2, 0.012);
     g.add(nm.group);
     let nameMat: THREE.Material | null = null;
     nm.group.traverse((o) => {
@@ -832,6 +843,7 @@ class BarInstance {
     // ------------------------------------------ arrival: the slam, then the forge
     this.intro = Math.min(1.6, this.intro + dt);
     const drop = this.intro < 0.32 ? 1 - easeBack(this.intro / 0.32) : 0;
+    if (!this.slammed && this.intro >= 0.3 && this.rail) this.slammed = true;
     if (!this.slammed && this.intro >= 0.3) {
       this.slammed = true;
       this.shake = 1.4;
@@ -850,7 +862,15 @@ class BarInstance {
     if (this.intro > 0.55 && !this.glintT && this.nameMat) this.glintT = 0.001;
     // ------------------------------------------ hits, the chip trail
     if (this.lastFrac < 0) this.lastFrac = frac;
-    if (frac < this.lastFrac - 0.0004 && this.intro > 0.5) {
+    if (this.rail && frac < this.lastFrac - 0.0004) {
+      // a rank-up: the rail empties at once in a flash of gold, a shower off the star
+      this.flash = 1;
+      this.shown = this.trail = frac;
+      this.burst(0, 0, 14, this.look.shard, { up: 0.45, spread: 1.2, size: 0.01, life: 0.8, z: 0.05 });
+    } else if (this.rail && frac > this.lastFrac + 0.001 && this.intro > 0.5) {
+      // reward pouring in: sparks off the climbing front
+      this.burst(this.tubeAt(frac), (Math.random() - 0.5) * M.TH, 1 + Math.min(3, ((frac - this.lastFrac) * 80) | 0), [0xfff0b0, 0xffd36b, 0xffffff], { up: 0.35, spread: 0.6, size: 0.007, life: 0.5, z: 0.03 });
+    } else if (frac < this.lastFrac - 0.0004 && this.intro > 0.5) {
       const dmg = this.lastFrac - frac;
       this.shake = Math.min(1.4, this.shake + 0.22 + dmg * 16);
       this.flash = 1;
@@ -918,7 +938,7 @@ class BarInstance {
       this.seals.instanceMatrix.needsUpdate = true;
     }
     const hot = nph > 0 && ph >= nph ? 1 : 0;
-    const low = this.shown < 0.25 ? 1 : 0;
+    const low = this.shown < 0.25 && !this.rail ? 1 : 0;
     const pulse = (hot || low) && this.out < 0 ? 0.5 + 0.5 * Math.sin(this.t * 7.5) : 0;
     // ------------------------------------------ the end: crumble or lift away
     let lift = 0, sag = 0;
@@ -1000,6 +1020,7 @@ class BarInstance {
     this.portU.uLow.value = Math.max(low, hot) * (this.out < 0 ? 1 : 0);
     this.portrait.visible = this.U.uForge.value.x > -0.1 || !forging;
     if (this.out >= 0 && this.died) this.portrait.visible = this.out < 0.9;
+    if (this.rail) this.portrait.visible = false;
     // ------------------------------------------ shards (bar space)
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc3 = new THREE.Vector3();
     let n = 0;
@@ -1212,6 +1233,53 @@ export class BossBar3D {
     this.bar?.dispose();
     for (const b of this.going) b.dispose();
     this.going = [];
+    this.bar = null;
+  }
+}
+
+// ======================================================================= the bounty rail
+/** where the HUD's bounty rail sits (HUD px): the star medallion's centre, the plank's length, the rank and the
+ * share of the way to the next rank */
+export interface RailAnchor {
+  x: number;
+  y: number;
+  /** HUD px across the star medallion */
+  d: number;
+  /** HUD px from the medallion's centre to the cap */
+  len: number;
+  rank: number;
+  frac: number;
+}
+
+/** the kit's medallion radius (kit m), once the pieces are in */
+export const railReady = () => !!BarKit.loaded && !!UiKit.peek();
+
+/**
+ * THE BOUNTY RAIL (top left of the HUD): the boss bar's machinery on the 'star' pieces (boss_bars.glb): a
+ * carved gilt plank with rope rails and lapis and carnelian cells, a pressed tin star with ball tips pinned on
+ * its medallion over two crossed revolver barrels, the rank in gilt on the star's sunk boss, and molten reward
+ * gold in the glass that climbs to the next rank (sparks off the front as money comes in; a rank-up empties
+ * it in a flash and a shower off the star). Forges in once when the HUD first shows.
+ */
+export class BountyRail3D {
+  private bar: BarInstance | null = null;
+  constructor(private scene: THREE.Scene) {
+    void BarKit.load();
+  }
+  update(dt: number, a: RailAnchor | null, s: number, visible: boolean) {
+    const kit = BarKit.loaded;
+    if (!kit || !a || !UiKit.peek()) {
+      if (this.bar) this.bar.root.visible = false;
+      return;
+    }
+    const sc = a.d / (2 * kit.meta.MR);
+    const st: BossBarState = { name: String(a.rank), frac: Math.max(0, Math.min(1, a.frac)) };
+    const anc: BossBarAnchor = { st, fam: 'star', mini: false, rail: true, mx: a.x, my: a.y, sc, len: Math.max(0.3, a.len / sc), top: a.y - a.d / 2, bottom: a.y + a.d / 2 };
+    if (!this.bar) this.bar = new BarInstance(kit, anc, this.scene);
+    this.bar.update(dt, anc, s, visible);
+  }
+  dispose() {
+    this.bar?.dispose();
     this.bar = null;
   }
 }

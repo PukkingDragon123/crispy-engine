@@ -176,7 +176,8 @@ export class OmenBadge implements HudPainter {
     const S = hud.scale;
     // on the purse's row, right of its count, hanging from just under the bounty board (clear of the ladder below)
     const gold = String(Math.round(hud.last?.gold ?? 0));
-    const x0 = Math.round(A.coin.x + 10 + pixelTextWidth(gold, 16) + 8 - A.slide * 160), y0 = Math.round(A.coin.y - 11 * k);
+    // (right of the purse's plaque: the medallion's half, the plaque's lead and the count)
+    const x0 = Math.round(A.coin.x + 36 + pixelTextWidth(gold, 16) - A.slide * 160), y0 = Math.round(A.coin.y - 11 * k);
     const boxes: (URect & { s: Slot })[] = [];
     let x = x0;
     for (const s of this.slots) {

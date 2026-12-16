@@ -35,7 +35,9 @@ export interface OutlawAnchors {
   k: number;
   star: { x: number; y: number; rank: number };
   /** the bounty bar: the running total and the share of the way to the next rank */
-  tally: { x: number; y: number; amount: number; frac?: number };
+  tally: { x: number; y: number; amount: number; frac?: number; amtAt?: { x: number; y: number } };
+  /** the 3D bounty rail (ui/BossBar3D) is up: the painted star and rail stand down, only the running figure stays */
+  railLive?: boolean;
   /** null while the boss banner owns the top centre */
   plaque: { x: number; y: number; label: string; time: string | null; drop: number } | null;
   /** the break between waves */
@@ -171,8 +173,8 @@ export class OutlawHud {
     this.t += dt;
     const k = A.k;
     const small = k < 0.85;
-    // ---------------------------------------------------- tin star
-    {
+    // ---------------------------------------------------- tin star (the 3D bounty rail carries it when it is up)
+    if (!A.railLive) {
       const st = A.star;
       if (this.lastRank >= 0 && st.rank !== this.lastRank) {
         this.starSpin = 1;
@@ -238,6 +240,12 @@ export class OutlawHud {
         this.railA += ((this.railIdle > 4 ? 0.45 : 1) - this.railA) * Math.min(1, dt * (this.railIdle > 4 ? 1.5 : 12));
         const a0 = c.globalAlpha;
         c.globalAlpha = a0 * this.railA;
+        if (A.railLive && tb.amtAt) {
+          // the 3D rail holds the gold: only the running figure, under the plank's far end
+          const amt = '$' + now.toLocaleString('en-US');
+          pixelText(c, amt, tb.amtAt.x, tb.amtAt.y - Math.round(Math.abs(this.boardKick.a) * 2), { size: 16, color: this.barLead > this.barShown + 0.01 ? '#ffffff' : '#ffe9b0', align: 'right', outline: '#1a0e06' });
+          c.globalAlpha = a0;
+        } else {
         // a painted brass rail round a dark wooden channel; the gold climbs it as a stack of milled coins
         const K = c.getTransform().a || 1;
         const fr = KitBake.frame('wood', bw + 8, bh + 6, K, { rail: 3 });
@@ -300,6 +308,7 @@ export class OutlawHud {
         pixelText(c, 'BOUNTY', x0, top - fs + 1, { size: fs, color: '#e2c48c', align: 'left', outline: '#1a0e06' });
         pixelText(c, amt, x0 + bw, top - fs + 1 - Math.round(Math.abs(this.boardKick.a) * 2), { size: fs, color: this.barLead > this.barShown + 0.01 ? '#ffffff' : '#fff2cc', align: 'right', outline: '#1a0e06' });
         c.globalAlpha = a0;
+        }
       }
     }
 
