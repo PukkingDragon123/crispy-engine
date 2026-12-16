@@ -537,7 +537,6 @@ export class Hud3D implements HudPainter {
   render(renderer: THREE.WebGLRenderer) {
     this.bank.pump(renderer, 4);
     this.tarot.build(renderer, this.bustSpec, this.bustKey, this.gunSpec);
-    this.bossBar.pump(renderer);
     const ac = renderer.autoClear;
     const lc = renderer.localClippingEnabled;
     const rim = globalUniforms.uRim.value;

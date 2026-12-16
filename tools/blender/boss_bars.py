@@ -7,19 +7,24 @@ glTF of named pieces (src/game/ui/BossBar3D.ts reads it by those names and assem
 Reuses the UI kit's painters, atlas and geometry kit (tools/blender/ui_kit.py, itself on bazaar_set.py), with its
 own atlas: crisp, limited-palette pixel art at 256 texels a metre (ink lines, hatching, worn highlights).
 
-The pieces (kit metres, x right, y up, the face toward +z):
-  bb_<fam>_m        a body segment 0.2 long (x 0..0.2, centred on y = 0): two moulded rails round the glass tube's
-                    channel (a rope or bead torus, an inlay band of cells or rivets, a lip over the glass), a dark
-                    floor behind the glass. The same shape for every family, dressed in the family's materials
-                    (and teeth on the lips for the crocodile, thorns on the rails for the lizard, rivets for iron)
-  bb_<fam>_medal    the portrait medallion at the bar's left end (centred on its origin): a turned ring round the
-                    portrait well and the family's crest round it
-  bb_<fam>_cap      the bar's right end (origin at the body's end): a collar and the family's finial
-  bb_<fam>_seal     a phase seal clamped across the tube (centred on its threshold): a band and a lozenge stone
-  bb_<fam>_stub     what a shattered seal leaves on the rails
-  bb_meta           an empty whose extras hold the dimensions and each piece's bounds (JSON)
+A boss's bar is a slim, long casing with a living, sculpted finial at each end, no crest and no portrait: the name
+stands over it in 3D letters. The pieces (kit metres, x right, y up, the face toward +z):
+  bb_<fam>_m        a casing segment BS long (x 0..BS, centred on y = 0): a bead and a moulded lip along each edge
+                    round the glass tube's channel, an inlay band between them in the family's materials (scutes for
+                    the crocodile, thorns for the lizard, rivets for iron), a dark floor behind the glass
+  bb_<fam>_r        the right-hand finial (origin at the casing's end, built toward +x): a turned ferrule capping the
+                    casing and the family's motif; mirrored for the left end unless bb_<fam>_l exists
+  bb_<fam>_l        (the crocodile, the warships) a left-hand finial of its own, built toward -x
+  bb_<fam>_{r,l}_a / _b / _c
+                    a finial's living parts (each turns and scales round its extras.pivot in the HUD's vertex shader:
+                    Ra's falcon wings and sun rays, Sebek's jaw and tail, the anchor, Khonsu's crescent and moon, the
+                    rearing cobra, the Set beast's head, the sphinx's toes, the Olm's crystals, the thorns, the lotus)
+  bb_<fam>_seal     a phase gem across the casing (centred on its threshold): a cut stone in a clasp
+  bb_<fam>_stub     the broken clasp a shattered gem leaves
+  bb_star_*         the HUD's bounty rail (not a boss): the older, taller body, its star medallion and its cap
+  bb_meta           an empty whose extras hold the dimensions, each piece's bounds and the living parts' pivots (JSON)
 Families: sun (Ra), moon (Khonsu), cobra (Cleopatra), croc (Sebek), set (Sethos), sphinx, iron (the Ironclad and
-the warship), cave (the Olm), thorn (Thornback), oasis (the Oasis King), mini (the minibosses, a smaller bar).
+the warship), cave (the Olm), thorn (Thornback), oasis (the Oasis King), mini (every other boss, a plainer casing).
 """
 import sys, os, math, time, json, tempfile, shutil
 
@@ -214,32 +219,42 @@ def paint_all():
 
 
 # =============================================================================== the families' materials
-# rope: the outer torus; rail: the mouldings; band: the inlay band's ground; cells: its inlays (alternating);
-# gem: the stones; floor: behind the glass; seal: the seal stones
+# rope: the outer bead; rail: the ferrules and mouldings; lip: the moulded lip over the glass; cells / band: the
+# inlay band (alternating cells, or one band); gem: the small stones; floor: behind the glass; seal: the phase gems;
+# bezel: their clasps
 FAM = {
-    'sun': dict(rope='gilt_rope', rail='gilt', band='gilt', cells=('carn', 'molten'), gem='carn', floor='onyx', seal='molten', lip='molten'),
-    'moon': dict(rope='silver_rope', rail='silver', band='silver', cells=('lapis', 'pearl'), gem='pearl', floor='onyx', seal='lapis', lip='silver'),
-    'cobra': dict(rope='gilt_rope', rail='gilt', band='gilt', cells=('lapis', 'carn'), gem='turq', floor='onyx', seal='carn', lip='gilt'),
-    'croc': dict(rope='bronze', rail='bronze', band='scales', cells=None, gem='carn', floor='onyx', seal='turq', lip='bronze', teeth=True),
-    'set': dict(rope='gilt_rope', rail='granite', band='granite', cells=('onyx', 'gilt'), gem='carn', floor='onyx', seal='blood', lip='gilt'),
-    'sphinx': dict(rope='stone', rail='stone', band='nemes', cells=None, gem='lapis', floor='onyx', seal='lapis', lip='stone'),
-    'iron': dict(rope='rope', rail='iron', band='iron', cells=None, gem='brass', floor='onyx', seal='brass', lip='brass', rivets=True),
-    'cave': dict(rope='pale_rope', rail='pale', band='pale', cells=('crystal', 'pale'), gem='crystal', floor='onyx', seal='crystal', lip='pale'),
-    'thorn': dict(rope='horn_rope', rail='hide', band='hide', cells=None, gem='blood', floor='onyx', seal='blood', lip='horn', thorns=True),
-    'oasis': dict(rope='gilt_rope', rail='stone', band='turq', cells=('turq', 'lotus'), gem='turq', floor='onyx', seal='turq', lip='gilt'),
-    'mini': dict(rope='brass_rope', rail='iron', band='iron', cells=None, gem='brass', floor='onyx', seal='carn', lip='brass', rivets=True),
+    'sun': dict(rope='gilt_rope', rail='gilt', lip='gilt', cells=('carn', 'molten'), gem='carn', floor='onyx', seal='carn', bezel='gilt'),
+    'moon': dict(rope='silver_rope', rail='silver', lip='silver', cells=('lapis', 'pearl'), gem='pearl', floor='onyx', seal='lapis', bezel='silver'),
+    'cobra': dict(rope='gilt_rope', rail='gilt', lip='gilt', cells=('lapis', 'carn', 'turq'), gem='turq', floor='onyx', seal='turq', bezel='gilt'),
+    'croc': dict(rope='bronze', rail='bronze', lip='bronze', band='scales', gem='carn', floor='onyx', seal='carn', bezel='bronze', scutes=True),
+    'set': dict(rope='gilt_rope', rail='granite', lip='granite', cells=('onyx', 'gilt'), gem='carn', floor='onyx', seal='blood', bezel='gilt'),
+    'sphinx': dict(rope='stone', rail='stone', lip='stone', band='nemes', gem='lapis', floor='onyx', seal='lapis', bezel='gilt'),
+    'iron': dict(rope='rope', rail='iron', lip='iron', band='iron', gem='brass', floor='onyx', seal='carn', bezel='brass', rivets=True),
+    'cave': dict(rope='pale_rope', rail='pale', lip='pale', cells=('crystal', 'pale'), gem='crystal', floor='onyx', seal='crystal', bezel='silver'),
+    'thorn': dict(rope='horn_rope', rail='hide', lip='horn', band='hide', gem='blood', floor='onyx', seal='blood', bezel='horn', thorns=True),
+    'oasis': dict(rope='gilt_rope', rail='stone', lip='gilt', cells=('turq', 'lotus'), gem='turq', floor='onyx', seal='turq', bezel='gilt'),
+    'mini': dict(rope='brass_rope', rail='iron', lip='brass', band='iron', gem='brass', floor='onyx', seal='carn', bezel='brass', rivets=True),
     # the HUD's bounty rail (not a boss): a carved gilt plank, the sheriff's star pinned on its medallion
     'star': dict(rope='gilt_rope', rail='gilt', band='brass', cells=('lapis', 'carn'), gem='carn', floor='onyx', seal='carn', lip='gilt'),
 }
 
-# dimensions (kit metres)
+# the bounty rail's dimensions (kit metres; the older, taller body)
 H = 0.078  # the body's outer half height
 TH = 0.04  # the glass channel's half height
 S = 0.2  # a body segment
-PR = 0.1  # the portrait's radius
+PR = 0.1  # the medallion well's radius
 MR = 0.13  # the medallion ring's outer radius
 LIP = [(0.014, 0.015), (0.022, 0.015), (0.023, 0.02), (0.027, 0.026), (0.032, 0.028), (0.036, 0.024), (0.038, 0.016), (0.038, 0.004)]
 ROPE = [(0.0, 0.0), (0.0, 0.012), (0.002, 0.02), (0.007, 0.025), (0.012, 0.021), (0.014, 0.015)]
+
+# a boss's casing: slim and long
+BH = 0.046  # the casing's outer half height
+BTH = 0.025  # the glass channel's half height
+BS = 0.2  # a casing segment
+BEAD = [(0.0, 0.0), (0.0, 0.007), (0.0012, 0.0114), (0.0038, 0.0138), (0.0066, 0.0124), (0.0085, 0.0088)]
+MOLD = [(0.0085, 0.0088), (0.0092, 0.0108), (0.0106, 0.0113), (0.0154, 0.0113), (0.0168, 0.0124), (0.0188, 0.0142), (0.0203, 0.0137), (0.0211, 0.0096),
+        (0.0211, 0.002)]
+RIG = {}  # living part -> its pivot [x, y] (the piece's own frame)
 
 
 def poly(pts):
@@ -259,359 +274,550 @@ def crystal(base, tip, r, mp, seed=0):
     """a hexagonal crystal: a prism with a pointed termination, a little skewed"""
     base, tip = np.asarray(base, float), np.asarray(tip, float)
     d = tip - base
-    L = float(np.linalg.norm(d))
     P = [base, base + d * 0.7, tip]
     prof = B.circle(1.0, 6, ph=hsh(seed, 1, 3) * 1.0)
     rings, T_, N_, B_ = B.sweep(np.array(P), prof, (0, 0, 1), [r, r * 0.92, 0.0005])
     V, F, UV, c0, c1 = B.loft(rings)
     B.emit(V, F, UV, mp)
     B.emit(V, [c0], [B.planar(V, c0, P[0], N_[0], B_[0])], mp)
-    return L
 
 
-# =============================================================================== the body
-def body_seg(fam):
+def emit_cap(V, cap, want, mp):
+    f = tuple(cap)
+    if np.asarray(B.face_normal(V, f)) @ np.asarray(want, float) < 0:
+        f = f[::-1]
+    B.emit(V, [f], [tuple((float(V[i][2]), float(V[i][1])) for i in f)], mp)
+
+
+def ell_loft(xs, bot, top, dep, mp, n=10, zc=0.0, caps=(True, True)):
+    """a sculpted body lofted along +x: at each station an ellipse spanning bot..top (the side view) and dep deep
+    (toward the viewer and away): skulls, jaws, snouts, rams, forearms"""
+    t = np.arange(n) / n * 2 * math.pi
+    rings = []
+    for x, b, tp, d in zip(xs, bot, top, dep):
+        cy, ry = (b + tp) / 2, max(2e-4, (tp - b) / 2)
+        rings.append(np.stack([np.full(n, float(x)), cy + ry * np.cos(t), zc + d * np.sin(t)], 1))
+    V, F, UV, c0, c1 = B.loft(np.array(rings))
+    F, UV = U.fix_facing(V, F, UV, (0, 0, 1), n // 4)
+    B.emit(V, F, UV, mp)
+    if caps[0]:
+        emit_cap(V, c0, (-1, 0, 0), mp)
+    if caps[1]:
+        emit_cap(V, c1, (1, 0, 0), mp)
+    return V
+
+
+def etube(P, ry, rz, mp, n=8, caps=(True, True), z=0.0):
+    """a tube along a path in the xy plane, its section an ellipse (ry across the path in the plane, rz deep): necks,
+    tails, coils. Returns the path's frames (T, N, B) for whatever rides on it"""
+    P = np.asarray(P, float)
+    if P.shape[1] == 2:
+        P = np.c_[P, np.full(len(P), z)]
+    rings, T_, N_, B_ = B.sweep(P, B.circle(1.0, n), (0, 0, 1), [(a, b) for a, b in zip(ry, rz)])
+    V, F, UV, c0, c1 = B.loft(rings)
+    B.emit(V, F, UV, mp)
+    for on, cap, o, n_, b_ in ((caps[0], c0, P[0], N_[0], B_[0]), (caps[1], c1, P[-1], N_[-1], B_[-1])):
+        if on:
+            B.emit(V, [cap], [B.planar(V, cap, o, n_, b_)], mp)
+    return T_, N_, B_
+
+
+def ferrule(mat, R=None, L=0.0275):
+    """the turned ferrule capping the casing's end (round the bar's axis, squashed in depth so it sits flush): a
+    bead, a waist, a second bead and a domed end"""
+    R = R or BH + 0.006
+    prof = [(R * 0.9, -0.006), (R * 0.98, -0.003), (R, 0.0015), (R * 0.97, 0.005), (R * 0.86, 0.008), (R * 0.84, 0.012), (R * 0.9, 0.0155), (R * 0.93, 0.019),
+            (R * 0.88, 0.0225), (R * 0.7, L - 0.002), (R * 0.36, L - 0.0004), (0.0, L)]
+    with at((0.0, 0.0, 0.003), roll=-math.pi / 2, sc=(1.0, 1.0, 0.44)):
+        B.lathe(prof, K(mat), n=22, caps=(True, False))
+
+
+def cut_gem(outline, z0, zg, zt, tk, mat):
+    """a cut stone: its girdle (outline) from z0 to zg, a ring of crown facets, a table (the outline scaled by tk) at zt"""
+    P = poly(outline)
+    c = P.mean(0)
+    zm = zg + (zt - zg) * 0.55
+    rings = [np.c_[P, np.full(len(P), z0)], np.c_[P, np.full(len(P), zg)], np.c_[c + (P - c) * (0.5 + tk * 0.5), np.full(len(P), zm)],
+             np.c_[c + (P - c) * tk, np.full(len(P), zt)]]
+    V, F, UV, c0, c1 = B.loft(np.array(rings), closed=True)
+    B.emit(V, F, UV, K(mat))
+    B.emit(V, [c1], [tuple((V[i][0], V[i][1]) for i in c1)], K(mat))
+
+
+def feather(L, w, inl, seed):
+    """one flight feather along +x: a tapered gilt vane (the trailing vane a little broader), an enamel inlay down it
+    and a raised quill, its tip rounded"""
+    j = float(hsh(seed, 3, 11))
+    up = [(0.0, w * 0.2), (L * 0.16, w * 0.4), (L * 0.42, w * 0.48), (L * 0.7, w * 0.44), (L * 0.86, w * 0.3), (L * 0.95, w * 0.14)]
+    dn = [(x, -y * (1.18 + 0.1 * j)) for x, y in up]
+    P = poly(up + [(L, -w * 0.02)] + dn[::-1])
+    slab(P, 0.0, 0.0028, K('gilt'), bev=0.0011)
+    slab(offset_poly(P, 0.0021), 0.0018, 0.0038, K(inl), bev=0.0005)
+    tube2([(L * 0.02, 0.0, 0.0038), (L * 0.5, w * 0.02, 0.0044), (L * 0.88, 0.0, 0.0042)], np.array([0.0012, 0.0009, 0.0005]), K('gilt'), n=4)
+
+
+def falcon_wing(L, seed=0):
+    """a falcon's wing along +x from its root (the origin), its leading edge on top: a gilt arm with a rope edge,
+    rows of covert scales (enamel in gilt cells) and the primaries fanned out behind and below, the outer ones
+    longest, each its own feather"""
+    arm = np.array([(0.0, 0.0), (L * 0.3, L * 0.055), (L * 0.62, L * 0.075), (L * 0.9, L * 0.058)])
+    # the primaries (laid first, deepest): root ones sweep back and down, the tip ones point out
+    nP = 7
+    for i in range(nP):
+        k = i / (nP - 1)
+        u = 0.18 + 0.74 * k
+        seg = min(2, int(u * 3))
+        f = u * 3 - seg
+        bx, by = arm[seg] + (arm[seg + 1] - arm[seg]) * f
+        ang = -0.82 + 0.66 * k + (float(hsh(i, seed, 5)) - 0.5) * 0.06
+        Lf = L * (0.3 + 0.27 * k)
+        with at((bx, by - 0.006, -0.012 + 0.0016 * (nP - i)), roll=ang):
+            feather(Lf, 0.0165, ('turq', 'lapis')[i % 2], seed * 10 + i)
+    # the coverts: two rows of scales over the primaries' roots
+    for r, (dy, n, ln, inl) in enumerate(((-0.006, 6, 0.019, 'carn'), (-0.017, 5, 0.017, 'lapis'))):
+        for i in range(n):
+            u = 0.06 + 0.8 * (i + 0.5 * (r % 2)) / n
+            seg = min(2, int(u * 3))
+            f = u * 3 - seg
+            bx, by = arm[seg] + (arm[seg + 1] - arm[seg]) * f
+            with at((bx, by + dy + 0.006, 0.0005 + 0.0012 * (2 - r) + 0.0004 * i), roll=math.pi + 0.42 - 0.3 * u):
+                petal(ln * (1.0 - 0.25 * u), 0.0125 * (1.0 - 0.2 * u), inl, t=0.0026)
+    # the arm: a gilt band along the leading edge, a rope bead along its top
+    top = arm + [0.0, 0.004]
+    bot = (arm + [0.0, -0.007])[::-1]
+    slab(poly(np.vstack([top, [arm[-1] + [0.012, -0.002]], bot])), 0.002, 0.0075, K('gilt'), bev=0.0018)
+    tube2([(x, y + 0.0045, 0.0072) for x, y in arm] + [(arm[-1][0] + 0.011, arm[-1][1] - 0.0005, 0.0066)], np.array([0.0026, 0.0028, 0.0024, 0.0019, 0.0009]),
+          K('gilt_rope'), n=5)
+
+
+def star4(x, y, r, z, mat='silver', k=0.3):
+    pts = []
+    for i in range(8):
+        a = i * math.pi / 4 + math.pi / 2
+        rr = r if i % 2 == 0 else r * k
+        pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
+    slab(poly(pts), z, z + 0.007, K(mat), bev=0.0022)
+    gem((x, y, z + 0.0055), r * 0.24, 'pearl')
+
+
+def living(name, pivot):
+    RIG[name] = [round(float(pivot[0]), 4), round(float(pivot[1]), 4)]
+    return obj(name, extras=dict(role='part', pivot=RIG[name]))
+
+
+# =============================================================================== the casing
+def seg(fam):
     M = FAM[fam]
     with obj('bb_%s_m' % fam, extras=dict(role='body', fam=fam)):
-        # the floor behind the glass
+        slab([(0.0, -BTH - 0.004), (BS, -BTH - 0.004), (BS, BTH + 0.004), (0.0, BTH + 0.004)], -0.006, 0.0015, K(M['floor']), bev=0.0)
+        for sg in (1, -1):
+            y = sg * BH
+            P = [(0.0, y), (BS, y)] if sg > 0 else [(BS, y), (0.0, y)]
+            rail(P, BEAD, K(M['rope']))
+            rail(P, MOLD, K(M['lip']))
+            yb = sg * (BH - 0.013)
+            if M.get('cells'):
+                cs = M['cells']
+                n = 8
+                for i in range(n):
+                    a, b = i * BS / n + 0.0018, (i + 1) * BS / n - 0.0018
+                    slab([(a, yb - 0.0023), (b, yb - 0.0023), (b, yb + 0.0023), (a, yb + 0.0023)], 0.0106, 0.0142, K(cs[(i + (sg > 0)) % len(cs)]), bev=0.0006)
+            else:
+                slab([(0.0, yb - 0.0024), (BS, yb - 0.0024), (BS, yb + 0.0024), (0.0, yb + 0.0024)], 0.0106, 0.0136, K(M.get('band', M['rail'])), bev=0.0005)
+            if M.get('rivets'):
+                for i in range(5):
+                    stud((i * BS / 5 + BS / 10, yb, 0.0134), r=0.0031, h=0.0034, mp=K(M['gem']), n=8)
+            if M.get('scutes') and sg > 0:
+                for i in range(6):
+                    x = i * BS / 6 + BS / 12 + (float(hsh(i, 4, 70)) - 0.5) * 0.01
+                    cone((x - 0.004, BH - 0.004, 0.006), (x + 0.004, BH + 0.0075 + 0.002 * (i % 2), 0.007), 0.0052, K('bronze'), n=4)
+            if M.get('thorns'):
+                for i in range(3):
+                    x = i * BS / 3 + BS / 6 + (float(hsh(i, sg, 80)) - 0.5) * 0.02
+                    j = float(hsh(i, sg, 81))
+                    cone((x, sg * (BH - 0.004), 0.008), (x + 0.008 + 0.004 * j, sg * (BH + 0.011 + 0.006 * j), 0.006), 0.0048, K('horn'), n=5,
+                         bend=(-0.002, sg * 0.0015, 0.002))
+
+
+# =============================================================================== the finials (built toward +x)
+def end_sun():
+    M = FAM['sun']
+    D = (0.054, 0.0)
+    with obj('bb_sun_r', extras=dict(role='end', fam='sun')):
+        ferrule(M['rail'])
+        # the sun disc between the wings: a rope rim, a molten dome
+        zlathe((D[0], D[1], 0.004), [(0.031, -0.004), (0.031, 0.006), (0.028, 0.012), (0.023, 0.0145), (0.02, 0.011)], K('gilt_rope'), n=28, caps=(False, False))
+        zlathe((D[0], D[1], 0.004), [(0.02, 0.011), (0.018, 0.016), (0.011, 0.0205), (0.0, 0.022)], K('molten'), n=28)
+    # the falcon's wings: one sweeping up and out, one down and out (they flare)
+    with living('bb_sun_r_a', (0.04, 0.016)):
+        with at((0.04, 0.016, -0.004), roll=0.4):
+            falcon_wing(0.165, seed=1)
+    with living('bb_sun_r_b', (0.04, -0.016)):
+        with at((0.04, -0.016, -0.0045), roll=-0.4, sc=(1.0, -1.0, 1.0)):
+            falcon_wing(0.15, seed=2)
+    # the sun's rays fanned behind the disc (they burst out)
+    with living('bb_sun_r_c', D):
+        n = 13
+        for i in range(n):
+            a = -math.radians(118) + i * math.radians(236) / (n - 1)
+            c, s_ = math.cos(a), math.sin(a)
+            L = 0.079 if i % 2 == 0 else 0.062
+            w = 0.0105 if i % 2 == 0 else 0.0075
+            nx, ny = -s_, c
+            r0 = 0.024
+            pts = [(D[0] + c * r0 + nx * w, s_ * r0 + ny * w), (D[0] + c * L * 0.8 + nx * w * 0.42, s_ * L * 0.8 + ny * w * 0.42), (D[0] + c * L, s_ * L),
+                   (D[0] + c * L * 0.8 - nx * w * 0.42, s_ * L * 0.8 - ny * w * 0.42), (D[0] + c * r0 - nx * w, s_ * r0 - ny * w)]
+            slab(poly(pts), -0.026, -0.019 + (0.002 if i % 2 == 0 else 0.0), K('molten' if i % 2 == 0 else 'gilt'), bev=0.0018)
+
+
+def croc_head():
+    """Sebek's head in profile, looking along +x: a scute-backed skull and a long snout over a hinged jaw"""
+    xs = [0.012, 0.028, 0.044, 0.06, 0.08, 0.1, 0.12, 0.14, 0.16, 0.178, 0.192, 0.204, 0.213]
+    top = [0.046, 0.05, 0.051, 0.044, 0.036, 0.031, 0.028, 0.026, 0.026, 0.029, 0.029, 0.024, 0.013]
+    bot = [-0.014, -0.01, -0.006, -0.004, -0.003, -0.002, -0.003, -0.002, -0.001, 0.0, 0.001, 0.002, 0.004]
+    dep = [0.028, 0.028, 0.027, 0.024, 0.021, 0.019, 0.018, 0.017, 0.016, 0.016, 0.015, 0.012, 0.006]
+    ell_loft(xs, bot, top, dep, K('scales'), n=12, caps=(True, False))
+    # osteoderms along the neck and the skull's crown
+    for i, x in enumerate((0.004, 0.016, 0.028, 0.062, 0.078)):
+        y = 0.046 if x < 0.04 else (0.043 if x < 0.07 else 0.035)
+        cone((x - 0.003, y - 0.006, 0.012), (x + 0.004, y + 0.006 + 0.002 * (i % 2), 0.014), 0.0055, K('bronze'), n=4)
+    # the eye on the brow: a heavy bronze socket, an amber stone with a slit pupil, a lid over it
+    zlathe((0.038, 0.046, 0.016), [(0.0125, 0.0), (0.012, 0.005), (0.0095, 0.0085), (0.0078, 0.0095)], K('bronze'), n=14, lobes=3, lobe_amp=0.08, caps=(False, False))
+    gem((0.038, 0.046, 0.024), 0.0066, 'carn')
+    slab([(0.0372, 0.0405), (0.0388, 0.0405), (0.039, 0.0515), (0.037, 0.0515)], 0.0282, 0.0302, K('onyx'), bev=0.0004)
+    tube2([(0.028, 0.051, 0.022), (0.036, 0.0565, 0.026), (0.046, 0.053, 0.024)], np.array([0.0028, 0.0034, 0.0024]), K('bronze'), n=5)
+    # the nostril knob at the snout's tip
+    zlathe((0.197, 0.027, 0.008), [(0.0095, 0.0), (0.009, 0.004), (0.006, 0.0075), (0.0, 0.0085)], K('bronze'), n=12, lobes=2, lobe_amp=0.15)
+    # the upper teeth, each its own length and lean, one big one before the snout's notch
+    for i, x in enumerate(np.arange(0.05, 0.205, 0.0155)):
+        j = float(hsh(i, 9, 77))
+        L = 0.0075 + 0.004 * j + (0.0055 if i == 7 else 0.0)
+        cone((x, 0.0015, 0.0115), (x + 0.0012 * (j - 0.5), -L, 0.012), 0.0031 + 0.0008 * j, K('ivory'), n=5)
+
+
+def croc_jaw():
+    xs = [0.008, 0.024, 0.045, 0.07, 0.095, 0.12, 0.145, 0.168, 0.188, 0.203, 0.211]
+    top = [-0.01, -0.008, -0.006, -0.005, -0.005, -0.004, -0.004, -0.003, -0.002, -0.001, 0.0]
+    bot = [-0.044, -0.042, -0.033, -0.026, -0.022, -0.02, -0.019, -0.018, -0.016, -0.012, -0.006]
+    dep = [0.025, 0.025, 0.022, 0.019, 0.017, 0.016, 0.015, 0.014, 0.013, 0.011, 0.006]
+    ell_loft(xs, bot, top, dep, K('bronze'), n=12, caps=(True, False))
+    # the lower teeth, and the big fourth tooth that shows outside the closed mouth
+    for i, x in enumerate(np.arange(0.058, 0.205, 0.0165)):
+        j = float(hsh(i, 5, 79))
+        L = 0.007 + 0.004 * j + (0.008 if i == 6 else 0.0)
+        cone((x, -0.0055, 0.0105), (x + 0.001 * (j - 0.5), -0.0055 + L, 0.0112), 0.003 + 0.0008 * j, K('ivory'), n=5)
+    # a row of keeled scales along the jaw's underside
+    for i, x in enumerate((0.03, 0.06, 0.09, 0.12)):
+        cone((x, -0.03 + 0.03 * x, 0.016), (x + 0.008, -0.035 + 0.03 * x, 0.019), 0.0042, K('scales'), n=4)
+
+
+def end_croc():
+    M = FAM['croc']
+    # the head on the left, looking out of the bar
+    with obj('bb_croc_l', extras=dict(role='end', fam='croc')):
+        with at((0.0, 0.0, 0.0), sc=(-1.0, 1.0, 1.0)):
+            ferrule(M['rail'])
+            croc_head()
+    with living('bb_croc_l_a', (-0.014, -0.008)):
+        with at((0.0, 0.0, 0.0), sc=(-1.0, 1.0, 1.0)):
+            croc_jaw()
+    # the tail on the right, curling up, a saw of scutes along its back
+    with obj('bb_croc_r', extras=dict(role='end', fam='croc')):
+        ferrule(M['rail'])
+    with living('bb_croc_r_a', (0.018, 0.0)):
+        P = [(0.012, 0.0), (0.04, 0.002), (0.07, 0.006), (0.1, 0.013), (0.128, 0.024), (0.15, 0.04), (0.164, 0.06), (0.168, 0.078), (0.162, 0.093)]
+        ry = [0.034, 0.03, 0.025, 0.02, 0.016, 0.012, 0.008, 0.0052, 0.0022]
+        T_, N_, B_ = etube(P, ry, [r * 0.62 for r in ry], K('scales'), n=10, caps=(True, False))
+        for i in range(1, 8):
+            p = np.asarray(P[i] + (0.0,), float)
+            nrm = N_[i]
+            h = 0.012 * (1 - i / 9) + 0.003
+            for dz in (0.0045, -0.0045):
+                cone(p + nrm * ry[i] * 0.7 + [0, 0, dz], p + nrm * (ry[i] + h) + T_[i] * 0.004 + [0, 0, dz], 0.0045 * (1 - i / 10), K('bronze'), n=4)
+
+
+def end_iron():
+    M = FAM['iron']
+    # the left: a cast bronze ram, three blades along it, riveted to the casing
+    with obj('bb_iron_l', extras=dict(role='end', fam='iron')):
+        with at((0.0, 0.0, 0.0), sc=(-1.0, 1.0, 1.0)):
+            ferrule(M['rail'])
+            xs = [0.018, 0.04, 0.07, 0.1, 0.13, 0.155, 0.17]
+            hw = [0.047, 0.04, 0.03, 0.022, 0.016, 0.013, 0.008]
+            ell_loft(xs, [-h for h in hw], hw, [0.024, 0.022, 0.018, 0.015, 0.012, 0.01, 0.006], K('bronze'), n=12, caps=(True, True))
+            for yk in (0.62, 0.0, -0.62):
+                pts = []
+                for x, h in zip(xs, hw):
+                    pts.append((x, yk * h + 0.0028 * (1 - x / 0.2)))
+                pts.append((0.182, yk * 0.006))
+                for x, h in zip(xs[::-1], hw[::-1]):
+                    pts.append((x, yk * h - 0.0028 * (1 - x / 0.2)))
+                slab(poly(pts), 0.0, 0.016 + 0.006 * (1 - abs(yk)), K('brass'), bev=0.0022)
+            # the flange where it meets the casing, riveted
+            slab(B.chamfer_rect(0.006, 0.05, 0.004) + [0.032, 0.0], -0.004, 0.026, K('iron'), bev=0.003)
+            for y in (-0.038, -0.013, 0.013, 0.038):
+                stud((0.032, y, 0.026), r=0.0038, h=0.0036, mp=K('brass'), n=8)
+    # the right: an anchor on a ring, swinging, a coil of rope round its shank
+    with obj('bb_iron_r', extras=dict(role='end', fam='iron')):
+        ferrule(M['rail'])
+        zlathe((0.03, 0.0, 0.004), [(0.008, 0.0), (0.008, 0.008), (0.006, 0.013), (0.0, 0.015)], K('brass'), n=12)
+    with living('bb_iron_r_a', (0.036, 0.0)):
+        ring = [(0.046 + math.cos(a) * 0.011, math.sin(a) * 0.011, 0.012) for a in np.linspace(0, 2 * math.pi, 21)]
+        tube2(ring, 0.0032, K('iron'), n=6, caps=(False, False))
+        tube2([(0.056, 0.0, 0.01), (0.11, 0.0, 0.011), (0.162, 0.0, 0.01)], np.array([0.0058, 0.0052, 0.0066]), K('iron'), n=8)
+        tube2([(0.068, -0.043, 0.017), (0.068, 0.0, 0.019), (0.068, 0.043, 0.017)], np.array([0.0046, 0.0052, 0.0046]), K('iron'), n=8)
+        for sg in (1, -1):
+            zlathe((0.068, sg * 0.045, 0.017), [(0.0062, -0.004), (0.0062, 0.002), (0.004, 0.005), (0.0, 0.006)], K('iron'), n=10)
+            arm = [(0.163, 0.0, 0.01), (0.161, sg * 0.021, 0.011), (0.151, sg * 0.039, 0.012), (0.134, sg * 0.051, 0.012), (0.116, sg * 0.055, 0.011)]
+            tube2(arm, np.array([0.0062, 0.0056, 0.005, 0.0046, 0.004]), K('iron'), n=7)
+            fl = [(0.1, sg * 0.056), (0.112, sg * 0.046), (0.128, sg * 0.043), (0.134, sg * 0.05), (0.13, sg * 0.064), (0.116, sg * 0.068)]
+            slab(poly(fl), 0.004, 0.017, K('iron'), bev=0.0035)
+        zlathe((0.166, 0.0, 0.008), [(0.0085, -0.004), (0.0085, 0.004), (0.006, 0.009), (0.0, 0.011)], K('brass'), n=12)
+        coil = [(x, 0.0085 * math.cos(x * 520), 0.011 + 0.0085 * math.sin(x * 520)) for x in np.linspace(0.078, 0.132, 40)]
+        tube2(coil, 0.0026, K('rope'), n=5, twist=24 * math.pi)
+
+
+def end_moon():
+    M = FAM['moon']
+    with obj('bb_moon_r', extras=dict(role='end', fam='moon')):
+        ferrule(M['rail'])
+        star4(0.142, -0.046, 0.011, 0.0, k=0.32)
+    # the crescent, its horns curving out round the moon (it rocks)
+    with living('bb_moon_r_a', (0.03, 0.0)):
+        C1, R1 = (0.095, 0.0), 0.07
+        C2 = (0.148, 0.0)
+        tip = np.array([C1[0] + math.cos(math.radians(112)) * R1, math.sin(math.radians(112)) * R1])
+        R2 = float(np.hypot(tip[0] - C2[0], tip[1] - C2[1]))
+        t2 = math.atan2(tip[1], tip[0] - C2[0])
+        outer = [(C1[0] + math.cos(a) * R1, math.sin(a) * R1) for a in np.linspace(math.radians(112), math.radians(248), 28)]
+        inner = [(C2[0] + math.cos(a) * R2, math.sin(a) * R2) for a in np.linspace(2 * math.pi - t2, t2, 28)][1:-1]
+        cres = poly(outer + inner)
+        slab(cres, -0.004, 0.011, K('silver'), bev=0.0042)
+        inl = [(C1[0] + math.cos(a) * (R1 - 0.006), math.sin(a) * (R1 - 0.006)) for a in np.linspace(math.radians(122), math.radians(238), 22)]
+        inl += [(C2[0] + math.cos(a) * (R2 + 0.0055), math.sin(a) * (R2 + 0.0055)) for a in np.linspace(2 * math.pi - t2 - 0.12, t2 + 0.12, 22)]
+        slab(poly(inl), 0.006, 0.0125, K('lapis'), bev=0.001)
+        for a in (150, 180, 210):
+            r = (R1 - 0.0105)
+            gem((C1[0] + math.cos(math.radians(a)) * r, math.sin(math.radians(a)) * r, 0.0105), 0.0032, 'pearl')
+    # the full moon in its cup (it breathes)
+    with living('bb_moon_r_b', (0.083, 0.0)):
+        zlathe((0.083, 0.0, 0.0), [(0.0315, -0.004), (0.0315, 0.006), (0.029, 0.0105), (0.0265, 0.0095)], K('silver_rope'), n=30, caps=(False, False))
+        zlathe((0.083, 0.0, 0.0), [(0.0265, 0.0095), (0.024, 0.014), (0.015, 0.0185), (0.0, 0.0205)], K('pearl'), n=30)
+    with living('bb_moon_r_c', (0.138, 0.047)):
+        star4(0.138, 0.047, 0.016, 0.0, k=0.3)
+
+
+def end_cobra():
+    M = FAM['cobra']
+    with obj('bb_cobra_r', extras=dict(role='end', fam='cobra')):
+        ferrule(M['rail'])
+        # the tail's coil round the ferrule's end
+        coil = [(0.042 + math.cos(a) * r, -0.016 + math.sin(a) * r * 0.62, 0.008) for a, r in zip(np.linspace(0.6 * math.pi, 3.0 * math.pi, 22), np.linspace(0.028, 0.013, 22))]
+        tube2(coil, np.linspace(0.0085, 0.0035, 22), K('gilt'), n=7)
+        for k in range(2, 20, 4):
+            p = coil[k]
+            gem((p[0], p[1], p[2] + 0.0062), 0.0028, 'lapis' if k % 8 == 2 else 'carn')
+    # the cobra rearing out of the coil, its hood spread (it rears and strikes)
+    with living('bb_cobra_r_a', (0.05, 0.0)):
+        body = [(0.044, -0.008, 0.009), (0.057, 0.005, 0.0095), (0.063, 0.021, 0.01), (0.057, 0.035, 0.0105), (0.058, 0.048, 0.011), (0.065, 0.057, 0.011)]
+        tube2(body, np.array([0.0108, 0.0106, 0.0102, 0.0097, 0.0092, 0.0086]), K('gilt'), n=9)
+        # the belly scales down the front of the rising body
+        for k in range(1, 5):
+            p0, p1 = np.array(body[k]), np.array(body[k + 1])
+            gem(tuple((p0 + p1) / 2 + [0.0, 0.0, 0.0085]), 0.0026, 'turq' if k % 2 else 'lapis')
+        with at((0.068, 0.058, 0.0), roll=-0.14, sc=(0.5, 0.5, 0.7)):
+            hood = poly([(0.0, -0.035), (0.05, -0.02), (0.07, 0.018), (0.058, 0.068), (0.026, 0.094), (0.0, 0.1), (-0.026, 0.094), (-0.058, 0.068), (-0.07, 0.018),
+                         (-0.05, -0.02)])
+            slab(hood, 0.004, 0.017, K('gilt'), bev=0.0045)
+            for sg in (1, -1):
+                for j, (y0, y1) in enumerate(((-0.012, 0.014), (0.017, 0.042), (0.045, 0.068), (0.071, 0.088))):
+                    w0 = 0.056 - abs(j - 1) * 0.009 - (0.012 if j == 3 else 0.0)
+                    cell = [(sg * 0.011, y0), (sg * w0, y0 + 0.005), (sg * (w0 - 0.008), y1), (sg * 0.011, y1)]
+                    slab(poly(cell), 0.013, 0.0195, K('lapis' if j % 2 == 0 else 'turq'), bev=0.0009)
+            slab(poly([(-0.0075, -0.02), (0.0075, -0.02), (0.006, 0.09), (-0.006, 0.09)]), 0.013, 0.021, K('carn'), bev=0.0012)
+            # the head over the hood's crown: a gilt dome, carnelian eyes, a brow ridge
+            zlathe((0.0, 0.104, 0.008), [(0.024, 0.0), (0.023, 0.008), (0.018, 0.014), (0.009, 0.0175), (0.0, 0.0185)], K('gilt'), n=16)
+            for sg in (1, -1):
+                gem((sg * 0.0095, 0.109, 0.022), 0.0042, 'carn')
+            tube2([(-0.017, 0.115, 0.021), (0.0, 0.12, 0.025), (0.017, 0.115, 0.021)], np.array([0.0028, 0.0032, 0.0028]), K('gilt'), n=5)
+
+
+def set_head():
+    """the Set beast's head in profile, looking along +x: a rounded skull, a long snout curving down to a blunt
+    tip, tall ears with squared, flared tops"""
+    xs = [0.026, 0.036, 0.048, 0.06, 0.072, 0.084, 0.095, 0.104, 0.111, 0.117, 0.12]
+    top = [0.068, 0.081, 0.087, 0.085, 0.078, 0.071, 0.063, 0.056, 0.049, 0.043, 0.038]
+    bot = [0.042, 0.039, 0.042, 0.047, 0.05, 0.048, 0.044, 0.039, 0.034, 0.031, 0.03]
+    ell_loft(xs, bot, top, [0.017, 0.022, 0.022, 0.019, 0.016, 0.014, 0.012, 0.0105, 0.009, 0.0072, 0.004], K('granite'), n=12)
+    # the ears, rising from the back of the skull and leaning back a little, gilt on their squared tops
+    for dx, h, z0, lean in ((0.033, 0.14, -0.007, -0.009), (0.05, 0.134, 0.009, -0.005)):
+        ear = poly([(dx - 0.009, 0.074), (dx + 0.0085, 0.077), (dx + 0.0055 + lean * 0.6, h - 0.02), (dx + 0.0115 + lean, h), (dx - 0.0105 + lean, h + 0.0018),
+                    (dx - 0.0062 + lean * 0.6, h - 0.02)])
+        slab(ear, z0, z0 + 0.012, K('granite'), bev=0.0032)
+        slab(poly([(dx - 0.0115 + lean, h - 0.007), (dx + 0.0122 + lean, h - 0.008), (dx + 0.0126 + lean, h + 0.0012), (dx - 0.0115 + lean, h + 0.003)]),
+             z0 + 0.0085, z0 + 0.016, K('gilt'), bev=0.0012)
+    # the eye in a gilt socket, the line of the mouth in gilt
+    zlathe((0.064, 0.071, 0.017), [(0.0074, 0.0), (0.0072, 0.003), (0.0056, 0.0046)], K('gilt'), n=12, caps=(False, False))
+    gem((0.064, 0.071, 0.0205), 0.0047, 'carn')
+    tube2([(0.072, 0.052, 0.0145), (0.09, 0.0495, 0.0122), (0.106, 0.042, 0.0098), (0.117, 0.034, 0.0072)], np.array([0.0017, 0.0016, 0.0013, 0.0009]),
+          K('gilt'), n=4)
+
+
+def end_set():
+    M = FAM['set']
+    with obj('bb_set_r', extras=dict(role='end', fam='set')):
+        ferrule('gilt')
+    with living('bb_set_r_a', (0.028, 0.012)):
+        etube([(0.016, -0.004), (0.028, 0.018), (0.038, 0.038), (0.044, 0.056)], [0.019, 0.017, 0.015, 0.014], [0.014, 0.013, 0.012, 0.011], K('granite'), n=9,
+              caps=(True, False))
+        # a gilt collar inlaid with onyx and carnelian
+        etube([(0.026, 0.012), (0.031, 0.022), (0.035, 0.03)], [0.0215, 0.0205, 0.0195], [0.0165, 0.0158, 0.015], K('gilt'), n=10)
+        for k, y in enumerate((0.014, 0.021, 0.028)):
+            gem((0.031 + (y - 0.014) * 0.35, y, 0.0168), 0.0026, 'carn' if k % 2 == 0 else 'onyx')
+        set_head()
+
+
+def end_sphinx():
+    M = FAM['sphinx']
+    with obj('bb_sphinx_r', extras=dict(role='end', fam='sphinx')):
+        ferrule('gilt')
+        # the foreleg in a nemes-striped cuff, the palm of the paw
+        ell_loft([0.018, 0.03, 0.046, 0.062, 0.074], [-0.042, -0.038, -0.034, -0.032, -0.03], [0.036, 0.032, 0.028, 0.028, 0.03], [0.024, 0.023, 0.022, 0.022, 0.022],
+                 K('stone'), n=12, caps=(True, False))
+        ell_loft([0.022, 0.03, 0.038], [-0.045, -0.044, -0.043], [0.039, 0.039, 0.038], [0.026, 0.0265, 0.026], K('nemes'), n=12)
+        zlathe((0.08, -0.002, 0.0), [(0.034, -0.006), (0.034, 0.01), (0.029, 0.019), (0.018, 0.025), (0.0, 0.027)], K('stone'), n=18, lobes=4, lobe_amp=0.06)
+    # the toes, spread on the palm's outer edge, claws out (they flex)
+    with living('bb_sphinx_r_a', (0.08, -0.002)):
+        for i, a in enumerate((-62, -22, 18, 58)):
+            ar = math.radians(a)
+            c, s_ = math.cos(ar), math.sin(ar)
+            p = (0.08 + c * 0.034, -0.002 + s_ * 0.034)
+            r = 0.0128 - 0.0016 * abs(i - 1.5)
+            zlathe((p[0], p[1], 0.004), [(r, -0.004), (r, 0.006), (r * 0.82, 0.0125), (r * 0.45, 0.0165), (0.0, 0.0175)], K('stone'), n=12, lobes=2, lobe_amp=0.1)
+            base = np.array([p[0] + c * r * 0.7, p[1] + s_ * r * 0.7, 0.012])
+            tip = base + [c * 0.016 + 0.002, s_ * 0.016 - 0.006, 0.0]
+            cone(base, tip, 0.0042, K('ivory'), n=5, bend=(s_ * 0.003, -c * 0.003, 0.0))
+
+
+def end_cave():
+    with obj('bb_cave_r', extras=dict(role='end', fam='cave')):
+        ferrule('pale')
+        zlathe((0.042, 0.0, 0.0), [(0.034, -0.006), (0.034, 0.008), (0.028, 0.017), (0.016, 0.023), (0.0, 0.025)], K('pale'), n=16, lobes=5, lobe_amp=0.12)
+        for x, L in ((0.03, 0.034), (0.046, 0.05), (0.06, 0.028)):
+            cone((x, -0.026, 0.006), (x + 0.004, -0.026 - L, 0.008), 0.0075, K('pale'), n=6, bend=(0.002, 0.0, 0.0))
+    with living('bb_cave_r_a', (0.05, 0.0)):
+        for i, (a, L, r) in enumerate(((-50, 0.058, 0.0115), (-22, 0.094, 0.017), (4, 0.116, 0.02), (30, 0.088, 0.0155), (56, 0.058, 0.011), (-36, 0.04, 0.0085),
+                                       (16, 0.05, 0.009), (44, 0.036, 0.0075))):
+            ar = math.radians(a)
+            c, s_ = math.cos(ar), math.sin(ar)
+            crystal((0.048 + c * 0.01, s_ * 0.01, 0.004 + 0.003 * (i % 3)), (0.048 + c * (0.01 + L), s_ * (0.01 + L), 0.01 + 0.006 * (i % 2)), r, K('crystal'),
+                    seed=20 + i)
+
+
+def end_thorn():
+    with obj('bb_thorn_r', extras=dict(role='end', fam='thorn')):
+        ferrule('horn')
+        zlathe((0.044, 0.0, 0.0), [(0.034, -0.006), (0.034, 0.01), (0.028, 0.02), (0.016, 0.027), (0.0, 0.029)], K('hide'), n=18, lobes=6, lobe_amp=0.09)
+    with living('bb_thorn_r_a', (0.044, 0.0)):
+        for i in range(11):
+            a = -math.radians(112) + i * math.radians(224) / 10
+            c, s_ = math.cos(a), math.sin(a)
+            j = float(hsh(i, 2, 95))
+            L = 0.03 + 0.03 * j + (0.012 if i in (4, 6) else 0.0)
+            r0 = 0.026
+            tw = 0.008 * (1 if i % 2 else -1)
+            cone((0.044 + c * r0, s_ * r0, 0.008), (0.044 + c * (r0 + L) - s_ * tw, s_ * (r0 + L) + c * tw, 0.004), 0.0085 + 0.003 * j, K('horn'), n=6,
+                 bend=(-s_ * tw * 0.5, c * tw * 0.5, 0.004))
+            if i % 4 == 1:
+                gem((0.044 + c * (r0 + L * 0.35), s_ * (r0 + L * 0.35), 0.011), 0.0034, 'blood')
+
+
+def end_oasis():
+    with obj('bb_oasis_r', extras=dict(role='end', fam='oasis')):
+        ferrule('gilt')
+        zlathe((0.04, 0.0, 0.0), [(0.017, -0.004), (0.017, 0.008), (0.013, 0.014), (0.0, 0.016)], K('gilt_rope'), n=16)
+    with living('bb_oasis_r_a', (0.04, 0.0)):
+        for i, a in enumerate((-78, -52, -26, 0, 26, 52, 78)):
+            with at((0.04, 0.0, -0.012 + 0.0012 * abs(i - 3)), roll=math.radians(a) - math.pi / 2):
+                petal(0.07 - 0.008 * abs(i - 3) / 3, 0.034, 'turq', t=0.005)
+    with living('bb_oasis_r_b', (0.04, 0.0)):
+        for i, a in enumerate((-48, -16, 16, 48)):
+            with at((0.042, 0.0, -0.002 + 0.001 * i), roll=math.radians(a) - math.pi / 2):
+                petal(0.05, 0.028, 'lotus', t=0.005)
+        zlathe((0.05, 0.0, 0.006), [(0.011, 0.0), (0.011, 0.005), (0.008, 0.009), (0.0, 0.011)], K('gilt'), n=14)
+        for k in range(5):
+            a = k * 2 * math.pi / 5
+            gem((0.05 + math.cos(a) * 0.006, math.sin(a) * 0.006, 0.0155), 0.0018, 'carn')
+
+
+def end_mini():
+    with obj('bb_mini_r', extras=dict(role='end', fam='mini')):
+        ferrule('iron')
+        etube([(0.024, 0.0), (0.04, 0.0)], [0.012, 0.01], [0.008, 0.007], K('brass'), n=10)
+        blade = poly([(0.038, 0.009), (0.058, 0.022), (0.08, 0.026), (0.104, 0.018), (0.128, 0.006), (0.138, 0.0), (0.128, -0.006), (0.104, -0.018), (0.08, -0.026),
+                      (0.058, -0.022), (0.038, -0.009)])
+        slab(blade, -0.002, 0.009, K('iron'), bev=0.0042)
+        slab(poly([(0.042, 0.0025), (0.12, 0.0012), (0.13, 0.0), (0.12, -0.0012), (0.042, -0.0025)]), 0.006, 0.0115, K('iron'), bev=0.0015)
+        for x in (0.026, 0.036):
+            zlathe((x, 0.0, 0.004), [(0.0035, 0.0), (0.0035, 0.004), (0.0, 0.0062)], K('brass'), n=8)
+    with living('bb_mini_r_a', (0.03, -0.034)):
+        tube2([(0.03, -0.03, 0.008), (0.03, -0.04, 0.008)], np.array([0.003, 0.003]), K('iron'), n=6)
+        ring = [(0.03 + math.cos(a) * 0.0115, -0.052 + math.sin(a) * 0.0115, 0.008) for a in np.linspace(0, 2 * math.pi, 21)]
+        tube2(ring, 0.0034, K('brass'), n=6, caps=(False, False))
+
+
+# =============================================================================== the phase gems
+def seal(fam):
+    M = FAM[fam]
+    dia = [(0.0, 0.032), (0.0072, 0.0215), (0.0112, 0.0), (0.0072, -0.0215), (0.0, -0.032), (-0.0072, -0.0215), (-0.0112, 0.0), (-0.0072, 0.0215)]
+    with obj('bb_%s_seal' % fam, extras=dict(role='seal', fam=fam)):
+        # the clasp across the casing, the setting's rim round the stone, four claws gripping it
+        slab(B.chamfer_rect(0.0042, BH + 0.0035, 0.0025), 0.0, 0.0165, K(M['bezel']), bev=0.0022)
+        slab(offset_poly(poly(dia), -0.0026), 0.011, 0.0195, K(M['bezel']), bev=0.0016)
+        cut_gem(dia, 0.016, 0.0205, 0.0285, 0.48, M['seal'])
+        for x, y in ((0.0, 0.031), (0.0, -0.031), (0.0108, 0.0), (-0.0108, 0.0)):
+            zlathe((x * 1.05, y * 1.05, 0.0175), [(0.0021, 0.0), (0.0019, 0.0035), (0.0, 0.0055)], K(M['bezel']), n=6)
+
+
+def stub(fam):
+    M = FAM[fam]
+    with obj('bb_%s_stub' % fam, extras=dict(role='stub', fam=fam)):
+        for sg in (1, -1):
+            y0 = sg * (BH + 0.0035)
+            y1 = sg * (BTH + 0.002)
+            jag = [(-0.0042, y0), (0.0042, y0), (0.0042, y1 + sg * 0.006), (0.0018, y1 + sg * 0.0015), (0.0, y1 + sg * 0.0068), (-0.002, y1), (-0.0042, y1 + sg * 0.004)]
+            slab(poly(jag), 0.0, 0.0165, K(M['bezel']), bev=0.0018)
+
+
+# =============================================================================== the bounty rail (the star family)
+def rail_seg(fam):
+    M = FAM[fam]
+    with obj('bb_%s_m' % fam, extras=dict(role='body', fam=fam)):
         slab([(0.0, -TH - 0.004), (S, -TH - 0.004), (S, TH + 0.004), (0.0, TH + 0.004)], -0.006, 0.002, K(M['floor']), bev=0.0)
         for sg in (1, -1):
             y = sg * H
             P = [(0.0, y), (S, y)] if sg > 0 else [(S, y), (0.0, y)]
             rail(P, ROPE, K(M['rope']))
             rail(P, LIP, K(M['lip'] if M.get('lip') else M['rail']))
-            # the inlay band (s 0.0145 .. 0.0215 in from the edge)
             yb = sg * (H - 0.018)
-            if M.get('cells'):
-                n = 10
-                for i in range(n):
-                    a, b = i * S / n + 0.0016, (i + 1) * S / n - 0.0016
-                    if i == 0:
-                        continue
-                    slab([(a, yb - 0.0032), (b, yb - 0.0032), (b, yb + 0.0032), (a, yb + 0.0032)], 0.013, 0.0188, K(M['cells'][(i + (sg > 0)) % 2]), bev=0.0007)
-                gem((0.0, yb, 0.0135), 0.0052, M['gem'])
-            elif M.get('rivets'):
-                for i in range(5):
-                    stud((i * S / 5 + S / 10, yb, 0.0135), r=0.0042, h=0.0042, mp=K(M['gem']), n=8)
-                gem((0.0, yb, 0.0135), 0.0048, M['gem'])
-            else:
-                gem((0.0, yb, 0.0135), 0.0052, M['gem'])
-            if M.get('teeth'):
-                # crocodile teeth biting down over the glass, each its own size and lean
-                for i in range(9):
-                    x = i * S / 9 + S / 18
-                    j = float(hsh(i, sg + 3, 77))
-                    L = 0.009 + 0.006 * j
-                    w = 0.0036 + 0.0014 * j
-                    lean = (float(hsh(i, sg, 78)) - 0.5) * 0.004
-                    ys = sg * (TH + 0.002)
-                    slab(poly([(x - w, ys), (x + w, ys), (x + lean + w * 0.25, ys - sg * L * 0.7), (x + lean, ys - sg * L)]), 0.012, 0.0185, K('ivory'), bev=0.0012)
-            if M.get('thorns'):
-                for i in range(4):
-                    x = i * S / 4 + S / 8 + (float(hsh(i, sg, 80)) - 0.5) * 0.02
-                    j = float(hsh(i, sg, 81))
-                    cone((x, sg * (H - 0.006), 0.012), (x + 0.012 + 0.006 * j, sg * (H + 0.016 + 0.01 * j), 0.006), 0.0062, K('horn'), n=5,
-                         bend=(-0.003, sg * 0.002, 0.003))
+            n = 10
+            for i in range(1, n):
+                a, b = i * S / n + 0.0016, (i + 1) * S / n - 0.0016
+                slab([(a, yb - 0.0032), (b, yb - 0.0032), (b, yb + 0.0032), (a, yb + 0.0032)], 0.013, 0.0188, K(M['cells'][(i + (sg > 0)) % 2]), bev=0.0007)
+            gem((0.0, yb, 0.0135), 0.0052, M['gem'])
 
 
-# =============================================================================== the medallions (the crests)
 def medal_ring(M, bezel=None):
-    """the portrait well and the turned ring round it (outer to inner, so the faces look at the viewer)"""
+    """the medallion's well and the turned ring round it (outer to inner, so the faces look at the viewer)"""
     slab(B.circle(PR + 0.006, 40), -0.006, 0.0, K(M['floor']), bev=0.0)
     zlathe((0.0, 0.0, 0.0), [(MR, 0.0), (MR, 0.012), (MR - 0.002, 0.02), (MR - 0.007, 0.026), (MR - 0.012, 0.024), (MR - 0.015, 0.019)], K(M['rope']), n=48)
     zlathe((0.0, 0.0, 0.0), [(MR - 0.015, 0.019), (MR - 0.017, 0.021), (PR + 0.012, 0.021), (PR + 0.009, 0.025), (PR + 0.004, 0.024), (PR + 0.001, 0.016),
                              (PR, 0.003)], K(bezel or M['lip']), n=48)
 
 
-def ring_gems(M, n, r, skip=None, mat=None):
-    for i in range(n):
-        a = math.pi / 2 + i * 2 * math.pi / n
-        if skip and skip(a):
-            continue
-        gem((math.cos(a) * r, math.sin(a) * r, 0.021), 0.0052, mat or M['gem'])
-
-
 def right_side(a):
     a = (a + math.pi) % (2 * math.pi) - math.pi
     return abs(a) < math.radians(38)
-
-
-def medal_sun():
-    M = FAM['sun']
-    with obj('bb_sun_medal', extras=dict(role='medal', fam='sun')):
-        medal_ring(M)
-        # sun rays behind the disc, long and short, molten at the core
-        for i in range(20):
-            a = math.pi / 2 + i * 2 * math.pi / 20
-            if right_side(a):
-                continue
-            L = 0.192 if i % 2 == 0 else 0.162
-            w = 0.017 if i % 2 == 0 else 0.012
-            c, s_ = math.cos(a), math.sin(a)
-            nx, ny = -s_, c
-            r0 = MR - 0.012
-            pts = [(c * r0 + nx * w, s_ * r0 + ny * w), (c * (L * 0.82) + nx * w * 0.42, s_ * (L * 0.82) + ny * w * 0.42), (c * L, s_ * L),
-                   (c * (L * 0.82) - nx * w * 0.42, s_ * (L * 0.82) - ny * w * 0.42), (c * r0 - nx * w, s_ * r0 - ny * w)]
-            slab(poly(pts), -0.012, -0.002 + (0.004 if i % 2 == 0 else 0.0), K('gilt' if i % 2 else 'molten'), bev=0.002)
-            tube2([(c * (r0 + 0.006), s_ * (r0 + 0.006), 0.0), (c * (L * 0.86), s_ * (L * 0.86), -0.004)], np.array([0.0028, 0.0009]), K('gilt'), n=4)
-        # the falcon's wings swept back from behind the disc
-        for sg in (1, -1):
-            with at((-0.03, sg * 0.05, -0.016), roll=-sg * 0.5):
-                with at((0.0, 0.0, 0.0), sc=(-1.0, sg * 1.0, 1.0)):
-                    wing()
-        # a crown of the sun on the disc's brow: a small uraeus with a molten disc
-        with at((0.0, MR - 0.004, 0.01)):
-            zlathe((0.0, 0.016, 0.0), [(0.017, 0.0), (0.017, 0.004), (0.015, 0.008), (0.0, 0.011)], K('molten'), n=20)
-            zlathe((0.0, 0.016, 0.0), [(0.021, -0.002), (0.021, 0.003), (0.017, 0.006)], K('gilt_rope'), n=20, caps=(False, False))
-
-
-def medal_moon():
-    M = FAM['moon']
-    with obj('bb_moon_medal', extras=dict(role='medal', fam='moon')):
-        medal_ring(M)
-        ring_gems(M, 6, MR - 0.0075, skip=right_side, mat='lapis')
-        # the crescent cradling the portrait from the left, a lapis inlay along it
-        ri, tip = MR + 0.004, math.radians(68)
-        tp = np.array([math.cos(tip), math.sin(tip)]) * ri
-        cx = -0.042
-        ro = float(np.hypot(tp[0] - cx, tp[1]))
-        a0 = math.atan2(tp[1], tp[0] - cx)
-        outer = [(cx + math.cos(a) * ro, math.sin(a) * ro) for a in np.linspace(a0, 2 * math.pi - a0, 30)]
-        inner = [(math.cos(a) * ri, math.sin(a) * ri) for a in np.linspace(2 * math.pi - tip, tip, 30)]
-        cres = poly(outer + inner[1:-1])
-        slab(cres, -0.012, 0.01, K('silver'), bev=0.004)
-        inl = [(cx + math.cos(a) * (ro - 0.012), math.sin(a) * (ro - 0.012)) for a in np.linspace(a0 + 0.22, 2 * math.pi - a0 - 0.22, 24)]
-        inl += [(math.cos(a) * (ri + 0.01), math.sin(a) * (ri + 0.01)) for a in np.linspace(2 * math.pi - tip - 0.12, tip + 0.12, 24)]
-        slab(poly(inl), 0.006, 0.0125, K('lapis'), bev=0.0012)
-        for k, a in enumerate(np.linspace(a0 + 0.5, 2 * math.pi - a0 - 0.5, 5)):
-            gem((cx + math.cos(a) * (ro - 0.0185), math.sin(a) * (ro - 0.0185), 0.011), 0.004, 'pearl')
-        # stars of the night he wanders
-        for (x, y, r) in ((-0.17, 0.15, 0.024), (-0.22, 0.04, 0.016), (-0.2, -0.13, 0.02), (-0.11, 0.2, 0.013)):
-            pts = []
-            for i in range(8):
-                a = i * math.pi / 4 + 0.2
-                rr = r if i % 2 == 0 else r * 0.32
-                pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
-            slab(poly(pts), -0.004, 0.006, K('silver'), bev=0.0018)
-            gem((x, y, 0.0055), r * 0.22, 'pearl')
-
-
-def medal_cobra():
-    M = FAM['cobra']
-    with obj('bb_cobra_medal', extras=dict(role='medal', fam='cobra')):
-        medal_ring(M, bezel='lapis')
-        ring_gems(M, 8, MR - 0.0075, skip=right_side, mat='carn')
-        # the uraeus: the body rises behind the disc from a coil below, the hood spreads over its brow
-        body = [(-0.05, -0.16, -0.012), (-0.13, -0.15, -0.012), (-0.17, -0.07, -0.012), (-0.155, 0.04, -0.012), (-0.11, 0.12, -0.01), (-0.05, 0.165, -0.008)]
-        tube2(body, np.array([0.011, 0.016, 0.019, 0.02, 0.019, 0.017]), K('gilt'), n=8)
-        coil = [(-0.05 + math.cos(a) * r, -0.19 + math.sin(a) * r * 0.55, -0.014) for a, r in zip(np.linspace(0.3, 4.6, 14), np.linspace(0.05, 0.02, 14))]
-        tube2(coil, np.linspace(0.011, 0.004, 14), K('gilt'), n=6)
-        hood = poly([(0.0, 0.11), (0.06, 0.125), (0.085, 0.17), (0.07, 0.22), (0.03, 0.245), (0.0, 0.25), (-0.03, 0.245), (-0.07, 0.22), (-0.085, 0.17),
-                     (-0.06, 0.125)])
-        with at((-0.03, 0.0, 0.0)):
-            slab(hood, -0.008, 0.012, K('gilt'), bev=0.003)
-            # the hood's inlay: lapis wings either side of a carnelian spine, gilt cells between
-            for sg in (1, -1):
-                for j, (y0, y1) in enumerate(((0.135, 0.16), (0.163, 0.188), (0.191, 0.214), (0.217, 0.236))):
-                    w0 = 0.072 - abs(j - 1) * 0.008
-                    cell = [(sg * 0.012, y0), (sg * w0, y0 + 0.004), (sg * (w0 - 0.006), y1), (sg * 0.012, y1)]
-                    slab(poly(cell), 0.009, 0.0145, K('lapis' if j % 2 == 0 else 'turq'), bev=0.0008)
-            slab(poly([(-0.008, 0.13), (0.008, 0.13), (0.006, 0.24), (-0.006, 0.24)]), 0.009, 0.016, K('carn'), bev=0.001)
-            # the head over the hood's crown: a gilt dome, modelled eyes
-            zlathe((0.0, 0.252, 0.006), [(0.022, 0.0), (0.021, 0.006), (0.016, 0.011), (0.008, 0.014), (0.0, 0.015)], K('gilt'), n=16)
-            for sg in (1, -1):
-                gem((sg * 0.009, 0.256, 0.017), 0.0032, 'carn')
-
-
-def medal_croc():
-    M = FAM['croc']
-    with obj('bb_croc_medal', extras=dict(role='medal', fam='croc')):
-        medal_ring(M, bezel='bronze')
-        # Sebek holds the portrait in his jaws: the head behind on the left, the jaws closing round it
-        skull = poly([(-0.2, 0.12), (-0.14, 0.15), (-0.06, 0.15), (-0.02, 0.13), (-0.02, -0.13), (-0.06, -0.15), (-0.14, -0.15), (-0.2, -0.12), (-0.225, 0.0)])
-        slab(skull, -0.02, -0.004, K('scales'), bev=0.004)
-        for sg in (1, -1):
-            jaw = [(-0.13, sg * 0.105), (-0.02, sg * 0.118), (0.06, sg * 0.118), (0.13, sg * 0.11), (0.175, sg * 0.098), (0.19, sg * 0.112), (0.185, sg * 0.135),
-                   (0.15, sg * 0.152), (0.06, sg * 0.16), (-0.04, sg * 0.168), (-0.13, sg * 0.165)]
-            slab(poly(jaw), -0.006, 0.026, K('scales'), bev=0.005)
-            # teeth along the jaw's inner edge, pointing at the portrait
-            for i in range(9):
-                x = -0.08 + i * 0.03
-                j = float(hsh(i, sg + 5, 91))
-                L = 0.016 + 0.01 * j + (0.008 if i in (2, 6) else 0.0)
-                yb = sg * (0.118 - 0.002 + (0.0 if x < 0.13 else -0.01))
-                slab(poly([(x - 0.006, yb), (x + 0.006, yb), (x + 0.002 * (j - 0.5), yb - sg * L)]), 0.006, 0.02, K('ivory'), bev=0.0015)
-            # scutes along the top of the snout
-            for i in range(6):
-                x = -0.09 + i * 0.045
-                cone((x, sg * 0.158, 0.012), (x + 0.012, sg * (0.176 + 0.004 * (i % 2)), 0.016), 0.008, K('bronze'), n=5)
-            # nostril knob at the snout tip
-            zlathe((0.17, sg * 0.13, 0.024), [(0.012, 0.0), (0.011, 0.004), (0.006, 0.008), (0.0, 0.009)], K('bronze'), n=10)
-        # his eye on the brow: a raised lid, an amber eye with a slit pupil
-        zlathe((-0.1, 0.152, 0.02), [(0.024, 0.0), (0.023, 0.008), (0.018, 0.014), (0.012, 0.016)], K('bronze'), n=16, caps=(False, False))
-        zlathe((-0.1, 0.152, 0.02), [(0.012, 0.016), (0.011, 0.019), (0.006, 0.022), (0.0, 0.023)], K('carn'), n=16)
-        slab([(-0.1015, 0.141), (-0.0985, 0.141), (-0.098, 0.163), (-0.102, 0.163)], 0.038, 0.0445, K('onyx'), bev=0.0006)
-
-
-def set_head(sc=1.0):
-    """the Set beast's head in profile, looking right: a long down-curved snout, tall square-topped ears"""
-    with at((0.0, 0.0, 0.0), sc=(sc, sc, sc)):
-        head = poly([(-0.035, -0.03), (0.0, -0.032), (0.03, -0.02), (0.07, -0.022), (0.1, -0.036), (0.112, -0.03), (0.1, -0.012), (0.06, 0.006),
-                     (0.03, 0.02), (0.0, 0.03), (-0.03, 0.022), (-0.045, 0.0)])
-        slab(head, 0.0, 0.016, K('granite'), bev=0.004)
-        for dx, h in ((-0.026, 0.085), (-0.004, 0.094)):
-            ear = poly([(dx - 0.008, 0.016), (dx + 0.008, 0.02), (dx + 0.012, h - 0.012), (dx + 0.018, h), (dx - 0.01, h), (dx - 0.006, h - 0.014)])
-            slab(ear, -0.004 if dx < 0 else 0.002, 0.012 if dx < 0 else 0.018, K('granite'), bev=0.003)
-            slab(poly([(dx - 0.009, h - 0.006), (dx + 0.016, h - 0.006), (dx + 0.017, h + 0.001), (dx - 0.009, h + 0.001)]), 0.012 if dx < 0 else 0.017,
-                 0.02 if dx < 0 else 0.024, K('gilt'), bev=0.001)
-        # a gilt collar, the carnelian eye in a gilt socket
-        slab(poly([(-0.046, -0.034), (-0.02, -0.038), (-0.016, 0.026), (-0.04, 0.026)]), 0.012, 0.022, K('gilt'), bev=0.002)
-        gem((0.018, 0.006, 0.0155), 0.0068, 'carn')
-        slab(poly([(0.03, -0.012), (0.098, -0.03), (0.1, -0.024), (0.034, -0.006)]), 0.014, 0.0185, K('gilt'), bev=0.001)
-
-
-def medal_set():
-    M = FAM['set']
-    with obj('bb_set_medal', extras=dict(role='medal', fam='set')):
-        medal_ring(M)
-        ring_gems(M, 6, MR - 0.0075, skip=right_side, mat='carn')
-        # the was-sceptre behind the portrait: a gilt staff, a forked foot, the Set beast for its head
-        tube2([(-0.15, -0.2, -0.014), (-0.15, 0.13, -0.014)], np.array([0.009, 0.009]), K('gilt'), n=8)
-        for y in (-0.06, 0.02, 0.1):
-            zlathe((-0.15, y, -0.026), [(0.014, 0.0), (0.014, 0.008), (0.011, 0.012)], K('gilt_rope'), n=12, caps=(False, False))
-        for sg in (1, -1):
-            cone((-0.15, -0.2, -0.014), (-0.15 + sg * 0.03, -0.25, -0.01), 0.008, K('gilt'), n=6, bend=(sg * 0.006, 0.006, 0.0))
-        with at((-0.15, 0.17, -0.006)):
-            set_head(1.25)
-        # a red granite ground behind the ring (a stele): chipped at the edges
-        st = []
-        for a in np.linspace(math.radians(50), math.radians(310), 22):
-            r = MR + 0.03 + 0.006 * float(hsh(int(a * 100), 3, 93))
-            st.append((math.cos(a) * r - 0.01, math.sin(a) * r))
-        slab(poly(st + [(MR * 0.5, -MR * 0.6), (MR * 0.5, MR * 0.6)]), -0.02, -0.006, K('granite'), bev=0.004)
-
-
-def medal_sphinx():
-    M = FAM['sphinx']
-    with obj('bb_sphinx_medal', extras=dict(role='medal', fam='sphinx')):
-        medal_ring(M, bezel='stone')
-        # the nemes: the striped hood over the brow, the lappets hanging either side of the face
-        hood = [(-0.16, 0.02)]
-        for a in np.linspace(math.radians(168), math.radians(12), 18):
-            r = 0.186 + 0.012 * math.sin(a)
-            hood.append((math.cos(a) * r, math.sin(a) * r * 0.98 + 0.008))
-        hood += [(0.16, 0.02), (0.12, 0.08), (0.0, MR + 0.004), (-0.12, 0.08)]
-        slab(poly(hood), -0.014, 0.004, K('nemes'), bev=0.004)
-        for sg in (1, -1):
-            x = sg * 0.148
-            lap = [(x - 0.03, 0.04), (x + 0.03, 0.04), (x + 0.032, -0.17), (x + 0.02, -0.205), (x - 0.02, -0.205), (x - 0.032, -0.17)]
-            slab(poly(lap), -0.01 if sg < 0 else 0.03, 0.006 if sg < 0 else 0.046, K('nemes'), bev=0.004)
-        # the brow band and the uraeus on it
-        slab(poly([(-0.11, MR - 0.012), (0.11, MR - 0.012), (0.1, MR + 0.008), (-0.1, MR + 0.008)]), 0.004, 0.02, K('stone'), bev=0.003)
-        tube2([(0.0, MR - 0.006, 0.02), (0.006, MR + 0.012, 0.024), (0.0, MR + 0.03, 0.026)], np.array([0.006, 0.008, 0.006]), K('gilt'), n=6)
-        slab(poly([(-0.014, MR + 0.022), (0.014, MR + 0.022), (0.01, MR + 0.046), (0.0, MR + 0.05), (-0.01, MR + 0.046)]), 0.02, 0.028, K('gilt'), bev=0.0015)
-        gem((0.0, MR + 0.034, 0.028), 0.0045, 'lapis')
-
-
-def medal_iron():
-    M = FAM['iron']
-    with obj('bb_iron_medal', extras=dict(role='medal', fam='iron')):
-        medal_ring(M, bezel='brass')
-        for i in range(12):
-            a = math.pi / 2 + i * 2 * math.pi / 12 + math.pi / 12
-            stud((math.cos(a) * (MR - 0.0075), math.sin(a) * (MR - 0.0075), 0.021), r=0.0048, h=0.005, mp=K('iron'), n=8)
-        # a hemp rope coiled round the flange
-        circ = [(math.cos(a) * (MR + 0.011), math.sin(a) * (MR + 0.011), 0.006) for a in np.linspace(0, 2 * math.pi, 49)]
-        tube2(circ, 0.0105, K('rope'), n=7, twist=48 * math.pi, caps=(False, False))
-        # the ship's wheel behind it: eight spokes with turned handles
-        for i in range(8):
-            a = math.pi / 2 + i * math.pi / 4 + math.pi / 8
-            if right_side(a):
-                continue
-            c, s_ = math.cos(a), math.sin(a)
-            pts = [(c * r, s_ * r, -0.012) for r in (MR, MR + 0.025, MR + 0.034, MR + 0.044, MR + 0.056, MR + 0.066, MR + 0.072)]
-            tube2(pts, np.array([0.009, 0.008, 0.0115, 0.0085, 0.011, 0.0075, 0.003]), K('brass' if i % 2 else 'iron'), n=8)
-        circ2 = [(math.cos(a) * (MR + 0.024), math.sin(a) * (MR + 0.024), -0.014) for a in np.linspace(math.radians(40), math.radians(320), 33)]
-        tube2(circ2, 0.0075, K('iron'), n=6)
-
-
-def medal_cave():
-    M = FAM['cave']
-    with obj('bb_cave_medal', extras=dict(role='medal', fam='cave')):
-        slab(B.circle(PR + 0.006, 40), -0.006, 0.0, K(M['floor']), bev=0.0)
-        zlathe((0.0, 0.0, 0.0), [(MR + 0.008, 0.0), (MR + 0.008, 0.012), (MR + 0.002, 0.024), (MR - 0.01, 0.028), (MR - 0.02, 0.022), (PR + 0.006, 0.02),
-                                 (PR + 0.001, 0.012), (PR, 0.003)], K('pale'), n=40, lobes=7, lobe_amp=0.045)
-        # crystals breaking out of the rock
-        for i, (a, L, r) in enumerate(((112, 0.11, 0.022), (138, 0.08, 0.016), (165, 0.12, 0.024), (196, 0.075, 0.015), (228, 0.1, 0.02), (252, 0.07, 0.014),
-                                       (86, 0.06, 0.012))):
-            a = math.radians(a)
-            c, s_ = math.cos(a), math.sin(a)
-            r0 = MR - 0.01
-            crystal((c * r0, s_ * r0, 0.002), (c * (r0 + L), s_ * (r0 + L), 0.012 + 0.008 * (i % 2)), r, K('crystal'), seed=i)
-        # dripstones hanging from the ring
-        for x, L in ((-0.05, 0.05), (-0.018, 0.032), (0.03, 0.04)):
-            cone((x, -MR + 0.006, 0.01), (x + 0.004, -MR - L, 0.012), 0.009, K('pale'), n=6)
-
-
-def medal_thorn():
-    M = FAM['thorn']
-    with obj('bb_thorn_medal', extras=dict(role='medal', fam='thorn')):
-        medal_ring(M, bezel='horn')
-        # a crown of thorns, each curved its own way, a few weeping blood
-        for i in range(17):
-            a = math.pi / 2 + i * 2 * math.pi / 17
-            if right_side(a):
-                continue
-            c, s_ = math.cos(a), math.sin(a)
-            j = float(hsh(i, 2, 95))
-            L = 0.055 + 0.04 * j
-            r0 = MR - 0.004
-            tw = 0.012 * (1 if i % 2 else -1)
-            cone((c * r0, s_ * r0, 0.004), (c * (r0 + L) - s_ * tw, s_ * (r0 + L) + c * tw, -0.004), 0.0125 + 0.004 * j, K('horn'), n=6,
-                 bend=(-s_ * tw * 0.5, c * tw * 0.5, 0.006))
-            if i % 4 == 1:
-                gem((c * (r0 + L * 0.45), s_ * (r0 + L * 0.45), 0.006), 0.0045, 'blood')
-        ring_gems(M, 6, MR - 0.0075, skip=right_side, mat='blood')
-
-
-def medal_oasis():
-    M = FAM['oasis']
-    with obj('bb_oasis_medal', extras=dict(role='medal', fam='oasis')):
-        medal_ring(M, bezel='turq')
-        ring_gems(M, 8, MR - 0.0075, skip=right_side, mat='lotus')
-        # a lotus opening behind the portrait: broad turquoise petals, ivory and pink between
-        for i in range(12):
-            a = math.pi / 2 + i * 2 * math.pi / 12
-            if right_side(a):
-                continue
-            with at((math.cos(a) * (MR - 0.04), math.sin(a) * (MR - 0.04), -0.014), roll=a - math.pi / 2):
-                petal(0.11, 0.06, 'turq', t=0.006)
-            b = a + math.pi / 12
-            if right_side(b):
-                continue
-            with at((math.cos(b) * (MR - 0.03), math.sin(b) * (MR - 0.03), -0.02), roll=b - math.pi / 2):
-                petal(0.085, 0.046, 'lotus', t=0.005)
-
-
-def medal_mini():
-    M = FAM['mini']
-    with obj('bb_mini_medal', extras=dict(role='medal', fam='mini')):
-        medal_ring(M, bezel='brass')
-        for i in range(8):
-            a = math.pi / 2 + i * 2 * math.pi / 8 + math.pi / 8
-            stud((math.cos(a) * (MR - 0.0075), math.sin(a) * (MR - 0.0075), 0.021), r=0.0046, h=0.0048, mp=K('brass'), n=8)
-        # four forged spear points round the ring (none toward the bar)
-        for a in (90, 180, 270, 135, 225):
-            a = math.radians(a)
-            c, s_ = math.cos(a), math.sin(a)
-            L = 0.05 if a in (math.radians(90), math.radians(180), math.radians(270)) else 0.03
-            nx, ny = -s_, c
-            r0 = MR - 0.004
-            pts = [(c * r0 + nx * 0.014, s_ * r0 + ny * 0.014), (c * (r0 + L * 0.55) + nx * 0.011, s_ * (r0 + L * 0.55) + ny * 0.011),
-                   (c * (r0 + L), s_ * (r0 + L)), (c * (r0 + L * 0.55) - nx * 0.011, s_ * (r0 + L * 0.55) - ny * 0.011),
-                   (c * r0 - nx * 0.014, s_ * r0 - ny * 0.014)]
-            slab(poly(pts), -0.008, 0.008, K('iron'), bev=0.003)
-            gem((c * (r0 + L * 0.3), s_ * (r0 + L * 0.3), 0.0075), 0.0042, 'carn')
 
 
 def star_pts(ro, ri, n=6, rot=math.pi / 2, cx=0.0, cy=0.0):
@@ -641,7 +847,11 @@ def medal_star():
     M = FAM['star']
     with obj('bb_star_medal', extras=dict(role='medal', fam='star')):
         medal_ring(M, bezel='gilt')
-        ring_gems(M, 6, MR - 0.0075, skip=right_side, mat='lapis')
+        for i in range(6):
+            a = math.pi / 2 + i * 2 * math.pi / 6
+            if right_side(a):
+                continue
+            gem((math.cos(a) * (MR - 0.0075), math.sin(a) * (MR - 0.0075), 0.021), 0.0052, 'lapis')
         # the tin star itself pinned over the well, its points over the ring
         sheriff_star(0.118, 0.014, mat='silver')
         # two revolver barrels crossed behind the ring, muzzles out to the upper and lower left
@@ -657,132 +867,20 @@ def medal_star():
                 stud(q, r=0.0042, h=0.004, mp=K('brass'), n=8)
 
 
-# =============================================================================== the end caps
-def collar(M):
-    slab(B.chamfer_rect(0.025, H + 0.01, 0.012) + [0.008, 0.0], -0.006, 0.032, K(M['rail']), bev=0.005)
-    slab(B.chamfer_rect(0.006, H + 0.012, 0.004) + [0.0, 0.0], -0.004, 0.036, K(M['rope']), bev=0.002)
-    gem((0.016, H - 0.016, 0.031), 0.0056, M['gem'])
-    gem((0.016, -H + 0.016, 0.031), 0.0056, M['gem'])
+def cap_star():
+    M = FAM['star']
+    with obj('bb_star_cap', extras=dict(role='cap', fam='star')):
+        slab(B.chamfer_rect(0.025, H + 0.01, 0.012) + [0.008, 0.0], -0.006, 0.032, K(M['rail']), bev=0.005)
+        slab(B.chamfer_rect(0.006, H + 0.012, 0.004) + [0.0, 0.0], -0.004, 0.036, K(M['rope']), bev=0.002)
+        gem((0.016, H - 0.016, 0.031), 0.0056, M['gem'])
+        gem((0.016, -H + 0.016, 0.031), 0.0056, M['gem'])
+        with at((0.034 + 0.042, 0.0, 0.0)):
+            sheriff_star(0.04, 0.0, mat='gilt', boss='carn')
 
 
-def cap(fam):
-    M = FAM[fam]
-    with obj('bb_%s_cap' % fam, extras=dict(role='cap', fam=fam)):
-        collar(M)
-        X = 0.034
-        if fam == 'sun':
-            zlathe((X + 0.04, 0.0, 0.0), [(0.04, 0.0), (0.04, 0.01), (0.036, 0.018), (0.03, 0.02), (0.026, 0.016)], K('gilt_rope'), n=28, caps=(False, False))
-            zlathe((X + 0.04, 0.0, 0.0), [(0.026, 0.016), (0.022, 0.022), (0.012, 0.027), (0.0, 0.028)], K('molten'), n=28)
-            for i in range(12):
-                a = i * math.pi / 6
-                if abs(((a + math.pi) % (2 * math.pi)) - math.pi) > math.radians(130):
-                    continue
-                c, s_ = math.cos(a), math.sin(a)
-                L = 0.072 if i % 2 == 0 else 0.058
-                cone((X + 0.04 + c * 0.036, s_ * 0.036, -0.004), (X + 0.04 + c * L, s_ * L, -0.006), 0.009, K('gilt' if i % 2 else 'molten'), n=5)
-        elif fam == 'moon':
-            ri, tip = 0.03, math.radians(60)
-            cx = X + 0.036
-            pts = [(cx - 0.012 + math.cos(a) * 0.04, math.sin(a) * 0.04) for a in np.linspace(math.radians(70), math.radians(290), 20)]
-            pts += [(cx + math.cos(a) * ri, math.sin(a) * ri) for a in np.linspace(math.radians(300), math.radians(60), 18)]
-            with at((0.0, 0.0, 0.0), roll=0.0):
-                slab(poly(pts), -0.006, 0.014, K('silver'), bev=0.004)
-            gem((cx + 0.012, 0.0, 0.006), 0.009, 'pearl')
-            for (x, y, r) in ((cx + 0.04, 0.05, 0.014), (cx + 0.05, -0.04, 0.01)):
-                st = [(x + math.cos(i * math.pi / 4) * (r if i % 2 == 0 else r * 0.33), y + math.sin(i * math.pi / 4) * (r if i % 2 == 0 else r * 0.33)) for i in range(8)]
-                slab(poly(st), -0.002, 0.006, K('silver'), bev=0.0015)
-        elif fam == 'cobra':
-            pts = [(X - 0.004 + math.cos(a) * r, math.sin(a) * r * 0.9, 0.004) for a, r in zip(np.linspace(math.pi, 4.4 * math.pi, 26), np.linspace(0.05, 0.006, 26))]
-            pts = [(p[0] + 0.05, p[1], p[2]) for p in pts]
-            tube2(pts, np.linspace(0.013, 0.003, 26), K('gilt'), n=7)
-            for k in range(0, 24, 4):
-                p = pts[k]
-                gem((p[0], p[1], p[2] + 0.009), 0.004, 'lapis' if k % 8 else 'carn')
-        elif fam == 'croc':
-            tail = [(X - 0.01, 0.0, 0.004), (X + 0.03, 0.004, 0.006), (X + 0.07, 0.016, 0.006), (X + 0.1, 0.04, 0.004), (X + 0.112, 0.07, 0.002), (X + 0.1, 0.09, 0.0)]
-            tube2(tail, np.array([0.05, 0.042, 0.03, 0.02, 0.011, 0.003]), K('scales'), n=8)
-            for i in range(5):
-                p = np.array(tail[i])
-                q = np.array(tail[i + 1])
-                m = (p + q) / 2
-                d = q - p
-                nrm = np.array([-d[1], d[0], 0.0]) / max(1e-6, np.hypot(d[0], d[1]))
-                rr = [0.05, 0.042, 0.03, 0.02, 0.011][i] * 0.8
-                cone(m + nrm * rr * 0.6 + [0, 0, 0.01], m + nrm * (rr + 0.016) + [0, 0, 0.012], 0.007, K('bronze'), n=5)
-        elif fam == 'set':
-            tube2([(X - 0.004, 0.0, 0.006), (X + 0.06, 0.01, 0.006), (X + 0.1, 0.03, 0.006)], np.array([0.016, 0.012, 0.01]), K('granite'), n=8)
-            zlathe((X + 0.03, 0.0062, 0.006), [(0.0185, -0.004), (0.0185, 0.005)], K('gilt'), n=12, caps=(False, False))
-            for sg in (1, -1):
-                cone((X + 0.1, 0.03, 0.006), (X + 0.13 + 0.004 * sg, 0.03 + sg * 0.026 + 0.012, 0.006), 0.0095, K('granite'), n=6, bend=(0.0, sg * 0.006, 0.0))
-        elif fam == 'sphinx':
-            tail = [(X - 0.004, -0.02, 0.0), (X + 0.04, -0.04, 0.004), (X + 0.075, -0.02, 0.006), (X + 0.085, 0.02, 0.006), (X + 0.07, 0.05, 0.006)]
-            tube2(tail, np.array([0.012, 0.01, 0.009, 0.008, 0.007]), K('stone'), n=7)
-            for k in range(5):
-                a = k * 1.25
-                zlathe((X + 0.07 + math.cos(a) * 0.008, 0.06 + math.sin(a) * 0.01, 0.006), [(0.014, 0.0), (0.012, 0.008), (0.0, 0.012)], K('stone'), n=8, lobes=3,
-                       lobe_amp=0.2)
-        elif fam in ('iron', 'mini'):
-            for y in (H - 0.012, -H + 0.012, 0.0):
-                stud((X + 0.002, y, 0.028), r=0.0055, h=0.005, mp=K('iron'), n=8)
-            hub = (X + 0.05, 0.0)
-            circ = [(hub[0] + math.cos(a) * 0.038, math.sin(a) * 0.038, 0.012) for a in np.linspace(0, 2 * math.pi, 29)]
-            tube2(circ, 0.0065, K('brass'), n=6, caps=(False, False))
-            for i in range(6):
-                a = i * math.pi / 3 + 0.3
-                tube2([(hub[0], hub[1], 0.012), (hub[0] + math.cos(a) * 0.036, math.sin(a) * 0.036, 0.012)], np.array([0.0045, 0.004]), K('brass'), n=5)
-            zlathe((hub[0], hub[1], 0.004), [(0.014, 0.0), (0.014, 0.012), (0.011, 0.018), (0.0, 0.02)], K('iron'), n=14)
-            if fam == 'iron':
-                tube2([(X - 0.006, 0.05, 0.016), (X + 0.02, 0.07, 0.02), (X + 0.012, 0.03, 0.024), (X - 0.004, -0.03, 0.022), (X + 0.016, -0.07, 0.02)],
-                      0.0065, K('rope'), n=6, twist=10 * math.pi)
-        elif fam == 'cave':
-            for i, (dx, dy, L, r) in enumerate(((0.01, 0.01, 0.1, 0.022), (0.0, -0.02, 0.07, 0.016), (0.02, 0.03, 0.06, 0.013), (0.0, 0.0, 0.05, 0.012))):
-                a = [0.25, -0.45, 0.85, -0.05][i]
-                crystal((X + dx, dy, 0.004), (X + dx + math.cos(a) * L, dy + math.sin(a) * L, 0.012), r, K('crystal'), seed=10 + i)
-        elif fam == 'thorn':
-            zlathe((X + 0.04, 0.0, 0.0), [(0.036, -0.004), (0.036, 0.012), (0.03, 0.024), (0.016, 0.032), (0.0, 0.034)], K('hide'), n=18, lobes=5, lobe_amp=0.08)
-            for i in range(9):
-                a = i * 2 * math.pi / 9 + 0.3
-                if abs(((a + math.pi) % (2 * math.pi)) - math.pi) > math.radians(140):
-                    continue
-                c, s_ = math.cos(a), math.sin(a)
-                cone((X + 0.04 + c * 0.03, s_ * 0.03, 0.012), (X + 0.04 + c * 0.066, s_ * 0.066, 0.016), 0.009, K('horn'), n=5, bend=(-s_ * 0.004, c * 0.004, 0.0))
-        elif fam == 'star':
-            with at((X + 0.042, 0.0, 0.0)):
-                sheriff_star(0.04, 0.0, mat='gilt', boss='carn')
-        elif fam == 'oasis':
-            tube2([(X - 0.004, 0.0, 0.006), (X + 0.03, 0.004, 0.006), (X + 0.05, 0.0, 0.006)], np.array([0.008, 0.007, 0.007]), K('turq'), n=6)
-            for k, a in enumerate((-0.5, 0.0, 0.5)):
-                with at((X + 0.048, 0.0, 0.002 + 0.004 * (k == 1)), roll=-math.pi / 2 + a):
-                    petal(0.07, 0.036, 'lotus' if k == 1 else 'turq', t=0.006)
-            gem((X + 0.062, 0.0, 0.016), 0.006, 'carn')
-
-
-# =============================================================================== the seals
-def seal(fam):
-    M = FAM[fam]
-    with obj('bb_%s_seal' % fam, extras=dict(role='seal', fam=fam)):
-        slab(B.chamfer_rect(0.0085, H + 0.008, 0.004), 0.0, 0.032, K(M['lip'] if M['lip'] != 'molten' else 'gilt'), bev=0.003)
-        dia = poly([(0.0, 0.047), (0.026, 0.0), (0.0, -0.047), (-0.026, 0.0)])
-        slab(dia, 0.026, 0.038, K('gilt' if fam not in ('iron', 'mini', 'moon', 'cave') else ('silver' if fam == 'moon' else 'pale' if fam == 'cave' else 'brass')),
-             bev=0.0025)
-        slab(offset_poly(dia, 0.0055), 0.034, 0.043, K(M['seal']), bev=0.0028)
-        for sg in (1, -1):
-            stud((0.0, sg * (H - 0.004), 0.031), r=0.0045, h=0.004, mp=K('iron' if fam in ('iron', 'mini') else 'gilt'), n=8)
-
-
-def stub(fam):
-    M = FAM[fam]
-    with obj('bb_%s_stub' % fam, extras=dict(role='stub', fam=fam)):
-        for sg in (1, -1):
-            y0 = sg * (H + 0.004)
-            y1 = sg * (TH + 0.004)
-            jag = [(-0.0085, y0), (0.0085, y0), (0.0085, y1 + sg * 0.008), (0.004, y1 + sg * 0.002), (0.0, y1 + sg * 0.009), (-0.004, y1), (-0.0085, y1 + sg * 0.006)]
-            slab(poly(jag), 0.0, 0.03, K(M['lip'] if M['lip'] != 'molten' else 'gilt'), bev=0.002)
-
-
-FAMS = ['sun', 'moon', 'cobra', 'croc', 'set', 'sphinx', 'iron', 'cave', 'thorn', 'oasis', 'mini', 'star']
-MEDALS = dict(sun=medal_sun, moon=medal_moon, cobra=medal_cobra, croc=medal_croc, set=medal_set, sphinx=medal_sphinx, iron=medal_iron, cave=medal_cave,
-              thorn=medal_thorn, oasis=medal_oasis, mini=medal_mini, star=medal_star)
+BOSS_FAMS = ['sun', 'moon', 'cobra', 'croc', 'set', 'sphinx', 'iron', 'cave', 'thorn', 'oasis', 'mini']
+ENDS = dict(sun=end_sun, moon=end_moon, cobra=end_cobra, croc=end_croc, set=end_set, sphinx=end_sphinx, iron=end_iron, cave=end_cave, thorn=end_thorn,
+            oasis=end_oasis, mini=end_mini)
 
 
 def bounds_of(d):
@@ -792,16 +890,67 @@ def bounds_of(d):
 
 
 def build():
-    for f in FAMS:
-        body_seg(f)
-        MEDALS[f]()
-        cap(f)
+    for f in BOSS_FAMS:
+        seg(f)
+        ENDS[f]()
         seal(f)
         stub(f)
+    rail_seg('star')
+    medal_star()
+    cap_star()
     bounds = {d['name']: bounds_of(d) for d in B.OBJS}
-    meta = dict(H=H, TH=TH, S=S, PR=PR, MR=MR, fams=FAMS, bounds=bounds)
+    meta = dict(H=H, TH=TH, S=S, PR=PR, MR=MR, BH=BH, BTH=BTH, BS=BS, fams=BOSS_FAMS + ['star'], bounds=bounds, rig=RIG)
     B.empty('bb_meta', kit=json.dumps(meta))
     return meta
+
+
+def preview(path):
+    """a quick software render of every finial and gem (front view, the atlas's colours, a soft key light)"""
+    from PIL import Image, ImageDraw
+    names = [d['name'] for d in B.OBJS if d['name'].endswith(('_r', '_l', '_seal'))]
+    groups = {}
+    for d in B.OBJS:
+        base = d['name'][:-2] if d['name'][-2:] in ('_a', '_b', '_c') else d['name']
+        groups.setdefault(base, []).append(d)
+    cell, sc = 200, 820
+    cols = 6
+    img = Image.new('RGB', (cols * cell, ((len(names) + cols - 1) // cols) * cell), (40, 34, 30))
+    dr = ImageDraw.Draw(img)
+    atl = U.ATL
+    L = np.array([-0.4, 0.6, 0.7])
+    L /= np.linalg.norm(L)
+    for k, nm in enumerate(names):
+        ox, oy = (k % cols) * cell + cell // 2, (k // cols) * cell + cell // 2
+        x0 = 0.0
+        if nm.endswith('_r'):
+            ox -= 70
+        if nm.endswith('_l'):
+            ox += 70
+        tris = []
+        for d in groups.get(nm, []):
+            for b in d['bufs'].values():
+                if not b.V:
+                    continue
+                V = np.concatenate(b.V)
+                for f, uv in zip(b.F, b.U):
+                    p = V[f]
+                    n = np.cross(p[1] - p[0], p[2] - p[0])
+                    if np.linalg.norm(n) < 1e-12:
+                        continue
+                    n = n / np.linalg.norm(n)
+                    u = np.mean(uv, 0)
+                    tx = int(np.clip(u[0] * U.AW, 0, U.AW - 1))
+                    ty = int(np.clip((1 - u[1]) * U.AH, 0, U.AH - 1))
+                    c = atl[ty, tx].astype(float)
+                    sh = 0.45 + 0.75 * max(0.0, float(n @ L))
+                    if n[2] < -0.2:
+                        continue
+                    tris.append((float(p[:, 2].mean()), [(ox + (q[0] - x0) * sc, oy - q[1] * sc) for q in p], tuple(int(min(255, v * sh)) for v in c)))
+        tris.sort(key=lambda t: t[0])
+        for _, pts, c in tris:
+            dr.polygon(pts, fill=c)
+        dr.text((k % cols * cell + 4, k // cols * cell + 4), nm, fill=(255, 240, 200))
+    img.save(path)
 
 
 def main():
@@ -813,6 +962,9 @@ def main():
         build()
         tot = sum(U.tri_count(d['bufs']) for d in B.OBJS)
         print('pieces:', len(B.OBJS), 'tris (before welding):', tot, 'atlas rows', U._SH['y'] + U._SH['rowh'])
+        if '--preview' in sys.argv:
+            preview(sys.argv[sys.argv.index('--preview') + 1])
+            return
         tris, byname, MATS = U.assemble(tex, OUT)
         big = sorted(tris.items(), key=lambda kv: -kv[1])[:8]
         print('heaviest:', big)

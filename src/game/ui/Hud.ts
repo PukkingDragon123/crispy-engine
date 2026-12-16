@@ -1014,7 +1014,8 @@ export class Hud {
       else this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, room, below);
       const glass = this.slots.get('hourglass');
       if (glass) {
-        glass.x = cx;
+        // (under the bar's centre: it slides a little right of the screen's when the bounty rail crowds it)
+        glass.x = live?.cx ?? cx;
         glass.y = Math.round(this.bossBottom + 6 + (glass.h / 2) * k);
         glass.k = k;
         glass.visible = true;
