@@ -85,6 +85,8 @@ ${COMMON}
 ${HULL_V}
 attribute vec3 aCore;
 attribute float aSeed;
+attribute float aCrease;
+varying float vCrease;
 #ifdef WISP
 attribute float aS;
 attribute float aW;
@@ -131,6 +133,7 @@ void main(){
   p += normal * g * 0.1;
   vPos = p;
   vN = normal;
+  vCrease = aCrease;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 #ifdef HULL
   gl_Position = hullOut(gl_Position, normal);
@@ -139,7 +142,7 @@ void main(){
 
 const CLOUD_F = /* glsl */ `
 ${COMMON}
-uniform vec3 uSunL, cInk, cLilac, cRose, cGold, cCream, cRim;
+uniform vec3 uSunL, cInk, cLilac, cRose, cGold, cCream, cWhite, cRim;
 uniform float uFlare;
 #ifdef WISP
 uniform float uWispK;
@@ -147,6 +150,7 @@ varying float vS;
 #endif
 varying vec3 vPos;
 varying vec3 vN;
+varying float vCrease;
 void main(){
   vec2 cell = floor(gl_FragCoord.xy / uPx);
   float bd = bayer4(cell);
@@ -164,15 +168,19 @@ void main(){
   if (!gl_FrontFacing) n = -n;
   vec3 L = normalize(uSunL - vPos);
   float sun = dot(n, L);
-  float lit = 0.44 + 0.3 * sun + 0.3 * n.y + 0.1 * n.z;
+  float lit = 0.5 + 0.26 * sun + 0.32 * n.y + 0.08 * n.z;
   // the base sits in its own shade
-  lit -= (1.0 - smoothstep(-0.1, 0.55, vPos.y)) * 0.15;
+  lit -= (1.0 - smoothstep(-0.1, 0.55, vPos.y)) * 0.16;
   lit += uFlare * 0.07 * max(sun, 0.0);
 #ifdef WISP
   lit += 0.08;
 #endif
+  // each puff's own shade where it tucks in under its neighbour
+  lit -= vCrease * 0.19;
   float t = lit + (bd - 0.47) * 0.085 + (h21(cell) - 0.5) * 0.025;
-  vec3 col = t < 0.33 ? cLilac : t < 0.5 ? cRose : t < 0.67 ? cGold : cCream;
+  vec3 col = t < 0.3 ? cLilac : t < 0.46 ? cRose : t < 0.62 ? cGold : t < 0.8 ? cCream : cWhite;
+  // and a thin painted line along the deepest of the fold
+  if (vCrease + (bd - 0.5) * 0.16 > 0.9) col = mix(col, cInk, 0.32);
   // the edges turned to the sun catch it
   float rim = (1.0 - clamp(n.z, 0.0, 1.0)) * smoothstep(0.05, 0.6, sun);
   if (rim + (bd - 0.5) * 0.16 > 0.56) col = cRim;
@@ -231,7 +239,7 @@ void main(){
   float h = clamp(vPos.y / uCap, -0.4, 1.0);
   // molten bands sliding down
   float flow = vn3(vec3(vPos.x * 2.4, vPos.y * 3.0 + uTime * 0.45, uTime * 0.12));
-  float t = 0.3 + 0.36 * key + 0.28 * h + (flow - 0.5) * 0.4 + uHeat * 0.1;
+  float t = 0.2 + 0.34 * key + 0.3 * h + (flow - 0.5) * 0.4 + uHeat * 0.1;
   t += (bd - 0.47) * 0.09;
   vec3 col = t < 0.22 ? cDeep : t < 0.42 ? cAmber : t < 0.63 ? cGold : t < 0.84 ? cPale : cHot;
   // a hard glint
@@ -366,6 +374,7 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
   const n = pos.count;
   const core = new Float32Array(n * 3);
   const seed = new Float32Array(n);
+  const q = new Float32Array(n);
   const L = meta.lobes;
   const boxes = meta.letters;
   const byLetter: number[][] = boxes.map(() => []);
@@ -377,12 +386,12 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
     let ws = 0, cx = 0, cy = 0, cz = 0, sd = 0, best = 1e9, bi = 0;
     for (const j of byLetter[li]) {
       const l = L[j];
-      const q = Math.hypot(x - l[0], y - l[1], z - l[2]) / l[3];
-      if (q < best) {
-        best = q;
+      const qq = Math.hypot(x - l[0], y - l[1], z - l[2]) / l[3];
+      if (qq < best) {
+        best = qq;
         bi = j;
       }
-      const w = Math.max(0, 1 - q / 1.8);
+      const w = Math.max(0, 1 - qq / 1.8);
       if (w <= 0) continue;
       const w3 = w * w * w;
       ws += w3;
@@ -391,6 +400,7 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
       cz += w3 * l[2];
       sd += w3 * hash(j);
     }
+    q[i] = best;
     if (ws < 1e-6) {
       const l = L[bi];
       core.set([l[0], l[1], l[2]], i * 3);
@@ -400,8 +410,17 @@ function prepDust(geo: THREE.BufferGeometry, meta: LogoMeta) {
       seed[i] = sd / ws;
     }
   }
+  // the creases: where the surface bridges between puffs it stands well off every puff's own ball
+  const sorted = Array.from(q).sort((a, b) => a - b);
+  const lo = sorted[Math.floor(n * 0.62)], hi = sorted[Math.floor(n * 0.96)];
+  const crease = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = Math.min(1, Math.max(0, (q[i] - lo) / (hi - lo)));
+    crease[i] = k * k * (3 - 2 * k);
+  }
   geo.setAttribute('aCore', new THREE.BufferAttribute(core, 3));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  geo.setAttribute('aCrease', new THREE.BufferAttribute(crease, 1));
 }
 
 /** each wisp vertex: how far along its wisp it lies (0 anchor, 1 tip) and which wisp */
@@ -429,6 +448,7 @@ function prepWisps(geo: THREE.BufferGeometry, meta: LogoMeta) {
   geo.setAttribute('aW', new THREE.BufferAttribute(w, 1));
   geo.setAttribute('aCore', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(n), 1));
+  geo.setAttribute('aCrease', new THREE.BufferAttribute(new Float32Array(n), 1));
 }
 
 /** copies of a piece round a circle, each with its angle, kind and seed (one draw for all of them) */
@@ -464,7 +484,6 @@ function ring(pieces: THREE.BufferGeometry[], count: number, jitter: number) {
 }
 
 // ================================================================================== the logo
-const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 const _ray = new THREE.Raycaster();
@@ -553,7 +572,7 @@ export class Logo3D {
   private U = {
     uTime: { value: 0 },
     uPx: { value: 2 },
-    uGain: { value: 1.3 },
+    uGain: { value: 1.22 },
     uRes: { value: new THREE.Vector2(1280, 720) },
   };
   private cloudU: Record<string, THREE.IUniform>;
@@ -598,12 +617,13 @@ export class Logo3D {
       uWispK: { value: 0 },
       uFlare: { value: 0 },
       uSunL: { value: new THREE.Vector3(sc[0], sc[1] + 0.6, sc[2] - 0.2) },
-      cInk: col(0x3a2140),
-      cLilac: col(0x76669c),
-      cRose: col(0xc48494),
-      cGold: col(0xf0bd80),
-      cCream: col(0xfff1d4),
-      cRim: col(0xffe2a0),
+      cInk: col(0x3a1d38),
+      cLilac: col(0x86689a),
+      cRose: col(0xc97c84),
+      cGold: col(0xeeaa64),
+      cCream: col(0xffdfac),
+      cWhite: col(0xfff4dc),
+      cRim: col(0xffcf78),
     };
     const dust = this.mesh(a.dust, CLOUD_V, CLOUD_F, this.cloudU, {});
     const dustInk = this.mesh(a.dust, CLOUD_V, CLOUD_F, this.cloudU, { HULL: '' }, THREE.BackSide);
@@ -622,12 +642,12 @@ export class Logo3D {
       uCap: { value: M.cap },
       uGlint: { value: -99 },
       uHeat: { value: 0 },
-      cInk: col(0x3a1206),
-      cDeep: col(0x8e2e0c),
-      cAmber: col(0xd8661a),
-      cGold: col(0xf8a52a),
-      cPale: col(0xffd868),
-      cHot: col(0xfff3c8),
+      cInk: col(0x2e0c04),
+      cDeep: col(0x7a1c06),
+      cAmber: col(0xc9520e),
+      cGold: col(0xf39a1c),
+      cPale: col(0xffcc48),
+      cHot: col(0xfff0b4),
     };
     const gold = this.mesh(a.up, GOLD_V, GOLD_F, this.goldU, {});
     const goldInk = this.mesh(a.up, GOLD_V, GOLD_F, this.goldU, { HULL: '' }, THREE.BackSide);
@@ -663,7 +683,7 @@ export class Logo3D {
       else r.getDrawingBufferSize(_size);
       this.U.uRes.value.copy(_size);
       this.U.uPx.value = Math.max(1, Math.round(_size.y / 360));
-      (this.cloudU.uHull as THREE.IUniform).value = Math.max(1, _size.y / 480);
+      (this.cloudU.uHull as THREE.IUniform).value = Math.max(1, _size.y / 420);
       (this.goldU.uHull as THREE.IUniform).value = Math.max(1, _size.y / 440);
     };
     this.dripC = M.drips.map(() => 0);
@@ -814,12 +834,12 @@ export class Logo3D {
     const g = this.glintT / 0.9;
     const U0 = this.a.meta.up[0], P1 = this.a.meta.up[1];
     this.goldU.uGlint.value = g < 1 ? U0[0] - 0.6 + g * (P1[1] - U0[0] + 1.8) : -99;
-    this.drips(dt);
+    this.drips();
     this.drift(dt);
   }
 
   /** a drip lets go: a drop of gold falls */
-  private drips(dt: number) {
+  private drips() {
     const D = this.goldU.uDrip.value as THREE.Vector4[];
     const p = this.o.particles;
     this.a.meta.drips.forEach((d, i) => {
@@ -834,7 +854,6 @@ export class Logo3D {
       }
       this.dripC[i] = c;
     });
-    void dt;
   }
 
   /** dust thinning off the wisps' tails and drifting downwind */
@@ -888,6 +907,5 @@ export class Logo3D {
     for (const m of this.mats) m.dispose();
     this.mats = [];
     this.group.removeFromParent();
-    void _v;
   }
 }

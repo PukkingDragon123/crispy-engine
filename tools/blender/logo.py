@@ -11,7 +11,7 @@ viewer); the export turns them back from Blender's z-up.
   lg_dust    the four cloud letters, one mesh: each letter a family of metaball puffs (a fat core along a hand-drawn
              stroke, cumulus billows heaped on its outer and upper side, cauliflower knobs on the billows, a few
              puffs bulging toward the viewer, streamers trailing downwind), fused, with a flattened cumulus base
-  lg_wisps   dust wisps trailing downwind (-x) off the cloud: tapered, lumpy tendrils ending in a curled scroll
+  lg_wisps   dust wisps trailing downwind (-x) off the cloud: chains of puffs shrinking along a curling path
   lg_up      the molten U and P: Alagard letterforms with molten drips hanging off them, fused in a voxel remesh,
              softened and swollen so the pixel steps flow like poured metal
   lg_disc    the sun disc: a hammered dome, its edge a little uneven, a raised lip round it
@@ -292,69 +292,46 @@ def build_dust():
 
 
 # ============================================================================ wisps
-def tube(path, radii, seg=10, flat=0.62, lump=0.0, seed=0):
-    """a tapered tube along a 2D path (z = 0), its cross-section an upright ellipse (flattened toward the viewer)"""
-    P = np.asarray(path, float)
-    n = len(P)
-    T = np.gradient(P, axis=0)
-    T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9
-    N = np.stack([-T[:, 1], T[:, 0]], 1)
-    V, F = [], []
-    rng = np.random.default_rng(seed)
-    bumps = rng.uniform(0, 2 * math.pi, 3)
-    for i in range(n):
-        s = i / (n - 1)
-        r = radii[i] * (1 + lump * (0.5 * math.sin(s * 23 + bumps[0]) + 0.3 * math.sin(s * 41 + bumps[1])))
-        for j in range(seg):
-            a = 2 * math.pi * j / seg
-            off = N[i] * math.cos(a) * r
-            V.append((P[i, 0] + off[0], P[i, 1] + off[1], math.sin(a) * r * flat))
-    for i in range(n - 1):
-        for j in range(seg):
-            a, b = i * seg + j, i * seg + (j + 1) % seg
-            c, d = a + seg, b + seg
-            F += [(a, c, b), (b, c, d)]
-    # close both ends with a fan
-    for end, rows in ((0, range(0, seg)), (n - 1, range((n - 1) * seg, n * seg))):
-        ci = len(V)
-        V.append((P[end, 0], P[end, 1], 0.0))
-        rows = list(rows)
-        for j in range(seg):
-            a, b = rows[j], rows[(j + 1) % seg]
-            F.append((ci, b, a) if end == 0 else (ci, a, b))
-    return np.array(V), np.array(F)
-
-
 def build_wisps(boxes):
     d0, d1 = boxes[0]
     u0, u1 = boxes[1]
     s0, s1 = boxes[2]
     t0, t1 = boxes[3]
     paths = [
-        # off the d's belly: the longest, curling up at its end like a scroll
-        dict(p=[(d0 + 0.18, 0.1), (d0 - 0.25, 0.0), (d0 - 0.7, 0.02), (d0 - 1.02, 0.14), (d0 - 1.14, 0.33), (d0 - 1.02, 0.46), (d0 - 0.88, 0.4), (d0 - 0.9, 0.3)], r0=0.13),
+        # off the d's belly: the longest, low along the ground, lifting a little as it thins
+        dict(p=[(d0 + 0.2, 0.06), (d0 - 0.2, -0.05), (d0 - 0.55, -0.07), (d0 - 0.85, -0.02), (d0 - 1.05, 0.08)], r0=0.15),
         # off the d's ascender, streaming back over the bowl
-        dict(p=[(d1 - 0.2, 1.62), (d1 - 0.45, 1.7), (d1 - 0.8, 1.68), (d1 - 1.06, 1.56), (d1 - 1.1, 1.42), (d1 - 0.98, 1.37)], r0=0.1),
+        dict(p=[(d1 - 0.18, 1.6), (d1 - 0.42, 1.7), (d1 - 0.7, 1.68), (d1 - 0.86, 1.56), (d1 - 0.8, 1.46)], r0=0.12),
         # along the ground under the u and s
-        dict(p=[(s0 + 0.25, -0.1), (s0 - 0.2, -0.17), (u0 + 0.35, -0.2), (u0 - 0.02, -0.14), (u0 - 0.12, -0.04), (u0 - 0.04, 0.02)], r0=0.085),
+        dict(p=[(s0 + 0.3, -0.1), (s0 - 0.1, -0.16), (u0 + 0.5, -0.18), (u0 + 0.15, -0.12), (u0 + 0.05, -0.02)], r0=0.1),
         # off the t's foot
-        dict(p=[(t0 + 0.4, -0.08), (t0 + 0.05, -0.15), (s1 - 0.25, -0.16), (s1 - 0.42, -0.08), (s1 - 0.38, 0.0)], r0=0.075),
+        dict(p=[(t0 + 0.45, -0.07), (t0 + 0.1, -0.14), (s1 - 0.2, -0.15), (s1 - 0.36, -0.06)], r0=0.09),
         # off the top of the t
-        dict(p=[(t0 + 0.32, 1.5), (t0 + 0.1, 1.58), (t0 - 0.22, 1.55), (t0 - 0.34, 1.44), (t0 - 0.26, 1.38)], r0=0.07),
+        dict(p=[(t0 + 0.3, 1.5), (t0 + 0.05, 1.6), (t0 - 0.2, 1.56), (t0 - 0.3, 1.45)], r0=0.09),
     ]
     Vs, Fs, base, meta = [], [], 0, []
     for k, w in enumerate(paths):
-        P = spline(w['p'], 70)
-        P = resample(P, 0.045)
-        n = len(P)
-        s = np.linspace(0, 1, n)
-        radii = w['r0'] * (1 - s) ** 0.75 + 0.012
-        V, F = tube(P, radii, seg=8, lump=0.12, seed=k)
-        V[:, 2] += 0.02 - 0.03 * (k % 2)
+        P = resample(spline(w['p'], 90), 0.01)
+        d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+        T = np.gradient(P, axis=0)
+        T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9
+        # a chain of puffs shrinking toward the tail, each a little off the line
+        balls, at = [], 0.0
+        while at < d[-1]:
+            i = min(len(P) - 1, int(np.searchsorted(d, at)))
+            s = at / d[-1]
+            r = w['r0'] * (1 - s) ** 0.8 + 0.028
+            nrm = np.array([-T[i, 1], T[i, 0]])
+            c = P[i] + nrm * rnd(-0.3, 0.3) * r
+            balls.append((c[0], c[1], rnd(-0.03, 0.03) - 0.02 * (k % 2), r * rnd(0.88, 1.12)))
+            at += r * rnd(0.55, 0.75)
+        V, F = metaballs('wsp_%d' % k, balls)
+        V, F = decimate(V, F, 0.22, 'wspd_%d' % k)
         Vs.append(V)
         Fs.append(F + base)
         base += len(V)
-        meta.append([[round(float(a), 4), round(float(b), 4)] for a, b in P[::2]] + [[round(float(P[-1, 0]), 4), round(float(P[-1, 1]), 4)]])
+        Q = resample(P, 0.06)
+        meta.append([[round(float(a), 4), round(float(b), 4)] for a, b in Q])
     return np.concatenate(Vs), np.concatenate(Fs), meta
 
 
@@ -508,10 +485,10 @@ def main():
     wV, wF, wisps = build_wisps(boxes)
     uV, uF, up_boxes, px, drips = build_up(width + UP_GAP)
     up0, up1 = up_boxes[0][0], up_boxes[1][1]
-    sun_c = [round((up0 + up1) * 0.5 + 0.02, 4), round(CAP * 0.54, 4), -0.42]
-    sun_r = CAP * 0.6
+    sun_c = [round((up0 + up1) * 0.5 + 0.02, 4), round(CAP * 0.52, 4), -0.42]
+    sun_r = CAP * 0.69
     sV, sF = build_disc(sun_r)
-    raV, raF = build_ray(0.95, 0.19, wave=0.0)
+    raV, raF = build_ray(0.85, 0.19, wave=0.0)
     rbV, rbF = build_ray(0.62, 0.15, wave=0.045, waves=2.0, ridge=0.035)
     fV, fF = build_flame()
     pieces = [('lg_dust', dV, dF, 'cloud'), ('lg_wisps', wV, wF, 'wisp'), ('lg_up', uV, uF, 'gold'), ('lg_disc', sV, sF, 'disc'),
@@ -529,7 +506,7 @@ def main():
     ally = np.concatenate([dV[:, 1], wV[:, 1], uV[:, 1], [sun_c[1] + sun_r + 1.0]])
     meta = dict(
         lobes=lobes, wisps=wisps, letters=boxes, up=up_boxes, drips=drips, px=round(px, 4), cap=CAP,
-        sun=dict(c=sun_c, r=round(sun_r, 4), rayA=0.95, rayB=0.62, root=round(sun_r * 1.04, 4)),
+        sun=dict(c=sun_c, r=round(sun_r, 4), rayA=0.85, rayB=0.62, root=round(sun_r * 1.04, 4)),
         bounds=[round(float(allx.min()), 3), round(float(ally.min()), 3), round(float(allx.max()), 3), round(float(ally.max()), 3)],
         word=[0.0, round(float(up1), 4)],
     )
