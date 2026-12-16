@@ -1,13 +1,14 @@
-// The hideout's screen furniture as stylized pixel art, built on the PixelUI kit
-// (wood, iron, brass, parchment, Alagard type): the bank plaque with the
-// season's tally, the station's sign hanging on its chains with a parchment
-// notice of what you can do there, signpost arrows to the next stations, the
-// use plate with its keycap, the controls strap, the hover tag and the
-// banked-gold ribbon. Sprites are drawn at UI pixel size and blitted
-// nearest-neighbour at an integer scale; small type is set at its native size
-// over them so it stays crisp. Clicks are tested against the drawn rects
-// (hit()), so taps on touch screens work the same way.
-import { UI, FONT, woodPanel, parchment, ribbon, keycap, chain, text, measure, px } from '../../ui/PixelUI';
+// The hideout's screen furniture, all of it the Blender UI kit photographed (ui/kit/KitBake): the bank on a
+// walnut plaque with a reeded gold coin, the station's name in gilt on a walnut plaque that swings in from the
+// top with a torn parchment slip of what you can do there pinned under it, the neighbours' names on carved plank
+// signposts (their arrow ends pointing off-screen; hover lights them, a use knocks them), the use plate (the
+// kit's carved key cap and a plank with the verb), the controls strap (the walnut plaque, carved key caps), the
+// hover tag (a torn slip) and the banked-gold ribbon. Bakes are drawn 1:1 at device resolution; figures that
+// change (the bank's count) are Alagard set over them. Clicks are tested against the drawn rects (hit()), so
+// taps on touch screens work the same way.
+import { UI, FONT } from '../../ui/PixelUI';
+import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
+import { touchScreen } from '../../../engine/Input';
 
 type Rect = { x: number; y: number; w: number; h: number };
 export type UIHit = 'l' | 'r' | 'prompt' | null;
@@ -45,163 +46,6 @@ export const STATION_CAN: Record<string, string[]> = {
   hearth: ['Warm your bones by the fire', 'Hear what Mama has to say'],
   bounty: ['Read the long ride ahead', 'Bounties, the route and the notes'],
 };
-
-const cache = new Map<string, HTMLCanvasElement>();
-function sprite(key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  let cv = cache.get(key);
-  if (!cv) {
-    cv = document.createElement('canvas');
-    cv.width = Math.max(1, Math.ceil(w));
-    cv.height = Math.max(1, Math.ceil(h));
-    const c = cv.getContext('2d')!;
-    c.imageSmoothingEnabled = false;
-    draw(c);
-    cache.set(key, cv);
-    if (cache.size > 160) cache.delete(cache.keys().next().value!);
-  }
-  return cv;
-}
-const scratch = document.createElement('canvas').getContext('2d')!;
-/** width of Alagard at its native 16 px, in UI pixels */
-const low = (s: string) => Math.ceil(measure(scratch, s, 16));
-
-// ---------------------------------------------------------------- hand-set pixel icons
-function icon(rows: string[], pal: Record<string, string>) {
-  return sprite('icon:' + rows.join('|'), rows[0].length, rows.length, (c) => {
-    rows.forEach((r, y) => {
-      for (let x = 0; x < r.length; x++) if (pal[r[x]]) px(c, x, y, 1, 1, pal[r[x]]);
-    });
-  });
-}
-const SKULL = ['..ooooo..', '.ohhllmo.', 'ohlllllmo', 'olxxlxxmo', 'olxxlxxmo', 'ollllmmmo', '.oolxlmo.', '..olmlmo.', '..oooooo.'];
-const SHOE = ['oo.....oo', 'hmo...omd', 'lmo...omd', 'lxo...oxd', 'lmo...omd', 'olmo.omdo', '.olmmmdo.', '..ooooo..'];
-const FLAG = ['p........', 'pommo....', 'phllmmo..', 'plllmmmmo', 'pllmmmdo.', 'plmmdo...', 'pddo.....', 'p........', 'p........', 'pp.......'];
-const TACK = ['.ooo.', 'ohlmo', 'olmdo', 'omddo', '.ooo.'];
-const ICON_SKULL = () => icon(SKULL, { o: UI.bone.o, h: UI.bone.h, l: UI.bone.l, m: UI.bone.m, x: UI.shadow });
-const ICON_SHOE = () => icon(SHOE, { o: UI.iron.o, h: UI.iron.h, l: UI.iron.l, m: UI.iron.m, d: UI.iron.d, x: UI.iron.o });
-const ICON_FLAG = () => icon(FLAG, { p: UI.wood.l, o: UI.blood.o, h: UI.blood.h, l: UI.blood.l, m: UI.blood.m, d: UI.blood.d });
-const ICON_TACK = () => icon(TACK, { o: UI.brass.o, h: UI.brass.h, l: UI.brass.l, m: UI.brass.m, d: UI.brass.d });
-/** a little pile of gold coins, each a pressed disc with a rim */
-function coins() {
-  return sprite('coins', 15, 13, (c) => {
-    const B = UI.brass;
-    const coin = (x: number, y: number) => {
-      for (let i = 0; i < 9; i++) {
-        const h = i === 0 || i === 8 ? 1 : i === 1 || i === 7 ? 3 : 4;
-        px(c, x + i, y + 2 - Math.floor(h / 2), 1, h + 2, B.o);
-        px(c, x + i, y + 3 - Math.floor(h / 2), 1, h, i < 3 ? B.h : i < 6 ? B.l : B.m);
-        px(c, x + i, y + 3 + Math.ceil(h / 2), 1, 1, B.d);
-      }
-      px(c, x + 3, y + 2, 3, 1, B.m);
-    };
-    coin(5, 8);
-    coin(1, 6);
-    coin(3, 3);
-    coin(5, 0);
-  });
-}
-
-// ---------------------------------------------------------------- composed sprites
-/** a weathered arrow board pointing off-screen, the neighbour station burned into it */
-function arrowBoard(label: string, dir: -1 | 1, hot: boolean) {
-  const tw = low(label);
-  const body = tw + 16, tip = 11, H = 23, W = body + tip;
-  return sprite(`arrow:${label}:${dir}:${hot}`, W, H, (c) => {
-    const Wd = UI.wood;
-    const mid = (H - 1) / 2;
-    const inside = (x: number, y: number) => {
-      const fx = dir < 0 ? x : W - 1 - x; // distance from the point
-      if (fx >= tip) return y >= 2 && y <= H - 3;
-      return Math.abs(y - mid) <= (fx / tip) * (mid - 1) + 0.6;
-    };
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        if (!inside(x, y)) continue;
-        const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
-        const plank = y < mid ? 0 : 1;
-        let col = hot ? Wd.l : plank ? Wd.m : Wd.l;
-        if (!hot && (x * 7 + y * 3 + plank * 5) % 23 === 0) col = Wd.g;
-        if ((x + plank * 4) % 13 === 0 && y % 4 === 1) col = Wd.d;
-        if (Math.abs(y - mid) < 0.6) col = Wd.o;
-        if (y === 3 || (inside(x, y - 1) && !inside(x, y - 2) && y < mid)) col = hot ? Wd.h : Wd.h;
-        if (edge) col = Wd.o;
-        px(c, x, y, 1, 1, col);
-      }
-    // a twine binding round the back end, two nails
-    const bx = dir < 0 ? W - 7 : 4;
-    for (let y = 2; y <= H - 3; y++) {
-      px(c, bx, y, 2, 1, (y % 3 === 0) ? '#8a6a3a' : '#c8a868');
-      px(c, bx + 2, y, 1, 1, '#5a4024');
-    }
-    for (const ny of [5, H - 6]) {
-      const nx = dir < 0 ? tip + 3 : W - tip - 4;
-      px(c, nx, ny, 2, 2, UI.iron.d);
-      px(c, nx, ny, 1, 1, UI.iron.h);
-    }
-    const tx = dir < 0 ? tip + (body - 6) / 2 - 1 : (body - 6) / 2 + 1;
-    text(c, label, tx, 3, hot ? '#ffe9a8' : UI.text, 16, 'center');
-  });
-}
-/** the station's sign: a planked board with iron corners, hung on two chains */
-function stationSign(title: string) {
-  const w = low(title) + 30, ch = 9;
-  return sprite(`sign:${title}`, w, 26 + ch, (c) => {
-    for (const x of [7, w - 8]) {
-      chain(c, x, 0, ch + 2);
-      px(c, x - 1, ch, 3, 2, UI.brass.d);
-      px(c, x, ch, 1, 1, UI.brass.h);
-    }
-    c.drawImage(woodPanel(w, 26, 7, { iron: true }), 0, ch);
-    text(c, title, w / 2, ch + 5, UI.text, 16, 'center');
-  });
-}
-/** the bank plaque: a dark board with iron corners, the coin pile and the sum */
-function bankPlaque(gold: string) {
-  const w = Math.max(84, low(gold) + 34);
-  return sprite(`bank:${gold}`, w, 26, (c) => {
-    c.drawImage(woodPanel(w, 26, 11, { iron: true, dark: true }), 0, 0);
-    c.drawImage(coins(), 7, 6);
-    text(c, gold, 25, 5, '#ffd36b', 16, 'left');
-  });
-}
-/** the use plate: a keycap and the verb on a board */
-function usePlate(key: string, verb: string, hot: boolean) {
-  const kc = keycap(key);
-  const w = kc.width + low(verb) + 22;
-  return sprite(`use:${key}:${verb}:${hot}`, w, 25, (c) => {
-    c.drawImage(woodPanel(w, 25, 5, { iron: true, dark: !hot }), 0, 0);
-    c.drawImage(kc, 7, 5);
-    text(c, verb, kc.width + 13, 5, hot ? '#ffe9a8' : UI.text, 16, 'left');
-  });
-}
-/** a leather strap with stitching and brass rivets, the controls strip sits on it */
-function strap(w: number) {
-  return sprite(`strap:${w}`, w, 13, (c) => {
-    const L = UI.leather;
-    px(c, 0, 0, w, 13, L.o);
-    px(c, 1, 1, w - 2, 11, L.m);
-    px(c, 1, 1, w - 2, 1, L.l);
-    px(c, 1, 11, w - 2, 1, L.d);
-    for (let x = 4; x < w - 4; x += 3) {
-      px(c, x, 2, 1, 1, '#a8885a');
-      px(c, x, 10, 1, 1, '#a8885a');
-    }
-    for (const x of [2, w - 4]) {
-      px(c, x, 5, 2, 3, UI.brass.d);
-      px(c, x, 5, 1, 1, UI.brass.h);
-    }
-  });
-}
-/** a small key chip (parchment with a dark rim) sized for native type */
-function chip(w: number) {
-  return sprite(`chip:${w}`, w, 10, (c) => {
-    const P = UI.parch;
-    px(c, 0, 0, w, 10, UI.wood.o);
-    px(c, 1, 1, w - 2, 7, P.l);
-    px(c, 1, 8, w - 2, 1, P.d);
-    px(c, 1, 1, w - 2, 1, P.h);
-  });
-}
 
 // ======================================================================= the layer
 export class HubUI {
@@ -317,12 +161,19 @@ export class HubUI {
   }
 
   // ---------------------------------------------------------------- pieces
-  private blit(img: HTMLCanvasElement, x: number, y: number, alpha = 1) {
-    if (alpha <= 0.01) return;
+  /** device px per UI px (the bakes' resolution) */
+  private get K() {
+    return this.S * this.dpr;
+  }
+  /** a kit bake with its top-left at (x, y) css px, at the UI scale */
+  private kit(p: KitPanel | null, x: number, y: number, alpha = 1, sc = 1) {
+    if (!p || alpha <= 0.01) return;
     const c = this.c;
-    c.globalAlpha = Math.min(1, alpha);
-    c.drawImage(img, Math.round(x), Math.round(y), img.width * this.S, img.height * this.S);
-    c.globalAlpha = 1;
+    c.save();
+    c.translate(x, y);
+    c.scale(this.S * sc, this.S * sc);
+    drawKit(c, p, 0, 0, Math.min(1, alpha));
+    c.restore();
   }
   /** native-size type (crisp at any scale) */
   private ink(s: string, x: number, y: number, col: string, size = 16, align: CanvasTextAlign = 'left', outline = false, alpha = 1) {
@@ -348,47 +199,44 @@ export class HubUI {
   private drawBank() {
     const a = this.bankK;
     if (a < 0.01) return;
-    const S = this.S;
+    const K = this.K, S = this.S;
     const g = Math.round(this.goldShown).toLocaleString('en-US');
-    const plaque = bankPlaque(g);
+    // a walnut plaque, a reeded gold coin at its left end, the sum in gilt Alagard (the count rolls, so it is type)
+    const w = Math.max(84, Math.ceil(this.textW(g, 16) / S) + 44);
     const x = 14, y = 12 - (1 - a) * 40;
-    this.blit(plaque, x, y, a);
-    // (no run-stats tally: the user wants the corner kept to the bank alone)
+    this.kit(KitBake.strip('plq', w, 24, K), x, y, a);
+    this.kit(KitBake.medal('coin', 18, K), x + 9 * S, y + 3 * S, a);
+    this.ink(g, x + 31 * S, y + 12 * S - 9, '#ffd36b', 16, 'left', true, a);
   }
 
   private drawSign() {
     const sg = this.sign;
     const d = sg.data;
     if (!d || sg.k < 0.01) return;
-    const S = this.S;
+    const K = this.K, S = this.S;
     const e = 1 - Math.pow(1 - sg.k, 3);
-    const board = stationSign(d.title);
-    const bw = board.width * S;
+    // the station's name in gilt on the walnut plaque, swinging a little as it settles
+    const title = KitBake.text(d.title, 10, K, 'gilt');
+    const bw = (title ? title.w : 80) + 44, bh = 26;
     const swing = Math.sin(this.t * 1.3) * 0.6 * S;
-    const x = this.W / 2 - bw / 2 + swing, y = -board.height * S * (1 - e) - 2;
-    this.blit(board, x, y, Math.min(1, sg.k * 1.6));
-    // (after the first visits the sign stands alone)
+    const x = this.W / 2 - (bw * S) / 2 + swing, y = 4 * S - (bh + 8) * S * (1 - e);
+    const al = Math.min(1, sg.k * 1.6);
+    this.kit(KitBake.strip('plq', bw, bh, K), x, y, al);
+    if (title) this.kit(title, x + ((bw - title.w) / 2) * S, y + ((bh - title.h) / 2) * S, al);
+    // (after the first visits the plaque stands alone)
     if (this.terse) return;
-    // the notice: the subtitle and what you can do here, pinned under the sign
-    const lines = d.can.slice(0, 3);
-    const sub = d.sub;
-    const tw = Math.max(this.textW(sub, 16), ...lines.map((l) => this.textW(l, 16) + 18));
-    const nw = Math.ceil(tw / S) + 16, nh = Math.ceil((22 + lines.length * 20) / S) + 10;
-    const note = parchment(nw, nh, 9);
-    const ny = y + board.height * S + 2 * S;
+    // a torn slip pinned under it: what you can do here, two lines at most
+    const lines = d.can.slice(0, 2);
+    const tw = Math.max(...lines.map((l) => this.textW(l, 16)));
+    const nw = Math.ceil(tw / S) + 22, nh = Math.max(18, Math.ceil((lines.length * 19 + 8) / S));
+    const ny = y + (bh + 1) * S;
     const nx = this.W / 2 - (nw * S) / 2 - swing * 0.4;
     const na = Math.min(1, Math.max(0, sg.k * 1.6 - 0.4));
-    this.blit(note, nx, ny, na);
-    // two brass tacks hold it up
-    for (const tx of [nx + 4 * S, nx + nw * S - 9 * S]) this.blit(ICON_TACK(), tx, ny + 2 * S, na);
-    let ty = ny + 5 * S;
-    this.ink(sub, this.W / 2 - swing * 0.4, ty, '#7a2a16', 16, 'center', false, na);
-    ty += 22;
+    this.kit(KitBake.strip('tip', nw, nh, K, { tack: true }), nx, ny, na);
+    let ty = ny + (nh * S - lines.length * 19) / 2 + 1;
     for (const l of lines) {
-      const lx = nx + 8 * S;
-      this.blit(ICON_TACK(), lx, ty + 3, na);
-      this.ink(l, lx + 5 * S + 6, ty, '#2e1c0e', 16, 'left', false, na);
-      ty += 20;
+      this.ink(l, this.W / 2 - swing * 0.4, ty, '#2e1c0e', 16, 'center', false, na);
+      ty += 19;
     }
   }
 
@@ -399,21 +247,24 @@ export class HubUI {
       if (a < 0.01) return;
     }
     const names = ar ?? { left: '', right: '' };
-    const S = this.S;
+    const K = this.K, S = this.S;
     for (const dir of [-1, 1] as const) {
       const key = dir < 0 ? 'l' : 'r';
       const label = dir < 0 ? names.left : names.right;
       if (!label) continue;
       const hot = this.arrowHot[key];
-      const img = arrowBoard(label, dir, hot > 0.5);
-      const w = img.width * S, h = img.height * S;
+      // the kit's carved plank with its arrow end: idle, hover (brass straps, ember edges), knocked when used
+      const st = this.kicks[key] > 0.6 ? 'press' : hot > 0.5 ? 'hover' : 'idle';
+      const img = KitBake.button(label.toUpperCase(), 22, K, st, { arrow: dir, style: hot > 0.5 ? 'gilt' : 'cream' });
+      if (!img) continue;
+      const w = img.w * S, h = img.h * S;
       // an idle nudge the way it points, a jump when used
       const nudge = Math.pow(Math.max(0, Math.sin(this.t * 2.2 + (dir > 0 ? 0 : 1.7))), 8) * 3 * S;
       const kick = Math.sin(Math.min(1, this.kicks[key]) * Math.PI) * 6 * S;
       const off = (1 - a) * (w + 20);
       const x = dir < 0 ? 10 - off - nudge - kick - hot * 2 * S : this.W - 10 - w + off + nudge + kick + hot * 2 * S;
       const y = this.H * 0.47 - h / 2 + Math.sin(this.t * 1.3 + dir) * 1.5;
-      this.blit(img, x, y, a);
+      this.kit(img, x, y, a);
       this.rects[key] = { x, y, w, h };
     }
   }
@@ -424,68 +275,81 @@ export class HubUI {
       if (!p) this.rects.prompt = null;
       if (a < 0.01 || !p) return;
     }
-    const S = this.S;
-    const img = usePlate(p.key, p.verb.toUpperCase(), this.promptHot > 0.5);
-    const w = img.width * S, h = img.height * S;
+    const K = this.K, S = this.S;
+    // the kit's carved key cap riding the plank's left end, the verb cut into the plank
+    const hot = this.promptHot > 0.5;
+    const plank = KitBake.button(p.verb.toUpperCase(), 24, K, hot ? 'hover' : 'idle', { style: hot ? 'gilt' : 'cream' });
+    if (!plank) return;
+    const cap = this.touch ? null : KitBake.key(p.key, 18, K, hot);
+    const lead = cap ? cap.w - 6 : 0;
+    const w = (plank.w + lead) * S, h = plank.h * S;
     const bob = Math.round(Math.sin(this.t * 2.4) * 1.2);
     const x = this.W / 2 - w / 2, y = this.H - h - 52 + (1 - a) * 30 + bob;
-    this.blit(img, x, y, a);
+    this.kit(plank, x + lead * S, y, a);
+    if (cap) this.kit(cap, x, y + ((plank.h - cap.h) / 2) * S, a);
     this.rects.prompt = { x, y, w, h };
+  }
+  /** a touch screen: keycaps mean nothing under a finger */
+  private get touch() {
+    return touchScreen();
   }
 
   private drawHint() {
     const a = this.hintK;
     const s = this.hintText;
     if (a < 0.01 || !s) return;
-    const S = this.S;
+    const K = this.K, S = this.S;
     // segments "key part: what it does", split on the middle dots
     const segs = s.split('·').map((q) => q.trim()).filter(Boolean).map((q) => {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
       return m ? { key: m[1], txt: this.terse ? '' : m[2] } : { key: '', txt: this.terse ? '' : q };
     }).filter((g) => g.key || g.txt);
-    const size = 15, gap = this.terse ? 6 : 16;
-    const widths = segs.map((g) => (g.key ? this.textW(g.key, size) + 14 + (g.txt ? 6 : 0) : 0) + (g.txt ? this.textW(g.txt, size) : 0));
-    const total = widths.reduce((p, w) => p + w, 0) + gap * (segs.length - 1);
+    // each key a carved cap (a long gesture word stays type)
+    const caps = segs.map((g) => (g.key && g.key.length <= 6 ? KitBake.key(g.key, 15, K) : null));
+    const size = 17, gap = this.terse ? 6 : 18;
+    const keyW = (i: number, fs: number) => {
+      const g = segs[i];
+      if (!g.key) return 0;
+      const cp = caps[i];
+      return (cp ? cp.w * S : this.textW(g.key, fs)) + (g.txt ? 6 : 0);
+    };
+    const measureAll = (fs: number) => segs.reduce((p, g, i) => p + keyW(i, fs) + (g.txt ? this.textW(g.txt, fs) : 0), 0) + gap * (segs.length - 1);
+    const total = measureAll(size);
     const maxW = this.W - 40;
-    const k = total > maxW ? maxW / total : 1;
-    const fs = Math.max(11, Math.floor(size * k));
-    const ws = segs.map((g) => (g.key ? this.textW(g.key, fs) + 14 + (g.txt ? 6 : 0) : 0) + (g.txt ? this.textW(g.txt, fs) : 0));
-    const tot = ws.reduce((p, w) => p + w, 0) + gap * (segs.length - 1);
-    const sw = Math.ceil((tot + 28) / S);
-    const band = strap(sw);
-    const x0 = this.W / 2 - (sw * S) / 2, y0 = this.H - 13 * S - 8 + (1 - a) * 20;
-    this.blit(band, x0, y0, a * 0.95);
+    const fs = Math.max(11, Math.floor(size * (total > maxW ? maxW / total : 1)));
+    const tot = measureAll(fs);
+    const sw = Math.ceil((tot + 40) / S);
+    const bh = 19;
+    const x0 = this.W / 2 - (sw * S) / 2, y0 = this.H - bh * S - 6 + (1 - a) * 20;
+    this.kit(KitBake.strip('plq', sw, bh, K), x0, y0, a * 0.96);
     let x = this.W / 2 - tot / 2;
-    const ty = y0 + (13 * S - fs) / 2 + 1;
+    const ty = y0 + (bh * S - fs) / 2;
     segs.forEach((g, i) => {
       if (g.key) {
-        const kw = this.textW(g.key, fs) + 14;
-        const cw = Math.ceil(kw / S);
-        this.blit(chip(cw), x, y0 + (13 * S - 10 * S) / 2, a);
-        this.ink(g.key, x + (cw * S) / 2, ty, UI.wood.o, fs, 'center', false, a);
-        x += cw * S + (g.txt ? 6 : 0);
+        const cp = caps[i];
+        if (cp) this.kit(cp, x, y0 + ((bh - cp.h) / 2) * S, a);
+        else this.ink(g.key, x, ty, '#ffd36b', fs, 'left', true, a);
+        x += keyW(i, fs);
       }
       if (g.txt) this.ink(g.txt, x, ty, UI.text, fs, 'left', true, a);
       x += (g.txt ? this.textW(g.txt, fs) : 0) + gap;
-      void i;
     });
   }
 
   private drawToasts(rdt: number) {
-    const S = this.S;
+    const K = this.K, S = this.S;
     let row = 0;
     for (const q of this.toasts) {
       q.t += rdt;
       const inK = Math.min(1, q.t / 0.35), outK = Math.max(0, (q.t - 2.6) / 0.6);
       const a = inK * (1 - outK);
       if (a <= 0) continue;
-      const w = low(q.text) + 20;
-      const img = sprite(`toast:${q.text}`, w + 16, 20, (c) => {
-        c.drawImage(ribbon(w, UI.blood, 3), 0, 0);
-        text(c, q.text, (w + 16) / 2, 0, '#ffd36b', 16, 'center');
-      });
-      const y = this.H * 0.2 + row * 24 * S - (1 - inK) * 10 * S;
-      this.blit(img, this.W / 2 - (img.width * S) / 2, y, a);
+      // the kit's red silk ribbon, its swallowtails out, the news in gold
+      const w = Math.ceil(this.textW(q.text, 16) / S) + 56;
+      const y = this.H * 0.2 + row * 26 * S - (1 - inK) * 10 * S;
+      const x = this.W / 2 - (w * S) / 2;
+      this.kit(KitBake.strip('rib', w, 20, K), x, y, a);
+      this.ink(q.text, this.W / 2, y + 10 * S - 9, '#ffd36b', 16, 'center', true, a);
       row++;
     }
     this.toasts = this.toasts.filter((q) => q.t < 3.3);
@@ -494,20 +358,13 @@ export class HubUI {
   private drawTip() {
     const a = this.tipK, tp = this.tipLast;
     if (a < 0.01 || !tp) return;
-    const S = this.S;
+    const K = this.K, S = this.S;
     const tw = this.textW(tp.text, 16);
-    const w = Math.ceil((tw + 20) / S), h = 12;
-    const img = sprite(`tip:${w}`, w, h, (c) => {
-      c.drawImage(parchment(w, h, 13), 0, 0);
-      for (const [x, y] of [[0, 0], [w - 2, 0], [0, h - 2], [w - 2, h - 2]]) {
-        px(c, x, y, 2, 2, UI.iron.o);
-        px(c, x, y, 1, 1, UI.iron.l);
-      }
-    });
+    const w = Math.ceil((tw + 24) / S), h = 16;
     let x = tp.x + 18, y = tp.y + 16;
     if (x + w * S > this.W - 8) x = tp.x - w * S - 10;
     if (y + h * S > this.H - 8) y = tp.y - h * S - 10;
-    this.blit(img, x, y, a);
+    this.kit(KitBake.strip('tip', w, h, K), x, y, a);
     this.ink(tp.text, x + (w * S) / 2, y + (h * S - 16) / 2 + 1, '#2e1c0e', 16, 'center', false, a);
   }
 
@@ -515,32 +372,4 @@ export class HubUI {
     window.removeEventListener('resize', this.onResize);
     this.canvas.remove();
   }
-}
-
-// ---------------------------------------------------------------- speech bubbles in the same hand
-let bubbleFrame = '';
-/** a 9-slice pixel parchment frame (dark ink rim, stepped corners, a lit top edge) as a data URL for CSS border-image */
-function bubbleFrameURL() {
-  if (bubbleFrame) return bubbleFrame;
-  const n = 12;
-  const cv = sprite('bubble-frame', n, n, (c) => {
-    const P = UI.parch;
-    for (let y = 0; y < n; y++)
-      for (let x = 0; x < n; x++) {
-        const cx = Math.min(x, n - 1 - x), cy = Math.min(y, n - 1 - y);
-        if (cx + cy < 2) continue; // stepped corner
-        const rim = cx === 0 || cy === 0 || cx + cy === 2;
-        let col = rim ? UI.wood.o : P.l;
-        if (!rim && (y === 1 || (cy === 1 && y < n / 2))) col = P.h;
-        if (!rim && y >= n - 3) col = P.m;
-        if (!rim && y === n - 2) col = P.d;
-        px(c, x, y, 1, 1, col);
-      }
-  });
-  bubbleFrame = cv.toDataURL();
-  return bubbleFrame;
-}
-/** inline style for a speech bubble drawn as pixel parchment (the hero's and Mama's) */
-export function pixelBubbleStyle(extra = '') {
-  return `position:absolute;z-index:7;pointer-events:none;display:none;transform:translate(-50%,-100%);max-width:280px;padding:2px 6px;border:10px solid transparent;border-image:url(${bubbleFrameURL()}) 4 fill / 10px / 0 stretch;image-rendering:pixelated;filter:drop-shadow(0 4px 0 rgba(26,12,4,.55));font-family:'${FONT}';font-size:16px;line-height:19px;color:#2a1a0e;text-align:center;${extra}`;
 }

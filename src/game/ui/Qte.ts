@@ -545,6 +545,21 @@ export class Qte {
     c.lineCap = 'butt';
   }
 
+  /** the kit's coin rim as the sight ring, its band centred on radius r (false until the bake is in) */
+  private sight(cx: number, cy: number, r: number) {
+    const D = 96;
+    const p = KitBake.medal('coin', D, this.K * 0.5);
+    if (!p) return false;
+    const c = this.ctx;
+    const s = (2 * r) / 0.9 / D;
+    c.save();
+    c.translate(cx, cy);
+    c.scale(s, s);
+    drawKit(c, p, -D / 2, -D / 2);
+    c.restore();
+    return true;
+  }
+
   /** the timing ring: notched sight ring + the closing ring with a short afterimage trail */
   private drawRing(cx: number, cy: number, k: number, r: number, rt: number, r0: number, tone: 'gold' | 'jade', alpha: number) {
     const c = this.ctx;
@@ -552,8 +567,14 @@ export class Qte {
     const near = 1 - Math.min(1, Math.abs(r - rt) / (r0 - rt));
     const hot = tone === 'jade' ? JADE_H : GOLD_H;
     const mid = tone === 'jade' ? JADE : GOLD;
-    // the sight breathes a little and glows as the ring arrives
-    this.ring(cx, cy, rt, 2, near > 0.82 ? hot : BONE, true);
+    // the sight: the kit's carved gilt coin rim (scalloped, studded; the inked sight until it loads); it glows as
+    // the ring arrives
+    if (!this.sight(cx, cy, rt)) this.ring(cx, cy, rt, 2, near > 0.82 ? hot : BONE, true);
+    else if (near > 0.82) {
+      c.globalAlpha = alpha * 0.8;
+      this.ring(cx, cy, rt, 1.2, hot, false, false);
+      c.globalAlpha = alpha;
+    }
     if (near > 0.6) {
       c.globalAlpha = alpha * (near - 0.6) * 1.6;
       this.ring(cx, cy, rt + 3, 1.2, mid, false, false);

@@ -7,6 +7,7 @@
 // soft cast shadow. They are painted at device resolution (logical UI size x k) and cached,
 // so they stay crisp at any screen size. Alagard type (pixelText) goes on top.
 import { pixelText, pixelTextWidth } from './HudSprites';
+import { KitBake } from './kit/KitBake';
 
 export type PanelKind = 'parch' | 'linen' | 'wood' | 'brass' | 'stone' | 'key' | 'slot' | 'leather' | 'night' | 'dawn' | 'socket' | 'ribbon';
 export type PanelShape = 'rect' | 'capsule' | 'tag' | 'ribbon';
@@ -632,8 +633,13 @@ export function uiK(scale: number) {
 
 // ------------------------------------------------------------------ key caps
 const keyCache = new Map<string, Panel>();
-/** a bone key cap with its label set in Alagard (logical height 16) */
+/**
+ * A key cap 16 UI px tall: the Blender kit's carved one (an ivory cap in a brass bezel, its label cut in 3D
+ * Alagard ink; KitBake.key) once the kit has loaded, the painted bone cap only until then.
+ */
 export function inkKey(label: string, k: number, lit = false): Panel {
+  const kp = KitBake.key(label, 16, k, lit);
+  if (kp) return kp;
   const ck = label + '|' + k + '|' + (lit ? 1 : 0);
   const hit = keyCache.get(ck);
   if (hit) return hit;

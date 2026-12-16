@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { FONT } from '../../ui/PixelUI';
 import { ItemArt, registerArtKind, type ArtSubject } from '../../ui/ItemArt';
 import { drawPanel, panel } from '../../ui/InkPanel';
+import { KitBake, drawKit } from '../../ui/kit/KitBake';
 import { CardStudio } from '../../ui/CardStudio';
 import { Kit } from '../../ui/TarotCards';
 import { vignetteShot } from '../../ui/SkillArt';
@@ -788,13 +789,19 @@ function tarot(d: SoulData, from: number, n: number, left: boolean): PageFn {
 function card(p: Pen, id: string, t: CardTally, x: number, y: number, w: number, h: number, live: boolean) {
   const cw = Math.min(w - 60, 300), ch = Math.min(h - 16, cw * 1.08);
   const cx = x + (w - cw) / 2, cy = y + 4;
-  // the card: painted parchment tipped onto the page, a band of its rarity's colour round the picture
+  // the card: the kit's gilt stone frame round its papyrus (painted parchment until the kit bake is in), tipped
+  // onto the page, a band of its rarity's colour round the picture
   const k = 4;
   const c = p.c;
   c.save();
   c.translate(cx, cy);
   c.scale(k, k);
-  drawPanel(c, panel('parch', cw / k, ch / k, k, { seed: id.length + t.id.length }), 0, 0);
+  const fr = KitBake.frame('stone', Math.round(cw / k), Math.round(ch / k), k, { gilt: true, rail: 4 });
+  if (fr) drawKit(c, fr, 0, 0);
+  else {
+    p.missing++;
+    drawPanel(c, panel('parch', cw / k, ch / k, k, { seed: id.length + t.id.length }), 0, 0);
+  }
   c.restore();
   const ax = cx + 16, ay = cy + 16, aw = cw - 32, ah = aw * (200 / 240);
   c.fillStyle = t.color;

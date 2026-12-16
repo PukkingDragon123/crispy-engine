@@ -271,12 +271,13 @@ export const KitBake = {
   /**
    * A 9-slice frame at w x h UI px: carved walnut with a parchment inset (a brass title plate when `title`),
    * or Egyptian gilt stone with a papyrus inset and a winged sun. `rail`: the frame's rail width in UI px.
-   * `dark`: the inset stained to dark oiled leather (a case for glowing pieces laid over it).
+   * `dark`: the inset stained to dark oiled leather (a case for glowing pieces laid over it); `stain`: the inset
+   * dyed by an rgb multiplier instead (Thoth's night lapis, under light words).
    */
-  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean; dark?: boolean } = {}) {
+  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean; dark?: boolean; stain?: [number, number, number] } = {}) {
     w = Math.round(w);
     h = Math.round(h);
-    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}:${o.dark ? 1 : 0}`, w, h, k, (K) => {
+    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}:${o.dark ? 1 : 0}:${o.stain ?? ''}`, w, h, k, (K) => {
       const M = K.meta[kind];
       const rail = o.rail ?? (kind === 'wood' ? 6 : 7);
       // a small panel shrinks the frame until its corners fit
@@ -305,7 +306,8 @@ export const KitBake = {
           m.material = n;
         });
       }
-      if (o.dark) {
+      if (o.dark || o.stain) {
+        const st = o.stain ?? [0.22, 0.15, 0.11];
         const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
         f.group.traverse((c) => {
           const m = c as THREE.Mesh;
@@ -314,7 +316,7 @@ export const KitBake = {
           let n = cl.get(src);
           if (!n) {
             n = src.clone();
-            n.color.multiply(new THREE.Color(0.22, 0.15, 0.11));
+            n.color.multiply(new THREE.Color(st[0], st[1], st[2]));
             n.roughness = 0.62;
             cl.set(src, n);
             mats.push(n);
@@ -399,11 +401,12 @@ export const KitBake = {
   /**
    * A plank button h UI px tall in one of its carved states, its label in 3D Alagard type; `w` fixes its length
    * (else it fits the label). `glint` 0..1 sweeps the light band across it (a hover's glint, a frame at a time).
+   * `tint` stains the plank (Thoth's lapis paint), `dim` darkens a locked or secondary one.
    */
-  button(label: string, h: number, k: number, st: BtnState, o: { w?: number; style?: InkStyle; glint?: number; arrow?: -1 | 0 | 1 } = {}) {
+  button(label: string, h: number, k: number, st: BtnState, o: { w?: number; style?: InkStyle; glint?: number; arrow?: -1 | 0 | 1; tint?: number; dim?: number } = {}) {
     h = Math.round(h);
     let wOut = 0;
-    const key = `b:${label}:${st}:${o.style ?? ''}:${o.arrow ?? 0}:${o.glint === undefined ? '' : Math.round(o.glint * 8)}:${o.w ?? ''}`;
+    const key = `b:${label}:${st}:${o.style ?? ''}:${o.arrow ?? 0}:${o.glint === undefined ? '' : Math.round(o.glint * 8)}:${o.w ?? ''}:${o.tint ?? ''}:${o.dim ?? ''}`;
     // its width follows its label: measure once (metres from the kit) before the cache lookup
     const K = kit();
     if (!K) return null;
@@ -419,6 +422,8 @@ export const KitBake = {
     return bake(key, wOut, h, k, (K2) => {
       const b = K2.button(label, { width: o.w ? o.w / ppu - B.cap * 2 : undefined, style: o.style, arrow: o.arrow ?? 0 });
       b.proxy.visible = false;
+      if (o.tint !== undefined) b.tint(o.tint);
+      if (o.dim !== undefined) b.dim(o.dim);
       b.setHover(st === 'idle' ? 0 : 1);
       b.setPress(st === 'press' ? 1 : 0);
       b.update(0);
@@ -434,6 +439,71 @@ export const KitBake = {
       const x0 = (o.arrow ?? 0) === 0 ? -L / 2 : (o.arrow ?? 0) > 0 ? 0 : -L;
       return { obj: b.group, rect: [x0, -B.H / 2, x0 + L, B.H / 2], dispose: () => b.dispose() };
     });
+  },
+
+  /**
+   * A carved key cap h UI px tall (UiKit key_l / key_m: an ivory cap set in a worn brass bezel, its face dished),
+   * its label cut into the face in 3D Alagard ink; at least square, longer for a long label. `lit` warms it
+   * (the key the moment waits on, a hovered row): the bone glows a little, the label turns red. Null while the
+   * kit loads, for a label the kit has no letters for, or when this frame's bakes are spent.
+   */
+  key(label: string, h: number, k: number, lit = false) {
+    h = Math.round(h);
+    const K = kit();
+    if (!K || K.fallback || !K.has('key_l')) return null;
+    for (const ch of label) if (ch !== ' ' && !K.glyph(ch).node) return null;
+    const M = K.meta.key ?? { H: 0.14, S: 0.1, end: 0.05, Z: 0.035, mids: 2 };
+    const ppu = h / M.H;
+    const size = M.H * 0.5;
+    const tw = measure(`k:${label}`, () => {
+      const p = K.text(label, { size: 1, style: 'ink' });
+      const v = p.width;
+      p.dispose();
+      return v;
+    }) * size;
+    const mid = Math.max(M.H - 2 * M.end + 0.035, tw + 0.026);
+    const L = mid + 2 * M.end;
+    return bake(`k:${label}:${lit ? 1 : 0}`, Math.round(L * ppu), h, k, (K2) => {
+      const g = new THREE.Group();
+      const n = Math.max(1, Math.round(mid / M.S));
+      const sk = mid / (n * M.S);
+      const l = K2.piece('key_l');
+      l.position.set(-mid / 2, M.H / 2, 0);
+      g.add(l);
+      for (let i = 0; i < n; i++) {
+        const p = K2.piece(`key_m_${i % M.mids}`);
+        p.position.set(-mid / 2 + i * M.S * sk, M.H / 2, 0);
+        p.scale.x = sk;
+        g.add(p);
+      }
+      const r = K2.piece('key_l');
+      r.position.set(mid / 2, M.H / 2, 0);
+      r.scale.x = -1;
+      g.add(r);
+      const mats: THREE.Material[] = [];
+      if (lit) {
+        const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+        g.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh) return;
+          const src = m.material as THREE.MeshStandardMaterial;
+          let nm = cl.get(src);
+          if (!nm) {
+            nm = src.clone();
+            nm.emissiveMap = null;
+            nm.emissive.setRGB(1.0, 0.62, 0.3);
+            nm.emissiveIntensity = 0.16;
+            cl.set(src, nm);
+            mats.push(nm);
+          }
+          m.material = nm;
+        });
+      }
+      const t = K2.text(label, { size, style: lit ? 'blood' : 'ink', outline: false, depth: 0.6 });
+      t.group.position.set(0, -size * 0.04, M.Z - 0.0015);
+      g.add(t.group);
+      return { obj: g, rect: [-L / 2, -M.H / 2, L / 2, M.H / 2], dispose: () => (t.dispose(), freeAll(g, mats)) };
+    }, { pad: 1 });
   },
 
   /** a line of 3D kit type (gilt, cream, ink...) h UI px tall (its cap height), for titles over a 2D layer */

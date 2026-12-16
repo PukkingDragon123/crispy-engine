@@ -1,8 +1,9 @@
 // KIT CARD: the UI kit's hero tarot frame (UiKit 'tarot_frame', carved in Blender) made into a whole card:
-// the frame on the face, the same frame on the back round an ornate field: lapis-stained papyrus (the stone
-// frame's own pixel-art sheet, dyed), the kit's medallion as the suit boss at its heart between two gilt rules,
-// a winged sun crowning it and another, inverted, at its foot, like a playing card's back; frame, back and
-// ornaments merge into one mesh (one draw call per card, the field one more). Used by the HUD's tarot pile (TarotBar) and the card
+// the frame on the face, the same frame on the back round an ornate field: night-lapis papyrus (the stone
+// frame's own pixel-art sheet, dyed deep) under the kit's carved back (card_back: a winged gilt scarab lifting a
+// carnelian sun, lotus fans curling into gilt spirals, gilt stars of Nut, a rope rule round the field), so a
+// small card still reads by value: bright gilt on near-black blue. Frame, back and ornaments merge into one
+// mesh (one draw call per card, the field one more). Used by the HUD's tarot pile (TarotBar) and the card
 // that flies into it (RankUpCine), in kit metres (scale it to the card's size). The art goes in `win` (the
 // arch's spandrels and the cartouche lie over its corners and foot); cropUv fits a photograph to it.
 import * as THREE from 'three';
@@ -47,27 +48,27 @@ export function kitCard(kit: UiKit, boss = true): KitCardParts {
       o.position.set(x - (bb.min.x + bb.max.x) / 2, y - (bb.min.y + bb.max.y) / 2, -0.004 - bb.max.z);
       g.add(o);
     };
-    // a reeded gilt halo round the boss, its two dozen studs catching the light (the medallion's rim hides
-    // its inner edge), then the boss itself
-    if (kit.has('coin_rim')) onBack(kit.coinRim(), 0, 1.86);
-    onBack(kit.medallion(), 0, 1.4);
-    // gilt tacks pin the field's four corners
-    if (kit.has('tip_tack')) {
-      const [x0, y0, x1, y1] = T.window;
-      const t0 = kit.piece('tip_tack');
-      const tw = new THREE.Box3().setFromObject(t0).getSize(new THREE.Vector3());
-      const tk = 0.034 / Math.max(0.005, Math.max(tw.x, tw.y));
-      for (const [cx, cy] of [[x0 + 0.032, y1 - 0.032], [x1 - 0.032, y1 - 0.032], [x0 + 0.032, y0 + 0.032], [x1 - 0.032, y0 + 0.032]])
-        onBack(kit.piece('tip_tack'), cy, tk, false, cx);
+    if (kit.has('card_back') && !kit.fallback) {
+      // the Blender back (ui_kit.py card_back): a winged scarab lifting a carnelian sun, lotus fans with gilt
+      // spirals above and below it, gilt stars of Nut over the lapis, a rope rule round the field; it sits on
+      // the field as carved (no fit: its coordinates are the card's own)
+      const b = kit.piece('card_back');
+      b.rotation.set(0, Math.PI, 0);
+      b.position.set(0, 0, -0.004);
+      g.add(b);
+    } else {
+      // (the stand-in kit: the medallion boss between gilt rules, a reeded halo, winged suns top and foot)
+      if (kit.has('coin_rim')) onBack(kit.coinRim(), 0, 1.86);
+      onBack(kit.medallion(), 0, 1.4);
+      if (kit.has('ps_crest')) {
+        const cw = (T.window[2] - T.window[0]) * 0.92;
+        const c0 = kit.piece('ps_crest');
+        const k = cw / Math.max(0.01, new THREE.Box3().setFromObject(c0).getSize(new THREE.Vector3()).x);
+        onBack(c0, T.window[3] - 0.085, k);
+        onBack(kit.piece('ps_crest'), -0.29, k, true);
+      }
+      for (const y of [0.215, -0.215]) onBack(kit.divider('gilt', 0.34), y, 1);
     }
-    if (kit.has('ps_crest')) {
-      const cw = (T.window[2] - T.window[0]) * 0.92;
-      const c0 = kit.piece('ps_crest');
-      const k = cw / Math.max(0.01, new THREE.Box3().setFromObject(c0).getSize(new THREE.Vector3()).x);
-      onBack(c0, T.window[3] - 0.085, k);
-      onBack(kit.piece('ps_crest'), -0.29, k, true);
-    }
-    for (const y of [0.215, -0.215]) onBack(kit.divider('gilt', 0.34), y, 1);
   }
   const merged = mergeKit(g);
   const mesh = merged.children[0] as THREE.Mesh;
@@ -78,12 +79,12 @@ export function kitCard(kit: UiKit, boss = true): KitCardParts {
   backGeo.rotateY(Math.PI);
   backGeo.translate(0, 0, -0.002);
   const backMat = (field.material as THREE.MeshStandardMaterial).clone();
-  // deep lapis, matte (the HUD's bright key would wash a glossy field out to grey)
-  // (deeper and more saturated than before: the gilt reads crisply against it)
-  backMat.color.setRGB(0.042, 0.08, 0.34);
-  backMat.roughness = 0.96;
+  // night lapis, matte and deep (the HUD's bright key would wash a glossy field out to grey): the gilt scarab,
+  // stars and rule stand out of it at pile size by value alone
+  backMat.color.setRGB(0.018, 0.034, 0.16);
+  backMat.roughness = 0.97;
   backMat.envMap = kit.env;
-  backMat.envMapIntensity = 0.25;
+  backMat.envMapIntensity = 0.12;
   const parts: KitCardParts = {
     geo: mesh.geometry,
     mat: mesh.material as THREE.MeshStandardMaterial,

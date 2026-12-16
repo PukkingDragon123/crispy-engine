@@ -10,6 +10,8 @@
 //   kit.text('THE NILE', { size: 0.08, style: 'gilt' })
 //   kit.strip('rib', 0.8)  kit.strip('plq', 0.6)  kit.strip('tip', 0.5)  kit.divider('gilt', 0.75)
 //   kit.tarot()  kit.medallion()  kit.coinRim()  kit.slider(0.6)  kit.toggle()  kit.logo()
+//   kit.piece('key_l') / 'key_m_0'             // the carved key cap (ivory in a brass bezel; KitBake.key sets it)
+//   kit.piece('card_back')                     // the tarot back's winged scarab, lotus fans, stars (KitCard)
 //   new UiStage({ mode: 'ortho', pxPerUnit: 400 })   // a lit overlay scene for the kit (HUD, pause, results)
 //
 // Pixel-art textures stay crisp (NearestFilter up close, nearest-mip-linear far away). Metal pieces reflect a
@@ -62,6 +64,8 @@ export interface KitMeta {
   toggle: { r: number; step: number; loaded: number[] };
   glyph: { cap: number; base: number; space: number; depth: number; outline?: number };
   logo: { w: number; h: number };
+  /** the carved key cap (3-slice: key_l, key_m_0..): height, segment, end length, face z */
+  key?: { H: number; S: number; end: number; Z: number; mids: number };
 }
 
 /** the kit's numbers when the glb is not there (the same as ui_kit.py writes) */
@@ -88,6 +92,7 @@ const DEFAULT_META: KitMeta = {
   toggle: { r: 0.07, step: 60, loaded: [0, 2, 4] },
   glyph: { cap: 0.733, base: 0, space: 0.33, depth: 0.112, outline: 0.04 },
   logo: { w: 3.4, h: 0.8 },
+  key: { H: 0.14, S: 0.1, end: 0.05, Z: 0.035, mids: 2 },
 };
 
 /** the label inks: paint on wood, or gilt (the kit's own gold leaf) */

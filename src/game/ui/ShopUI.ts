@@ -675,7 +675,12 @@ export class ShopUI {
       this.rows.push(r);
       const over = mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h;
       if (over) hov = i;
-      if (over) drawPanel(c, panel('linen', r.w, r.h, this.K, { seed: 7 + i, lit: true, flat: true }), r.x, r.y);
+      if (over) {
+        // the hovered line: the kit's pinned paper slip laid over the sheet
+        const sl = KitBake.strip('tip', q4(r.w), r.h, this.K);
+        if (sl) drawKit(c, sl, r.x, r.y);
+        else drawPanel(c, panel('linen', r.w, r.h, this.K, { seed: 7 + i, lit: true, flat: true }), r.x, r.y);
+      }
       if (!this.input.touchDevice) drawPanel(c, inkKey(String(i + 1), this.K, over), x + 7, ry + 1);
       pixelText(c, o, x + (this.input.touchDevice ? 12 : 30), ry + 1, { size: 16, color: T.old[i] ? SOFT : over ? RED : INK, lip: '#f6e8c4' });
     });

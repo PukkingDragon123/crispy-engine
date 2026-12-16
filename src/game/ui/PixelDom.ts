@@ -7,7 +7,7 @@
 //    a press knocks it down; a primary board wears a brass boss on its top edge and a brass
 //    rail under its lettering. They swing in on their nails.
 //  - TITLES are Text3D canvases (crisp extruded letterforms), optionally flanked by lotus marks.
-//  - THE CONTROLS STRAP is a stitched leather strap with bone key chips.
+//  - THE CONTROLS STRAP is the kit's walnut plaque with the kit's carved key caps (KitBake.key).
 //  - PAPER and TAGS are inked, ruled parchment as 9-slice border images, with ink type on them.
 // Soft painted shadows, no glows. Pointer events, so taps work as clicks.
 import { sprite } from './PixelUI';
@@ -349,17 +349,32 @@ export function pxStrap(hint: string) {
       if (tries++ < 100) setTimeout(() => el.set(last), 150);
     }
     el.textContent = '';
+    let missed = false;
     for (const q of s.split('·').map((t) => t.trim()).filter(Boolean)) {
       const m = /^([^:]{1,28}):\s*(.+)$/.exec(q);
       // (terse: pointer gestures go too; the keys that act stay)
       if (terse && (!m || /^(HOVER|HOLD|TAP AGAIN|RIGHT-DRAG|DRAG)$/i.test(m[1].trim()))) continue;
       const seg = document.createElement('span');
       if (m) {
-        const k = document.createElement('span');
-        k.className = 'pxd-chip';
-        k.textContent = m[1];
-        k.style.cssText = `padding:1px 3px 0;border:${2 * S}px solid transparent;border-image:url(${ch.url}) ${ch.slice} fill / ${2.5 * S}px / 0 stretch`;
-        seg.appendChild(k);
+        // each key the kit's carved cap (ivory in a brass bezel, its letters cut in); a word that is not a key
+        // (HOVER, DRAG) or a cap not baked yet wears the painted chip
+        const word = m[1].trim();
+        const kp = word.length <= 6 ? KitBake.key(word, 16, K) : null;
+        if (kp) {
+          const cv = document.createElement('canvas');
+          cv.className = 'pxd-chip';
+          showHi(cv, kp.cv, K, S);
+          cv.style.margin = `${-kp.m * S}px ${6 - kp.m * S}px ${-kp.m * S}px ${-kp.m * S}px`;
+          cv.style.verticalAlign = 'middle';
+          seg.appendChild(cv);
+        } else {
+          if (word.length <= 6) missed = true;
+          const k = document.createElement('span');
+          k.className = 'pxd-chip';
+          k.textContent = m[1];
+          k.style.cssText = `padding:1px 3px 0;border:${2 * S}px solid transparent;border-image:url(${ch.url}) ${ch.slice} fill / ${2.5 * S}px / 0 stretch`;
+          seg.appendChild(k);
+        }
       }
       if (!terse) {
         const t = document.createElement('span');
@@ -371,6 +386,7 @@ export function pxStrap(hint: string) {
     }
     el.style.opacity = terse ? '0.8' : '';
     el.style.gap = terse ? '4px 8px' : '';
+    if (missed && pq && tries++ < 100) setTimeout(() => el.set(last), 120);
   };
   el.set(hint);
   return el;

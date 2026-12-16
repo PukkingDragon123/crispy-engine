@@ -31,7 +31,7 @@ import { GIFTS, type StudyState } from '../../meta/Research';
 import { InkCircuit, type InkState } from './InkCircuit';
 import { PageWorm } from './PageWorm';
 import { drawPanel, inkKey, panel, uiK, uiScale } from '../../ui/InkPanel';
-import { KitBake, drawKit } from '../../ui/kit/KitBake';
+import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
 import { Astrolabe } from './Astrolabe';
 
 export interface PanelData {
@@ -100,204 +100,24 @@ export interface HallUIState {
 type Rect = { id: string; x: number; y: number; w: number; h: number };
 
 // ---------------------------------------------------------------- palette
-const L = { o: '#0a0f24', d: '#141c3a', m: '#1f2f66', l: '#283a7a', h: '#4468c0', w: '#8ab0e8' };
 const G = { o: '#3a2406', d: '#7c5214', m: '#b88426', l: '#e2b24a', h: '#fff0a6' };
-const P = { o: '#5a3e1e', d: '#a8865a', m: '#d8bc88', l: '#e8d4a4', h: '#f6e8c4', f: '#c4a670' };
 const INK = '#2e1c0e', RED = '#8a2a16', SEPIA = '#6a4a2a', DIM = '#8a7050';
 
-const cache = new Map<string, HTMLCanvasElement>();
-function spr(key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  let cv = cache.get(key);
-  if (!cv) {
-    cv = document.createElement('canvas');
-    cv.width = Math.max(1, Math.ceil(w));
-    cv.height = Math.max(1, Math.ceil(h));
-    const c = cv.getContext('2d')!;
-    c.imageSmoothingEnabled = false;
-    draw(c);
-    cache.set(key, cv);
-    if (cache.size > 220) cache.delete(cache.keys().next().value!);
-  }
-  return cv;
-}
-const h2 = (x: number, y: number) => {
-  let n = (x * 374761393 + y * 668265263) | 0;
-  n = Math.imul(n ^ (n >>> 13), 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-};
+/** the night-lapis stain Thoth's plates wear (the kit's papyrus inset dyed deep blue under light words) */
+const LAPIS: [number, number, number] = [0.15, 0.22, 0.6];
+/** the lapis paint on Thoth's planks */
+const LAPIS_PAINT = 0x7f9ee8;
 
-/** a gold rope edge: twisted strands, light on the top-left of each twist */
-function rope(c: CanvasRenderingContext2D, x: number, y: number, len: number, vertical: boolean) {
-  for (let i = 0; i < len; i++) {
-    const k = i % 4;
-    const a = k === 0 ? G.o : k === 1 ? G.h : k === 2 ? G.l : G.d;
-    const b = k === 0 ? G.d : k === 1 ? G.l : k === 2 ? G.m : G.o;
-    if (vertical) {
-      px(c, x, y + i, 1, 1, a);
-      px(c, x + 1, y + i, 1, 1, b);
-    } else {
-      px(c, x + i, y, 1, 1, a);
-      px(c, x + i, y + 1, 1, 1, b);
-    }
-  }
-}
-
-/** a lapis plate with a gold rope border and gold corner studs (hot: one step brighter) */
-function lapisPlate(w: number, h: number, hot = false, seed = 1) {
-  return spr(`lp:${w}:${h}:${hot}:${seed}`, w, h, (c) => {
-    px(c, 0, 0, w, h, L.o);
-    for (let y = 2; y < h - 2; y++) {
-      const t = y / h;
-      px(c, 2, y, w - 4, 1, hot ? (t < 0.3 ? L.h : L.l) : t < 0.25 ? L.l : t > 0.8 ? L.d : L.m);
-    }
-    // a sprinkle of tiny gold stars in the lapis
-    for (let k = 0; k < (w * h) / 90; k++) {
-      const sx = 4 + Math.floor(h2(k, seed) * (w - 8)), sy = 4 + Math.floor(h2(seed, k + 9) * (h - 8));
-      px(c, sx, sy, 1, 1, h2(k, k) > 0.5 ? G.l : L.w);
-    }
-    rope(c, 0, 0, w, false);
-    rope(c, 0, h - 2, w, false);
-    rope(c, 0, 0, h, true);
-    rope(c, w - 2, 0, h, true);
-    for (const [x, y] of [[0, 0], [w - 3, 0], [0, h - 3], [w - 3, h - 3]]) {
-      px(c, x, y, 3, 3, G.o);
-      px(c, x + 1, y + 1, 1, 1, G.h);
-    }
-  });
-}
-
-/** a papyrus sheet: crossed fibres, a darker deckled edge, a lapis-and-gold border band */
-function papyrus(w: number, h: number, seed = 1, border = true) {
-  return spr(`pp:${w}:${h}:${seed}:${border}`, w, h, (c) => {
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const e = Math.min(x, y, w - 1 - x, h - 1 - y);
-        const rag = h2(x + seed * 13, y) < 0.3 ? 1 : 0;
-        if (e < rag) continue;
-        let col = P.m;
-        const fh = h2(Math.floor(x / 9) + seed, y) < 0.22, fv = h2(x, Math.floor(y / 11) + seed * 7) < 0.12;
-        if (fh) col = h2(x >> 2, y) > 0.5 ? P.l : P.f;
-        else if (fv) col = P.f;
-        if (h2(x * 3 + 1, y * 7 + seed) < 0.02) col = P.d;
-        if (e <= 1) col = P.o;
-        else if (e <= 2) col = P.d;
-        c.fillStyle = col;
-        c.fillRect(x, y, 1, 1);
-      }
-    if (!border) return;
-    // the border band: gold rule, lapis, gold rule
-    const b = 4;
-    px(c, b, b, w - b * 2, 1, G.m);
-    px(c, b, h - b - 1, w - b * 2, 1, G.m);
-    px(c, b, b, 1, h - b * 2, G.m);
-    px(c, w - b - 1, b, 1, h - b * 2, G.m);
-    px(c, b + 1, b + 1, w - b * 2 - 2, 2, L.l);
-    px(c, b + 1, h - b - 3, w - b * 2 - 2, 2, L.l);
-    px(c, b + 1, b + 1, 2, h - b * 2 - 2, L.l);
-    px(c, w - b - 3, b + 1, 2, h - b * 2 - 2, L.l);
-    for (let x = b + 4; x < w - b - 4; x += 6) {
-      px(c, x, b + 1, 1, 1, G.l);
-      px(c, x + 3, h - b - 2, 1, 1, G.l);
-    }
-    px(c, b + 3, b + 3, w - b * 2 - 6, 1, G.d);
-    px(c, b + 3, h - b - 4, w - b * 2 - 6, 1, G.d);
-    // corner rosettes
-    for (const [x, y] of [[b - 1, b - 1], [w - b - 4, b - 1], [b - 1, h - b - 4], [w - b - 4, h - b - 4]]) {
-      px(c, x, y, 5, 5, G.o);
-      px(c, x + 1, y + 1, 3, 3, G.l);
-      px(c, x + 2, y + 2, 1, 1, G.h);
-    }
-  });
-}
-
-/** a gold button: bevelled bar, dark ink outline (state: 0 idle, 1 hot, 2 glowing call to action) */
-function goldButton(w: number, h: number, state: number, dim = false) {
-  return spr(`gb:${w}:${h}:${state}:${dim}`, w, h, (c) => {
-    const pal = dim ? { o: '#2a2016', d: '#5a4a34', m: '#7a6a50', l: '#9a8a6a', h: '#b8a888' } : G;
-    px(c, 0, 1, w, h - 2, pal.o);
-    px(c, 1, 0, w - 2, h, pal.o);
-    px(c, 1, 1, w - 2, h - 2, state ? pal.l : pal.m);
-    px(c, 2, 1, w - 4, 1, pal.h);
-    px(c, 1, 2, 1, h - 4, state ? pal.h : pal.l);
-    px(c, 2, h - 2, w - 4, 1, pal.d);
-    px(c, w - 2, 2, 1, h - 4, pal.d);
-    if (state === 2) for (let x = 4; x < w - 4; x += 5) px(c, x, 2, 2, 1, '#ffffff');
-  });
-}
-
-/** the gold seal stamped on a studied entry: a rayed disc with the ibis */
-function seal(r: number) {
-  const S = r * 2 + 3;
-  return spr(`seal:${r}`, S, S, (c) => {
-    const cx = S / 2, cy = S / 2;
-    for (let y = 0; y < S; y++)
-      for (let x = 0; x < S; x++) {
-        const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
-        const a = Math.atan2(y - cy, x - cx);
-        const rr = r + Math.cos(a * 12) * 1.2;
-        if (d > rr + 0.5) continue;
-        const lit = (cx - x) * 0.6 + (cy - y) * 0.8;
-        px(c, x, y, 1, 1, d > rr - 0.6 ? G.o : d > r - 2.2 ? G.d : lit > 0 ? G.l : G.m);
-      }
-    const ib = sprite(ART.glyph_ibis);
-    c.drawImage(ib, Math.round(cx - ib.width / 2), Math.round(cy - ib.height / 2));
-  });
-}
-
-/** an arrow plate (dir -1 left, 1 right) */
-function arrowPlate(dir: -1 | 1, hot: boolean) {
-  return spr(`ar:${dir}:${hot}`, 17, 17, (c) => {
-    c.drawImage(lapisPlate(17, 17, hot, 3), 0, 0);
-    for (let i = 0; i < 5; i++) {
-      const x = dir > 0 ? 6 + i : 10 - i;
-      px(c, x, 8 - (4 - i), 1, (4 - i) * 2 + 1, i === 0 ? G.h : G.l);
-    }
-  });
-}
-
-/** a cedar catalogue drawer front: planked grain, a bevel, a brass card frame with a papyrus card, a cup pull */
-function drawerFront(w: number, h: number, seed: number, hot: boolean) {
-  return spr(`dr:${w}:${h}:${seed}:${hot}`, w, h, (c) => {
-    const WD = hot ? ['#24140a', '#5e3a1e', '#7e4e26', '#9c6532', '#c08a4a'] : ['#24140a', '#4f2f15', '#6a4020', '#86552a', '#a8743c'];
-    px(c, 0, 0, w, h, WD[0]);
-    for (let y = 1; y < h - 1; y++)
-      for (let x = 1; x < w - 1; x++) {
-        const grain = Math.sin(x * 0.35 + Math.sin(y * 0.9 + seed) * 2.2 + seed) + (h2(x >> 2, y + seed) - 0.5) * 0.8;
-        let col = grain > 0.75 ? WD[3] : grain < -0.8 ? WD[1] : WD[2];
-        if (y === 1 || x === 1) col = WD[4];
-        if (y === h - 2 || x === w - 2) col = WD[1];
-        c.fillStyle = col;
-        c.fillRect(x, y, 1, 1);
-      }
-    // the brass card frame and its card
-    const fw = Math.max(10, Math.round(w * 0.82)), fh = Math.max(6, h - 8);
-    const fx = Math.round((w - fw) / 2), fy = 2;
-    px(c, fx, fy, fw, fh, G.o);
-    px(c, fx + 1, fy + 1, fw - 2, fh - 2, G.m);
-    px(c, fx + 1, fy + 1, fw - 2, 1, G.h);
-    px(c, fx + 2, fy + 2, fw - 4, fh - 4, P.l);
-    for (let x = fx + 3; x < fx + fw - 3; x++) if (h2(x, seed) < 0.25) px(c, x, fy + 2 + Math.floor(h2(seed, x) * (fh - 4)), 1, 1, P.f);
-    px(c, fx + 2, fy + fh - 3, fw - 4, 1, P.m);
-    // rivets at the frame's ends
-    px(c, fx + 1, fy + Math.floor(fh / 2), 1, 1, G.h);
-    px(c, fx + fw - 2, fy + Math.floor(fh / 2), 1, 1, G.h);
-    // the cup pull under it
-    const pw = 7, pxx = Math.round(w / 2 - pw / 2), py = h - 5;
-    px(c, pxx, py, pw, 3, G.o);
-    px(c, pxx + 1, py, pw - 2, 2, G.m);
-    px(c, pxx + 1, py, pw - 2, 1, G.h);
-    px(c, pxx + 2, py + 1, pw - 4, 1, G.d);
-  });
-}
-
-/** the back of a sheet: plain papyrus, the ink of the other side faintly showing through, mirrored */
+/** the back of a sheet: the kit's plain papyrus (burnt at its edge), the ink of the other side faintly showing
+ *  through, mirrored (null until the kit bake is in) */
 function pageBack(front: HTMLCanvasElement, w: number, h: number, dpr: number, S: number) {
+  const sh = KitBake.sheet('stone', Math.ceil(w / S), Math.ceil(h / S), S * dpr);
+  if (!sh) return null;
   const cv = document.createElement('canvas');
   cv.width = front.width;
   cv.height = front.height;
   const c = cv.getContext('2d')!;
-  c.imageSmoothingEnabled = false;
-  c.drawImage(papyrus(Math.ceil(w / S), Math.ceil(h / S), 17, false), 0, 0, Math.ceil(w / S) * S * dpr, Math.ceil(h / S) * S * dpr);
+  c.drawImage(sh.cv, sh.m * S * dpr, sh.m * S * dpr, cv.width, cv.height, 0, 0, cv.width, cv.height);
   c.globalAlpha = 0.13;
   c.translate(cv.width, 0);
   c.scale(-1, 1);
@@ -320,6 +140,8 @@ interface Page {
   /** the page without its type, and the type line by line: the words assemble out of runes and ink */
   bg?: HTMLCanvasElement;
   lines?: TextLine[];
+  /** a kit bake was not in yet when it was set: set it again next frame */
+  miss?: boolean;
   /** when it first lay open (HallUI.t), for the rune reveal */
   born?: number;
 }
@@ -631,6 +453,24 @@ export class HallUI {
   }
 
   // ---------------------------------------------------------------- helpers
+  /** device px per UI px (the kit bakes' resolution) */
+  private get K() {
+    return this.S * this.dpr;
+  }
+  /** a kit bake with its top-left at (x, y) css px, at the UI scale (sc: a pop) */
+  private kit(p: KitPanel | null, x: number, y: number, alpha = 1, sc = 1) {
+    if (!p || alpha <= 0.01) return;
+    const c = this.c;
+    c.save();
+    c.translate(x, y);
+    c.scale(this.S * sc, this.S * sc);
+    drawKit(c, p, 0, 0, Math.min(1, alpha));
+    c.restore();
+  }
+  /** Thoth's plate: the kit's gilt Egyptian stone frame round a papyrus inset dyed night lapis */
+  private plate(w: number, h: number, x: number, y: number, alpha = 1, sc = 1) {
+    this.kit(KitBake.frame('stone', w, h, this.K, { gilt: true, stain: LAPIS, rail: Math.max(3, Math.min(6, Math.round(h / 5))) }), x, y, alpha, sc);
+  }
   private blit(img: HTMLCanvasElement, x: number, y: number, alpha = 1, scale = this.S) {
     if (alpha <= 0.01) return;
     const c = this.c;
@@ -676,22 +516,32 @@ export class HallUI {
   private rect(id: string, x: number, y: number, w: number, h: number) {
     this.rects.push({ id, x, y, w, h });
   }
-  /** a gold text button sized to its label; returns its width (css px) */
+  /** a button: the kit's carved plank in Thoth's lapis paint, its label in 3D gilt type, sized to it (idle, hover
+   *  with its ember edges and glint, a call to action that breathes); returns its width (css px) */
   private button(id: string, label: string, x: number, y: number, o: { state?: number; dim?: boolean; size?: number; align?: 'left' | 'right' | 'center' } = {}) {
     const S = this.S;
-    const size = o.size ?? 16;
+    const size = o.size ?? (this.narrow ? 16 : 19);
     const hot = this.hover === id;
-    const wPx = Math.ceil((this.tw(label, size) + 18) / S);
-    const hPx = Math.ceil((size + 8) / S);
-    const img = goldButton(wPx, hPx, o.state ?? (hot ? 1 : 0), o.dim);
+    const st = o.state ?? (hot ? 1 : 0);
+    const hPx = Math.ceil((size + 10) / S);
+    const img = KitBake.button(label.toUpperCase(), hPx, this.K, hot && this.ptrDown ? 'press' : st ? 'hover' : 'idle', {
+      style: o.dim ? 'cream' : 'gilt',
+      tint: LAPIS_PAINT,
+      dim: o.dim ? 0.62 : undefined,
+      glint: st === 2 ? (this.t * 0.6) % 1 : undefined,
+    });
+    const wPx = img ? img.w : Math.ceil((this.tw(label, size) + 30) / S);
     let bx = x;
     if (o.align === 'right') bx = x - wPx * S;
     else if (o.align === 'center') bx = x - (wPx * S) / 2;
-    const pulse = o.state === 2 ? Math.sin(this.t * 5) * 1.5 : 0;
-    this.blit(img, bx, y - pulse);
-    this.ink(label, bx + (wPx * S) / 2, y - pulse + (hPx * S - size) / 2 + 1, o.dim ? '#d8cbb0' : INK, size, 'center');
+    const pulse = st === 2 ? Math.sin(this.t * 5) * 1.5 : 0;
+    this.kit(img, bx, y - pulse);
     this.rect(id, bx, y, wPx * S, hPx * S);
     return wPx * S;
+  }
+  /** the pointer is held (a hovered plank shows pressed) */
+  private get ptrDown() {
+    return !!this.gest;
   }
   private spark(x: number, y: number, n: number, cols: string[], power = 1) {
     for (let i = 0; i < n; i++) {
@@ -724,8 +574,11 @@ export class HallUI {
     const gh = 9;
     const hPx = Math.ceil(60 / S) + gh + 2;
     const x = 14, y = 12;
-    this.blit(lapisPlate(wPx, hPx, false, 11), x, y);
-    this.ink(t1, x + (wPx * S) / 2, y + 8, '#ffd36b', 24, 'center', true);
+    this.plate(wPx, hPx, x, y);
+    // the name in the kit's 3D gilt letters
+    const tt = KitBake.text(t1, 9, this.K, 'gilt');
+    if (tt) this.kit(tt, x + ((wPx - tt.w) / 2) * S, y + 10);
+    else this.ink(t1, x + (wPx * S) / 2, y + 8, '#ffd36b', 24, 'center', true);
     this.ink(sub, x + (wPx * S) / 2, y + 36, '#cfdcf6', 14, 'center');
     // the gauge: ink poured toward the next gift, a pool at every study between
     const gw = wPx - 10;
@@ -782,33 +635,20 @@ export class HallUI {
       if (hot && !d.v && Math.abs(want - d.o) < 0.01) d.o = want;
       const lift = Math.round(d.o * 5) * S;
       const y = baseY - lift;
-      // index cards standing up in the drawer: more as the wing fills; a red one for something new
-      const cards = Math.max(w.found ? 1 : 0, Math.round((w.found / Math.max(1, w.total)) * 6));
-      const rise = Math.round(d.o * 7);
-      for (let k = 0; k < cards; k++) {
-        const cw = Math.max(5, Math.round(each * 0.22)), cx = x + (3 + ((k * 7 + i * 3) % Math.max(1, each - cw - 6))) * S;
-        const ch = 4 + rise + (k % 2);
-        const cy = y - ch * S + 2 * S;
-        px(this.c, cx, cy, cw * S, ch * S, P.o);
-        px(this.c, cx + S, cy + S, (cw - 2) * S, ch * S, k % 3 === 0 ? P.h : P.l);
-        px(this.c, cx + S, cy + 2 * S, (cw - 2) * S, S, P.f);
-      }
-      if (w.fresh > 0) {
-        const cx = x + (each - 8) * S, ch = 6 + rise;
-        px(this.c, cx, y - ch * S + 2 * S, 5 * S, ch * S, '#5a1408');
-        px(this.c, cx + S, y - ch * S + 3 * S, 3 * S, ch * S, RED);
-      }
       // the drawer's shadow on the cabinet as it comes out
       if (d.o > 0.05) {
         this.c.globalAlpha = Math.min(0.5, d.o * 0.5);
         px(this.c, x + S, baseY + hPx * S - S, each * S, S * 2, '#000');
         this.c.globalAlpha = 1;
       }
-      this.blit(drawerFront(each, hPx, 20 + i, act || hot), x, y);
-      const cardMid = y + (2 + (hPx - 8) / 2) * S;
+      // the drawer front: the kit's carved walnut frame round its parchment card (leafed gold when open)
+      this.kit(KitBake.frame('wood', each, hPx, this.K, { rail: 3, gilt: act }), x, y);
+      const cardMid = y + (hPx * S) / 2;
       this.ink(w.name, x + (each * S) / 2, cardMid - size + 1, act ? RED : INK, size, 'center');
       this.ink(`${w.found} / ${w.total}`, x + (each * S) / 2, cardMid + 1, SEPIA, size - 2, 'center');
-      if (w.ready > 0) this.blit(seal(5), x + each * S - 9 * (S / 2) - 6, y - 6, 1, Math.max(1, S - 1));
+      // something new in it: a red NEW stamped on its corner; a study ready: the kit's gilt medallion
+      if (w.fresh > 0) this.ink('NEW', x + 6, y - 7, RED, 13, 'left', false);
+      if (w.ready > 0) this.kit(KitBake.medal('medallion', 13, this.K), x + each * S - 9 * S, y - 5 * S);
       this.rect('wing:' + i, x, y, each * S, hPx * S);
       x += each * S + gap;
     });
@@ -822,17 +662,22 @@ export class HallUI {
     const label = `SHELF ${s.page.cur + 1} / ${s.page.total}`;
     const lw = this.tw(label, 16);
     const cx = Math.min(this.W / 2, this.panelLeft() - lw / 2 - 17 * S - 20);
-    this.blit(arrowPlate(-1, this.hover === 'page:-1'), cx - lw / 2 - 17 * S - 8, y);
-    this.rect('page:-1', cx - lw / 2 - 17 * S - 8, y, 17 * S, 17 * S);
-    this.blit(arrowPlate(1, this.hover === 'page:1'), cx + lw / 2 + 8, y);
-    this.rect('page:1', cx + lw / 2 + 8, y, 17 * S, 17 * S);
+    // the kit's carved lapis planks, their arrow ends pointing the way
+    for (const d of [-1, 1] as const) {
+      const id = 'page:' + d;
+      const pl = KitBake.button('', 17, this.K, this.hover === id ? 'hover' : 'idle', { arrow: d, tint: LAPIS_PAINT });
+      const pw = (pl ? pl.w : 17) * S;
+      const px0 = d < 0 ? cx - lw / 2 - pw - 8 : cx + lw / 2 + 8;
+      this.kit(pl, px0, y);
+      this.rect(id, px0, y, pw, 17 * S);
+    }
     this.ink(label, cx, y + (17 * S - 16) / 2, '#fff3d6', 16, 'center', true);
   }
 
   private drawMarkers(s: HallUIState) {
     for (const m of s.markers) {
       const bob = Math.sin(this.t * 3 + m.x * 0.01) * 3;
-      if (m.kind === 'ready') this.blit(seal(5), m.x - 6.5 * this.S, m.y - 14 * this.S + bob);
+      if (m.kind === 'ready') this.kit(KitBake.medal('medallion', 13, this.K), m.x - 6.5 * this.S, m.y - 14 * this.S + bob);
       else this.ink('NEW', m.x, m.y - 22 + bob, '#ffd36b', 14, 'center', true);
     }
   }
@@ -847,21 +692,27 @@ export class HallUI {
       return m ? { key: m[1].trim(), txt: s.terse ? '' : m[2].trim() } : { key: '', txt: s.terse ? '' : q };
     }).filter((g) => g.key || g.txt);
     let fs = 14;
-    const kw = (k: string) => Math.ceil((this.tw(k, fs) + 10) / S) * S;
+    // each key the kit's carved cap (a long gesture word stays type)
+    const caps = new Map(segs.map((g) => [g.key, g.key && g.key.length <= 6 ? KitBake.key(g.key, 13, this.K) : null]));
+    const kw = (k: string) => {
+      const cp = caps.get(k);
+      return cp ? cp.w * S : Math.ceil((this.tw(k, fs) + 10) / S) * S;
+    };
     const sp = s.terse ? 6 : 14;
     const total = () => segs.reduce((a, g) => a + (g.key ? kw(g.key) + (g.txt ? 5 : 0) : 0) + (g.txt ? this.tw(g.txt, fs) : 0), 0) + sp * (segs.length - 1);
     while (fs > 11 && total() + 40 > this.W) fs--;
     const tot = total();
-    const bw = Math.ceil((tot + 28) / S), bh = 12;
+    const bw = Math.ceil((tot + 40) / S), bh = 17;
     const y0 = this.H - bh * S - 6;
-    this.blit(lapisPlate(bw, bh, false, 5), Math.round(this.W / 2 - (bw * S) / 2), y0, 0.94);
+    this.kit(KitBake.strip('plq', bw, bh, this.K), Math.round(this.W / 2 - (bw * S) / 2), y0, 0.96);
     let x = Math.round(this.W / 2 - tot / 2);
     const ty = y0 + Math.round((bh * S - fs) / 2);
     for (const g of segs) {
       if (g.key) {
         const w = kw(g.key);
-        this.blit(papyrus(w / S, 8, 3, false), x, y0 + Math.round((bh * S - 8 * S) / 2));
-        this.ink(g.key, x + w / 2, ty, '#2a1a0e', fs, 'center');
+        const cp = caps.get(g.key);
+        if (cp) this.kit(cp, x, y0 + ((bh - cp.h) / 2) * S);
+        else this.ink(g.key, x + w / 2, ty, '#ffd36b', fs, 'center', true);
         x += w + (g.txt ? 5 : 0);
       }
       if (g.txt) this.ink(g.txt, x, ty, '#f4e6c2', fs, 'left', true);
@@ -909,10 +760,10 @@ export class HallUI {
   private drawTip(tip: HallUIState['tip']) {
     if (!tip) return;
     const S = this.S;
-    const w = Math.ceil((this.tw(tip.text, 16) + 16) / S), h = Math.ceil(26 / S);
+    const w = Math.ceil((this.tw(tip.text, 16) + 24) / S), h = Math.max(15, Math.ceil(28 / S));
     const x = Math.min(this.W - w * S - 6, tip.x + 16), y = tip.y + 14;
-    this.blit(lapisPlate(w, h, false, 5), x, y);
-    this.ink(tip.text, x + (w * S) / 2, y + (h * S - 16) / 2, '#fff3d6', 16, 'center');
+    this.kit(KitBake.strip('tip', w, h, this.K), x, y);
+    this.ink(tip.text, x + (w * S) / 2, y + (h * S - 16) / 2, INK, 16, 'center');
   }
 
   private drawBanner(rdt: number, b: HallUIState['banner']) {
@@ -931,8 +782,10 @@ export class HallUI {
     const h = Math.ceil(72 / S);
     const pop = 1 + Math.max(0, 0.25 - t) * 1.2;
     const x = this.W / 2 - (w * S * pop) / 2, y = this.H * 0.22;
-    this.blit(lapisPlate(w, h, true, 31), x, y, a, S * pop);
-    this.ink(ti, this.W / 2, y + 10, '#ffd36b', 32, 'center', true, a);
+    this.plate(w, h, x, y, a, pop);
+    const tt = KitBake.text(ti, 12, this.K, 'gilt');
+    if (tt) this.kit(tt, this.W / 2 - (tt.w * S * pop) / 2, y + 12 * pop, a, pop);
+    else this.ink(ti, this.W / 2, y + 10, '#ffd36b', 32, 'center', true, a);
     this.ink(sub, this.W / 2, y + 48, '#fff3d6', 16, 'center', true, a);
   }
 
@@ -977,6 +830,7 @@ export class HallUI {
     const inner = W - pad * 2;
     const small = this.narrow ? 14 : 16; // (a size up: the user found the hall hard to read)
     const ops: ((c: CanvasRenderingContext2D) => void)[] = [];
+    let miss = false;
     const tlines: TextLine[] = [];
     const setText = (s: string, x: number, yy: number, col: string, size: number, align: CanvasTextAlign = 'left') => {
       const w = this.tw(s, size);
@@ -994,9 +848,11 @@ export class HallUI {
     const rule = () => {
       const yy = y + 2;
       ops.push((c) => {
+        // a printed gold rule, the kit's gilt medallion struck on its middle
         px(c, pad + 10, yy, inner - 20, 2, G.m);
-        px(c, W / 2 - 3, yy - 2, 6, 6, G.d);
-        px(c, W / 2 - 1, yy, 2, 2, G.h);
+        const md = KitBake.medal('medallion', 9, this.K);
+        if (md) this.kit(md, W / 2 - (md.w * S) / 2, yy + 1 - (md.h * S) / 2);
+        else miss = true;
       });
       y += 12;
     };
@@ -1097,7 +953,10 @@ export class HallUI {
     pc.imageSmoothingEnabled = false;
     const keep = this.c;
     this.c = pc;
-    this.blit(papyrus(Math.ceil(W / S), Math.ceil(h / S), 3), 0, 0);
+    // the sheet: the kit's carved Egyptian stone frame round its papyrus
+    const sheet = KitBake.frame('stone', Math.ceil(W / S), Math.ceil(h / S), this.K, { rail: 5 });
+    if (sheet) this.kit(sheet, 0, 0);
+    else miss = true;
     for (const op of ops) op(pc);
     // the bare page (for the reveal), then the type set on the full page
     const bg = document.createElement('canvas');
@@ -1106,7 +965,7 @@ export class HallUI {
     bg.getContext('2d')!.drawImage(cv, 0, 0);
     for (const l of tlines) this.ink(l.s, l.x, l.y, l.col, l.size);
     this.c = keep;
-    return { key: p.key, sig: '', num: p.num, section: p.section, cv, back: null, w: W, h, ink: hold.ink, study: st?.state ?? null, bg, lines: tlines };
+    return { key: p.key, sig: '', num: p.num, section: p.section, cv, back: null, w: W, h, ink: hold.ink, study: st?.state ?? null, bg, lines: tlines, miss };
   }
 
   /** returns where the bookmark worm holds on */
@@ -1123,7 +982,7 @@ export class HallUI {
     const sig = JSON.stringify(p) + W + ':' + maxH + ':' + S;
     if (!this.page || this.page.sig !== sig) {
       const np = this.renderPage(p, W, maxH);
-      np.sig = sig;
+      np.sig = np.miss ? '' : sig;
       const prev = this.page;
       // the same entry set again (a figure changed): its words are already assembled
       if (prev && prev.key === np.key) np.born = prev.born;
@@ -1365,7 +1224,7 @@ export class HallUI {
       const sc = 1 + s.z * 0.0011;
       const hh = h * sc, top = y0 - (hh - h) / 2;
       const back = Math.cos(s.th) < 0;
-      const src = back ? pg.back! : pg.cv;
+      const src = back ? (pg.back ?? pg.cv) : pg.cv;
       const su = back ? w - s.u - sw : s.u;
       c.drawImage(src, Math.max(0, su) * this.dpr, 0, sw * this.dpr, h * this.dpr, Math.round(a), Math.round(top), wpx, Math.round(hh));
       const shade = back ? 0.18 + 0.25 * (1 - Math.abs(Math.cos(s.th))) : 0.5 * (1 - Math.abs(Math.cos(s.th))) * 0.8;
@@ -1428,11 +1287,10 @@ export class HallUI {
       for (const l of this.wrap('Packed for your next ride: ' + satchel, W - pad * 2, size - 1)) line(l, size - 1, '#2a6a3a');
     }
     const h = y + 10;
-    this.blit(papyrus(Math.ceil(W / S), Math.ceil(h / S), 9), x, top);
-    // a gold pin
-    px(this.c, x + W / 2 - 3, top - 4, 6, 6, G.o);
-    px(this.c, x + W / 2 - 2, top - 3, 4, 4, G.l);
-    px(this.c, x + W / 2 - 1, top - 2, 1, 1, G.h);
+    // the slip: the kit's carved stone frame round its papyrus, a gilt medallion for its pin
+    this.kit(KitBake.frame('stone', Math.ceil(W / S), Math.ceil(h / S), this.K, { rail: 5 }), x, top);
+    const pin = KitBake.medal('medallion', 11, this.K);
+    if (pin) this.kit(pin, x + W / 2 - (pin.w * S) / 2, top - (pin.h * S) / 2);
     for (const op of ops) op(top);
   }
 
@@ -1479,7 +1337,7 @@ export class HallUI {
     const g = rows[this.astroSel];
     const py = ay + img.height * S + 8;
     const pw = Math.ceil(PW / S);
-    this.blit(lapisPlate(pw, plateH, false, 41), x0, py, a);
+    this.plate(pw, plateH, x0, py, a);
     if (g) {
       const left = g.at - s.studies;
       const status = g.given ? 'GIVEN: it is yours' : this.astroSel === next ? (left > 0 ? `NEXT: ${left} more stud${left > 1 ? 'ies' : 'y'}` : 'NEXT: finish a study') : `at ${g.at} studies`;

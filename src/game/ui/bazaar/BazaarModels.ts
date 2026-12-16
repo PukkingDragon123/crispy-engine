@@ -29,6 +29,8 @@ import { buildSkinGeometry, type SkinHint } from '../../world/BlockSkin';
 import { engrave } from '../../scenes/hub/HubKit';
 import { tarotFrame, sunFace, lemniscate, lightningBolt, coronaHalo, tauTree, flames } from '../../models/props/tarot';
 import { modelEntry } from '../../models/lookup';
+import { UiKit } from '../kit/UiKit';
+import { kitCard } from '../kit/KitCard';
 
 type Col = (x: number, y: number, z: number) => number;
 const ok = (c: ColorFn, fb: number): Col => (x, y, z) => c(x, y, z) ?? fb;
@@ -951,8 +953,40 @@ function arcanaSymGeo(key: string): THREE.BufferGeometry | null {
     return geo;
   });
 }
-/** an arcana card standing up: the tarot frame (0.27 x 0.44 m) with its sculpted emblem in the window, or its back */
+/** an arcana card standing up (0.44 m tall): the UI kit's carved tarot frame (KitCard: the HUD pile's own card,
+ *  its back the winged gilt scarab on night lapis) with the trump's sculpted emblem on a lapis field in its window;
+ *  the old voxel frame only until the kit is in */
 export function arcanaCard(key: string, m: THREE.Material): THREE.Group {
+  const kit = UiKit.peek();
+  if (kit && !kit.fallback && kit.has('tarot_frame')) {
+    const P = kitCard(kit);
+    const g = new THREE.Group();
+    const inner = new THREE.Group();
+    inner.scale.setScalar(0.44 / P.H);
+    g.add(inner);
+    const card = new THREE.Mesh(P.geo, P.mat);
+    card.castShadow = true;
+    inner.add(card);
+    inner.add(new THREE.Mesh(P.backGeo, P.backMat));
+    if (key === 'back') {
+      inner.rotation.y = Math.PI;
+      return g;
+    }
+    // the face's field: the back's lapis sheet turned to the front, under the emblem
+    const face = cached('arcana_face', () => P.backGeo.clone().rotateY(Math.PI));
+    inner.add(new THREE.Mesh(face, P.backMat));
+    const sym = arcanaSymGeo(key);
+    if (!sym?.boundingBox) return g;
+    const [x0, y0, x1, y1] = P.win;
+    const sz = sym.boundingBox.getSize(new THREE.Vector3());
+    const k = Math.min((0.74 * (x1 - x0)) / Math.max(1e-3, sz.x), (0.7 * (y1 - y0)) / Math.max(1e-3, sz.y));
+    const sm = new THREE.Mesh(sym, m);
+    sm.castShadow = true;
+    sm.scale.setScalar(k);
+    sm.position.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.006, P.artZ + (sz.z * k) / 2);
+    inner.add(sm);
+    return g;
+  }
   const g = new THREE.Group();
   const frame = cached('tarot_frame', () => {
     const f = tarotFrame();

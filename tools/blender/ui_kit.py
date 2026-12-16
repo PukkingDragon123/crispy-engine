@@ -1119,6 +1119,7 @@ def paint_all():
             t[m] -= 1
     put('sld', pal(PINE, t), np.full(t.shape, WOOD))
     put('tip_paper', *pt_paper(int(TIP['S'] * D), int(TIP['H'] * D) + 8, 91, W=int(TIP['S'] * D)))
+    put('key', *pt_key(int(KEY['S'] * D) + int(0.05 * D) + 2, bands_of(PROF_K), 93))
     perim = card_perimeter()
     put('tarot', *pt_filigree(int(math.ceil(perim * D)) + 2, bands_of(PROF_T), 101))
     npl = name_poly()
@@ -1963,6 +1964,183 @@ def logo():
     empty('logo_sweep', parent='logo', p=(0.0, (y1 - y0) / 2, 0.15))
 
 
+KEY = dict(H=0.14, S=0.1, end=0.05, Z=0.035)
+_kh = KEY['H']
+# the key cap across its height: a brass bezel, an ivory cap rising out of it, its face a shallow dish
+PROF_K = [((0.0, 0.0), 'bz'), ((0.0, 0.016), 'bz'), ((0.004, 0.024), 'bzt'), ((0.01, 0.025), 'bzt'), ((0.013, 0.02), 'bzi'), ((0.015, 0.021), 'ivb'),
+          ((0.024, 0.031), 'ivb'), ((0.031, 0.035), 'ivt'), ((_kh / 2, 0.0335), 'iv'), ((_kh - 0.031, 0.035), 'ivd'), ((_kh - 0.024, 0.031), 'ivd'),
+          ((_kh - 0.015, 0.021), 'bzi'), ((_kh - 0.013, 0.02), 'bzt'), ((_kh - 0.01, 0.025), 'bzt'), ((_kh - 0.004, 0.024), 'bz'), ((_kh, 0.016), 'bz'),
+          ((_kh, 0.0), None)]
+
+
+def pt_key(L, bands, seed):
+    """the key cap's band texture: worn brass bezel (bright lip, dark inner step), ivory cap with a fine grain, its
+    lit upper bevel and its shaded, hatched lower one"""
+    h = max(b[1] for b in bands)
+    tx, ty = grid(L, h)
+    n = fbm(tx, ty, 6, seed, 3, L, None)
+    rgb = np.zeros((h, L, 3), np.uint8)
+    cls = np.full((h, L), ENAMEL)
+    for a, b, kind in bands:
+        m = (ty >= a) & (ty < b)
+        if kind is None or not m.any():
+            continue
+        if kind.startswith('bz'):
+            t = {'bz': 3, 'bzt': 5, 'bzi': 1}[kind] + (n > 0.62).astype(int) - (n < 0.34).astype(int)
+            if kind == 'bzt':
+                t += ((tx % 9) == (seed % 9)).astype(int)
+            rgb[m] = pal(BRASS, np.clip(t, 1, 6))[m]
+            cls[m] = BRASSC
+        else:
+            base = {'ivb': 5, 'ivt': 5, 'iv': 4, 'ivd': 2}[kind]
+            t = base + (n > 0.66).astype(int) - (n < 0.3).astype(int)
+            # a long grain in the bone and a few dark flecks
+            t -= ((np.abs(vn(tx * 0.25, ty * 2.0, 4, 4, seed + 3, None, None) - 0.5) < 0.03) & (kind == 'iv')).astype(int)
+            if kind == 'ivd':
+                t -= (((tx + ty) % 3) == 0).astype(int)
+            t -= (hsh(tx, ty, seed + 7) < 0.012).astype(int) * 2
+            rgb[m] = pal(IVORY, np.clip(t, 0, 6))[m]
+    return rgb, cls
+
+
+def keycaps():
+    """a carved key cap (3-slice): an ivory cap set in a worn brass bezel, its face dished; key_l is its left end
+    (mirrored for the right), key_m_0..1 tile between"""
+    H, S, E = KEY['H'], KEY['S'], KEY['end']
+    prof = prof_pts(PROF_K)
+    for k in range(2):
+        with obj(f'key_m_{k}', extras=dict(role='mid')):
+            rail([(0.0, 0.0), (S, 0.0)], prof, K('key', off=(k * 0.05, 0.0)), inward='cw')
+    with obj('key_l', extras=dict(role='cap')):
+        R = 0.042
+        P = [(0.004, 0.0)]
+        P += [tuple(p) for p in arc((-E + R, -R), R, math.pi / 2, math.pi, 7)]
+        P += [tuple(p) for p in arc((-E + R, -H + R), R, math.pi, 3 * math.pi / 2, 7)]
+        P += [(0.004, -H)]
+        P = np.array(P)
+        rail(P[1:-1], [(0.0, 0.0), (0.0, 0.016), (0.004, 0.024), (0.01, 0.025), (0.013, 0.02), (0.015, 0.021)], K('brass'), inward='ccw')
+        cap = offset_poly(P if signed_area(P) > 0 else P[::-1], 0.013)
+        slab(cap, 0.0, 0.0345, K('ivory'), K('ivory'), bev=0.01)
+
+
+def back_scarab():
+    """Khepri for the card back: a domed gilt scarab (ribbed wing cases, an onyx seam, a lapis-inlaid pronotum, a
+    toothed head) lifting a carnelian sun in a rope-rimmed gilt disk with its fore legs, a shen ring in its hind legs"""
+    g = K('gilt')
+    # the wings, behind the body: four feather rows each side, gilt cells with enamel inlays (the winged sun's)
+    with at((0.0, 0.012, 0.0), sc=(0.8, 0.86, 0.8)):
+        for sg in (-1, 1):
+            with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
+                wing()
+    with at((0.0, 0.0, 0.02)):
+        # the wing cases: two domes, a seam between them, two gilt ribs along each
+        for sg in (-1, 1):
+            with at((sg * 0.0215, -0.032, 0.0), sc=(1.0, 1.55, 1.0)):
+                zlathe((0, 0, 0), [(0.0215, 0.0), (0.0212, 0.004), (0.018, 0.0098), (0.012, 0.0136), (0.0, 0.015)], g, n=22, caps=(False, True))
+            # two ribs along each case, riding its dome
+            for dx in (-0.008, 0.008):
+                dys = np.linspace(0.026, -0.027, 9)
+                rho = np.sqrt(dx ** 2 + (dys / 1.55) ** 2)
+                zs = 0.015 * np.sqrt(np.clip(1 - (rho / 0.0215) ** 2, 0, 1)) + 0.0006
+                xs = np.full(9, sg * (0.0215 + dx)) + sg * 0.0016 * np.sin(np.linspace(0, math.pi, 9))
+                tube2(np.stack([xs, -0.032 + dys, zs], 1), 0.0011, g, n=4)
+        tube2([(0.0, -0.063, 0.003), (0.0, -0.045, 0.0046), (0.0, -0.02, 0.0046), (0.0, -0.002, 0.0036)], 0.0019, K('onyx'), n=5)
+        # the pronotum: a broad gilt shield with a lapis inlay
+        with at((0.0, 0.012, 0.0), sc=(1.32, 0.66, 1.0)):
+            zlathe((0, 0, 0), [(0.03, 0.0), (0.0296, 0.004), (0.025, 0.0094), (0.015, 0.0124), (0.0, 0.0132)], g, n=24, caps=(False, True))
+        with at((0.0, 0.014, 0.0123), sc=(1.32, 0.6, 1.0)):
+            zlathe((0, 0, 0), [(0.02, 0.0), (0.019, 0.0016), (0.012, 0.0026), (0.0, 0.0029)], K('lapis'), n=20, caps=(False, True))
+        # the toothed head (clypeus): six teeth fanned forward
+        head = [(-0.017, 0.026), (0.017, 0.026)]
+        for i in range(7):
+            a = math.radians(-12 + i * (204 / 6.0))
+            r = 0.021 if i % 2 == 0 else 0.016
+            head.insert(1 + i, (math.cos(math.pi - a) * r * 1.0, 0.03 + math.sin(math.pi - a) * r * 0.82))
+        slab(np.array(head), 0.0, 0.0092, g, bev=0.0016)
+        for sg in (-1, 1):
+            gem((sg * 0.0085, 0.036, 0.0092), 0.0028, 'onyx')
+        # six legs: the fore pair lifts the sun, the middle pair braces outward, the hind pair holds the shen ring
+        for sg in (-1, 1):
+            for P2, r in ((((0.012, 0.036), (0.026, 0.05), (0.03, 0.066), (0.026, 0.082), (0.02, 0.09)), 0.0026),
+                          (((0.024, 0.0), (0.04, 0.006), (0.052, -0.004), (0.058, -0.016)), 0.0024),
+                          (((0.024, -0.07), (0.036, -0.086), (0.038, -0.104), (0.028, -0.118)), 0.0026)):
+                pts = [(sg * x, y, 0.006) for x, y in P2]
+                tube2(pts, np.linspace(r, r * 0.7, len(pts)), g, n=5)
+                # a little spur at each joint
+                x, y = P2[1]
+                tube2([(sg * x, y, 0.006), (sg * (x + 0.006), y + 0.005, 0.007)], 0.0013, g, n=4)
+        # the sun: a carnelian dome in a gilt rope ring, held up between the fore legs
+        with at((0.0, 0.118, 0.0)):
+            zlathe((0, 0, 0), [(0.04, -0.004), (0.04, 0.008), (0.0375, 0.013), (0.0335, 0.0145), (0.031, 0.012), (0.028, 0.012)], K('gilt_rope'), n=40,
+                   caps=(False, False))
+            zlathe((0, 0, 0), [(0.028, 0.012), (0.0265, 0.017), (0.02, 0.0215), (0.011, 0.024), (0.0, 0.0248)], K('carn'), n=32, caps=(False, True))
+        # the shen ring: a gilt torus, its bar under it
+        with at((0.0, -0.142, 0.0)):
+            t = np.linspace(0, 2 * math.pi, 28)
+            tube2(np.stack([0.022 * np.cos(t), 0.022 * np.sin(t), np.full(28, 0.006)], 1), 0.0048, g, n=7, caps=(False, False))
+            slab([(-0.03, -0.026), (0.03, -0.026), (0.03, -0.034), (-0.03, -0.034)], 0.0, 0.009, g, bev=0.002)
+
+
+def lotus(sc, flip=False):
+    """a small lotus fan for the card back: five enamelled petals over a gilt calyx (opening upward; flip: downward)"""
+    with at((0.0, 0.0, 0.0), sc=(sc, -sc if flip else sc, sc)):
+        for ang, L, wd, inl, z in ((60, 0.05, 0.022, 'turq', 0.0), (-60, 0.05, 0.022, 'turq', 0.0), (30, 0.062, 0.026, 'carn', 0.0016),
+                                   (-30, 0.062, 0.026, 'carn', 0.0016), (0, 0.074, 0.03, 'lapis', 0.0032)):
+            with at((0.0, 0.0, z), roll=-math.radians(ang)):
+                petal(L, wd, inl)
+        zlathe((0.0, 0.0, 0.0), [(0.016, 0.0), (0.016, 0.004), (0.013, 0.0085), (0.007, 0.0108), (0.0, 0.0112)], K('gilt'), n=16, caps=(False, True))
+
+
+def card_back():
+    """the tarot card's back: a starry lapis field (tomb-ceiling stars in gilt) round a winged scarab lifting the
+    sun, a lotus fan above and below it with gilt spirals curling out of each, and a gilt rope rule round the field
+    (the arch of the window over it). Built facing +z on the field; KitCard turns it onto the card's back."""
+    xw, yw, ys, ya = tarot_dims()
+    g = K('gilt')
+    with obj('card_back', extras=dict(role='back')):
+        # the rope rule just inside the frame, following the arched window
+        ins = 0.014
+        hh = ya - ys
+        Ra = (xw ** 2 + hh ** 2) / (2 * hh)
+        cyA = ya - Ra
+        a0, a1 = math.atan2(ys - cyA, xw - ins), math.atan2(ys - cyA, -(xw - ins))
+        top = [(math.cos(a) * (Ra - ins), cyA + math.sin(a) * (Ra - ins)) for a in np.linspace(a0, a1, 23)]
+        P = np.array(top + [(-(xw - ins), -yw + ins), (xw - ins, -yw + ins)])
+        rail(P, [(0.0, 0.0), (0.0, 0.004), (0.002, 0.0072), (0.0055, 0.0084), (0.009, 0.0072), (0.011, 0.004), (0.011, 0.0)], K('gilt_rope'),
+             inward='ccw', closed=True)
+        # the winged scarab, the heart of the back
+        with at((0.0, 0.012, 0.0)):
+            back_scarab()
+        # lotus fans above (opening down toward the sun) and below (up toward the shen ring), a gilt spiral each side
+        for y, flip in ((0.262, True), (-0.258, False)):
+            with at((0.0, y, 0.0)):
+                lotus(0.92, flip)
+                for sg in (-1, 1):
+                    pts, rad = [], []
+                    for k in range(26):
+                        u = k / 25
+                        a = u * 1.7 * 2 * math.pi
+                        r = 0.026 * (1 - 0.72 * u)
+                        cx, cy = sg * 0.068, (0.006 if flip else -0.006)
+                        x = cx + sg * (math.cos(a + math.pi) * r) - sg * 0.026 * (1 - u) ** 3 * 1.4
+                        yy = cy + (-1 if flip else 1) * math.sin(a + math.pi) * r * 0.9
+                        pts.append((x, yy, 0.004 + 0.0016 * (1 - u)))
+                        rad.append(0.0034 - 0.0022 * u)
+                    tube2(pts, np.array(rad), g, n=5)
+                    stud((sg * 0.112, (0.006 if flip else -0.006), 0.0), r=0.0052, h=0.0042, mp=g)
+        # the stars of Nut: five-pointed gilt stars sprinkled over the lapis, clear of the emblem
+        stars = [(-0.17, 0.3), (0.17, 0.3), (-0.2, 0.2), (0.2, 0.2), (-0.13, 0.17), (0.13, 0.17), (-0.19, -0.16), (0.19, -0.16),
+                 (-0.13, -0.2), (0.13, -0.2), (-0.2, -0.33), (0.2, -0.33), (-0.165, -0.26), (0.165, -0.26), (0.0, 0.335), (0.0, -0.335)]
+        for i, (x, y) in enumerate(stars):
+            r = 0.0105 if i < 14 else 0.0085
+            pts = []
+            for k in range(10):
+                a = math.pi / 2 + k * math.pi / 5 + 0.15 * (i % 3 - 1)
+                rr = r if k % 2 == 0 else r * 0.42
+                pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
+            slab(np.array(pts), 0.0, 0.0034, g, bev=0.0012)
+
+
 def kit_meta():
     xw, yw, ys, ya = tarot_dims()
     cy = CARD['H'] / 2 - 0.042
@@ -1978,6 +2156,7 @@ def kit_meta():
                    num=[0.0, cy, 0.046, 0.026, 0.022 + 0.75 * 0.023 + 0.0008]),
         medallion=dict(r=0.12, well=0.078, z=0.012), coin=dict(r=0.1, inner=0.08),
         toggle=dict(r=0.07, step=60, loaded=[0, 2, 4]),
+        key=dict(KEY, mids=2),
         glyph=dict(cap=GLYPH.get('cap', 0.7), base=GLYPH.get('base', 0.0), space=GLYPH.get('space', 0.3), depth=0.112, outline=OUTLINE),
         logo=dict(w=LOGO.get('w', 3.4), h=LOGO.get('h', 0.8)),
     )
@@ -1985,6 +2164,8 @@ def kit_meta():
 
 
 def build_kit():
+    keycaps()
+    card_back()
     frame_wood()
     frame_stone()
     buttons()
