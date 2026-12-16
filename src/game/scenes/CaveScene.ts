@@ -1001,7 +1001,7 @@ export class CaveScene implements GameScene {
       waveLabel: 'THE GLASS HOLLOW',
       boss: (() => {
         const b = this.bosses.find((x) => x.alive && !x.escaped && x.root.visible);
-        return b ? { name: b.name, frac: Math.max(0, b.frac), title: b.title } : null;
+        return b ? { name: b.name, frac: Math.max(0, b.frac), title: b.title, phase: b.phase, phases: b.phases, id: b.id, geo: b.rig.geo, src: b } : null;
       })(),
       ult: this.run.ultCharge,
       ultCard: (() => {

@@ -38,6 +38,7 @@ import { coarseGeo, coarseRig, flatMat, outline, setOutlinePx, HUD_COARSE } from
 import { PixelFx } from './HudKit';
 import { LiquidVessel } from './HudVessels';
 import { ItemArt } from './ItemArt';
+import { BossBar3D } from './BossBar3D';
 
 export interface CutInOpts {
   /** the subject's rig (a boss cut-in passes the boss rig) */
@@ -196,6 +197,8 @@ export class Hud3D implements HudPainter {
   /** health and stamina as living liquids (ui/HudVessels): the heart sits on the soul vessel's medallion */
   private soulV: LiquidVessel;
   private venomV: LiquidVessel;
+  /** the boss's live bar across the top (ui/BossBar3D) */
+  private bossBar: BossBar3D;
 
   constructor(private hud: Hud) {
     this.tex = this.makeTex();
@@ -256,6 +259,7 @@ export class Hud3D implements HudPainter {
     this.tarot = new TarotBar(this.scene, hud);
     this.soulV = new LiquidVessel('soul', this.scene);
     this.venomV = new LiquidVessel('venom', this.scene);
+    this.bossBar = new BossBar3D(this.scene);
 
   }
 
@@ -509,6 +513,7 @@ export class Hud3D implements HudPainter {
     // ------------------------------------------------ the soul and venom vessels
     this.soulV.update(dt, A.soul, s, visible);
     this.venomV.update(dt, A.venom, s, visible);
+    this.bossBar.update(dt, A.boss ?? null, s, visible);
 
 
     // ------------------------------------------------ bullet row, outlaw readouts, mission paper
@@ -527,6 +532,7 @@ export class Hud3D implements HudPainter {
   render(renderer: THREE.WebGLRenderer) {
     this.bank.pump(renderer, 4);
     this.tarot.build(renderer, this.bustSpec, this.bustKey, this.gunSpec);
+    this.bossBar.pump(renderer);
     const ac = renderer.autoClear;
     const lc = renderer.localClippingEnabled;
     const rim = globalUniforms.uRim.value;
@@ -551,6 +557,7 @@ export class Hud3D implements HudPainter {
     this.tarot.dispose();
     this.soulV.dispose();
     this.venomV.dispose();
+    this.bossBar.dispose();
     this.bullets.dispose();
     this.heartFx?.dispose();
     this.paper.dispose();

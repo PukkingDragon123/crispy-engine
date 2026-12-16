@@ -1540,7 +1540,7 @@ export class RunScene implements GameScene {
       quests: this.progression?.quests(this.questList()) ?? this.questList(),
       boss: (() => {
         const b = this.bosses.find((x) => x.alive && !x.escaped);
-        return b ? { name: b.name, frac: Math.max(0, b.frac), title: b.title, phase: b.phase, phases: b.phases, id: b.id, theme: (b as { barTheme?: string }).barTheme } : null;
+        return b ? { name: b.name, frac: Math.max(0, b.frac), title: b.title, phase: b.phase, phases: b.phases, id: b.id, theme: (b as { barTheme?: string }).barTheme, geo: b.rig.geo, src: b } : null;
       })(),
       ult: this.run.ultCharge,
       ultCard: (() => {

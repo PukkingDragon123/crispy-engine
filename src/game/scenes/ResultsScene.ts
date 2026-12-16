@@ -743,14 +743,22 @@ export class ResultsScene implements GameScene {
     stats.forEach(([lab, val], i) => {
       const m = new THREE.Group();
       const md = kit.medallion();
-      md.scale.setScalar(1.7);
+      md.scale.setScalar(2.0);
       m.add(md);
-      const num = kit.text(val, { size: val.length > 3 ? 0.075 : val.length > 2 ? 0.09 : 0.115, style: 'gilt' });
-      num.group.position.z = 0.05;
-      const lb = kit.text(lab, { size: 0.05, style: 'cream' });
-      lb.group.position.set(0, -0.27, 0.01);
-      m.add(num.group, lb.group);
-      m.position.set((i < 2 ? -1 : 1) * 1.24, 1.9 - (i % 2) * 0.7, -2.28);
+      // big, readable figures: as large as the medallion's well allows, then shrunk only to fit it
+      const num = kit.text(val, { size: 0.15, style: 'gilt', outline: true });
+      const fit = Math.min(1, 0.27 / Math.max(0.01, num.width));
+      num.group.scale.set(fit, fit, 1);
+      num.group.position.z = 0.06;
+      // the label on its own little ribbon under the medallion
+      const lb = kit.text(lab, { size: 0.085, style: 'cream', outline: true });
+      const lr = kit.strip('rib', Math.max(0.36, lb.width + 0.16));
+      lb.group.position.z = 0.03;
+      const lg = new THREE.Group();
+      lg.add(lr.group, lb.group);
+      lg.position.set(0, -0.3, 0.02);
+      m.add(num.group, lg);
+      m.position.set((i < 2 ? -1 : 1) * 1.24, 1.92 - (i % 2) * 0.76, -2.28);
       m.rotation.z = (i % 2 ? -0.04 : 0.05) * (i < 2 ? 1 : -1);
       this.scene.add(m);
       this.kitParts.push(num, lb);

@@ -13,6 +13,7 @@ import type { PaperQuest } from './MissionPaper';
 import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
 import { BossBar, type BossBarState } from './BossBar';
+import { bossBarLayout, type BossBarAnchor } from './BossBar3D';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
 import { isTouchDevice } from './TouchControls';
@@ -140,6 +141,8 @@ export interface HudAnchors {
   arsenal: ArsenalAnchors | null;
   /** the mission paper: the right margin it keeps and its nail height */
   paper: { right: number; y: number; k: number; compact: boolean; speed: number; heat?: number };
+  /** the boss's live 3D bar (ui/BossBar3D): null when there is none (or its pieces are still loading) */
+  boss?: BossBarAnchor | null;
 }
 
 interface Toast {
@@ -877,6 +880,7 @@ export class Hud {
 
     // ---------------------------------------------------------- wave sign / boss banner (top center)
     this.cornerBottom = 0;
+    if (!s.boss) this.anchors.boss = null;
     if (this.use3D) {
       this.outlawBase.plaque = null;
       this.outlawBase.watch = null;
@@ -958,7 +962,12 @@ export class Hud {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
       const lc = 6 + 163 * k + 10;
-      this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, 2 * (cx - lc) - 26, Math.round(19 + 15 * k) - slide * 60);
+      const room = 2 * (cx - lc) - 26, below = Math.round(19 + 15 * k) - slide * 60;
+      // the live 3D bar (ui/BossBar3D, drawn by the 3D layer); the painted one while its pieces load
+      const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below) : null;
+      this.anchors.boss = live;
+      if (live) this.bossBottom = live.bottom;
+      else this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, room, below);
       const glass = this.slots.get('hourglass');
       if (glass) {
         glass.x = cx;

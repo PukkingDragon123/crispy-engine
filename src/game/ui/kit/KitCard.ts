@@ -38,16 +38,28 @@ export function kitCard(kit: UiKit, boss = true): KitCardParts {
   g.add(back);
   if (boss) {
     // (pieces turned to face -z, then set on the field: their own z flips with the turn)
-    const onBack = (o: THREE.Object3D, y: number, k: number, flip = false) => {
+    const onBack = (o: THREE.Object3D, y: number, k: number, flip = false, x = 0) => {
       o.rotation.set(0, Math.PI, flip ? Math.PI : 0);
       o.scale.setScalar(k);
       o.position.set(0, 0, 0);
       o.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(o);
-      o.position.set(-(bb.min.x + bb.max.x) / 2, y - (bb.min.y + bb.max.y) / 2, -0.004 - bb.max.z);
+      o.position.set(x - (bb.min.x + bb.max.x) / 2, y - (bb.min.y + bb.max.y) / 2, -0.004 - bb.max.z);
       g.add(o);
     };
+    // a reeded gilt halo round the boss, its two dozen studs catching the light (the medallion's rim hides
+    // its inner edge), then the boss itself
+    if (kit.has('coin_rim')) onBack(kit.coinRim(), 0, 1.86);
     onBack(kit.medallion(), 0, 1.4);
+    // gilt tacks pin the field's four corners
+    if (kit.has('tip_tack')) {
+      const [x0, y0, x1, y1] = T.window;
+      const t0 = kit.piece('tip_tack');
+      const tw = new THREE.Box3().setFromObject(t0).getSize(new THREE.Vector3());
+      const tk = 0.034 / Math.max(0.005, Math.max(tw.x, tw.y));
+      for (const [cx, cy] of [[x0 + 0.032, y1 - 0.032], [x1 - 0.032, y1 - 0.032], [x0 + 0.032, y0 + 0.032], [x1 - 0.032, y0 + 0.032]])
+        onBack(kit.piece('tip_tack'), cy, tk, false, cx);
+    }
     if (kit.has('ps_crest')) {
       const cw = (T.window[2] - T.window[0]) * 0.92;
       const c0 = kit.piece('ps_crest');
@@ -67,7 +79,8 @@ export function kitCard(kit: UiKit, boss = true): KitCardParts {
   backGeo.translate(0, 0, -0.002);
   const backMat = (field.material as THREE.MeshStandardMaterial).clone();
   // deep lapis, matte (the HUD's bright key would wash a glossy field out to grey)
-  backMat.color.setRGB(0.07, 0.12, 0.42);
+  // (deeper and more saturated than before: the gilt reads crisply against it)
+  backMat.color.setRGB(0.042, 0.08, 0.34);
   backMat.roughness = 0.96;
   backMat.envMap = kit.env;
   backMat.envMapIntensity = 0.25;

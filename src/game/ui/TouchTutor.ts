@@ -242,7 +242,10 @@ export class TouchTutor {
       this.title.innerHTML = text;
     }
     const half = this.title.offsetWidth / 2 + 10;
-    this.title.style.left = Math.min(W - half, Math.max(half, p.x)) + 'px';
+    // (clear of the HUD's left column: its medallions and figures keep their own strip)
+    const colR = 66 * s;
+    const lo = W - half > half + colR ? half + colR : half;
+    this.title.style.left = Math.min(W - half, Math.max(lo, p.x)) + 'px';
     this.title.style.top = Math.max(8, p.y - 104) + 'px';
     // soul motes off the fingertip, a puff of light where it meets the glass
     if (this.fade > 0.3) {

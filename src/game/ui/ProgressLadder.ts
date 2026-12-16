@@ -172,6 +172,10 @@ export class ProgressLadder {
   private tip: { id: string; t: number } | null = null;
   /** where the showing tip sits (HUD px): the shop compass keeps off it */
   private tipRect: { x: number; y: number; w: number; h: number } | null = null;
+  /** the right edge of the strap's badges and figures, and the strap's vertical span (HUD px): the tip and the
+   * compass keep clear of them so nothing crowds the medallions */
+  private figR = 60;
+  private colSpan: [number, number] = [0, 0];
   private tipHold = 0;
   private lastZone = 0;
   private wasBreak = false;
@@ -438,7 +442,7 @@ export class ProgressLadder {
     const top = Math.max(72, Math.round(this.h * 0.2));
     this.paintLedger(c, dt, x0, top, open, S, k);
     // right of the badges and their figures, below the day plaque, its tag and the hourglass (never over them)
-    this.paintTip(c, dt, x0 + 52, Math.max(top + 10, hud.topCentreBottom() + 8));
+    this.paintTip(c, dt, Math.max(x0 + 52, this.figR + 8), Math.max(top + 10, hud.topCentreBottom() + 8));
     this.paintCompass(c, dt, shop, brk);
     this.paintSparks(c, dt);
   }
@@ -450,6 +454,10 @@ export class ProgressLadder {
     if (strap) blitObj(c, strap, sx, top + strap.h / 2 - 9, 2, this.show);
     const pitch = 32;
     const y0 = top + 22;
+    let figR = sx + 30;
+    for (const r of this.rows) if (r.short) figR = Math.max(figR, sx + 14 + pixelTextWidth(r.short, 16));
+    this.figR = figR;
+    this.colSpan = [top - 16, y0 + this.rows.length * pitch];
     const icons: (Sprite | null)[] = [
       this.concho(26),
       this.boss(S.boss.model, 28),
@@ -565,6 +573,8 @@ export class ProgressLadder {
     const t = Math.min(sx < 0 ? (L - cx) / sx : sx > 0 ? (R - cx) / sx : 1e9, sy < 0 ? (T - cy) / sy : sy > 0 ? (B - cy) / sy : 1e9);
     x = cx + sx * t;
     y = cy + sy * t;
+    // never crowding the strap's badges and figures on the left: step out past them
+    if (x < this.figR + 34 && y > this.colSpan[0] - 24 && y < this.colSpan[1] + 24) x = this.figR + 34;
     // never on the day plaque and the hourglass at the top centre
     if (Math.abs(x - cx) < 170) y = Math.max(y, this.d.hud.topCentreBottom() + 30);
     // never over a first-time tip: slide down the edge below it

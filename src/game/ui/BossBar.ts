@@ -15,6 +15,7 @@ import { pixelText, pixelTextWidth } from './HudSprites';
 import { HUD_ART as ART } from './HudArt';
 import { uiSfx } from './HudKit';
 import { KitBake, drawKit } from './kit/KitBake';
+import type { RigGeo } from '../../engine/voxel/Rig';
 
 export interface BossBarState {
   name: string;
@@ -27,6 +28,12 @@ export interface BossBarState {
   theme?: string;
   /** a new id restarts the intro */
   id?: number;
+  /** the live 3D bar's family (BossBar3D.BarFam; default: from the name) */
+  family?: string;
+  /** the boss's rig (the live bar photographs it for its medallion) */
+  geo?: RigGeo;
+  /** the boss itself, read when it leaves the field (escaped, or fallen) */
+  src?: { escaped: boolean };
 }
 
 interface Theme {
