@@ -372,6 +372,27 @@ export class Particles {
     }
   }
 
+  /**
+   * Part the soft smoke round a ray (the menu's cursor): puffs within a cone about the ray (radius r0 at its
+   * origin, widening by `spread` per metre) are pushed out from it, harder near its axis.
+   */
+  repel(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, r0: number, spread: number, strength: number, dt: number) {
+    for (let i = 0; i < this.n; i++) {
+      if (this.lay[i] !== 2 || this.delay[i] > 0) continue;
+      const px = this.px[i] - o.x, py = this.py[i] - o.y, pz = this.pz[i] - o.z;
+      const t = px * d.x + py * d.y + pz * d.z;
+      if (t <= 0) continue;
+      const qx = px - d.x * t, qy = py - d.y * t, qz = pz - d.z * t;
+      const q = Math.sqrt(qx * qx + qy * qy + qz * qz);
+      const R = r0 + t * spread;
+      if (q >= R) continue;
+      const k = ((1 - q / R) * strength * dt) / Math.max(q, R * 0.05);
+      this.vx[i] += qx * k;
+      this.vy[i] += qy * k;
+      this.vz[i] += qz * k;
+    }
+  }
+
   clear() {
     this.n = 0;
   }

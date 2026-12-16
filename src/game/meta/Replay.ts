@@ -5,7 +5,7 @@
 // avatar (wave 25, the hunt's first great bounty) or clears the whole storm: it opens the tier above the
 // one it was won at. Each tier adds one rule on top of the ones below and raises the rewards (gold and
 // souls a little more each tier, a bigger cut banked at the end). Picked on the menu's fork in the trail
-// (scenes/menu/StageFork: the HEAT board, a click turns it up).
+// (scenes/MenuScene: the HEAT round on the revolver menu, a click turns it up).
 //
 // THE DAILY HUNT: one seed per calendar date (the same dunes for every hunter that day), a fixed omen and
 // Heat 2, no omen pick. The best score per date is kept here, with the all-time best.
