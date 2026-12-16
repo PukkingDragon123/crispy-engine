@@ -2023,12 +2023,12 @@ def keycaps():
         slab(cap, 0.0, 0.0345, K('ivory'), K('ivory'), bev=0.01)
 
 
-def back_scarab():
+def back_scarab(wsx=0.8):
     """Khepri for the card back: a domed gilt scarab (ribbed wing cases, an onyx seam, a lapis-inlaid pronotum, a
     toothed head) lifting a carnelian sun in a rope-rimmed gilt disk with its fore legs, a shen ring in its hind legs"""
     g = K('gilt')
     # the wings, behind the body: four feather rows each side, gilt cells with enamel inlays (the winged sun's)
-    with at((0.0, 0.012, 0.0), sc=(0.8, 0.86, 0.8)):
+    with at((0.0, 0.012, 0.0), sc=(wsx, 0.86, 0.8)):
         for sg in (-1, 1):
             with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
                 wing()
@@ -2108,13 +2108,14 @@ def card_back():
         P = np.array(top + [(-(xw - ins), -yw + ins), (xw - ins, -yw + ins)])
         rail(P, [(0.0, 0.0), (0.0, 0.004), (0.002, 0.0072), (0.0055, 0.0084), (0.009, 0.0072), (0.011, 0.004), (0.011, 0.0)], K('gilt_rope'),
              inward='ccw', closed=True)
-        # the winged scarab, the heart of the back
-        with at((0.0, 0.012, 0.0)):
-            back_scarab()
+        # the winged scarab, the heart of the back: big, so it still reads at pile size (its wings kept to the
+        # width they had, inside the rope rule)
+        with at((0.0, 0.012, 0.0), sc=(1.3, 1.3, 1.15)):
+            back_scarab(wsx=0.58)
         # lotus fans above (opening down toward the sun) and below (up toward the shen ring), a gilt spiral each side
-        for y, flip in ((0.262, True), (-0.258, False)):
+        for y, flip in ((0.292, True), (-0.29, False)):
             with at((0.0, y, 0.0)):
-                lotus(0.92, flip)
+                lotus(0.84, flip)
                 for sg in (-1, 1):
                     pts, rad = [], []
                     for k in range(26):
@@ -2132,7 +2133,7 @@ def card_back():
         stars = [(-0.17, 0.3), (0.17, 0.3), (-0.2, 0.2), (0.2, 0.2), (-0.13, 0.17), (0.13, 0.17), (-0.19, -0.16), (0.19, -0.16),
                  (-0.13, -0.2), (0.13, -0.2), (-0.2, -0.33), (0.2, -0.33), (-0.165, -0.26), (0.165, -0.26), (0.0, 0.335), (0.0, -0.335)]
         for i, (x, y) in enumerate(stars):
-            r = 0.0105 if i < 14 else 0.0085
+            r = 0.014 if i < 14 else 0.011
             pts = []
             for k in range(10):
                 a = math.pi / 2 + k * math.pi / 5 + 0.15 * (i % 3 - 1)
