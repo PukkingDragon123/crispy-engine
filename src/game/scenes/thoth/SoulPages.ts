@@ -648,10 +648,10 @@ class Pen {
   empty(word: string) {
     const c = this.c, k = 4;
     const my = (this.y0 + this.y1) / 2;
-    const sc = KitBake.piece('scarab_tok', 40, 54, k);
+    const sc = KitBake.piece('scarab_tok', 54, 72, k);
     if (sc) {
       c.save();
-      c.translate(this.cx - 20 * k, my - 54 * k - 70);
+      c.translate(this.cx - 27 * k, my - 72 * k - 70);
       c.scale(k, k);
       drawKit(c, sc, 0, 0, 0.9);
       c.restore();
