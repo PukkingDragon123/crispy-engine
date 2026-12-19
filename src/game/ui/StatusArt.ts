@@ -202,7 +202,8 @@ export function registerStatusArt() {
     const geo = buildVoxelGeometry(mk(), { voxelSize: 1 / (100 * K), pivot: 'center' });
     const g = new THREE.Group();
     g.add(new THREE.Mesh(geo, mat));
-    return { obj: g, noPool: true, fill: 0.86, ...POSE[id as StatusId], dispose: () => geo.dispose() };
+    // (inked on the pixel grid: a one-pixel contour and a tight palette keep the small glyph crisp in its well)
+    return { obj: g, noPool: true, fill: 0.84, ink: true, ...POSE[id as StatusId], dispose: () => geo.dispose() };
   });
 }
 export const statusKey = (id: StatusId) => 'hud:' + id;

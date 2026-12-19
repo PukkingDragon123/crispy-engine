@@ -35,7 +35,7 @@ const SKIN_TONES: Record<SkinHint, number> = { wood: 4, stone: 3, adobe: 3, rock
 // 'mudbrick': sun-dried brick walls (the ruined enclosures, the Nile's shadufs and granaries)
 const HINT_LAYER: Record<SkinHint, number> = { wood: PX.WOOD, stone: PX.BRICK, adobe: PX.ADOBE, rock: PX.ROCK, cloth: PX.CLOTH, bark: PX.BARK, cactus: PX.CACTUS, glyph: PX.HIERO, plank: PX.SIDING, ashlar: PX.ASHLAR, mudbrick: PX.MUDBRICK };
 /** layers whose pattern has a direction (planks, corrugations): turned to follow the model's own grain */
-const GRAINED = new Set<number>([PX.WOOD + 1, PX.SIDING + 1, PX.TIN + 1, PX.TRIM + 1]);
+const GRAINED = new Set<number>([PX.WOOD + 1, PX.SIDING + 1, PX.TIN + 1, PX.TRIM + 1, PX.BOARD + 1]);
 
 /** texture layer + 1 for a voxel colour (0 = keep the exact colour, untextured) */
 export function classify(rgb: number, flags: number, hint: SkinHint, anyHue = false): number {

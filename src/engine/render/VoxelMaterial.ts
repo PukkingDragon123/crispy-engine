@@ -179,6 +179,9 @@ export interface VoxelMaterialOptions {
   rig?: RigUniforms;
   /** share this material's flash / tint / emissive uniforms (a stand-in drawn in its place) */
   share?: VoxelMaterial;
+  /** merged static geometry: the object-space position and normal the detail and pixel layers read come from
+   *  `lpos` / `lnor` attributes (each piece's own frame, kept through the merge; see hub/HubKit mergeStatic) */
+  local?: boolean;
 }
 
 export type VoxelMaterial = THREE.MeshStandardMaterial & {
@@ -229,6 +232,7 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
   const sway = o.sway ?? 0;
   const px = o.pixel;
   const vd = o.detail ?? true;
+  const loc = !!o.local && (!!px || vd);
   m.userData = { fx, tint, emissiveStrength } as any;
   // voxel meshes learn their grid on first draw (VoxelDetail)
   if (vd) m.onBeforeRender = (_r, _s, _c, geo) => ensureVoxelGrid(geo);
@@ -262,6 +266,7 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
           attribute vec4 instFx;
         #endif
         ${px || vd ? 'varying vec3 vOP; varying vec3 vON;' : ''}
+        ${loc ? 'attribute vec3 lpos; attribute vec3 lnor;' : ''}
         ${px ? 'attribute vec2 pxl; varying vec2 vPxl;' : ''}
         ${vd ? 'attribute vec4 pxv; varying vec4 vPxv;' : ''}`
       )
@@ -269,7 +274,7 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vMatx = matx;
-        ${px || vd ? 'vOP = position; vON = normal;' : ''}
+        ${loc ? 'vOP = lpos; vON = lnor;' : px || vd ? 'vOP = position; vON = normal;' : ''}
         ${px ? 'vPxl = pxl;' : ''}
         ${vd ? 'vPxv = pxv;' : ''}
         #ifdef USE_INSTANCING
@@ -418,7 +423,7 @@ export function makeVoxelMaterial(o: VoxelMaterialOptions = {}): VoxelMaterial {
     if (o.rig) rigVertex(shader, o.rig);
   };
   if (o.rig) m.defines = { ...m.defines, USE_RIGTEX: '' };
-  m.customProgramCacheKey = () => 'voxel-mat-v4look-' + sway.toFixed(3) + (px ? '-px' : '') + (vd ? '-vd3' : '') + (o.rig ? '-rig' : '');
+  m.customProgramCacheKey = () => 'voxel-mat-v4look-' + sway.toFixed(3) + (px ? '-px' : '') + (vd ? '-vd3' : '') + (o.rig ? '-rig' : '') + (loc ? '-loc' : '');
   m.envMapIntensity = 1.0;
   made.set(m, { o, obc: m.onBeforeCompile, key: m.customProgramCacheKey });
   return m;

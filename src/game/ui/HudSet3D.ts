@@ -214,6 +214,8 @@ interface Place {
   role?: number;
   at?: [number, number];
   sy?: number;
+  /** a lift off the set's back plane (set px): a piece that sits on another's floor */
+  z?: number;
 }
 function mergeParts(kit: SetKit, list: Place[]) {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], prt: number[] = [], idx: number[] = [];
@@ -224,8 +226,9 @@ function mergeParts(kit: SetKit, list: Place[]) {
     const base = pos.length / 3;
     const [ox, oy] = p.at ?? [0, 0];
     const sy = p.sy ?? 1;
+    const oz = p.z ?? 0;
     for (let i = 0; i < P.count; i++) {
-      pos.push(P.getX(i) + ox, P.getY(i) * sy + oy, P.getZ(i));
+      pos.push(P.getX(i) + ox, P.getY(i) * sy + oy, P.getZ(i) + oz);
       if (N) {
         const nx = N.getX(i), ny = N.getY(i) / sy, nz = N.getZ(i);
         const l = Math.hypot(nx, ny, nz) || 1;
@@ -495,7 +498,8 @@ export class HudSet3D {
       { name: 'hs_fill', part: BACK.fill, role: 3 },
       { name: 'hs_wing', part: BACK.wing },
       ...[0, 1, 2, 3].map((i) => ({ name: 'hs_slot', part: BACK.slot0 + i })),
-      { name: 'hs_ingot', part: BACK.ingot },
+      // (stood on the purse well's onyx floor, 5.4 set px up: sunk to the back plane, only the top bar showed)
+      { name: 'hs_ingot', part: BACK.ingot, z: 5.4 },
       { name: 'hs_plinth', part: BACK.plinth },
       { name: 'hs_hp', part: BACK.hp },
       { name: 'hs_pylon', part: BACK.pylon },
@@ -656,7 +660,8 @@ export class HudSet3D {
     }
     {
       const w = L.slots[0].well;
-      set(BACK.ingot, w.x, w.y - 0.4 * k, [0, -1], 0, 1.7, 1.7);
+      // the whole pyramid of three bars framed to fill the well's opening (about 15 set px across), centred in it
+      set(BACK.ingot, w.x, w.y, [0, -0.7], 0, 1.0, 1.0);
     }
     {
       // the revolver cylinder's sun-seal sits behind it (built for a 19 px cylinder); it stays put while the

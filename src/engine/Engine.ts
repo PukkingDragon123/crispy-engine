@@ -251,7 +251,12 @@ export class Engine {
   private async switchTo(s: GameScene, fade: number, color: string, o: SceneSwitch) {
     const flag = (s as { ready?: boolean }).ready;
     const load = !!this.loader && (o.loading ?? flag === false) !== false;
-    if (fade > 0 && this.current) await this.fadeOut(fade, color);
+    if (fade > 0 && this.current) {
+      await this.fadeOut(fade, color);
+      // the fade covers the whole screen now: nothing to draw until it lifts (fadeIn uncovers), so a scene that
+      // builds over several frames behind it (ResultsScene) is not slowed by drawing frames nobody sees
+      this.covered = true;
+    }
     if (load) {
       await this.loader!.show(typeof o.loading === 'string' ? o.loading : undefined);
       this.covered = true;

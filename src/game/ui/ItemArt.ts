@@ -350,6 +350,9 @@ export interface ArtSubject {
   plate?: boolean;
   /** a long thin piece is rolled to a diagonal hero pose */
   diag?: boolean;
+  /** on the pixel grid: a one-pixel ink contour round the silhouette and a tighter palette, so a glyph only a
+   *  couple of dozen pixels across reads crisp (the HUD's status wells) */
+  ink?: boolean;
   dispose?: () => void;
 }
 
@@ -880,7 +883,7 @@ function oklab(r: number, g: number, b: number, o: Float32Array, j: number) {
  *   ordered dither only inside broad, smooth shade, never on ink, edges or detail;
  * - the contact shadow: one flat ink tone in a few clean alpha steps (no dither).
  */
-function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray) {
+function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray, o: { ink?: boolean } = {}) {
   const W = G * 2, N = G * G;
   const INK = 52; // luma of a pixel the ink owns
   const lab = new Float32Array(N * 3);
@@ -929,7 +932,7 @@ function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray) {
   const idx: number[] = [];
   for (let p = 0; p < N; p++) if (solid[p]) idx.push(p);
   if (!idx.length) return;
-  const K = Math.min(idx.length, G <= 48 ? 24 : 32);
+  const K = Math.min(idx.length, o.ink ? 12 : G <= 48 ? 24 : 32);
   const C = new Float32Array(K * 3);
   const near = new Float32Array(idx.length).fill(1e9);
   let first = idx[0];
@@ -1010,6 +1013,20 @@ function pixelArt(src: Uint8ClampedArray, G: number, dst: Uint8ClampedArray) {
     dst[p * 4 + 1] = rgb[k * 3 + 1];
     dst[p * 4 + 2] = rgb[k * 3 + 2];
   }
+  if (!o.ink) return;
+  // the contour: every open pixel touching the piece (4-neighbours) takes the ink, one grid pixel wide (STYLE.md)
+  const ir = (PAL.ink >> 16) & 255, ig = (PAL.ink >> 8) & 255, ib = PAL.ink & 255;
+  for (let y = 0; y < G; y++)
+    for (let x = 0; x < G; x++) {
+      const p = y * G + x;
+      if (solid[p]) continue;
+      if ((x > 0 && solid[p - 1]) || (x < G - 1 && solid[p + 1]) || (y > 0 && solid[p - G]) || (y < G - 1 && solid[p + G])) {
+        dst[p * 4] = ir;
+        dst[p * 4 + 1] = ig;
+        dst[p * 4 + 2] = ib;
+        dst[p * 4 + 3] = 255;
+      }
+    }
 }
 
 /**
@@ -1123,7 +1140,7 @@ function makePixel(renderer: THREE.WebGLRenderer, key: string, G: number) {
       out.width = out.height = G;
       const c = out.getContext('2d')!;
       const img = c.createImageData(G, G);
-      pixelArt(big.getContext('2d')!.getImageData(0, 0, G * 2, G * 2).data, G, img.data);
+      pixelArt(big.getContext('2d')!.getImageData(0, 0, G * 2, G * 2).data, G, img.data, { ink: sub.ink });
       c.putImageData(img, 0, 0);
     }
   } catch (e) {

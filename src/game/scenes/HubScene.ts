@@ -55,6 +55,7 @@ import { HubUI, STATION_CAN, UIHit } from './hub/HubUI';
 import { say3D } from '../fx/WorldSpeech';
 import { touchText } from '../ui/TouchControls';
 import type { HubHost } from './hub/HubKit';
+import { mergeStatic } from './hub/HubKit';
 import { PinchPerch, PINCH_PERCH_SCALE } from '../player/PinchPerch';
 import { ToadWake, WAKE_LEAD } from './hub/ToadWake';
 import { KitPause } from '../ui/kit/KitPause';
@@ -611,11 +612,14 @@ export class HubScene implements GameScene {
     s.add(this.particles.group);
 
     // ------------------------------------------------ placement helpers
+    // static set dressing, merged per room once the house is built (see mergeStatic below)
+    const placed = new Set<THREE.Mesh>();
+    const still = (m: THREE.Mesh) => (placed.add(m), m);
     const put = (sm: SM, x: number, z: number, ry = 0, y = 0, scale = 1, solid = true) => {
       const g = geoOf(sm);
       if (!g) return null;
       const grp = new THREE.Group();
-      grp.add(meshOf(g));
+      grp.add(still(meshOf(g)));
       grp.position.set(x, y, z);
       grp.rotation.y = ry;
       grp.scale.setScalar(scale);
@@ -629,7 +633,7 @@ export class HubScene implements GameScene {
       if (!g) return null;
       const bb = g.boundingBox!;
       const grp = new THREE.Group();
-      grp.add(meshOf(g));
+      grp.add(still(meshOf(g)));
       grp.scale.setScalar(scale);
       const back = -bb.min.z * scale + gap;
       if (wall === 'back') grp.position.set(along, y, IN.back + back);
@@ -677,11 +681,11 @@ export class HubScene implements GameScene {
     // ------------------------------------------------ the cabin shell (shared frame)
     for (const f of [() => HX.cabinFloor(1), () => HX.cabinWalls(1)]) {
       const g = geoOf(B(f as () => SM), HX.CABIN_PIVOT);
-      if (g) s.add(meshOf(g));
+      if (g) s.add(still(meshOf(g)));
     }
     const roof = safe(() => HX.cabinRoof(1));
     const rg = geoOf(roof, HX.CABIN_PIVOT);
-    if (rg) s.add(meshOf(rg));
+    if (rg) s.add(still(meshOf(rg)));
     // room walls as colliders (the barn doorway stays open)
     const O = HX.CABIN_OPEN;
     this.walls.push({ x0: -9, z0: -9, x1: 9, z1: WALK.z0 }, { x0: -9, z0: WALK.z1, x1: 9, z1: 9 }, { x0: WALK.x1, z0: -9, x1: 9, z1: 9 });
@@ -730,6 +734,7 @@ export class HubScene implements GameScene {
       // the gramophone at the table's end, the rubber duck by the mug
       const gr = put(B(() => HX.gramophoneCraft()), 0.86, -1.52, 0.5, top, 0.52, false);
       this.duck = put(modelEntry('rubber_duck')?.() as SM, 1.86, -1.36, -0.7, top, 0.85, false);
+      this.duck?.children.forEach((c) => placed.delete(c as THREE.Mesh)); // it squeaks (squashes) when poked
       const gb = gr ? new THREE.Box3().setFromObject(gr) : null;
       if (gb) this.gramTop.set((gb.min.x + gb.max.x) / 2, gb.min.y + (gb.max.y - gb.min.y) * 0.3, (gb.min.z + gb.max.z) / 2);
       else this.gramTop.set(0.86, top + 0.15, -1.52);
@@ -835,7 +840,7 @@ export class HubScene implements GameScene {
       const tg = geoOf(B(() => WS.openTome()));
       if (tg) {
         const tome = new THREE.Group();
-        const tm = meshOf(tg);
+        const tm = still(meshOf(tg));
         tome.add(tm);
         tome.position.copy(bookAt);
         tome.rotation.set(lecSm.meta.tilt, 0.12, 0, 'YXZ');
@@ -975,7 +980,7 @@ export class HubScene implements GameScene {
     const gsm = B(() => HX.streetGround(16, 40));
     const gg = geoOf(gsm, [0.5, 1, 0]);
     if (gg) {
-      const m = meshOf(gg);
+      const m = still(meshOf(gg));
       m.castShadow = false;
       m.position.set(lx - 0.15, -0.03, 0);
       s.add(m);
@@ -987,7 +992,7 @@ export class HubScene implements GameScene {
     for (let i = 0; i < 10; i++) {
       const g = geoOf({ model: mesaModel(i), voxelSize: 2.4 });
       if (!g) continue;
-      const mm = meshOf(g);
+      const mm = still(meshOf(g));
       mm.castShadow = false;
       const a = Math.PI * 1.15 + (i - 5) * 0.27;
       mm.position.set(Math.cos(a) * (170 + (i % 3) * 30), -1, Math.sin(a) * (170 + (i % 3) * 30));
@@ -998,7 +1003,7 @@ export class HubScene implements GameScene {
       const g = geoOf(sm);
       if (!g) return;
       const grp = new THREE.Group();
-      grp.add(meshOf(g));
+      grp.add(still(meshOf(g)));
       grp.rotation.y = Math.PI / 2;
       grp.position.set(-17.6, 0, z);
       s.add(grp);
@@ -1008,7 +1013,7 @@ export class HubScene implements GameScene {
     facade(B(() => P.saloonFacade?.(3)), 9.4);
     const bw = geoOf(B(() => HX.boardwalk(30, 2)));
     if (bw) {
-      const m = meshOf(bw);
+      const m = still(meshOf(bw));
       m.rotation.y = -Math.PI / 2;
       m.position.set(-12.2, 0, 0);
       s.add(m);
@@ -1034,6 +1039,16 @@ export class HubScene implements GameScene {
       this.extras.build({ put, against, rig, station, lamp });
     } catch (e) {
       console.warn('[hub] extras', e);
+    }
+    // the static set dressing merged per room (the garage, the living room, the street, the yard, the far mesas):
+    // one draw per room in each pass instead of one a prop; anything animated or interactive stays its own. Out of
+    // doors the street and the yard are cut into 8 m blocks, so the view and the sun's shadow still cull them
+    try {
+      const W2 = HX.CABIN.W / 2 + 0.4, D2 = HX.CABIN.D / 2 + 0.4;
+      const block = (c: THREE.Vector3) => `:${Math.floor(c.x / 8)},${Math.floor(c.z / 8)}`;
+      mergeStatic(s, placed, (c) => (Math.hypot(c.x, c.z) > 40 ? 'far' : Math.abs(c.x) <= W2 && Math.abs(c.z) <= D2 ? (c.x < O.garageX ? 'garage' : 'room') : (c.x < 0 ? 'street' : 'yard') + block(c)));
+    } catch (e) {
+      console.warn('[hub] merge', e);
     }
 
     this.buildGun();

@@ -12,12 +12,16 @@ import type { SubArea } from '../world/RegionGen';
 import { MAT } from '../world/Heightfield';
 import { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
+import { buildSkinGeometry } from '../world/BlockSkin';
+import { PX, PIXEL_GLSL, pixelAtlas } from '../world/PixelTex';
 import type { RigSpec } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { TOON, bevelBox } from '../models/style';
 import { modelEntry } from '../models/lookup';
 import { loadSave } from '../meta/Save';
-import { heroPhoto, pressPrint } from '../ui/WantedPrint';
+import { heroPhoto, pressPrint, HERO_W, HERO_H } from '../ui/WantedPrint';
+import { Prints } from '../ui/CardStudio';
+import { warmShaders, postTarget } from '../../engine/render/WarmShaders';
 import { PARCHMENT_GLSL } from '../ui/Choice';
 import { Ease } from '../../engine/Tween';
 import { nav } from '../Nav';
@@ -157,12 +161,7 @@ function buildDiorama(res: RunResult) {
       m.box(i - 1, y + 3, j - 1, i + 1, y + 3, j + 1, TOON.red.shade);
     }
   }
-  const st = toCell(sa.start.x, sa.start.z);
-  {
-    const y = topY(st[0], st[1]) + 1;
-    m.box(st[0], y, st[1], st[0], y + 6, st[1], TOON.wood.dark);
-    m.box(st[0] + 1, y + 4, st[1], st[0] + 3, y + 6, st[1], TOON.serket.base);
-  }
+  // (no start flag: its pennant read as a stray cube at the poster's foot; the trail's first pin marks the start)
   if (res.deathAt) {
     const [i, j] = toCell(res.deathAt.x, res.deathAt.z);
     const y = topY(i, j) + 1;
@@ -221,34 +220,32 @@ function tint(hex: number, k: number) {
   return (f((hex >> 16) & 255) << 16) | (f((hex >> 8) & 255) << 8) | f(hex & 255);
 }
 /**
- * The hideout wall behind the table (0.05 m voxels, 8 m by 4.6 m): weathered vertical boards of
- * uneven width, some sitting proud and some sunk, dark seams between them, grain, knots and grime
- * creeping up from the floor, two nailed rails across them, a crooked patch board and a peg.
+ * The hideout wall behind the table (0.05 m cells, 8 m by 4.6 m): weathered vertical boards of uneven width,
+ * some sitting proud and some sunk, dark seams between them, ragged grime creeping up from the floor, two nailed
+ * rails across them, a crooked patch board and a peg with a coil of rope. The boards carry flat tones (one a
+ * board, a lit and a shaded edge, the grime in two steps); their grain, knots, splits and nail holes are the
+ * pixel skin's (PixelTex BOARD, see wallMesh). `grainX` holds the cells whose grain runs across (rails, patch).
  */
 function wallModel() {
   const m = new VoxelModel('results-wall');
   const X0 = -80, X1 = 80, Y0 = -12, Y1 = 80;
   const W = [0x5a3820, 0x4a2e1a, 0x6a4426, 0x341f10];
-  const SEAM = 0x1a0d06, IRON = 0x3a3c42, IRON_HI = 0x8e9198;
+  const across = new Set<number>();
+  const key = (x: number, y: number) => (x + 512) * 1024 + y + 512;
   // boards
   let x = X0, b = 0;
   while (x <= X1) {
     const w = 3 + Math.floor(hh(b, 1) * 3);
     const lift = hh(b, 2) < 0.25 ? -1 : hh(b, 2) > 0.85 ? 1 : 0;
     const base = W[Math.floor(hh(b, 3) * 3)];
-    const knots = [hh(b, 4) * (Y1 - Y0) + Y0, hh(b, 5) < 0.5 ? hh(b, 6) * (Y1 - Y0) + Y0 : 1e9];
+    const tone = 0.9 + hh(b, 7) * 0.2;
+    const gTop = Y0 + 12 + Math.floor(hh(b, 8) * 10);
     for (let i = 0; i < w && x <= X1; i++, x++) {
       for (let y = Y0; y <= Y1; y++) {
-        m.set(x, y, -2, SEAM);
+        m.set(x, y, -2, WALL_SEAM);
         if (i === 0) continue; // the seam stays sunk
-        const grime = Math.max(0, 1 - (y - Y0) / 22) * 0.35;
-        const grain = (hh(x, y >> 2, b) - 0.5) * 0.16 + (hh(x, 7, b) - 0.5) * 0.12;
-        let k = 1 + grain - grime + (i === 1 ? 0.12 : i === w - 1 ? -0.14 : 0);
-        for (const ky of knots) {
-          const d = Math.hypot(i - w / 2, (y - ky) * 0.6);
-          if (d < 1.1) k *= 0.45;
-          else if (d < 2) k *= 0.78;
-        }
+        const grime = y < gTop - 6 ? 0.7 : y < gTop ? 0.84 : 1;
+        const k = tone * grime * (i === 1 ? 1.12 : i === w - 1 ? 0.86 : 1);
         m.set(x, y, -1, tint(base, k * 0.85));
         if (lift >= 0) m.set(x, y, 0, tint(base, k));
         if (lift > 0 && y % 23 !== 0) m.set(x, y, 1, tint(base, k * 1.04));
@@ -256,36 +253,57 @@ function wallModel() {
     }
     b++;
   }
-  // two nailed rails across the boards, a little uneven, with a nail head on every board
+  // two nailed rails across the boards, a little uneven, with a nail head here and there
   for (const [ry, h] of [[8, 3], [66, 3]]) {
     for (let xx = X0; xx <= X1; xx++) {
       const sag = Math.round(Math.sin(xx * 0.05 + ry) * 0.6);
       for (let y = 0; y < h; y++) {
-        const k = 0.9 + (y === h - 1 ? 0.2 : y === 0 ? -0.18 : 0) + (hh(xx, y, ry) - 0.5) * 0.14;
+        const k = 0.9 + (y === h - 1 ? 0.2 : y === 0 ? -0.18 : 0);
         m.set(xx, ry + y + sag, 1, tint(W[2], k));
         m.set(xx, ry + y + sag, 2, tint(W[2], k * 1.05));
+        across.add(key(xx, ry + y + sag));
       }
-      if (hh(xx, ry, 9) < 0.07) {
-        m.set(xx, ry + 1 + sag, 3, IRON);
-        if (hh(xx, ry, 10) < 0.5) m.set(xx, ry + 2 + sag, 3, IRON_HI);
-      }
+      if (hh(xx, ry, 9) < 0.07) m.set(xx, ry + 1 + sag, 3, WALL_IRON);
     }
   }
   // a crooked patch board nailed over a split, and an iron peg with a coil of rope hanging on it
   for (let i = 0; i < 26; i++)
     for (let y = 0; y < 5; y++) {
       const yy = 34 + y + Math.round(i * 0.12);
-      const k = 1.06 + (y === 4 ? 0.14 : y === 0 ? -0.2 : 0) + (hh(i, y, 77) - 0.5) * 0.12;
+      const k = 1.06 + (y === 4 ? 0.14 : y === 0 ? -0.2 : 0);
       m.set(-62 + i, yy, 1, tint(W[0], k));
-      if (i === 1 || i === 24) m.set(-62 + i, yy, 2, y === 2 ? IRON_HI : tint(W[0], k));
+      across.add(key(-62 + i, yy));
+      if (i === 1 || i === 24) m.set(-62 + i, yy, 2, y === 2 ? WALL_IRON : tint(W[0], k));
     }
-  for (let z = 1; z <= 5; z++) m.set(58, 52, z, z === 5 ? IRON_HI : IRON);
+  for (let z = 1; z <= 5; z++) m.set(58, 52, z, WALL_IRON);
   for (let a = 0; a < 40; a++) {
     const t = (a / 40) * Math.PI * 2;
     const rx = Math.round(58 + Math.cos(t) * 4), ry = Math.round(46 + Math.sin(t) * 5.5);
-    for (const dz of [2, 3]) m.set(rx, ry, dz, tint(0xb8955a, 0.9 + (a % 3) * 0.08));
+    for (const dz of [2, 3]) m.set(rx, ry, dz, tint(WALL_ROPE, 0.9 + (a % 3) * 0.08));
   }
-  return m;
+  return { model: m, grainX: (x: number, y: number) => across.has(key(x, y)) };
+}
+const WALL_SEAM = 0x1a0d06, WALL_IRON = 0x3a3c42, WALL_ROPE = 0xb8955a;
+/** the wall's skin is built this much bigger and the mesh scaled down by it, so PixelTex's object-space grid
+ *  (16 texels a metre) lands at 64 texels a metre: about 3 screen px a texel where the poster fills the screen */
+const WALL_UP = 4;
+let wallMat: THREE.Material | null = null;
+function wallMesh() {
+  const { model, grainX } = wallModel();
+  const geo = buildSkinGeometry(model, {
+    voxelSize: 0.05 * WALL_UP,
+    pivot: [0, 0, 0],
+    hint: 'wood',
+    blur: 0,
+    tones: 14,
+    // seams, iron and rope keep their exact colour; every board face takes the board skin
+    layerOf: (rgb, _f, x, y, z) => (rgb === WALL_SEAM || rgb === WALL_IRON || (z >= 2 && x >= 52 && x <= 64 && y >= 38 && y <= 54) ? 0 : PX.BOARD + 1),
+    grainAt: (x, y) => (grainX(x, y) ? 0 : 1),
+  });
+  wallMat ??= makeVoxelMaterial({ pixel: { tex: pixelAtlas(), glsl: PIXEL_GLSL, near: 62, far: 110 } });
+  const mesh = new THREE.Mesh(geo, wallMat);
+  mesh.scale.setScalar(1 / WALL_UP);
+  return mesh;
 }
 
 const PW = 1.08, PH = 1.56; // poster sheet (m)
@@ -310,13 +328,31 @@ function heroSpec(res: PosterData): RigSpec | null {
   return null;
 }
 
+/** the print cache's key for a poster portrait (the same rig, iron and ending press the same print) */
+function portraitKey(res: PosterData, spec: RigSpec) {
+  return Prints.key('wanted', spec.name ?? '', res.gun?.name ?? 'revolver_standard', res.won ? 'won' : 'lost', `${HERO_W}x${HERO_H}`);
+}
+
 /** Sundown's hero portrait (ui/WantedPrint heroPhoto: his own rig and iron in a bold pose, the card-poster finish),
- *  pressed in the poster's sepia inks: crisp ink on bare paper, never a faint wash */
+ *  pressed in the poster's sepia inks: crisp ink on bare paper, never a faint wash. Shot once per rig, iron and
+ *  ending: the print cache keeps it (memory and disk), so the hideout's poster and later results reuse it. */
 function capturePortrait(renderer: THREE.WebGLRenderer, res: PosterData): HTMLCanvasElement | null {
   const spec = heroSpec(res);
   if (!spec) return null;
+  const key = portraitKey(res, spec);
+  const hit = Prints.get(key);
+  if (hit) return hit;
   const photo = heroPhoto(renderer, spec, res.gun ?? null, res.won);
-  return photo ? pressPrint(photo) : null;
+  const print = photo ? pressPrint(photo) : null;
+  if (print) Prints.put(key, print);
+  return print;
+}
+
+/** the portrait from the print cache (memory or disk), else shot now */
+export async function posterPortrait(renderer: THREE.WebGLRenderer, res: PosterData): Promise<HTMLCanvasElement | null> {
+  const spec = heroSpec(res);
+  if (!spec) return null;
+  return (await Prints.load(portraitKey(res, spec))) ?? capturePortrait(renderer, res);
 }
 
 /**
@@ -476,8 +512,9 @@ export class WantedPoster {
   static readonly W = PW;
   static readonly H = PH;
 
-  constructor(private engine: Engine, private res: PosterData) {
-    this.portrait = capturePortrait(engine.renderer, res);
+  /** `portrait`: the pressed print when the caller already has it (see posterPortrait) */
+  constructor(private engine: Engine, private res: PosterData, portrait?: HTMLCanvasElement | null) {
+    this.portrait = portrait !== undefined ? portrait : capturePortrait(engine.renderer, res);
     paintPoster(res, 0, this.portrait, this.inkCanvas);
     this.ink = inkTexture(this.inkCanvas);
     const word = res.won ? 'LEGEND' : 'CLAIMED';
@@ -573,31 +610,50 @@ export class ResultsScene implements GameScene {
     key.position.set(2, 4, 3);
     key.castShadow = true;
     s.add(key);
+    // the set is built a piece a frame behind the switch's fade, hidden until whole (so the covered frames draw
+    // nothing), its shaders compiled a slice a frame; the portrait comes from the print cache when it can
+    const set = new THREE.Group();
+    set.visible = false;
+    s.add(set);
     const mat = makeVoxelMaterial();
     const table = new THREE.Mesh(buildVoxelGeometry(tableModel(), { voxelSize: 0.04, pivot: [0.5, 1, 0.5] }), mat);
     table.receiveShadow = true;
-    s.add(table);
+    set.add(table);
+    await eng.nextFrame();
+    if (!this.alive) return;
     const geo = buildVoxelGeometry(buildDiorama(this.res), { voxelSize: VS, pivot: [N / 2, 0, N / 2] });
     const dio = new THREE.Mesh(geo, mat);
     dio.castShadow = true;
     dio.receiveShadow = true;
     this.diorama.add(dio);
     this.diorama.position.set(0, 0.01, 0.15);
-    s.add(this.diorama);
+    set.add(this.diorama);
+    await eng.nextFrame();
+    if (!this.alive) return;
     // the wall + pinned poster
-    const wallGeo = buildVoxelGeometry(wallModel(), { voxelSize: 0.05, pivot: [0, 0, 0] });
-    const wall = new THREE.Mesh(wallGeo, mat);
+    const wall = wallMesh();
     wall.receiveShadow = true;
     wall.position.set(0, 0, -2.36);
-    s.add(wall);
-    this.poster = new WantedPoster(eng, this.res);
+    set.add(wall);
+    const portrait = await posterPortrait(eng.renderer, this.res);
+    if (!this.alive) return;
+    this.poster = new WantedPoster(eng, this.res, portrait);
     this.poster.mesh.position.set(0, 1.55, -2.15);
     this.poster.mesh.rotation.z = 0.03;
     this.poster.mesh.scale.setScalar(POSTER_K);
-    s.add(this.poster.mesh);
+    set.add(this.poster.mesh);
     // the UI kit's dressing: a gilt stone frame round the poster, a silk ribbon title, the ride's numbers on roped
     // medallions pinned to the wall either side
-    void UiKit.load().then((kit) => this.alive && this.dress(kit));
+    const kit = await UiKit.load().catch(() => null);
+    if (!this.alive) return;
+    if (kit) this.dress(kit, set);
+    const warm = warmShaders(eng.renderer, s, this.camera, postTarget(eng.post));
+    while (!warm.next().done) {
+      await eng.nextFrame();
+      if (!this.alive) return;
+    }
+    set.visible = true;
+    this.t = 0;
     this.camera.aspect = eng.width / eng.height;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(0.6, 0.9, 2.2);
@@ -623,10 +679,11 @@ export class ResultsScene implements GameScene {
       row.prepend(b);
     }
     this.ui.append(row);
-    // keys: R rides again, H heads home (once the poster is filled; before that any key finishes the poster)
+    // keys: R rides again, H heads home (the boards are up from the start); any other key or a click finishes the poster
     const onKey = (e: KeyboardEvent) => {
-      if (this.ui.style.visibility !== 'visible') return void (this.hurry = true);
+      if (this.ui.style.visibility !== 'visible') return;
       if (e.repeat) return;
+      if (e.code !== 'KeyR' && e.code !== 'KeyH' && e.code !== 'Enter') this.hurry = true;
       if (e.code === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; // the focused board takes it
       if (e.code === 'KeyR' || e.code === 'Enter') again.click();
       else if (e.code === 'KeyH' && home.style.visibility !== 'hidden') home.click();
@@ -640,20 +697,22 @@ export class ResultsScene implements GameScene {
     };
     eng.overlay.appendChild(this.ui);
     eng.input.setWantLock(false);
-    // poster fills in line by line
+    // the boards swing in at once (a quick 0.4 s swing as the fade lifts); the poster fills in line by line
     void (async () => {
-      for (let w = 0; w < 2.2 && !this.hurry; w += 0.1) await eng.tweens.wait(0.1, true);
-      await this.poster.fill(() => this.hurry);
-      // the boards swing in (restarting their swing now that they show)
+      await eng.tweens.wait(0.3, true);
+      if (!this.alive) return;
       for (const el of this.ui.querySelectorAll<HTMLElement>('.pxd-btn,.pxd-pop')) {
         const cls = el.classList.contains('pxd-btn') ? 'pxd-in' : 'pxd-pop';
         el.classList.remove(cls);
         void el.offsetWidth;
+        el.style.animationDuration = '0.4s';
         el.classList.add(cls);
       }
       this.ui.style.visibility = 'visible';
-      if (firstRide) {
-        await eng.tweens.wait(0.7, true);
+      for (let w = 0; w < 1.6 && !this.hurry; w += 0.1) await eng.tweens.wait(0.1, true);
+      await this.poster.fill(() => this.hurry);
+      if (firstRide && this.alive) {
+        await eng.tweens.wait(0.5, true);
         eng.audio.play('chest_unlock', { volume: 0.7 });
         // the way home is found: its board drops in last and flashes once
         home.title = 'The way home is found';
@@ -689,13 +748,13 @@ export class ResultsScene implements GameScene {
     UiLayout.set('results', rects);
   }
 
-  private dress(kit: UiKit) {
+  private dress(kit: UiKit, set: THREE.Object3D) {
     const R = kit.meta.stone.R;
     const g = new THREE.Group();
     g.position.copy(this.poster.mesh.position);
     g.rotation.z = this.poster.mesh.rotation.z;
     g.scale.setScalar(POSTER_K);
-    this.scene.add(g);
+    set.add(g);
     const fr = kit.frame('stone', WantedPoster.W + 2 * R + 0.04, WantedPoster.H + 2 * R + 0.04);
     fr.group.position.z = -0.045;
     g.add(fr.group);
@@ -725,9 +784,10 @@ export class ResultsScene implements GameScene {
       const md = kit.medallion();
       md.scale.setScalar(2.0);
       m.add(md);
-      // big, readable figures: as large as the medallion's well allows, then shrunk only to fit it
+      // big, readable figures sized to the medallion's enamel well (about 0.25 m across its flats): at most
+      // 0.18 m wide and 0.12 m tall, clear of the chamfered corners and the gilt rim
       const num = kit.text(val, { size: 0.15, style: 'gilt', outline: true });
-      const fit = Math.min(1, 0.24 / Math.max(0.01, num.width));
+      const fit = Math.min(0.8, 0.18 / Math.max(0.01, num.width));
       num.group.scale.set(fit, fit, 1);
       num.group.position.z = 0.06;
       // the label on its own little ribbon under the medallion
@@ -740,7 +800,7 @@ export class ResultsScene implements GameScene {
       m.add(num.group, lg);
       m.position.set((i < 2 ? -1 : 1) * 1.24, 1.92 - (i % 2) * 0.76, -2.28);
       m.rotation.z = (i % 2 ? -0.04 : 0.05) * (i < 2 ? 1 : -1);
-      this.scene.add(m);
+      set.add(m);
       this.kitParts.push(num, lb);
     });
   }

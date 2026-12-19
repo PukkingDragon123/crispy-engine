@@ -53,8 +53,11 @@ export const PX = {
   MUDBRICK: 27,
   /** planed trim boards: corner boards, window and door casings, caps */
   TRIM: 28,
+  /** weathered wall boards for close-up sets (the results wall, at 64 texels a metre on a scaled mesh): seamless
+   *  across u (the model cuts the boards), grain round ringed knots, splits, nail holes weeping rust, silvering */
+  BOARD: 29,
 } as const;
-export const PX_LAYERS = 29;
+export const PX_LAYERS = 30;
 
 const S = PX_SIZE;
 type RGB = [number, number, number];
@@ -698,6 +701,44 @@ function trimBoard(x: number, y: number): RGB {
   if (wh > 0.68) return [v * 1.12, v * 1.12, v * 1.1];
   return M(v, 0.02);
 }
+/** weathered wall boards seen up close (see PX.BOARD): grain lines a few texels apart flow along v, wander and part
+ *  round upright ringed knots (a dark heart, a check running out of it); splits along the grain, old nail holes
+ *  weeping rust down the board, worm holes, sun-silvered patches with a dithered edge */
+function wallBoard(x: number, y: number): RGB {
+  const TAU = Math.PI * 2;
+  const kc = cell(x, y, 32, 311);
+  const knot = ih(kc.id, 1, 311) < 0.5;
+  const kd = knot ? Math.hypot(kc.dx * 1.15, kc.dy * 0.6) : 99;
+  const swing = knot ? Math.sign(kc.dx || 1) * 4.2 * Math.exp(-(kc.dx * kc.dx * 0.9 + kc.dy * kc.dy * 0.22) / 14) : 0;
+  const wav = Math.sin((y / S) * TAU * 2 + (x / S) * TAU * 3) * 1.1 + Math.sin((y / S) * TAU * 5 + ih(x >> 4, 2, 312) * TAU) * 0.6;
+  const gx = x + wav + swing;
+  const li = Math.floor(gx / 4), lf = gx - li * 4;
+  let v = 0.97 + 0.07 * vn(x, y, 8, 32, 313) + (ih(li, 3, 314) - 0.5) * 0.06;
+  // latewood: one dark line a band, broken along its length; the earlywood beside it catches the light
+  const seg = Math.floor((y + ih(li, 5, 315) * 64) / (10 + Math.floor(ih(li, 6, 315) * 18)));
+  const strong = ih(li, seg, 316);
+  if (lf < 1) v *= strong < 0.25 ? 1 : strong < 0.7 ? 0.87 : 0.78;
+  else if (lf < 2) v *= 1.04;
+  v *= 0.97 + 0.06 * ih(x, y >> 1, 317);
+  if (kd < 1.6) return M(v * 0.46, 0.1);
+  if (kd < 2.6) return M(v * 0.66, 0.08);
+  if (kd < 3.4) v *= 0.86;
+  if (knot && Math.abs(kc.dx) < 0.6 && kc.dy > 2.6 && kc.dy < 5.6 + ih(kc.id, 4, 318) * 8 && ih(kc.id, 5, 318) < 0.6) return M(v * 0.5, 0.06);
+  const sp = ih(Math.floor(gx), Math.floor(y / 40), 319);
+  if (sp < 0.025) {
+    const ly = wrap(y, 40);
+    if (ly > 6 && ly < 16 + sp * 800) return M(v * 0.55, 0.05);
+  }
+  const nh = cell(x, y, 16, 320);
+  if (ih(nh.id, 1, 320) < 0.12) {
+    if (nh.f1 < 0.75) return M(0.36, -0.02);
+    if (Math.abs(nh.dx) < 0.6 && nh.dy > 0 && nh.dy < 3.5) return [v * 0.98, v * 0.8, v * 0.64];
+  }
+  if (ih(x, y, 321) < 0.004) return M(0.5, 0.04);
+  const sb = fbm(x, y, 322, 32, 3);
+  if (sb > 0.62 || (sb > 0.59 && ((x + y) & 1) === 0)) return [v * 1.02, v * 1.05, v * 1.1];
+  return M(v, 0.02);
+}
 /** sun-dried mud brick: soft-edged bricks in thick recessed mud mortar, straw, rain erosion, plaster scraps */
 function mudBrick(x: number, y: number): RGB {
   // 3-texel courses (about 19 cm) of 7-texel bricks (stretchers) with a header course every fourth; mortar a
@@ -1036,6 +1077,7 @@ export function pixelAtlas(): THREE.DataArrayTexture {
   tiles[PX.ASHLAR] = fromMul(ashlar);
   tiles[PX.MUDBRICK] = fromMul(mudBrick);
   tiles[PX.TRIM] = fromMul(trimBoard);
+  tiles[PX.BOARD] = fromMul(wallBoard);
   // more texture: every tile's detail is pushed away from its own mean (per channel, in ratio space,
   // so its average tint and the hand-placed colour underneath are kept); the ground reads hardest
   const GAIN: Record<number, number> = {
@@ -1043,7 +1085,7 @@ export function pixelAtlas(): THREE.DataArrayTexture {
     [PX.TILE_TOP]: 1.3, [PX.TILE_SIDE]: 1.3, [PX.DIRT_TOP]: 1.5, [PX.DIRT_SIDE]: 1.45, [PX.GRASS_TOP]: 1.2,
     [PX.GRASS_SIDE]: 1.35, [PX.MUD]: 1.45, [PX.WOOD]: 1.2, [PX.BRICK]: 1.25, [PX.ADOBE]: 1.35, [PX.ROCK]: 1.5,
     [PX.METAL]: 1.15, [PX.CLOTH]: 1.15, [PX.BARK]: 1.25, [PX.CACTUS]: 1.1, [PX.HIERO]: 1.2, [PX.CAVE_SIDE]: 1.15, [PX.CAVE_TOP]: 1.15, [PX.CAVE_FLAG]: 1.1,
-    [PX.SIDING]: 1.12, [PX.TIN]: 1.1, [PX.ASHLAR]: 1.3, [PX.MUDBRICK]: 1.3, [PX.TRIM]: 1.1,
+    [PX.SIDING]: 1.12, [PX.TIN]: 1.1, [PX.ASHLAR]: 1.3, [PX.MUDBRICK]: 1.3, [PX.TRIM]: 1.1, [PX.BOARD]: 1.12,
   };
   for (let l = 0; l < PX_LAYERS; l++) {
     const t = tiles[l], g = GAIN[l] ?? 1;

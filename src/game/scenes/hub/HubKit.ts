@@ -7,7 +7,8 @@ import type { Engine } from '../../../engine/Engine';
 import type { RigInstance, RigSpec } from '../../../engine/voxel/Rig';
 import { buildVoxelGeometry } from '../../../engine/voxel/Mesher';
 import { VoxelModel, VF } from '../../../engine/voxel/VoxelModel';
-import { sharedVoxelMaterial } from '../../../engine/render/VoxelMaterial';
+import { sharedVoxelMaterial, makeVoxelMaterial, type VoxelMaterial } from '../../../engine/render/VoxelMaterial';
+import { ensureVoxelGrid } from '../../../engine/render/VoxelDetail';
 import type { Particles } from '../../fx/Particles';
 import { Voice } from '../../audio/Voice';
 import { armIK } from '../../anim/playerAnim';
@@ -475,4 +476,112 @@ export function nailGeo() {
   m.set(0, 0, 0, 0x2a2622, VF.METAL).set(0, 0, -1, 0x2a2622, VF.METAL);
   _nail = buildVoxelGeometry(m, { voxelSize: 1 / 256, pivot: [0.5, 0.5, 0] });
   return _nail;
+}
+
+// ======================================================================= static set merging
+let localMat: VoxelMaterial | null = null;
+/** the shared voxel material, reading each merged piece's own frame (`local`), sharing its flash and tint */
+const mergedMaterial = () => (localMat ??= makeVoxelMaterial({ local: true, share: sharedVoxelMaterial }));
+const ATTRS = ['position', 'normal', 'color', 'matx', 'pxv'] as const;
+
+/**
+ * Merge static set dressing (meshes in the shared voxel material) into one mesh per room and shadow casting: one
+ * draw each instead of one a prop, in the main pass, the sun's shadow pass and the mirror. Each piece's transform
+ * is baked in, and its own object-space position and normal ride along (`lpos`, `lnor`) so the per-voxel detail
+ * grid lands exactly where it did. The pieces stay where they were, hidden: the station rays still pick them and
+ * Box3 still measures them. Returns the merged meshes (added to `scene`); pieces it cannot take stay as they were.
+ */
+export function mergeStatic(scene: THREE.Object3D, pieces: Iterable<THREE.Mesh>, roomOf: (c: THREE.Vector3) => string): THREE.Mesh[] {
+  const vis = (o: THREE.Object3D | null): boolean => !o || (o.visible && vis(o.parent));
+  const buckets = new Map<string, THREE.Mesh[]>();
+  const c = new THREE.Vector3();
+  scene.updateMatrixWorld(true);
+  for (const m of pieces) {
+    const g = m.geometry;
+    if (!m.parent || m.material !== sharedVoxelMaterial || !vis(m) || (m as THREE.InstancedMesh).isInstancedMesh || !g.index) continue;
+    ensureVoxelGrid(g);
+    if (ATTRS.some((a) => !g.getAttribute(a))) continue;
+    if (!g.boundingBox) g.computeBoundingBox();
+    g.boundingBox!.getCenter(c).applyMatrix4(m.matrixWorld);
+    const key = roomOf(c) + (m.castShadow ? '|cast' : '|nocast') + (m.receiveShadow ? '' : '|norecv');
+    let l = buckets.get(key);
+    if (!l) buckets.set(key, (l = []));
+    l.push(m);
+  }
+  const out: THREE.Mesh[] = [];
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const [key, list] of buckets) {
+    if (list.length < 2) continue;
+    let nv = 0, ni = 0;
+    for (const m of list) {
+      nv += m.geometry.getAttribute('position').count;
+      ni += m.geometry.index!.count;
+    }
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), matx = new Float32Array(nv * 2);
+    const pxv = new Uint8Array(nv * 4), lpos = new Float32Array(nv * 3), lnor = new Int8Array(nv * 3);
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let vo = 0, io = 0;
+    for (const m of list) {
+      const g = m.geometry;
+      const P = g.getAttribute('position'), N = g.getAttribute('normal'), C = g.getAttribute('color'), X = g.getAttribute('matx'), Q = g.getAttribute('pxv');
+      const M = m.matrixWorld;
+      nm.getNormalMatrix(M);
+      for (let i = 0; i < P.count; i++) {
+        const o = vo + i;
+        v.fromBufferAttribute(P, i);
+        lpos[o * 3] = v.x;
+        lpos[o * 3 + 1] = v.y;
+        lpos[o * 3 + 2] = v.z;
+        v.applyMatrix4(M);
+        pos[o * 3] = v.x;
+        pos[o * 3 + 1] = v.y;
+        pos[o * 3 + 2] = v.z;
+        v.fromBufferAttribute(N, i);
+        lnor[o * 3] = Math.round(v.x * 127);
+        lnor[o * 3 + 1] = Math.round(v.y * 127);
+        lnor[o * 3 + 2] = Math.round(v.z * 127);
+        v.applyMatrix3(nm).normalize();
+        nor[o * 3] = v.x;
+        nor[o * 3 + 1] = v.y;
+        nor[o * 3 + 2] = v.z;
+        col[o * 3] = C.getX(i);
+        col[o * 3 + 1] = C.getY(i);
+        col[o * 3 + 2] = C.getZ(i);
+        matx[o * 2] = X.getX(i);
+        matx[o * 2 + 1] = X.getY(i);
+        for (let q = 0; q < 4; q++) pxv[o * 4 + q] = Q.array[i * 4 + q] as number;
+      }
+      const flip = M.determinant() < 0;
+      const I = g.index!;
+      for (let t = 0; t < I.count; t += 3) {
+        idx[io++] = vo + I.getX(t);
+        idx[io++] = vo + I.getX(flip ? t + 2 : t + 1);
+        idx[io++] = vo + I.getX(flip ? t + 1 : t + 2);
+      }
+      vo += P.count;
+      m.visible = false;
+      m.userData.merged = true;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('matx', new THREE.BufferAttribute(matx, 2));
+    g.setAttribute('pxv', new THREE.BufferAttribute(pxv, 4));
+    g.setAttribute('lpos', new THREE.BufferAttribute(lpos, 3));
+    g.setAttribute('lnor', new THREE.BufferAttribute(lnor, 3, true));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.userData.__pxv = 1;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, mergedMaterial());
+    mesh.name = 'merged:' + key;
+    mesh.castShadow = key.includes('|cast');
+    mesh.receiveShadow = !key.endsWith('|norecv');
+    mesh.matrixAutoUpdate = false;
+    mesh.userData.ownGeo = true;
+    scene.add(mesh);
+    out.push(mesh);
+  }
+  return out;
 }

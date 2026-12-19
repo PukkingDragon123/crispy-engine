@@ -82,6 +82,10 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P1 | Day plaque vs pylon (`__uiLayout.overlaps()`) | `hud:plaque0` and `hud:pylon` overlapped for every new
   wave's first 2.2 s, and the phantom banner held title cards back | **[FIXED]** with the HUD set up the plaque is
   always compact and on the pylon (ui/DayPlaque.ts).
+- P2 | Status wells | the status glyphs read slightly soft (smooth shade, no contour) | **[FIXED]** inked on the
+  pixel grid: a one-pixel PAL.ink contour and a 12-colour palette (ItemArt `ink`, StatusArt).
+- P2 | Purse cell | the gold ingots read tiny: only the top bar showed, the two under it sunk behind the well's floor
+  | **[FIXED]** the pyramid stands on the well floor (5.4 set px up) and is framed to fill the opening (HudSet3D).
 - P2 | Toasts | two stacked toasts overlapped by one HUD px (`hud:toast1` / `hud:toast0`) | **[FIXED]** stack them
   with a 2 px gap (ui/Hud.ts).
 - P1 | Route name (run/Replay) | the road's song title was only written to the ledger, never shown | **[FIXED]** a
@@ -128,6 +132,9 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   under his line (wait 2.6 s cut to 1.3 s; the line keeps typing over play), with the shorter base intro and the
   new title card in place of the old arrival cinematic. | **[FIXED]** (again) the whole invulnerable arrival is 1.9 s
   (0.1 hold, a 1.1 s surge out of the sand with denser bursts, 0.7 s on his line).
+- OK | Boss bar finials (BossBar3D) | checked with The Dust Marshal up at 1280x720 and 640x360 once the forge
+  intro finishes: both spear finials and their ring pendants show in full, inside the screen and clear of the name
+  and epithet. No change needed.
 - OK | Phases | stepping Khonsu through every phase with the admin tools logged no errors.
 - OK | Death | the reaping and Anubis' trial ran without errors (`?debug=death`); the trial was not played to its
   verdict headless (about 9 minutes of wall time), so the results screen was built straight from a run.
@@ -199,7 +206,10 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P2 | Esc at the hideout's top level | goes straight back to the menu with a loading screen, no confirmation; one Esc
   too many after closing the gun rack throws you out | open the pause board there (with BACK TO MENU on it).
   **[FIXED]** Esc opens the kit pause board (BACK TO THE HIDEOUT, MAIN MENU); the hint reads "Esc: pause".
-- P2 | Draws | 342 draw calls and 1.85 M triangles at the bench view | merge the static set dressing per room.
+- P2 | Draws | 342 draw calls and 1.85 M triangles at the bench view | merge the static set dressing per room. |
+  **[FIXED]** put/against pieces, the shell and the street merge per room (hub/HubKit mergeStatic; outdoors in 8 m
+  blocks), each piece's own frame kept for the voxel detail: 336 to 201 draws at the bench (triangles 1.85 to 2.1 M,
+  a room draws whole); rigs, the duck and every moving part stay their own.
 - OK | Every station opened and closed (bench, garage, mirror, range, trophies, book, gramophone, cards, hearth),
   no errors, no overlaps.
 
@@ -248,12 +258,14 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   `switchTo` before the new scene's `enter`. | **[FIXED]** Engine.switchTo lowers them; scenes that want bars raise
   their own.
 - P2 | Stat seals | the kills figure (347) is clipped by its octagonal frame | size the figures to the well. |
-  **[FIXED]** figures fit 0.24 m of the well, a margin inside the frame.
+  **[FIXED]** sized to the enamel well (at most 0.18 m wide, 0.8 of the cap size): 1234 and 12:34 clear the rim.
 - P2 | Back wall | the plank wall behind the poster reads as big blurry blocks and a stray small yellow cube sits on
-  the table edge | finer plank texture; find and remove the cube (or make it the cigarette tin it probably is).
+  the table edge | finer plank texture; find and remove the cube (or make it the cigarette tin it probably is). |
+  **[FIXED]** the wall is a pixel skin: flat board tones under PixelTex's new BOARD layer (grain round ringed knots,
+  splits, rust-weeping nail holes, silvering) at 64 texels a metre; the cube was the diorama's start flag, removed.
 - P2 | RIDE AGAIN / HIDEOUT boards | appear only once the poster has filled line by line (several seconds) | show the
-  boards at once, or let a click finish the fill. | **[FIXED]** any click or key finishes the poster and the boards
-  swing in at once.
+  boards at once, or let a click finish the fill. | **[FIXED]** the boards swing in (0.4 s) as the fade lifts, while
+  the poster still writes itself in; a click or any other key finishes it.
 
 ## Audio
 
@@ -267,7 +279,9 @@ Measured headless (SwiftShader, so only relative numbers mean anything):
 - Menu about 1.7 fps at 1280x720 against 1.5 to 3 fps in a run; the hall about 0.8 fps while it opens.
 - (see Hub and Thoth's Hall) station opens and the hall open: single frames of 1.6 to 3.6 s.
 - P2 | Results screen build took about 16 s headless with the poster and diorama; the diorama (88x88 columns) and
-  the poster bake could be time-sliced behind the fade.
+  the poster bake could be time-sliced behind the fade. | **[FIXED]** built a piece a frame behind the fade (hidden
+  until whole, shaders warmed a slice a frame, nothing drawn under an opaque fade: Engine.switchTo), the portrait
+  kept in the print cache (memory and disk, reused by the hideout's poster): a repeat build 4.8 s to 0.74 s headless.
 - P2 | Card picker | photographs the offered cards while the cards are on screen (`art.step(9)` a frame) | bake the
   offers when the rank-up is queued. | **[FIXED]** the hand is rolled the moment it is queued and its photos develop
   under the bullet-cam and the deal (omen hands too); on screen only a card still without art keeps baking.
