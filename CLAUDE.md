@@ -42,8 +42,9 @@
 - HUD (newest user note, overrides older HUD notes): never use circles anywhere in the game UI (no round medallions,
   rings, discs or coin rims); use angular, Egyptian shapes (cartouches, stepped pylons, obelisk tips, lotus capitals,
   winged frames). The whole HUD is one connected, cool, interactive set of Blender-built pieces, not scattered
-  badges. Health is a soul vessel with swimming soul liquid (no heart anywhere); stamina is a cool Egyptian-myth
-  piece, not a plain bar.
+  badges. No pillar/column HUD. Top right shows only the dawn countdown (with the soul hourglass), no day/wave
+  plaque. Health (latest note): a heart, modelled beautifully in Blender, on a soul-liquid vessel; stamina is a big,
+  obvious Egyptian-myth piece (Serket's venom tail). Never any old low-res, chunky, lazy pixel art anywhere.
 - UI (older note): the lower HUD stays live 3D: big revolver bullets on top of the
   tarot card pile, the tarot cards (the ultimate is one of the cards). The soul jar is removed. Health is a soul vessel with swimming soul liquid and particles; stamina is a poison-green
   liquid vessel with particles (jumping, surfing, shooting and skills spend stamina). The day timer uses the loading
