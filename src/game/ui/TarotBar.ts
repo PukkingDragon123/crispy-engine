@@ -7,9 +7,12 @@
 // draws (frame, art, back field). Faces are photographed progressively (time-sliced, the cards are dealt
 // face-down and flip as their art is ready). On use a card pops, spins to show its back, a glint runs over
 // the gilt, and it throws skill-themed 2D pixel-art particles.
-// A hunt starts with the three skill cards SEALED: they lie face down, dimmed,
-// with no key cap, until the skill is learned from a rank-up card; then the
-// card leaps, turns over in a full flourish and bursts with its own particles.
+// A hunt starts with the skill cards SEALED: face up but dimmed under a lapis wash, with no key cap, bound by a
+// lapis strap and a carnelian clay seal stamped with a gilt djed (HUD set pieces, ui/HudSet3D: one instanced draw
+// for the whole pile), so the pile always shows its art; the ultimate's face is photographed first (it is always
+// usable). Learning the skill from a rank-up card cracks the seal: it trembles, splits along its jagged seam and
+// the halves fly apart spinning while clay chips and gilt sparks burst off it, and the card leaps, turns over in a
+// full flourish and bursts with its own particles.
 // The rank-up's skill-unlock cinematic (RankUpCine.SkillUnlock) flies its world
 // card into the slot (TarotBar.current.slot) and lands with landFx.
 import * as THREE from 'three';
@@ -21,6 +24,8 @@ import { CARD } from '../models/props/tarot';
 import { isSkillLearned } from '../player/Skills';
 import { UiKit, type GlintU } from './kit/UiKit';
 import { kitCard, cardMaterial, cropUv } from './kit/KitCard';
+import { hudSetPiece, SEAL_Y } from './HudSet3D';
+import { uiSfx } from './HudKit';
 
 /** photo size of the 66×88-voxel art window */
 export const TAROT_ART: [number, number] = [168, 224];
@@ -149,7 +154,7 @@ class PixelSparks {
 const ART_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const ART_FS = /* glsl */ `
 uniform sampler2D map;
-uniform float uHas, uCd, uReady, uFlash, uT, uSeed;
+uniform float uHas, uCd, uReady, uFlash, uT, uSeed, uLock;
 varying vec2 vUv;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main(){
@@ -168,6 +173,9 @@ void main(){
   // the glowing sand line, grainy
   float g = h21(floor(vUv * vec2(66.0, 88.0)) + floor(uT * 12.0));
   col += vec3(1.0, 0.78, 0.42) * exp(-abs(e) * 160.0) * on * (0.55 + 0.45 * g);
+  // sealed (the skill not learned yet): the face shows through a cold lapis wash, dimmed
+  float lk = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(lk) * vec3(0.36, 0.42, 0.66) * 0.75 + vec3(0.01, 0.015, 0.05), uLock * 0.78);
   // ready: a slow sheen of light sweeps across the varnish
   float sw = fract(uT * 0.18 + uSeed);
   float band = exp(-pow((vUv.x * 0.8 + vUv.y * 0.5 - sw * 2.4 + 0.5) * 7.0, 2.0));
@@ -209,10 +217,64 @@ interface CardObj {
   /** the gilt sparks' clock */
   glint0: number;
   trickle: number;
-  /** sealed: the skill isn't learned yet (face down) */
+  /** sealed: the skill isn't learned yet (face up, dimmed, bound by the seal) */
   locked: boolean;
   /** 1 -> 0 while the just-learned card turns face up */
   unlock: number;
+  /** 1 sealed .. 0 free: the lapis wash and the dimmed gilt ease off as the seal breaks */
+  lockK: number;
+  /** the seal breaking: 0..1 (< 0 none), and where the card stood when it cracked (the halves fly from there) */
+  brk: number;
+  brkM: THREE.Matrix4;
+}
+
+/** the seal's two halves merged into one instanced draw for the whole pile (HUD set pieces): each instance stands
+ *  on its card; while it breaks the vertex shader flings the halves apart (aSide -1 / 1, aBrk the break's 0..1) */
+interface Seals {
+  mesh: THREE.InstancedMesh;
+  brk: THREE.InstancedBufferAttribute;
+  mat: THREE.MeshStandardMaterial;
+  /** card units per HUD-set px */
+  sc: number;
+}
+const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/** the break in the vertex shader (HUD-set px about each half's middle): a tremble, then the crack, the halves flung
+ *  apart and up, spinning outward, shrinking away */
+function patchSeal(m: THREE.MeshStandardMaterial) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSide;\nattribute float aBrk;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+  float sRot = 0.0, sK = 1.0;
+  vec3 sOff = vec3(0.0);
+  if (aBrk >= 0.0) {
+    if (aBrk < 0.16) sOff.x = aSide * 0.7 * sin(aBrk * 140.0);
+    else {
+      float u = (aBrk - 0.16) / 0.84, e = 1.0 - (1.0 - u) * (1.0 - u);
+      sOff = vec3(aSide * (4.0 + 52.0 * e), 26.0 * sin(min(1.0, u * 1.8) * 1.5708) - 70.0 * u * u, 14.0 * e);
+      sRot = -aSide * 2.2 * e;
+      sK = max(0.0001, 1.0 - u * u * u);
+    }
+  }
+  float sCo = cos(sRot), sSi = sin(sRot);
+  objectNormal.xy = vec2(sCo * objectNormal.x - sSi * objectNormal.y, sSi * objectNormal.x + sCo * objectNormal.y);`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  {
+    vec2 piv = vec2(aSide * 6.0, ${SEAL_Y.toFixed(1)});
+    vec2 d = (transformed.xy - piv) * sK;
+    transformed.xy = piv + sOff.xy + vec2(sCo * d.x - sSi * d.y, sSi * d.x + sCo * d.y);
+    transformed.z = transformed.z * sK + sOff.z;
+  }`
+      );
+  };
+  m.customProgramCacheKey = () => 'tarot-seal-1';
 }
 
 /** card units: the HUD lays cards out in the old voxel card's units (80 x 130); the kit card is 0.62 x 1 kit
@@ -238,6 +300,9 @@ export class TarotBar {
   private t = 0;
   private lastUlt = 0;
   private pr = 1;
+  private seals: Seals | null = null;
+  private sealsAsked = false;
+  private gone = false;
   /** diagnostics: total ms spent building, the longest single step, frames used */
   buildMs = 0;
   maxStepMs = 0;
@@ -315,7 +380,9 @@ export class TarotBar {
     let studio: CardStudio | null = null;
     const kit = new Kit(hero, heroKey, gun);
     try {
-      for (const c of this.cards) {
+      // (the ultimate's face first: it is always usable, so the pile shows art from the start)
+      const order = [...this.cards].sort((a, b) => Number(b.def.key === 'Z') - Number(a.def.key === 'Z'));
+      for (const c of order) {
         try {
           // the same hero and gun photograph the same cards: a later run (or a hideout trip and back)
           // reuses the prints instead of sculpting every set again and stalling on each read-back
@@ -365,7 +432,7 @@ export class TarotBar {
     back.scale.setScalar(FH);
     tilt.add(back);
     const artMat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: null }, uHas: { value: 0 }, uCd: { value: 0 }, uReady: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uSeed: { value: i * 0.37 } },
+      uniforms: { map: { value: null }, uHas: { value: 0 }, uCd: { value: 0 }, uReady: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uSeed: { value: i * 0.37 }, uLock: { value: 0 } },
       vertexShader: ART_VS,
       fragmentShader: ART_FS,
     });
@@ -374,7 +441,71 @@ export class TarotBar {
     tilt.add(art);
     for (const o of [frame, art, back]) o.frustumCulled = false;
     this.scene.add(group);
-    return { def, group, tilt, frame, frameMat, glint, sweep: -1, art, artMat, pop: 0, flip: 1, hasArt: false, lastCd: 0, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint0: Math.random(), trickle: 0, locked: !isSkillLearned(def.key), unlock: 0 };
+    const locked = !isSkillLearned(def.key);
+    return { def, group, tilt, frame, frameMat, glint, sweep: -1, art, artMat, pop: 0, flip: 1, hasArt: false, lastCd: 0, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint0: Math.random(), trickle: 0, locked, unlock: 0, lockK: locked ? 1 : 0, brk: -1, brkM: new THREE.Matrix4() };
+  }
+
+  /** the seal's halves (HUD set pieces), loaded once the pile is dealt */
+  private loadSeals() {
+    if (this.sealsAsked) return;
+    this.sealsAsked = true;
+    void Promise.all([hudSetPiece('hs_seal_l'), hudSetPiece('hs_seal_r'), import('three/examples/jsm/utils/BufferGeometryUtils.js')]).then(([l, r, BGU]) => {
+      if (!l || !r || this.gone) return;
+      const halves = [l.geo, r.geo].map((g, i) => {
+        const h = new THREE.BufferGeometry();
+        for (const a of ['position', 'normal', 'uv']) if (g.getAttribute(a)) h.setAttribute(a, g.getAttribute(a));
+        if (g.index) h.setIndex(g.index);
+        h.setAttribute('aSide', new THREE.Float32BufferAttribute(new Array(g.getAttribute('position').count).fill(i ? 1 : -1), 1));
+        return h;
+      });
+      const geo = BGU.mergeGeometries(halves);
+      if (!geo) return;
+      const n = TAROT_BAR.length;
+      const brk = new THREE.InstancedBufferAttribute(new Float32Array(n).fill(-1), 1);
+      brk.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aBrk', brk);
+      const mat = l.mat.clone();
+      mat.envMap = UiKit.peek()?.env ?? l.mat.envMap;
+      mat.envMapIntensity = 0.85;
+      patchSeal(mat);
+      const mesh = new THREE.InstancedMesh(geo, mat, n);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.seals = { mesh, brk, mat, sc: FH / l.pxm };
+    });
+  }
+
+  /** the seal on card i this frame: bound on a sealed card, flying apart while it breaks, gone after */
+  private sealMatrices(c: CardObj, i: number, visible: boolean) {
+    const S = this.seals;
+    if (!S) return false;
+    const on = visible && c.flip < 0.5 && (c.locked || c.brk >= 0);
+    S.brk.setX(i, c.brk);
+    if (!on) {
+      S.mesh.setMatrixAt(i, ZERO);
+      return false;
+    }
+    // (on the card's face, a hair over its relief; a breaking seal stays where the card stood when it cracked)
+    S.mesh.setMatrixAt(i, _m0.copy(c.brk >= 0 ? c.brkM : c.tilt.matrixWorld).multiply(_m1.makeTranslation(0, 0, 0.004 * FH)).multiply(_m1.makeScale(S.sc, S.sc, S.sc)));
+    return true;
+  }
+
+  /** the seal cracks: clay chips and gilt sparks burst off it, a dry crack */
+  private breakFx(c: CardObj) {
+    const S = this.seals;
+    const sy = c.sy - SEAL_Y * (S?.sc ?? FH / 160) * c.sk;
+    const R = (a: number, b: number) => a + Math.random() * (b - a);
+    for (let i = 0; i < 26; i++) {
+      const a = R(-Math.PI, 0) + R(-0.4, 0.4), v = R(60, 170);
+      this.norm.add({ x: c.sx + R(-6, 6) * this.hud.scale, y: sy + R(-6, 6) * this.hud.scale, vx: Math.cos(a) * v, vy: Math.sin(a) * v, ay: 420, drag: 1.4, life: R(0.5, 0.9), size: i % 4 ? 1 : 2 }, i % 3 ? 0xd25e26 : 0x822810, 0x561608);
+    }
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + R(-0.15, 0.15), v = R(90, 160);
+      this.add.add({ x: c.sx, y: sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.7, drag: 4.2, life: R(0.3, 0.5), size: 1, flick: 0.3 }, 0xfff8d6, 0xdaa42e);
+    }
+    uiSfx('ore_crack', 0.32, 1.6);
   }
 
   update(dt: number, W: number, H: number) {
@@ -395,6 +526,8 @@ export class TarotBar {
     const cw = 46 * s * ck, ch = 74.75 * s * ck;
     const n = this.cards.length;
     hud.cardAnchors.length = 0;
+    this.loadSeals();
+    let anySeal = false;
     this.cards.forEach((c, i) => {
       const ult = c.def.key === 'Z';
       const sk = st.skills.find((k) => k.key === c.def.key);
@@ -414,6 +547,13 @@ export class TarotBar {
         c.unlock = 1;
         c.pop = 1;
         c.flash = 1;
+        // the seal cracks where the card stands now (its halves fly from there while the card leaps and turns)
+        if (c.flip < 0.5 && this.seals) {
+          c.brk = 0;
+          c.tilt.updateWorldMatrix(true, false);
+          c.brkM.copy(c.tilt.matrixWorld);
+          if (visible) this.breakFx(c);
+        }
         if (visible) {
           this.useFx(c);
           this.readyFx(c);
@@ -421,6 +561,11 @@ export class TarotBar {
       }
       c.locked = locked;
       c.unlock = Math.max(0, c.unlock - dt * 0.8);
+      c.lockK = locked ? Math.min(1, c.lockK + dt * 3) : Math.max(0, c.lockK - dt * 1.6);
+      if (c.brk >= 0) {
+        c.brk += dt / 0.75;
+        if (c.brk >= 1) c.brk = -1;
+      }
       const readyNow = frac <= 0.001 && !locked;
       if (used && visible && !locked) {
         c.pop = 1;
@@ -434,8 +579,8 @@ export class TarotBar {
       c.pop = Math.max(0, c.pop - dt * 1.15);
       c.flash = Math.max(0, c.flash - dt * 3.2);
       c.ready = readyNow ? Math.min(1, c.ready + dt * 3) : 0;
-      if (c.locked) c.flip = Math.min(1, c.flip + dt * 3);
-      else if (c.hasArt) c.flip = Math.max(0, c.flip - dt * (c.unlock > 0 ? 1.15 : 2.2));
+      // dealt face down until its photo lands, then face up (a sealed card too: dimmed, under its seal)
+      if (c.hasArt) c.flip = Math.max(0, c.flip - dt * (c.unlock > 0 ? 1.15 : 2.2));
       // fan along the bottom-right, the ultimate largest at the end
       const big = ult ? 1.22 : 1;
       const slot = n - 1 - i;
@@ -463,10 +608,12 @@ export class TarotBar {
       am.uReady.value = c.ready;
       am.uFlash.value = c.flash;
       am.uT.value = this.t;
+      am.uLock.value = c.lockK;
       // the gilt breathes when ready (the ultimate's faster), dulls while it recovers, sleeps while sealed; a
       // glint sweeps the frame when it comes ready, when it is used, and now and then while it waits ready
       const breathe = c.ready * (ult ? 0.5 + 0.5 * Math.sin(this.t * 5) : 0.5 + 0.5 * Math.sin(this.t * 2.2 + i));
-      const lvl = c.locked ? 0.42 : readyNow ? 1 + breathe * 0.08 : 0.62;
+      const lvl0 = readyNow ? 1 + breathe * 0.08 : 0.62;
+      const lvl = lvl0 + (0.5 - lvl0) * c.lockK;
       c.frameMat.color.setRGB(lvl, lvl, lvl * (readyNow || c.locked ? 1 : 1.06));
       if ((used || (readyNow && c.ready < 0.05)) && c.sweep < 0) c.sweep = 0;
       else if (readyNow && c.sweep < 0 && Math.random() < dt * (ult ? 0.5 : 0.18)) c.sweep = 0;
@@ -480,6 +627,7 @@ export class TarotBar {
       gu.set(-0.75 + sw * 1.6, c.flash > 0.05 ? 0.9 : 0.09, (c.sweep >= 0 ? Math.sin(sw * Math.PI) * 1.4 : 0) + c.flash * 0.9 + breathe * (ult ? 0.16 : 0.07), 0.12);
       c.frame.updateWorldMatrix(true, false);
       c.glint.uGlintM.value.copy(c.frame.matrixWorld).invert();
+      if (this.sealMatrices(c, i, visible)) anySeal = true;
       c.sx = x;
       c.sy = y;
       c.sk = sc;
@@ -488,6 +636,18 @@ export class TarotBar {
       if (!c.locked) hud.cardAnchors.push({ key: c.def.key, x: x / s, y: y / s, h: (ch * big) / s, cd: ult ? (uc && !ucReady ? cdNow : 0) : cdNow });
     });
     this.lastUlt = st.ult;
+    const S = this.seals;
+    if (S) {
+      // (one draw while any card is sealed or a seal is breaking; none once every skill is learned)
+      S.mesh.visible = anySeal;
+      S.mesh.instanceMatrix.needsUpdate = true;
+      S.brk.needsUpdate = true;
+      const env = UiKit.peek()?.env;
+      if (env && S.mat.envMap !== env) {
+        S.mat.envMap = env;
+        S.mat.needsUpdate = true;
+      }
+    }
   }
 
   // ---------------------------------------------------------------- particles
@@ -618,6 +778,15 @@ export class TarotBar {
 
   dispose() {
     this.job = null;
+    this.gone = true;
+    if (this.seals) {
+      // (the merged halves share the HUD set's attribute arrays; the merge, the instances and the material go)
+      this.seals.mesh.removeFromParent();
+      this.seals.mesh.geometry.dispose();
+      this.seals.mesh.dispose();
+      this.seals.mat.dispose();
+      this.seals = null;
+    }
     if (TarotBar.current === this) TarotBar.current = null;
     for (const c of this.cards) {
       c.group.removeFromParent();

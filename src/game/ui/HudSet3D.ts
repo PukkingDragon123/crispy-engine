@@ -7,12 +7,14 @@
 //    compact two-by-two cluster of stepped cartouche cells (gold, the next boss, the next zone, blueprints), each
 //    with a square stepped well and an onyx figure strip. The purse's well holds a pyramid of three sculpted gold
 //    deben ingots. Behind the revolver cylinder (Hud3D) stands its seat: a hexagonal sun-seal with six obelisk rays.
-//  • THE VITALS, bottom left, one unit on a stepped plinth: THE HEART (health), a sculpted anatomical heart in an
-//    ink hull, soul light pulsing in its veins with every beat (faster when low; it cracks and leaks soul when nearly
-//    gone), its aorta arching over into the mouth of the soul reliquary (its glass and the soul liquid are
-//    HudVessels' shader quad, an obelisk cap at the far end); a stepped onyx plate carries the soul's figure.
-//    STAMINA is SERKET'S TAIL arching up off the reliquary's far end: seven bone-chitin segments and the telson,
-//    their venom windows lit poison green from the base toward the stinger, which drips when full.
+//  • THE VITALS, bottom left, one unit on one carved base (a stepped footing, battered end blocks, a sunk band of
+//    hieroglyphs): THE HEART (health), an ib amulet (the Egyptian heart-vase: broad shoulders tapering to a gilt
+//    apex) in banded carnelian and gilt with lug handles and an engraved band, soul light pulsing through the windows
+//    cut in its belly with every beat (faster when low; it cracks and leaks soul when nearly gone), feeding the soul
+//    through a banded gilt vessel into the mouth of the soul reliquary (its glass and the soul liquid are HudVessels' shader quad, an obelisk cap at the far end); a stepped
+//    onyx plate carries the soul's figure. STAMINA is SERKET'S TAIL rising out of a socket on the reliquary's end cap
+//    as a scorpion's stem, hooking away from the heart at the tip: seven bone-chitin segments and the
+//    telson, their venom windows lit poison green from the base toward the stinger, which drips when full.
 //  • THE DAWN PIECE, top right: a compact stepped lintel with a cornice, the big lapis countdown cartouche and a
 //    stepped niche the soul hourglass stands in; two angular wells hang under it for the omen and the road.
 // Type and pictures are drawn by the 2D layers over the frame (Hud, ProgressLadder, DayPlaque, OmenBadge), at the
@@ -36,11 +38,15 @@ const HPK = 0.85;
 const LIDK = 1.45;
 const HEARTK = 1.3;
 /** the heart's beat pivot (its local px) */
-const HEART_PIV: [number, number] = [-28, -1];
-/** Serket's tail: its segments' size, the root's heading and the curl per segment (radians, mesh y up) */
-const TAILK = 1.55;
-const TAIL_A0 = (82 * Math.PI) / 180;
-const TAIL_DA = (22 * Math.PI) / 180;
+const HEART_PIV: [number, number] = [-30, -1];
+/** Serket's tail: its segments' size, the root's heading and the curl at each joint (radians, mesh y up: it curls
+ *  clockwise, away from the heart). The curl grows toward the sting like a scorpion's metasoma: a rising stem and a
+ *  hooked tip, never an even curl that would close into a ring */
+const TAILK = 1.15;
+const TAIL_A0 = (100 * Math.PI) / 180;
+const TAIL_CURL = [-5, -8, -12, -18, -28, -42, -52].map((d) => (d * Math.PI) / 180);
+/** the seal binding a sealed tarot card (hud_set.py SEAL_Y): its line below the card's centre (HUD-set px) */
+export const SEAL_Y = -24;
 export interface Rect {
   x: number;
   y: number;
@@ -59,8 +65,8 @@ export interface FrameLayout {
   wing: { x: number; y: number };
   /** each counter cell: its origin (its left end, centre line), its well (centre, size) and its figure strip */
   slots: { x: number; y: number; well: { x: number; y: number; s: number }; strip: Rect; box: Rect }[];
-  /** the vitals: the plinth's bottom left, the glass (mouth, end, axis, belly half-height), the figure's plate
-   *  (its origin and its onyx face), the tail's root (it arches up off the reliquary's far end), the cradles */
+  /** the vitals: the base's bottom left, the glass (mouth, end, axis, belly half-height), the figure's plate
+   *  (its origin and its onyx face), the tail's root (in the end cap's socket), the cradles */
   vx: number;
   vb: number;
   glass: { x0: number; x1: number; cy: number; R: number };
@@ -69,6 +75,9 @@ export interface FrameLayout {
   tail: { x: number; y: number };
   cradles: number[];
   vitals: Rect;
+  /** the part of Serket's tail that rises above the vitals block (its own reservation, so the pockets keep their
+   *  place over the glass) */
+  tailBox: Rect;
   /** the dawn piece's origin (top right), its countdown cartouche, the hourglass niche, the wells */
   px: number;
   py: number;
@@ -115,9 +124,10 @@ export function frameLayout(W: number, H: number, k: number, slide: number): Fra
     glass: { x0: gx0, x1: gx1, cy: glassCy, R: K(12) },
     hpAt: { x: hpx, y: hpy },
     hp: { x: hpx + K(3.4 * HPK), y: hpy - K(17.2 * HPK), w: K(50 * HPK), h: K(14.4 * HPK) },
-    tail: { x: gx1 + K(5), y: glassCy - K(12) },
+    tail: { x: gx1 + K(3.2), y: glassCy - K(18.6) },
     cradles: [gx0 + K(24), gx1 - K(24)],
-    vitals: { x: vx, y: vb - K(140), w: K(257), h: K(140) },
+    vitals: { x: vx, y: vb - K(128), w: K(266), h: K(128) },
+    tailBox: { x: gx1 - K(10), y: vb - K(158), w: K(76), h: K(30) },
     px, py,
     tag: { x: px - K(124), y: py + K(17), w: K(74), h: K(21) },
     niche: { x: px - K(24), y: py + K(31), h: K(33) },
@@ -175,7 +185,7 @@ class SetKit {
           a.envMapIntensity = 1.15;
           // kit metres -> HUD px
           for (const g of geos.values()) g.scale(pxm, pxm, pxm);
-          return (SetKit.loaded = new SetKit(geos, a));
+          return (SetKit.loaded = new SetKit(geos, a, pxm));
         } catch (e) {
           console.warn('[hud] the HUD set failed to load', e);
           return null;
@@ -183,10 +193,18 @@ class SetKit {
       })();
     return SetKit.pending;
   }
-  constructor(private geos: Map<string, THREE.BufferGeometry>, readonly atlas: THREE.MeshStandardMaterial) {}
+  constructor(private geos: Map<string, THREE.BufferGeometry>, readonly atlas: THREE.MeshStandardMaterial, readonly pxm: number) {}
   geo(name: string) {
     return this.geos.get(name) ?? null;
   }
+}
+
+/** a piece of the set for another HUD layer (the tarot pile's seals): its geometry in HUD-set px and the set's atlas
+ *  material (shared: clone it before changing it); null if the set failed to load */
+export async function hudSetPiece(name: string) {
+  const kit = await SetKit.load();
+  const geo = kit?.geo(name);
+  return kit && geo ? { geo, mat: kit.atlas, pxm: kit.pxm } : null;
 }
 
 /** one piece placed into a merged mesh: its part, its role (1 a tail window, 2 the telson's window, 3 the molten
@@ -299,20 +317,22 @@ float hsSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clam
     // the venom windows: lit up to their share of stamina, from the rear joint forward
     vec3 ven = vec3(0.03, 0.62, 0.01);
     if (vRole > 5.5) {
-      // the heart's muscle: a faint inner glow with the beat; nearly gone, cracks that glow with leaking soul
-      totalEmissiveRadiance += vec3(0.55, 0.06, 0.1) * 0.1 * vPB.w;
+      // the carnelian heart: a faint warm glow through the stone with the beat; nearly gone, cracks that glow with
+      // the soul it leaks
+      totalEmissiveRadiance += vec3(0.9, 0.3, 0.08) * 0.07 * vPB.w;
       if (vPB.z > 0.001 && dot(diffuseColor.rgb, vec3(0.33)) > 0.06) {
         vec2 p = vLoc;
         float d = 99.0;
         float c = vPB.z * 3.2;
         #define CRK(a, b, at) if (c > at) d = min(d, hsSeg(p, a, mix(a, b, clamp(c - at, 0.0, 1.0))));
-        CRK(vec2(-23.5, 9.0), vec2(-27.0, 3.5), 0.0)
-        CRK(vec2(-27.0, 3.5), vec2(-24.6, -1.5), 0.6)
-        CRK(vec2(-24.6, -1.5), vec2(-29.2, -7.4), 1.2)
-        CRK(vec2(-36.0, 3.0), vec2(-32.4, -2.6), 0.9)
-        CRK(vec2(-32.4, -2.6), vec2(-34.6, -8.2), 1.6)
-        CRK(vec2(-29.2, -7.4), vec2(-27.6, -13.0), 2.0)
-        CRK(vec2(-21.0, 0.0), vec2(-25.2, -5.0), 2.3)
+        CRK(vec2(-24.4, 10.2), vec2(-26.6, 6.6), 0.0)
+        CRK(vec2(-26.6, 6.6), vec2(-24.2, 1.2), 0.5)
+        CRK(vec2(-24.2, 1.2), vec2(-26.0, -3.0), 1.0)
+        CRK(vec2(-26.0, -3.0), vec2(-23.0, -8.6), 1.5)
+        CRK(vec2(-37.4, 7.6), vec2(-35.2, 2.4), 0.9)
+        CRK(vec2(-35.2, 2.4), vec2(-38.6, -2.4), 1.5)
+        CRK(vec2(-38.6, -2.4), vec2(-35.4, -8.0), 2.0)
+        CRK(vec2(-30.6, 13.2), vec2(-31.8, 11.0), 2.3)
         float pl = 0.75 + 0.25 * sin(uT * 7.0);
         if (d < 2.0) diffuseColor.rgb *= 0.25;
         if (d < 1.0) totalEmissiveRadiance += mix(vec3(0.3, 0.8, 1.0), vec3(1.0), 1.0 - d) * 1.8 * pl;
@@ -337,7 +357,7 @@ float hsSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clam
       if (on) {
         // lit venom: deep green glass with a bright core streak that runs along the window
         float sw = 0.8 + 0.2 * sin(uT * 3.4 + vLoc.x * 0.7 + vLoc.y * 0.9);
-        float core = 1.0 - smoothstep(0.4, 1.6, abs(vLoc.y + 0.5));
+        float core = 1.0 - smoothstep(0.4, 1.6, abs(vLoc.y - 0.5));
         // (kept below the tone curve's shoulder so it stays a saturated poison green, never mint)
         diffuseColor.rgb = ven * 0.12;
         totalEmissiveRadiance += ven * (0.62 + 0.5 * core) * sw + vec3(0.1, 0.5, 0.0) * core * 0.18 * sw;
@@ -353,7 +373,7 @@ float hsSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clam
   }`
       );
   };
-  m.customProgramCacheKey = () => 'hudset-parts-2';
+  m.customProgramCacheKey = () => 'hudset-parts-3';
 }
 
 /** a damped spring (sub-stepped) */
@@ -392,6 +412,10 @@ export interface FrameState {
   wells: [boolean, boolean];
   /** 0..1 calm fade of the vitals */
   fade: number;
+  /** how many counter cells under the header hold something (the cave keeps the purse only), and whether the dawn
+   *  pylon has a count to show (not below ground): what has nothing to show folds away */
+  cells?: number;
+  pylon?: boolean;
 }
 
 const BACK = { rank: 0, bar: 1, fill: 2, wing: 3, slot0: 6, ingot: 10, plinth: 11, hp: 12, pylon: 13, well0: 14, cradle0: 16, cyl: 18 };
@@ -434,6 +458,9 @@ export class HudSet3D {
   private cmpAng = 0;
   private cmpLast: CompassAnchor | null = null;
   private wellK = [new Spring(0), new Spring(0)];
+  private cellK = [new Spring(1), new Spring(1), new Spring(1), new Spring(1)];
+  private pylonK = new Spring(1);
+  private shown = { cells: 4, pylon: true };
   private cylK = new Spring(0);
   /** the revolver cylinder (Hud3D): its centre and radius (HUD px); its seal sits behind it */
   cyl: { x: number; y: number; R: number; on: boolean } | null = null;
@@ -516,10 +543,10 @@ export class HudSet3D {
     if (!at) return -1;
     const x = at.x / s, y = at.y / s;
     const inR = (r: Rect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-    for (let i = 0; i < 4; i++) if (inR(L.slots[i].box)) return BACK.slot0 + i;
+    for (let i = 0; i < this.shown.cells; i++) if (inR(L.slots[i].box)) return BACK.slot0 + i;
     if (inR(L.head)) return BACK.rank;
-    if (inR(L.pylon)) return BACK.pylon;
-    if (inR(L.vitals)) return BACK.plinth;
+    if (this.shown.pylon && inR(L.pylon)) return BACK.pylon;
+    if (inR(L.vitals) || inR(L.tailBox)) return BACK.plinth;
     return -1;
   }
 
@@ -547,6 +574,7 @@ export class HudSet3D {
     fm.scale.setScalar(s);
     const k = L.k;
     const prev = this.last ?? st;
+    this.shown = { cells: Math.max(1, Math.min(4, st.cells ?? 4)), pylon: st.pylon ?? true };
     const A = this.bU.uA.value, Bv = this.bU.uB.value, C = this.bU.uC.value;
     const t = this.t;
     // ------------------------------------------------ reactions
@@ -622,7 +650,11 @@ export class HudSet3D {
     this.fillShown += (st.frac - this.fillShown) * Math.min(1, dt * 4);
     set(BACK.fill, L.fill.x, L.fill.y, [0, 0], 0, Math.max(0.001, this.fillShown), 1);
     set(BACK.wing, L.wing.x, L.wing.y, [0, 0], Math.sin(t * 1.3) * 0.018);
-    for (let i = 0; i < 4; i++) set(BACK.slot0 + i, L.slots[i].x, L.slots[i].y, [0, 0], 0, 1, 1, 2 * k);
+    for (let i = 0; i < 4; i++) {
+      // (a cell with nothing to show folds away into its left end)
+      const f = Math.max(0.0001, this.cellK[i].step(i < this.shown.cells ? 1 : 0, dt, 200, 14));
+      set(BACK.slot0 + i, L.slots[i].x, L.slots[i].y, [0, 0], 0, f, f, 2 * k);
+    }
     {
       const w = L.slots[0].well;
       set(BACK.ingot, w.x, w.y - 0.4 * k, [0, -1], 0, 1.7, 1.7);
@@ -638,9 +670,11 @@ export class HudSet3D {
     set(BACK.plinth, L.vx, L.vb, [0, 0]);
     set(BACK.hp, L.hpAt.x, L.hpAt.y, [29, 10], 0, HPK, HPK);
     for (let i = 0; i < 2; i++) set(BACK.cradle0 + i, L.cradles[i], L.glass.cy + L.glass.R, [0, 0]);
-    set(BACK.pylon, L.px, L.py, [-80, -26]);
+    // (the dawn pylon folds away where there is no dawn to count: below ground)
+    const pk = Math.max(0.0001, this.pylonK.step(this.shown.pylon ? 1 : 0, dt, 200, 14));
+    set(BACK.pylon, L.px, L.py, [-80, -26], 0, pk, pk);
     for (let i = 0; i < 2; i++) {
-      const sc = this.wellK[i].step(st.wells[i] ? 1 : 0, dt, 180, 13);
+      const sc = this.wellK[i].step(st.wells[i] && this.shown.pylon ? 1 : 0, dt, 180, 13);
       const w = L.wells[i];
       set(BACK.well0 + i, w.x, w.y, [15, 0], Math.sin(t * 1.1 + i * 1.7) * 0.03 * sc, Math.max(0.0001, sc), Math.max(0.0001, sc));
     }
@@ -704,8 +738,9 @@ export class HudSet3D {
       fset(FRONT.aorta, L.glass.x0 + jx, L.glass.cy + jy, [0, 0], 0, HEARTK * (1 + 0.012 * b), 0, 0);
     }
     fset(FRONT.endcap, L.glass.x1 + jx, L.glass.cy + jy, [0, 0], 0, LIDK, 0, 0);
-    // SERKET'S TAIL arches up off the reliquary's far end and curls over it, the telson poised above the soul;
-    // it breathes and sways, whips when stamina is spent, curls tighter and raises the sting when full
+    // SERKET'S TAIL rises out of the socket on the reliquary's end cap and arches away from the heart, the telson
+    // poised over the soul's plate; it breathes and sways, whips when stamina is spent, curls tighter and raises
+    // the sting when full
     this.curl.step(full ? 1 : stam < 0.25 ? -1 : 0, dt, 40, 7);
     let x = L.tail.x, y = -L.tail.y;
     let a = TAIL_A0 + this.curl.x * 0.05;
@@ -725,14 +760,14 @@ export class HudSet3D {
       FC[FRONT.seg0 + i].set(-999, p.flash, 1, 1);
       if (sting) {
         // the aculeus tip (hs_tsting's local px) in the HUD's mesh space
-        const lx = 13.4 * sc * k, ly = 15.6 * sc * k, c = Math.cos(rot), sn = Math.sin(rot);
+        const lx = 13.4 * sc * k, ly = -15.6 * sc * k, c = Math.cos(rot), sn = Math.sin(rot);
         tip = [x + lx * c - ly * sn, y + yy + lx * sn + ly * c];
       }
       const L0 = TSEG * sc * k * 0.93;
       x += Math.cos(rot) * L0;
       y += Math.sin(rot) * L0;
       // the curl per joint: breathing, a sway running down the tail, the whip and the full-tail curl
-      a += TAIL_DA * (1 + this.curl.x * 0.12) + Math.sin(t * 1.9 - i * 0.8) * 0.035 + rr * 0.6;
+      a += TAIL_CURL[Math.min(i, NSEG - 1)] * (1 + this.curl.x * 0.12) + Math.sin(t * 1.9 - i * 0.8) * 0.035 + rr * 0.6;
     }
     // the venom drop: when the tail is full a bead swells on the sting's point, falls and is gone
     {

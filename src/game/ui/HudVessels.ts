@@ -1,6 +1,6 @@
-// THE SOUL (health): living soul liquid in the reliquary's glass (bottom left of the HUD). The glass lies on the
-// HUD set's plinth (ui/HudSet3D), stoppered by a falcon-head canopic lid at its mouth and an obelisk cap at its far
-// end (both Blender pieces drawn in front of it); there is no heart and no round piece anywhere.
+// THE SOUL (health): living soul liquid in the reliquary's glass (bottom left of the HUD). The glass rests in its
+// cradles on the HUD set's carved base (ui/HudSet3D), fed at its mouth by the ib heart amulet's gilt spout and capped
+// at its far end by the obelisk cap Serket's tail rises out of (Blender pieces drawn in front of it); no round piece.
 //  Inside, luminous soul liquid (aqua to white, violet in the deeps) with a rolling surface and a rounded leading
 //  front that surges and recoils; soul currents stream through it and two vortices turn in the belly, ghostly wisps
 //  swim in it and the lead one carries the ba, an inked soul-bird with a gold beak beating its wings; soul motes rise off the surface and drift up out of the glass.
@@ -516,8 +516,8 @@ export class LiquidVessel {
       this.heartT -= dt * (1 + (0.24 - frac) * 8);
       if (this.heartT <= 0) {
         this.heartT = 0.28 + rnd() * 0.35;
-        // (the heart's crack field, its local px x1.3: HudSet3D's HEARTK)
-        const hx = x0 - 28 * 1.3 + (rnd() - 0.5) * 14, hy = cy + 1 + (rnd() - 0.3) * 14;
+        // (the cracks across the heart amulet's belly, its local px x1.3: HudSet3D's HEARTK)
+        const hx = x0 - 30 * 1.3 + (rnd() - 0.5) * 18, hy = cy + 1 + (rnd() - 0.4) * 16;
         if (rnd() < 0.55) this.spawn(4, hx, hy, (rnd() - 0.5) * 6, 2, 0.9, 0.7);
         else this.spawn(0, hx, hy - 4, (rnd() - 0.5) * 8, -10 - rnd() * 10, 0.6 + rnd() * 0.5, 1.1 + rnd() * 0.6);
       }

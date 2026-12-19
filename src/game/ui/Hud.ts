@@ -280,6 +280,11 @@ export class Hud {
   compass: CompassAnchor | null = null;
   /** which of the pylon's hanging wells hold a picture (ui/OmenBadge) */
   wellFill: [boolean, boolean] = [false, false];
+  /** what the frame has to show (nothing ever shows empty): how many counter cells under the header hold a figure
+   *  (the purse, then the trail ledger's three), and whether the dawn pylon has a count. Below ground (CaveScene)
+   *  there is no ledger and no dawn: the purse alone, and the pylon folds away */
+  frameCells = 4;
+  framePylon = true;
   /** bottom of the top-centre cluster (wave plaque / boss bar / hourglass), HUD px: side notes keep below it */
   topClear = 0;
   private promptKey = '';
@@ -626,7 +631,7 @@ export class Hud {
         this.anchors.soul = { x: g.x0, cy: g.cy, len: (g.x1 - g.x0) / F.k, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: 1, z: F.k };
         this.vit = { hp: frac, stam };
         const S = this.scale;
-        UiLayout.zone('vitals', [{ x: F.vitals.x * S, y: F.vitals.y * S, w: F.vitals.w * S, h: F.vitals.h * S }]);
+        UiLayout.zone('vitals', [F.vitals, F.tailBox].map((r) => ({ x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S })));
         {
           const hp = F.hp;
           const pulse = low && Math.sin(this.t * 9) > 0;
@@ -760,7 +765,7 @@ export class Hud {
 
     // ---------------------------------------------------------- wave sign / boss banner (top center)
     // (the top-right pylon and its hanging wells: the mission notes hang below them)
-    this.cornerBottom = FL ? Math.round(FL.wells[0].y + FL.wells[0].s * 1.14) : 0;
+    this.cornerBottom = FL && this.framePylon ? Math.round(FL.wells[0].y + FL.wells[0].s * 1.14) : 0;
     if (!s.boss) this.anchors.boss = null;
     if (this.use3D) {
       this.outlawBase.plaque = null;
@@ -817,10 +822,10 @@ export class Hud {
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
       // (the rail's real right end, its cap: the bar takes all the room the rail leaves it)
       // (it takes all the room between the winged header top left and the pylon top right)
-      const lc = (FL ? FL.head.x + FL.head.w : 6 + 163 * k) + 8, rc = FL ? FL.pylon.x - 8 : W - lc;
+      const lc = (FL ? FL.head.x + FL.head.w : 6 + 163 * k) + 8, rc = FL && this.framePylon ? FL.pylon.x - 8 : W - lc;
       const room = 2 * Math.min(cx - lc, rc - cx), below = Math.round(19 + 15 * k) - slide * 60;
       // the live 3D bar (ui/BossBar3D, drawn by the 3D layer); the painted one while its pieces load
-      const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below, FL ? rc : undefined) : null;
+      const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below, FL && this.framePylon ? rc : undefined) : null;
       this.anchors.boss = live;
       // a keep-out for the world's skill-callout tags (enemies/Enemies): they fade rather than slide under the bar
       if (live?.x0 !== undefined && live.x1 !== undefined) UiLayout.zone('bossbar', [{ x: live.x0 * this.scale, y: live.top * this.scale, w: (live.x1 - live.x0) * this.scale, h: (live.bottom - live.top) * this.scale }]);
@@ -843,8 +848,8 @@ export class Hud {
     }
     for (const sl of this.slots.values())
       if (sl.id !== 'hourglass') {
-        // other reservations stack under the left column's slots
-        const b = FL?.slots[3].box;
+        // other reservations stack under the left column's slots (the last one shown)
+        const b = FL?.slots[Math.max(0, Math.min(3, this.frameCells - 1))].box;
         sl.x = Math.round((b ? b.x : 8) + sl.w / 2);
         sl.y = Math.round((b ? b.y + b.h + 6 : 6 + 60 * k) + sl.h / 2);
         sl.k = k;
@@ -1046,7 +1051,7 @@ export class Hud {
       .map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));
     const dpl = this.plaque;
     if (dpl) blockers.push(...dpl.rects());
-    if (FL) blockers.push(FL.pylon, ...FL.wells.map((w) => ({ x: w.x, y: w.y, w: w.s, h: w.s * 1.14 })));
+    if (FL && this.framePylon) blockers.push(FL.pylon, ...FL.wells.map((w) => ({ x: w.x, y: w.y, w: w.s, h: w.s * 1.14 })));
     // (and the boss's bar across the top)
     const bb = this.anchors.boss;
     if (bb?.x0 !== undefined && bb.x1 !== undefined) blockers.push({ x: bb.x0, y: bb.top, w: bb.x1 - bb.x0, h: bb.bottom - bb.top });
@@ -1127,14 +1132,18 @@ export class Hud {
     this.anchors.outlaw = this.use3D ? this.outlawBase : null;
     // what the HUD set's frame reacts to this frame (ui/HudSet3D)
     this.anchors.frameSt = FL
-      ? { rank: s.rank, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)), bounty: Math.round(s.bountyTotal ?? 0), gold: s.gold, figs: [...this.ledgerPop], stamina: this.vit.stam, empty: this.stamEmpty, hp: this.vit.hp, hurt: this.hpFlash, day: String(s.wave), wells: this.wellFill, fade: 1 }
+      ? { rank: s.rank, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)), bounty: Math.round(s.bountyTotal ?? 0), gold: s.gold, figs: [...this.ledgerPop], stamina: this.vit.stam, empty: this.stamEmpty, hp: this.vit.hp, hurt: this.hpFlash, day: String(s.wave), wells: this.wellFill, fade: 1, cells: this.frameCells, pylon: this.framePylon }
       : null;
     // what this layer covers this frame, for the other layers and the overlap check (ui/UiLayout, css px)
     if (this.visible && slide < 0.98) {
       if (dpl) dpl.rects().forEach((r, i) => placed.push({ id: 'plaque' + i, g: 'plaque', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S }));
       if (FL)
-        for (const [id, r] of [['head', FL.head], ['column', FL.column], ['vitals', FL.vitals], ['pylon', FL.pylon]] as const)
-          placed.push({ id, g: 'frame', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S });
+        for (const [id, r] of [['head', FL.head], ['column', FL.column], ['vitals', FL.vitals], ['tail', FL.tailBox], ['pylon', FL.pylon]] as const) {
+          if (id === 'pylon' && !this.framePylon) continue;
+          // (the column's box shrinks to the cells shown)
+          const rr = id === 'column' ? { ...r, h: FL.slots[Math.max(0, Math.min(3, this.frameCells - 1))].box.y + FL.slots[0].box.h - r.y } : r;
+          placed.push({ id, g: 'frame', x: rr.x * S, y: rr.y * S, w: rr.w * S, h: rr.h * S });
+        }
       const its = this.anchors.items.filter((it) => it.count > 0);
       if (its.length) {
         const x0 = Math.min(...its.map((it) => it.x - it.size / 2)), x1 = Math.max(...its.map((it) => it.x + it.size / 2));

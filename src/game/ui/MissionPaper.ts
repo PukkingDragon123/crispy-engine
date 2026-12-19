@@ -185,8 +185,9 @@ class Note {
     const u = fs / 16;
     const PAD = Math.round(9 * u), LH = Math.round(16 * u), IND = Math.round(9 * u);
     const maxW = Math.round((compact ? 164 : 196) * u);
-    // (text diet: the objective's one line and its count; the reward shows when it is paid)
-    const obj = wrapInk(q.objective, maxW - PAD * 2, fs, 1);
+    // (text diet: the objective and its count; the reward shows when it is paid. The objective wraps to a second
+    // line rather than being cut off with an ellipsis, and the note grows to fit it)
+    const obj = wrapInk(q.objective, maxW - PAD * 2, fs, 2);
     const prog = q.progress ? wrapInk(q.progress, maxW - PAD * 2 - IND, fs, 1)[0] : '';
     const reward = '';
     const lines: { t: string; kind: 'title' | 'obj' | 'prog' | 'rew' }[] = [

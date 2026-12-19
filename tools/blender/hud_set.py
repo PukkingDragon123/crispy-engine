@@ -25,12 +25,21 @@ Units: every piece is drawn in HUD pixels through q() (PXM HUD px a kit metre), 
                 slot's well; origin: its centre)
   hs_cylmount   the revolver cylinder's seat: a hexagonal sandstone sun-seal, a sunk lapis well, six stepped
                 obelisk rays (origin: the cylinder's axis; built for a 19 px cylinder)
-  hs_plinth     the vitals' stepped sandstone plinth (origin: its bottom left)
+  hs_plinth     the vitals' carved base: a stepped footing with a lapis inlay, battered end blocks, a sunk band of
+                hieroglyphs in a gilt bead and a cap course with a gilt roll (origin: its bottom left)
   hs_hp         the stepped onyx plate for the soul's figure (origin: its bottom left)
   hs_stopper    the soul reliquary's canopic lid: a falcon head (Qebehsenuef), a lapis wig, a gilt collar
                 (origin: the glass's mouth, on its axis; built toward -x)
-  hs_endcap     the reliquary's far end: a gilt collar and a pyramidion (origin: the glass's end; toward +x)
-  hs_tseg       one segment of Serket's tail: bone-chitin plates, a keel and two spines (origin: its rear joint)
+  hs_endcap     the reliquary's far end: a gilt collar, a pyramidion and the stepped socket Serket's tail rises out
+                of (origin: the glass's end; toward +x)
+  hs_heart      the heart: an ib amulet (the heart-vase) in banded carnelian tapering to a gilt apex, an engraved gilt band
+                set with cut stones, gilt drops, lug handles, a collared neck and a lapis-banded rim, in an ink hull
+  hs_heartv     its soul windows: three cut lozenges in the belly the soul light shows through (lit by the beat)
+  hs_aorta      the banded gilt soul vessel from the heart's flank into the reliquary's mouth collar
+  hs_seal_l/_r  the seal binding a tarot card's skill until it is learned: a lapis strap in gilt and a carnelian
+                clay seal with a gilt djed, in two halves along a jagged crack (origin: the card's centre)
+  hs_tseg       one segment of Serket's tail: bone-chitin plates, a keel and two spines (origin: its rear joint;
+                built curling clockwise, spines and sting on the -y side)
   hs_twin       its venom window, a cut hexagonal glass (lit from the HUD by stamina)
   hs_tsting     the telson and its hooked stinger (origin: its rear joint)
   hs_tswin      the telson's venom bladder window
@@ -103,15 +112,28 @@ def pt_vglass(T, seed):
     return pal(VGL, np.clip(t, 0, 6)), np.full((T, T), ENAMEL)
 
 
-def pt_heart(T, seed):
-    """heart muscle: deep garnet, fine fibres running in a slow twist, pale glints where the fibres catch light"""
+def pt_carnelian(T, seed):
+    """carnelian: polished agate banding in the stone's own red-orange, warped and wavy, milky inclusions, glints"""
     tx, ty = grid(T, T)
-    n = fbm(tx, ty, 8, seed, 3, T, T)
-    t = 3 + (n > 0.6).astype(int) - (n < 0.36).astype(int)
-    fib = ((tx * 2 + ty + (fbm(tx, ty, 6, seed + 1, 2, T, T) * 5).astype(int)) % 5) == 0
-    t -= fib.astype(int)
-    t += ((hsh(tx, ty, seed + 2) > 0.975) & ~fib).astype(int) * 2
-    return pal(HEART, np.clip(t, 1, 6)), np.full((T, T), ENAMEL)
+    w = fbm(tx, ty, 10, seed, 3, T, T)
+    n = fbm(tx, ty, 6, seed + 1, 2, T, T)
+    band = np.sin(2 * math.pi * (ty * 3 + tx) / T + w * 5.0)
+    t = 3 + (band > 0.6).astype(int) - (band < -0.55).astype(int) + (n > 0.7).astype(int) - (n < 0.3).astype(int)
+    t += (hsh(tx, ty, seed + 2) > 0.988).astype(int) * 2
+    t -= (hsh(tx, ty, seed + 3) < 0.014).astype(int)
+    return pal(U.CARN, np.clip(t, 1, 6)), np.full((T, T), ENAMEL)
+
+
+def pt_gilt_eng(T, seed):
+    """engraved gilt: the kit's gold with incised zigzags, each groove dark with a lit lip under it"""
+    rgb, cls = U.pt_metal(T, seed, 'gilt')
+    tx, ty = grid(T, T)
+    g = ((ty + np.abs((tx % 6) - 3)) % 6) == 0
+    lip = np.roll(g, 1, axis=0) & ~g
+    rgb = rgb.copy()
+    rgb[g] = U.GILT[1]
+    rgb[lip] = U.GILT[5]
+    return rgb, cls
 
 
 def pt_flat(P, lv):
@@ -153,7 +175,8 @@ def paint_all():
         ('gilt_rope', lambda: U.pt_gilt_rope(32, 26)), ('stone', lambda: U.pt_stone(32, 15)), ('pale', lambda: BB.pt_stone2(32, 46, BB.PALE)),
         ('lapis', lambda: U.pt_enamel(32, 17, U.LAPIS)), ('carn', lambda: U.pt_enamel(32, 22, U.CARN)), ('turq', lambda: U.pt_enamel(32, 23, U.TURQ)),
         ('onyx', lambda: U.pt_enamel(32, 24, U.ONYX)), ('horn', lambda: BB.pt_horn(32, 49)), ('chitin', lambda: pt_chitin(32, 61)),
-        ('vglass', lambda: pt_vglass(32, 62)), ('heart', lambda: pt_heart(32, 65)), ('soulv', lambda: pt_flat(SOULV, 4)(32, 66)),
+        ('vglass', lambda: pt_vglass(32, 62)), ('carn_stone', lambda: pt_carnelian(32, 65)), ('soulv', lambda: pt_flat(SOULV, 4)(32, 66)),
+        ('gilt_eng', lambda: pt_gilt_eng(32, 68)),
         ('ink', lambda: pt_flat(INK, 2)(32, 67)), ('cornice', lambda: pt_cornice(32, 63)), ('sand', lambda: BB.pt_stone2(32, 64, U.SAND)),
     )
     for nm, fn in tiles:
@@ -161,6 +184,8 @@ def paint_all():
         put(nm, rgb, cls, 'tile')
     rgb, cls, gl = BB.pt_molten(32, 60)
     put('molten', rgb, cls, 'tile', glow=gl)
+    # the base's band of sunk hieroglyphs (one strip as long as the band: the signs never repeat in step)
+    put('hs_hiero', *U.pt_hiero(int(round((BAND[1] - BAND[0]) * U.D / PXM)) + 2, [(0, int(round((BAND[3] - BAND[2]) * U.D / PXM)) + 1, 'band')], 7, GLYPHS))
     for nm in ('parch', 'papyrus'):
         U.FILLS[nm] = (np.full((8, 8, 3), 200, np.uint8), 8)
 
@@ -355,16 +380,42 @@ def cyl_mount():
 VIT_W = 256
 
 
+# the base's sunk hieroglyph band (px, the base's frame): x0, x1, y0, y1; and the signs carved in it (no round signs)
+BAND = (15.4, VIT_W - 15.4, 4.4, 12.8)
+GLYPHS = ['ankh', 'djed', 'eye', 'was', 'scarab', 'falcon', 'nefer', 'ibis', 'cobra', 'maat', 'reed', 'water', 'star', 'jackal']
+
+
 def plinth():
+    """the vitals' one carved base: a stepped footing with a lapis inlay and cut stones, battered end blocks set with a
+    carnelian on lapis, the main course with a sunk band of painted hieroglyphs in a gilt bead, and a set-back cap
+    course with a gilt roll that the heart, the reliquary's cradles and the soul's plate all stand on"""
     with obj('hs_plinth', extras=dict(role='plinth')):
-        pslab([(0, 0), (VIT_W, 0), (VIT_W, 6.4), (0, 6.4)], 0, 7.0, 'stone', bev=0.7)
-        pslab([(2, 2.4), (VIT_W - 2, 2.4), (VIT_W - 2, 4.2), (2, 4.2)], 6.6, 7.4, 'lapis', bev=0.2)
-        for x in range(10, VIT_W - 4, 26):
-            lozenge(x, 3.3, 1.5, 1.2, 7.0, 1.2, 'carn' if (x // 26) % 2 else 'turq')
-        # the upper course, set back: the tail lies along its face
-        pslab([(3, 6.4), (VIT_W - 3, 6.4), (VIT_W - 3, 15.4), (3, 15.4)], 0, 3.6, 'sand', bev=0.5)
-        pslab([(4, 7.8), (VIT_W - 4, 7.8), (VIT_W - 4, 13.8), (4, 13.8)], 2.6, 3.0, 'onyx', bev=0.1)
-        tube2([(q(1.5), q(15.8), q(3.4)), (q(VIT_W - 1.5), q(15.8), q(3.4))], np.array([q(1.2), q(1.2)]), K('gilt_rope'), n=5)
+        W = VIT_W
+        # the footing, its ends stepped down
+        pslab([(0, 0), (W, 0), (W, 3.2), (0, 3.2)], 0, 8.0, 'stone', bev=0.6)
+        pslab([(-1.4, 0), (1.2, 0), (1.2, 1.8), (-1.4, 1.8)], 0, 6.8, 'stone', bev=0.5)
+        pslab([(W - 1.2, 0), (W + 1.4, 0), (W + 1.4, 1.8), (W - 1.2, 1.8)], 0, 6.8, 'stone', bev=0.5)
+        pslab([(16, 1.0), (W - 16, 1.0), (W - 16, 2.3), (16, 2.3)], 7.6, 8.3, 'lapis', bev=0.15)
+        for x in range(22, W - 18, 24):
+            lozenge(x, 1.65, 1.5, 0.95, 8.0, 1.0, 'carn' if (x // 24) % 2 else 'turq')
+        # the main course round the sunk band
+        x0, x1, y0, y1 = BAND
+        pslab([(x0 - 0.6, 3.2), (x1 + 0.6, 3.2), (x1 + 0.6, y0), (x0 - 0.6, y0)], 0, 6.6, 'sand', bev=0.5)
+        pslab([(x0 - 0.6, y1), (x1 + 0.6, y1), (x1 + 0.6, 13.8), (x0 - 0.6, 13.8)], 0, 6.6, 'sand', bev=0.5)
+        pslab([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 3.8, 5.2, 'hs_hiero', bev=0.1, uvo=(x0, y0))
+        rim([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'gilt', w=0.9, h=1.2, z0=5.0)
+        # battered end blocks, proud of the course, each a carnelian on a lapis panel in a gilt bead
+        for bx0, bx1 in ((1.6, x0 - 0.6), (x1 + 0.6, W - 1.6)):
+            pslab([(bx0, 3.2), (bx1, 3.2), (bx1 - 0.9, 14.4), (bx0 + 0.9, 14.4)], 0, 8.2, 'stone', bev=0.7)
+            cx = (bx0 + bx1) / 2
+            pn = crect(cx, 8.8, 3.6, 3.8, 1.3)
+            pslab(pn, 7.8, 8.6, 'lapis', bev=0.2)
+            rim(pn, 'gilt', w=0.9, h=1.1, z0=8.2)
+            lozenge(cx, 8.8, 1.9, 2.5, 8.4, 1.3, 'carn')
+            lozenge(cx, 4.6, 1.2, 0.8, 8.0, 0.8, 'turq')
+        # the cap course, set back, a gilt roll along its front edge
+        pslab([(4.2, 13.8), (W - 4.2, 13.8), (W - 4.2, 15.8), (4.2, 15.8)], 0, 5.2, 'stone', bev=0.5)
+        tube2([(q(4.0), q(14.6), q(5.3)), (q(W - 4.0), q(14.6), q(5.3))], np.array([q(0.95), q(0.95)]), K('gilt_rope'), n=5)
 
 
 def hp_plate():
@@ -400,80 +451,172 @@ def body_loft(axis, widths, depths, zc, mat, n=8, grow=0.0, side=None, caps=(Tru
         BB.emit_cap(V, c1, (tans[-1][0], tans[-1][1], 0), K(mat))
 
 
-# the heart, in px from the glass's mouth (on its axis): it hangs left of the reliquary, its aorta arching over into
-# the mouth's gilt collar. The main body: the ventricles from the base down to the apex, leaning left
-H_AX = [(-26.0, 13.0), (-26.6, 9.0), (-27.4, 3.0), (-28.4, -4.0), (-29.6, -10.0), (-30.6, -14.6), (-31.2, -18.4)]
-H_W = [9.0, 12.4, 13.8, 13.2, 10.6, 6.6, 1.4]
-H_SIDE = [0.0, 0.6, 1.2, 1.4, 1.0, 0.5, 0.0]
-H_ZC = 4.0
+# THE HEART: an ib amulet, the heart-vase, in px from the glass's mouth (on its axis); it stands on its gilt apex on the
+# base left of the reliquary: broad shoulders tapering to a point (a heart, not a jar), and a banded gilt vessel
+# from its flank feeds the soul into the reliquary's mouth. Its axis (leaning a hair
+# toward the glass), the carnelian body's half-widths up the axis, the depth toward the viewer per width
+HX = -30.0
+HZC = 4.0
+HDK = 0.72
+H_BODY = [(-15.0, 1.4), (-14.2, 3.4), (-12.6, 5.8), (-10.2, 8.4), (-7.0, 10.8), (-3.4, 12.8), (0.4, 14.2), (4.0, 14.9), (7.0, 14.6),
+          (9.4, 13.0), (11.0, 10.4), (11.8, 7.6), (12.1, 5.6)]
+H_FOOT = [(-16.8, 0.5), (-16.2, 1.6), (-15.2, 2.3), (-14.4, 2.1)]
+H_NECK = [(11.6, 5.4), (12.8, 4.9), (14.4, 5.0)]
+H_RIM = [(14.1, 5.4), (14.9, 6.9), (16.3, 7.7), (17.1, 7.3), (17.4, 5.9)]
+H_BAND = (2.0, 6.0)
 
 
-def heart_forms(grow, mat_body, mat_vessel, mat_band, zoff=0.0):
-    """the heart's forms (`grow`: the ink hull's swell, pushed back by zoff)"""
-    body_loft(H_AX, H_W, [w * 0.7 for w in H_W], H_ZC + zoff, mat_body, n=10, grow=grow, side=H_SIDE)
-    # the atria tucked behind the base, left and right
-    body_loft([(-44.0, 8.6), (-40.0, 10.8), (-34.5, 12.0)], [2.4, 5.6, 4.6], [2.0, 4.6, 3.8], 2.4 + zoff, mat_body, n=8, grow=grow)
-    body_loft([(-21.0, 10.4), (-17.2, 11.6), (-14.0, 10.6)], [3.4, 4.6, 2.4], [2.8, 3.8, 2.0], 2.2 + zoff, mat_body, n=8, grow=grow)
-    # the superior vena cava rising behind on the left, the pulmonary trunk in front, both cut square and banded
-    body_loft([(-38.4, 12.0), (-38.8, 18.0), (-39.2, 23.4)], [3.0, 2.8, 2.8], [2.6, 2.4, 2.4], 1.4 + zoff, mat_vessel, n=8, grow=grow)
-    body_loft([(-30.0, 12.0), (-32.2, 17.2), (-35.4, 21.6)], [3.8, 3.5, 3.3], [3.2, 3.0, 2.8], 5.4 + zoff, mat_vessel, n=8, grow=grow)
-    if mat_band:
-        body_loft([(-38.9, 21.6), (-39.2, 23.8)], [3.4, 3.4], [3.0, 3.0], 1.4, mat_band, n=8)
-        body_loft([(-34.6, 20.6), (-35.8, 22.4)], [3.9, 3.9], [3.4, 3.4], 5.4, mat_band, n=8)
+def h_ax(y):
+    return HX + 0.035 * y
+
+
+def h_w(y):
+    ys = [a for a, _ in H_BODY]
+    return float(np.interp(y, ys, [b for _, b in H_BODY]))
+
+
+def h_z(x, y, lift=0.0, grow=0.0):
+    """the front of the heart's body at (x, y) px (the faceted loft's outer envelope), lifted toward the viewer"""
+    w = h_w(y) + grow
+    u = (x - h_ax(y)) / max(0.1, w)
+    return HZC + (HDK * h_w(y) + grow) * math.sqrt(max(0.0, 1.0 - u * u)) + lift
+
+
+def vase(st, mat, grow=0.0, zoff=0.0, n=12, caps=(True, True)):
+    body_loft([(h_ax(y), y) for y, _ in st], [w for _, w in st], [w * HDK for _, w in st], HZC + zoff, mat, n=n, grow=grow, caps=caps)
+
+
+def _sub(P, step):
+    P = np.asarray(P, float)
+    out = []
+    for i in range(len(P)):
+        a, b = P[i], P[(i + 1) % len(P)]
+        m = max(1, int(math.ceil(np.linalg.norm(b - a) / step)))
+        out += [a + (b - a) * k / m for k in range(m)]
+    return np.array(out)
+
+
+def _face(V, F):
+    V = np.asarray(V, float)
+    n = np.cross(V[F[0][1]] - V[F[0][0]], V[F[0][2]] - V[F[0][0]])
+    if n[2] < 0:
+        F = [tuple(reversed(f)) for f in F]
+    UV = [tuple((V[i][0], V[i][1]) for i in f) for f in F]
+    return F, UV
+
+
+def drape(poly, lift, mat, grow=0.0, step=1.0):
+    """a flat convex shape laid on the heart's curved front, `lift` px proud of it (px in)"""
+    P = _sub(poly, step)
+    c = np.asarray(poly, float).mean(0)
+    V = [(c[0], c[1], h_z(c[0], c[1], lift, grow))] + [(x, y, h_z(x, y, lift, grow)) for x, y in P]
+    m = len(P)
+    F, UV = _face(np.asarray(V) / PXM, [(0, i + 1, (i + 1) % m + 1) for i in range(m)])
+    B.emit(np.asarray(V) / PXM, F, UV, K(mat))
+
+
+def drape_ring(poly, width, lift, mat, step=1.0):
+    """a bezel laid round a draped shape: a flat band `width` px wide outside it"""
+    P = np.asarray(poly, float)
+    if signed_area(P) < 0:
+        P = P[::-1]
+    O = offset_poly(P, -width)
+    Pi, Po = _sub(P, step), _sub(O, step)
+    if len(Pi) != len(Po):
+        return
+    m = len(Pi)
+    V = [(x, y, h_z(x, y, lift)) for x, y in Pi] + [(x, y, h_z(x, y, lift)) for x, y in Po]
+    F, UV = _face(np.asarray(V) / PXM, [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)])
+    B.emit(np.asarray(V) / PXM, F, UV, K(mat))
+
+
+def lug(s):
+    """a lug handle on the shoulder (s: -1 left, 1 right): a hooked gilt ear with a lapis inlay"""
+    o = [(11.4, 6.4), (15.0, 7.4), (17.0, 9.6), (17.5, 12.6), (16.1, 13.5), (14.9, 11.5), (13.3, 10.3), (10.9, 10.0)]
+    P = [(h_ax(y) + s * x, y) for x, y in o]
+    pslab(P, HZC - 2.6, HZC + 3.0, 'gilt', bev=0.7)
+    pslab([(h_ax(y) + s * x, y) for x, y in [(14.2, 8.6), (16.0, 9.9), (16.4, 11.9), (15.6, 12.2), (14.9, 10.6), (13.6, 9.6)]], HZC + 2.6, HZC + 3.4, 'lapis', bev=0.2)
+
+
+def heart_forms(grow, zoff, ink):
+    """the heart-vase's forms; `ink`: one dark hull of them all, swollen by `grow` and set back by `zoff` (its contour)"""
+    if ink:
+        vase(H_FOOT[:2] + H_BODY[1:] + H_RIM[1:], 'ink', grow=grow, zoff=zoff)
+        for s in (-1, 1):
+            o = [(11.4, 6.4), (15.0, 7.4), (17.0, 9.6), (17.5, 12.6), (16.1, 13.5), (14.9, 11.5), (13.3, 10.3), (10.9, 10.0)]
+            P = np.array([(h_ax(y) + s * x, y) for x, y in o])
+            if signed_area(P) < 0:
+                P = P[::-1]
+            pslab(offset_poly(P, -grow), HZC - 3.6 + zoff * 0.2, HZC + 1.2, 'ink', bev=0.3)
+        return
+    vase(H_FOOT, 'gilt', n=12)
+    vase(H_BODY, 'carn_stone', n=12)
+    # the engraved gilt band round the shoulder, set with cut stones; gilt drops hang from it over the belly
+    b0, b1 = H_BAND
+    vase([(y, h_w(y)) for y in np.linspace(b0, b1, 5)], 'gilt_eng', grow=0.55, caps=(False, False))
+    for xo, m in ((-8.4, 'lapis'), (-4.2, 'turq'), (0.0, 'carn'), (4.2, 'turq'), (8.4, 'lapis')):
+        x = h_ax(4.0) + xo
+        lozenge(x, 4.0, 1.5, 1.25, h_z(x, 4.0, 0.15, 0.55) - 0.2, 1.3, m, tk=0.5)
+    for xo in (-9.6, -6.4, -3.2, 0.0, 3.2, 6.4, 9.6):
+        x = h_ax(1.0) + xo
+        drape([(x - 1.2, b0 + 0.2), (x + 1.2, b0 + 0.2), (x + 0.9, b0 - 1.8), (x, b0 - 3.6), (x - 0.9, b0 - 1.8)], 0.3, 'gilt', step=0.8)
+    # the neck: a gilt collar, carnelian, the flared gilt rim with a lapis band
+    vase([(11.0, 8.3), (11.8, 7.0), (12.6, 5.6)], 'gilt', grow=0.35)
+    vase(H_NECK, 'carn_stone', n=12)
+    vase(H_RIM, 'gilt', n=12)
+    vase([(15.3, 7.25), (16.1, 7.6)], 'lapis', grow=0.3, caps=(False, False))
+    for s in (-1, 1):
+        lug(s)
+    # the bezels of the soul windows (the glass is hs_heartv, lit from the HUD)
+    for P in heart_windows():
+        drape_ring(P, 0.85, 0.5, 'gilt', step=0.8)
+
+
+def heart_windows():
+    """the soul windows cut in the belly: a tall lozenge and two leaning ones, a lotus fan (px polygons)"""
+    a = h_ax(-6.0)
+    out = [[(a, -2.2), (a + 2.3, -6.6), (a, -11.4), (a - 2.3, -6.6)]]
+    for s in (-1, 1):
+        c = np.array([a + s * 6.4, -5.0])
+        u = np.array([s * math.sin(0.42), math.cos(0.42)])
+        v = np.array([u[1], -u[0]])
+        out.append([tuple(c + u * 3.4), tuple(c + v * 1.6), tuple(c - u * 3.0), tuple(c - v * 1.6)])
+    return out
 
 
 def heart():
-    """the heart (health): a sculpted, stylized anatomical heart, chunky, in an ink hull; it beats (HudSet3D)"""
+    """the heart (health): the ib heart amulet in an ink hull; it beats (HudSet3D)"""
     with obj('hs_heart', extras=dict(role='heart')):
-        heart_forms(0.0, 'heart', 'heart', 'gilt')
-        # the ink hull: the same forms swollen and set behind them, a crisp dark contour round the silhouette
-        heart_forms(1.3, 'ink', 'ink', None, zoff=-3.0)
+        heart_forms(0.0, 0.0, False)
+        heart_forms(1.3, -3.0, True)
 
 
 def heart_veins():
-    """the coronary veins on its face, lit from inside with soul light (HudSet3D lights them with the beat)"""
-    def surf(u, v, lift=0.5):
-        # a point on the ventricles' face: u 0..1 down the axis, v -1..1 across it
-        A = np.asarray(H_AX, float)
-        x = u * (len(A) - 1)
-        i = min(len(A) - 2, int(x))
-        f = x - i
-        p = A[i] * (1 - f) + A[i + 1] * f
-        d = A[i + 1] - A[i]
-        d = d / np.linalg.norm(d)
-        nr = np.array([-d[1], d[0]])
-        w = H_W[i] * (1 - f) + H_W[i + 1] * f
-        sd = H_SIDE[i] * (1 - f) + H_SIDE[i + 1] * f
-        c = p + nr * (sd + w * v)
-        z = H_ZC + w * 0.7 * math.sqrt(max(0.0, 1 - v * v)) + lift
-        return (q(c[0]), q(c[1]), q(z))
+    """the soul windows' glass, lit from inside with soul light (HudSet3D lights it with the beat)"""
     with obj('hs_heartv', extras=dict(role='heartv')):
-        paths = [
-            [(0.06, 0.1), (0.25, 0.16), (0.45, 0.2), (0.65, 0.16), (0.82, 0.08)],
-            [(0.06, -0.72), (0.04, -0.3), (0.06, 0.1), (0.05, 0.5), (0.08, 0.78)],
-            [(0.25, 0.16), (0.4, -0.25), (0.56, -0.55), (0.72, -0.62)],
-            [(0.4, 0.19), (0.52, 0.45), (0.64, 0.6)],
-            [(0.15, -0.5), (0.3, -0.62), (0.42, -0.7)],
-        ]
-        for k, P in enumerate(paths):
-            pts = [surf(u, v) for u, v in P]
-            r = q(0.95 if k < 2 else 0.75)
-            tube2(pts, np.array([r] * (len(pts) - 1) + [r * 0.55]), K('soulv'), n=4)
+        for P in heart_windows():
+            drape(P, 0.2, 'soulv', step=0.8)
 
 
 def aorta():
-    """the aorta arching from the heart's base over into the reliquary's mouth, its gilt collar round the glass"""
+    """the gilt soul vessel out of the heart's right flank into the reliquary's mouth collar: a short banded pipe with a
+    flange where it leaves the heart, in its ink hull (no arch over the top: that read as a jug's handle); the
+    mouth's gilt collar round the glass"""
     with obj('hs_aorta', extras=dict(role='aorta')):
-        ax = [(-23.6, 11.0), (-23.0, 17.6), (-20.4, 22.4), (-15.4, 23.2), (-11.4, 19.6), (-9.0, 12.6), (-7.6, 6.0), (-6.0, 1.4)]
-        W = [4.6, 4.4, 4.2, 4.0, 3.9, 3.8, 3.8, 3.8]
-        body_loft(ax, W, [w * 0.85 for w in W], 3.6, 'heart', n=8)
-        body_loft(ax[1:], [w + 1.3 for w in W[1:]], [w * 0.85 + 1.3 for w in W[1:]], 0.6, 'ink', n=8)
-        body_loft([(-10.0, 15.8), (-9.0, 12.0)], [4.6, 4.6], [3.9, 3.9], 3.6, 'gilt', n=8)
+        ax = [(-18.6, 1.9), (-15.6, 1.8), (-12.6, 1.5), (-9.8, 1.0), (-7.4, 0.6), (-5.8, 0.4)]
+        W = [2.5, 2.35, 2.2, 2.2, 2.3, 2.45]
+        body_loft(ax, W, [w * 0.9 for w in W], 5.2, 'gilt', n=8)
+        body_loft(ax[1:], [w + 1.2 for w in W[1:]], [w * 0.9 + 1.2 for w in W[1:]], 2.0, 'ink', n=8)
+        A = np.asarray(ax)
+        for i, m, e in ((1, 'gilt', 1.0), (2, 'lapis', 0.5), (3, 'carn', 0.45), (4, 'lapis', 0.5)):
+            p, d = A[i], A[i + 1] - A[i - 1]
+            d = d / np.linalg.norm(d)
+            body_loft([tuple(p - d * 0.6), tuple(p + d * 0.6)], [W[i] + e] * 2, [W[i] * 0.9 + e] * 2, 5.2, m, n=8)
         # the collar round the glass's mouth: gilt, a lapis band, a stepped lip
         pslab([(-5.6, -9.8), (1.0, -9.8), (1.0, 9.8), (-5.6, 9.8)], -3.0, 9.4, 'gilt', bev=0.8)
         pslab([(-4.4, -8.2), (-2.2, -8.2), (-2.2, 8.2), (-4.4, 8.2)], 9.0, 10.0, 'lapis', bev=0.25)
         lozenge(-3.3, -6.6, 1.4, 1.1, 9.4, 1.1, 'carn', tk=0.5)
-        pslab([(-8.0, -7.6), (-5.6, -7.6), (-5.6, 3.0), (-8.0, 3.0)], -2.0, 7.2, 'sand', bev=0.6)
+        pslab([(-8.0, -7.6), (-5.6, -7.6), (-5.6, -2.0), (-8.0, -2.0)], -2.0, 7.2, 'sand', bev=0.6)
 
 
 def endcap():
@@ -482,46 +625,96 @@ def endcap():
         pslab([(1.0, -8.0), (2.6, -8.0), (2.6, 8.0), (1.0, 8.0)], 9.0, 10.0, 'lapis', bev=0.25)
         pslab([(3.6, -6.6), (5.6, -6.6), (5.6, 6.6), (3.6, 6.6)], -1.5, 7.8, 'sand', bev=0.5)
         pyramidion(5.6, 14.0, 6.0, -1.0, 7.4, 'gilt', tip_z=3.6)
+        # the socket Serket's tail rises out of: a stepped gilt shoe on the collar, a lapis band, a horn ferrule
+        pslab([(-1.4, 8.6), (5.2, 8.6), (5.8, 11.2), (-0.6, 11.2)], -1.6, 8.8, 'gilt', bev=0.6)
+        pslab([(-0.6, 9.4), (5.0, 9.4), (5.1, 10.4), (-0.5, 10.4)], 8.4, 9.3, 'lapis', bev=0.2)
+        pslab([(-0.2, 11.0), (4.8, 11.0), (4.3, 13.2), (0.4, 13.2)], -0.6, 7.8, 'horn', bev=0.45)
+        lozenge(2.2, 9.9, 1.0, 0.6, 9.2, 0.7, 'carn', tk=0.5)
 
 
 # =============================================================================== Serket's tail
 TSEG = 15.0
 
 
+def my(P):
+    """mirror px points in y: the tail curls clockwise now, away from the heart (spines and sting on its -y side)"""
+    return [(x, -y) for x, y in P]
+
+
 def tail_seg():
     """an armoured chitin plate: a chamfered (cut) side profile, a raised keel, two pyramid spines raked back, a
     gilt band on its leading lip; the joint behind it is dark horn"""
     with obj('hs_tseg', extras=dict(role='tseg')):
-        pslab([(-1.0, -3.4), (0.8, -3.4), (0.8, 3.2), (-1.0, 3.2)], 0.6, 3.8, 'horn', bev=0.4)
-        pslab([(0.0, -4.2), (1.8, -5.2), (12.6, -5.2), (14.4, -3.8), (14.4, 3.4), (12.4, 5.2), (2.0, 5.2), (0.0, 3.8)], 0.0, 5.0, 'chitin', bev=0.9)
-        pslab([(2.2, 5.0), (12.2, 5.0), (11.0, 6.9), (3.6, 6.5)], 1.4, 4.4, 'horn', bev=0.4)
-        pslab([(11.6, -5.0), (13.2, -4.8), (13.2, 4.6), (11.6, 4.9)], 4.6, 5.8, 'gilt', bev=0.35)
+        pslab(my([(-1.0, -3.4), (0.8, -3.4), (0.8, 3.2), (-1.0, 3.2)]), 0.6, 3.8, 'horn', bev=0.4)
+        pslab(my([(0.0, -4.2), (1.8, -5.2), (12.6, -5.2), (14.4, -3.8), (14.4, 3.4), (12.4, 5.2), (2.0, 5.2), (0.0, 3.8)]), 0.0, 5.0, 'chitin', bev=0.9)
+        pslab(my([(2.2, 5.0), (12.2, 5.0), (11.0, 6.9), (3.6, 6.5)]), 1.4, 4.4, 'horn', bev=0.4)
+        pslab(my([(11.6, -5.0), (13.2, -4.8), (13.2, 4.6), (11.6, 4.9)]), 4.6, 5.8, 'gilt', bev=0.35)
         for x in (4.2, 9.4):
-            BB.cone((q(x), q(6.0), q(3.0)), (q(x - 2.6), q(9.0), q(3.0)), q(1.1), K('horn'), n=4)
+            BB.cone((q(x), q(-6.0), q(3.0)), (q(x - 2.6), q(-9.0), q(3.0)), q(1.1), K('horn'), n=4)
         # (the venom window's horn rim; the glass itself is hs_twin, lit by the HUD)
-        rim([(12.4, -0.4), (7.0, 2.7), (1.6, -0.4), (7.0, -3.5)], 'horn', w=0.8, h=0.9, z0=5.2)
+        rim(my([(12.4, -0.4), (7.0, 2.7), (1.6, -0.4), (7.0, -3.5)]), 'horn', w=0.8, h=0.9, z0=5.2)
 
 
 def tail_window():
     """its venom window: a long cut diamond of green glass in a horn rim (lit from the HUD by stamina)"""
     with obj('hs_twin', extras=dict(role='twin')):
-        lozenge(7.0, -0.4, 5.0, 2.7, 5.0, 1.3, 'vglass', tk=0.55, sides=4)
+        lozenge(7.0, 0.4, 5.0, 2.7, 5.0, 1.3, 'vglass', tk=0.55, sides=4)
 
 
 def tail_sting():
     """the telson: a cut, faceted venom bladder and its hooked aculeus raised up and forward"""
     with obj('hs_tsting', extras=dict(role='tsting')):
-        pslab([(-1.0, -3.4), (0.8, -3.4), (0.8, 3.2), (-1.0, 3.2)], 0.6, 3.8, 'horn', bev=0.4)
-        pslab([(0.0, -4.2), (2.2, -6.6), (9.0, -7.0), (12.6, -4.8), (14.0, -1.0), (12.2, 3.6), (8.0, 5.8), (2.0, 5.4), (0.0, 3.8)], 0.0, 5.6, 'chitin', bev=1.0)
-        pslab([(2.4, 5.2), (8.0, 5.6), (7.0, 7.0), (3.4, 6.6)], 1.4, 4.4, 'horn', bev=0.4)
-        BB.cone((q(11.8), q(2.2), q(2.8)), (q(16.6), q(11.2), q(2.8)), q(2.4), K('horn'), n=4, bend=(q(2.2), q(-0.6), 0.0))
-        BB.cone((q(16.2), q(10.2), q(2.8)), (q(13.4), q(15.6), q(2.8)), q(1.1), K('vglass'), n=4, bend=(q(0.8), q(0.6), 0.0))
-        rim([(11.4, -0.6), (6.2, 2.8), (1.0, -0.6), (6.2, -4.0)], 'horn', w=0.8, h=0.9, z0=5.8)
+        pslab(my([(-1.0, -3.4), (0.8, -3.4), (0.8, 3.2), (-1.0, 3.2)]), 0.6, 3.8, 'horn', bev=0.4)
+        pslab(my([(0.0, -4.2), (2.2, -6.6), (9.0, -7.0), (12.6, -4.8), (14.0, -1.0), (12.2, 3.6), (8.0, 5.8), (2.0, 5.4), (0.0, 3.8)]), 0.0, 5.6, 'chitin', bev=1.0)
+        pslab(my([(2.4, 5.2), (8.0, 5.6), (7.0, 7.0), (3.4, 6.6)]), 1.4, 4.4, 'horn', bev=0.4)
+        BB.cone((q(11.8), q(-2.2), q(2.8)), (q(16.6), q(-11.2), q(2.8)), q(2.4), K('horn'), n=4, bend=(q(2.2), q(0.6), 0.0))
+        BB.cone((q(16.2), q(-10.2), q(2.8)), (q(13.4), q(-15.6), q(2.8)), q(1.1), K('vglass'), n=4, bend=(q(0.8), q(-0.6), 0.0))
+        rim(my([(11.4, -0.6), (6.2, 2.8), (1.0, -0.6), (6.2, -4.0)]), 'horn', w=0.8, h=0.9, z0=5.8)
 
 
 def tail_sting_window():
     with obj('hs_tswin', extras=dict(role='tswin')):
-        lozenge(6.2, -0.6, 5.2, 3.4, 5.6, 1.3, 'vglass', tk=0.5, sides=4)
+        lozenge(6.2, 0.6, 5.2, 3.4, 5.6, 1.3, 'vglass', tk=0.5, sides=4)
+
+
+# =============================================================================== the tarot pile's seal
+SEAL_Y = -24.0  # the binding's line on the card (px; the card is 99.2 x 160 px about its centre)
+SEAM = [(0.8, 15.0), (-1.4, 9.5), (1.6, 4.0), (-1.0, -1.5), (1.8, -6.5), (-1.2, -11.0), (0.6, -15.0)]
+
+
+def seal_half(side):
+    """one half of the seal binding a sealed skill card (side -1 left, 1 right): the lapis linen strap in gilt edges,
+    wrapped round the card's edge and studded with turquoise, and its half of the carnelian clay seal in a gilt
+    cartouche, stamped with a gilt djed, the halves meeting along a jagged crack (they fly apart when it breaks)"""
+    with obj('hs_seal_l' if side < 0 else 'hs_seal_r', extras=dict(role='seal')):
+        y = SEAL_Y
+        xa, xb = side * 3.0, side * 50.4
+        pslab([(xa, y - 3.4), (xb, y - 3.4), (xb, y + 3.4), (xa, y + 3.4)], 4.2, 5.4, 'lapis', bev=0.3)
+        for y0, y1 in ((y + 3.2, y + 4.4), (y - 4.4, y - 3.2)):
+            pslab([(xa, y0), (xb, y0), (xb, y1), (xa, y1)], 4.2, 5.9, 'gilt', bev=0.35)
+        pslab([(side * 48.8, y - 4.5), (side * 51.4, y - 4.5), (side * 51.4, y + 4.5), (side * 48.8, y + 4.5)], -1.8, 5.8, 'gilt', bev=0.4)
+        for xo in (21.0, 36.0):
+            lozenge(side * xo, y, 1.8, 1.5, 5.3, 1.1, 'turq', tk=0.5)
+        # the tie into the seal
+        pslab([(side * 11.4, y - 5.2), (side * 15.2, y - 4.2), (side * 15.2, y + 4.2), (side * 11.4, y + 5.2)], 4.4, 6.8, 'gilt', bev=0.5)
+        lozenge(side * 13.4, y, 0.9, 1.5, 6.6, 0.8, 'carn', tk=0.5)
+
+        def half(hw, hh, c, k):
+            sx = [(x * k, yy * hh / 15.0 + y) for x, yy in SEAM]
+            out = [(side * (hw - c), y - hh), (side * hw, y - hh + c), (side * hw, y + hh - c), (side * (hw - c), y + hh)]
+            return sx + out
+        pslab(half(12.2, 15.2, 4.6, 1.0), 4.6, 6.8, 'gilt', bev=0.6)
+        pslab(half(9.8, 12.8, 3.6, 0.8), 6.4, 8.4, 'carn_stone', bev=0.5)
+
+        def dj(x0, x1, y0, y1, z0, z1):
+            a, b = (min(x0, 0.0), min(x1, 0.0)) if side < 0 else (max(x0, 0.0), max(x1, 0.0))
+            if b - a > 0.05:
+                pslab([(a, y + y0), (b, y + y0), (b, y + y1), (a, y + y1)], z0, z1, 'gilt', bev=0.3)
+        dj(-1.5, 1.5, -8.2, 5.2, 8.0, 9.4)
+        dj(-3.8, 3.8, -10.4, -8.2, 8.0, 9.2)
+        for yy in (5.2, 6.9, 8.6):
+            dj(-4.4, 4.4, yy, yy + 1.1, 8.1, 9.6)
+        dj(-2.6, 2.6, 9.9, 10.7, 8.0, 9.2)
 
 
 def cradle():
@@ -636,13 +829,15 @@ def build():
     tail_window()
     tail_sting()
     tail_sting_window()
+    seal_half(-1)
+    seal_half(1)
     pylon()
     well()
     cradle()
     venom_drop()
     arrow()
     stepped_tag()
-    meta = dict(PXM=PXM, TSEG=TSEG, VIT_W=VIT_W, PY_W=PY_W, PY_H=PY_H, bounds={d['name']: bounds_of(d) for d in B.OBJS})
+    meta = dict(PXM=PXM, TSEG=TSEG, VIT_W=VIT_W, SEAL_Y=SEAL_Y, PY_W=PY_W, PY_H=PY_H, bounds={d['name']: bounds_of(d) for d in B.OBJS})
     B.empty('hs_meta', kit=json.dumps(meta))
     return meta
 

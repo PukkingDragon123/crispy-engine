@@ -198,6 +198,9 @@ export class CaveScene implements GameScene {
     this.debris.groundAt = this.world.groundAt;
     this.camRig = new CameraRig(this.camera, this.world.groundAt);
     this.hud = new Hud(e.overlay);
+    // (below ground there is no trail ledger and no dawn to count: the frame keeps the purse alone, the pylon folds)
+    this.hud.frameCells = 1;
+    this.hud.framePylon = false;
     this.hud3d = new Hud3D(this.hud);
     this.scene.add(this.faces.mesh);
     const self = this;
