@@ -109,6 +109,8 @@ export class Engine {
   /** the loading screen hides the view: skip drawing the scene (its GPU time goes to the build and the hourglass) */
   private covered = false;
   onAfterUpdate: ((dt: number, rdt: number) => void)[] = [];
+  /** drawn on top of everything once the scene's own overlay (its HUD) is down: title cards, the cinema's 3D UI */
+  onOverlay: ((renderer: THREE.WebGLRenderer, rdt: number) => void)[] = [];
   private emptyScene = new THREE.Scene();
   private emptyCam = new THREE.PerspectiveCamera();
   /**
@@ -534,6 +536,7 @@ export class Engine {
             }
           });
           guard('postRender', () => cur.postRender?.(this.renderer));
+          for (const f of this.onOverlay.slice()) guard('overlay', () => f(this.renderer, rdt));
         } else if (this.drawEvery !== 1) guard('render', () => this.post.renderPass.scene.updateMatrixWorld()); // skipped draw: world matrices still advance
       }
       this.input.endFrame();

@@ -214,7 +214,8 @@ export class KhonsuAvatar extends Boss {
     this.taunt('The moon remembers every grave you robbed, little bones.', MOON);
     ctx.sfx('boss_roar', this.pos, 1, 0.85);
     ctx.events.emit('bossIntro', this);
-    await this.wait(2.6);
+    // the fight starts under his line (it keeps typing over the play)
+    await this.wait(1.3);
     cam.setCine(null);
     ctx.engine.letterbox(false, 0.5);
     this.invulnerable = false;

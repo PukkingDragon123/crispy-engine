@@ -1403,21 +1403,28 @@ def build_props():
         img = D[np.clip(t, 0, 6)]
         bevel = (e == 5)
         img[bevel] = D[5]
-        # the letters: rendered crisp (no anti-aliasing), cut in with a shadow, gilt inside
+        # the letters: rendered crisp (no anti-aliasing), cut in with a shadow, gilt inside. Alagard is drawn on a
+        # 16 px grid: only whole multiples (48, 32, 16) keep every stroke one even width (36 or 44 px garbled the
+        # long names); a long name first tightens its spacing by one font pixel a gap, then steps down a size
         lay = Image.new('L', (w, h), 0)
         dr_ = ImageDraw.Draw(lay)
         dr_.fontmode = '1'
-        size = 48
-        while size > 16:
+        fit = None
+        for size in (48, 32, 16):
             f = ImageFont.truetype(FONT, size)
             bb = dr_.textbbox((0, 0), nm, font=f)
-            if bb[2] - bb[0] <= w - 26 and bb[3] - bb[1] <= h - 20:
+            for track in (0, -size // 16):
+                tw = bb[2] - bb[0] + track * (len(nm) - 1)
+                if tw <= w - 24 and bb[3] - bb[1] <= h - 20:
+                    fit = (f, bb, track, tw)
+                    break
+            if fit:
                 break
-            size -= 4
-        bb = dr_.textbbox((0, 0), nm, font=f)
-        tx = (w - (bb[2] - bb[0])) // 2 - bb[0]
+        f, bb, track, tw = fit or (f, bb, 0, bb[2] - bb[0])
+        tx = (w - tw) // 2 - bb[0]
         ty = (h - (bb[3] - bb[1])) // 2 - bb[1]
-        dr_.text((tx, ty), nm, fill=255, font=f)
+        for k, ch in enumerate(nm):
+            dr_.text((tx + int(round(f.getlength(nm[:k]))) + track * k, ty), ch, fill=255, font=f)
         L = np.array(lay) > 127
         sh = np.roll(np.roll(L, 1, 0), 1, 1) & ~L
         img[sh] = D[0]
@@ -1426,7 +1433,7 @@ def build_props():
         gt[L & ~np.roll(L, 1, 0)] = 2
         gt[L & ~np.roll(L, -1, 0)] = 0
         img[L] = gilt[np.clip(gt, 0, 2)][L]
-        flake = L & (fbm(xx, yy, 6, 441 + i, 2) > 0.7)
+        flake = L & (fbm(xx, yy, 6, 441 + i, 2) > 0.76)  # worn gilt, never so much that a letter breaks up
         img[flake] = D[2]
         A[y0:y0 + h, x0:x0 + w] = img
         MR[y0:y0 + h, x0:x0 + w, 1] = np.where(L, 110, 200)

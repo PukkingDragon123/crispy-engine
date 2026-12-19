@@ -1,13 +1,11 @@
 // Cinema: the in-world cutscene director that replaced the old screen-space
 // cut-in band (Hud3D.cutIn now hands every call to it).
 //
-//  - BOSS ARRIVAL (on every 'bossIntro'): letterbox, slow motion, a hard cut to
-//    a low wide shot past the hunter as the boss erupts in an explosion - voxel
-//    fire and smoke billows, a shock ring rolling through the living sand,
-//    flying voxel debris, a light flash, shake, sparks, embers, sand and ash -
-//    then a close hero reaction shot lit by the fire, then the boss's name as
-//    big voxel-cast Alagard letters bursting up out of the sand in front of it
-//    with its title typed above. ~4.9 s, skippable (Space / Enter / E / click).
+//  - BOSS ARRIVAL (on every 'bossIntro'): a quick title card over the play
+//    (cine/BossCard: a winged sun, the name in gilt-and-ink 3D Alagard in a lapis
+//    cartouche, the song-title epithet on the kit ribbon), soft dust and sparks
+//    where the boss stands, a sand ring and a shake. About 1.75 s, no camera
+//    takeover: the hunter keeps control.
 //  - AREA TITLES (a sub-area's name): a sweeping establishing crane that ends
 //    on the name standing in the dunes ahead, ~4.2 s, skippable.
 //  - SMALL BEATS (MOVE UNLOCKED, NECK SLICER, ultimates, boss call-outs):
@@ -30,9 +28,11 @@ import { Skills } from '../player/Skills';
 import { SUBAREAS } from '../world/RegionGen';
 import { NILE_AREAS } from '../world/NileGen';
 import { FloatText3D } from '../fx/FloatText3D';
-import { CineKit, KitWorld, SAND, GRAIN, cineFlags } from './CineKit';
+import { CineKit, KitWorld, PUFF, cineFlags } from './CineKit';
+import { BossCard } from './BossCard';
+import { UiKit } from '../ui/kit/UiKit';
 import { CineCam } from './CineCam';
-import { VoxelWord, styleForColor, LetterStyle, warmLetters } from './VoxelLetters';
+import { VoxelWord, styleForColor, warmLetters } from './VoxelLetters';
 
 export interface HudLike {
   visible: boolean;
@@ -92,7 +92,6 @@ interface Beat {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
-const _w = new THREE.Vector3();
 const sat = (k: number) => (k < 0 ? 0 : k > 1 ? 1 : k);
 const ease = (k: number) => {
   k = sat(k);
@@ -163,6 +162,12 @@ export class Cinema {
   /** per-frame hooks run after the camera is final (billboarded text) */
   late = new Set<(rdt: number) => void>();
   private disposed = false;
+  /** the boss title card (made on the first arrival), drawn over the HUD */
+  private card: BossCard | null = null;
+  private readonly overlay = (r: THREE.WebGLRenderer) => {
+    // only over this run's own view (not over a shop or a trial that borrowed the screen)
+    if (this.card?.active && this.ctx.engine.post.renderPass.scene === this.ctx.scene) this.card.render(r);
+  };
   private offBoss: (() => void) | null = null;
   private lastBoss = -1e9;
   private pendingGeo: { title: string; color?: string; t: number } | null = null;
@@ -184,6 +189,7 @@ export class Cinema {
     this.ccam.groundAt = (x, z) => d.ctx.world.groundAt(x, z);
     this.kit.onShake = (a) => (this.seq ? this.ccam.shake(a) : this.cam.addTrauma(a * 0.5));
     d.ctx.engine.onAfterUpdate.push(this.tick);
+    d.ctx.engine.onOverlay.push(this.overlay);
     this.offBoss = d.ctx.events.on('bossIntro', (b: BossLike) => this.bossArrival(b));
     warmLetters();
     (window as any).__cine = this; // dev handle: __cine.stamp('HIGH NOON'), __cine.area('THE BONEWIND DUNES'), __cine.bossArrival({...})
@@ -220,137 +226,39 @@ export class Cinema {
   }
 
   // ------------------------------------------------------------------ boss arrival
-  bossArrival(b: BossLike, color?: string) {
+  /**
+   * A boss arrives: a quick title card over the play (cine/BossCard: the winged sun, the name in gilt in a
+   * lapis cartouche, the song-title epithet on the ribbon), soft dust and a few sparks where it stands, a
+   * shake. No camera takeover, no slow motion: the hunter keeps control.
+   */
+  bossArrival(b: BossLike, _color?: string) {
     this.lastBoss = performance.now();
     this.pendingGeo = null;
-    if (!this.free()) {
-      this.stamp(b.name.toUpperCase(), color ?? '#ff6a3a');
-      return;
-    }
-    const ctx = this.ctx, w = ctx.world, kit = this.kit, P = this.player;
-    const gAt = (x: number, z: number) => w.groundAt(x, z);
-    const B0 = b.pos.clone();
-    const gB = gAt(B0.x, B0.z);
+    const kit = this.kit, w = this.ctx.world;
+    // where it stands: a soft skirt of dust and a short spray of sparks (no confetti, no voxel billows)
+    const g = w.groundAt(b.pos.x, b.pos.z);
     const H = THREE.MathUtils.clamp(b.height || 3, 1.6, 14);
-    const bR = THREE.MathUtils.clamp(b.radius ?? H * 0.3, 0.6, 6);
-    const pp = P.pos.clone();
-    const u = new THREE.Vector3(B0.x - pp.x, 0, B0.z - pp.z);
-    if (u.lengthSq() < 0.5) u.set(Math.sin(this.cam.yaw), 0, Math.cos(this.cam.yaw));
-    u.normalize();
-    const s = new THREE.Vector3(u.z, 0, -u.x);
-    const r = THREE.MathUtils.clamp(H * 0.55, 2.2, 6);
-    // forged iron with a molten core out in the desert; moon-silver in the caves
-    const style: LetterStyle = color ? styleForColor(color) : (w as unknown as { ceiling?: unknown }).ceiling ? 'moon' : 'ember';
-    // ---- the shots
-    const aPos = pp.clone().addScaledVector(u, -2.8).addScaledVector(s, 1.7);
-    aPos.y = gAt(aPos.x, aPos.z) + 0.8;
-    const bossLook = () => _w.set(b.pos.x, Math.max(gB, b.pos.y) + H * 0.55, b.pos.z);
-    const head = () => {
-      const n = (P.rig.nodes['head'] ?? P.rig.root) as THREE.Object3D;
-      n.updateWorldMatrix(true, false);
-      return n.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.24, 0));
+    const R = THREE.MathUtils.clamp(b.radius ?? H * 0.3, 0.6, 6);
+    const cave = !!(w as unknown as { ceiling?: unknown }).ceiling;
+    const dust = cave ? [0xb8b4c4, 0x9a96a8, 0xd2cede] : [0xe6cf9f, 0xd8b884, 0xc8a070];
+    kit.particles.emit({ pos: { x: b.pos.x, y: g + 0.2, z: b.pos.z }, count: 10 + Math.round(R * 3), spread: R * 1.6, up: 0.6, jitter: R * 0.8, life: [1.2, 2.2], size: [R * 0.45, R * 1.3], sprite: PUFF, color: dust, alpha: 0.45, drag: 1.8, rot: 6, rotSpeed: 0.4 });
+    kit.particles.emit({ pos: { x: b.pos.x, y: g + H * 0.4, z: b.pos.z }, count: 16, spread: 5, up: 2.5, jitter: R * 0.5, life: [0.3, 0.7], size: [0.07, 0.012], sprite: 'spark', additive: true, color: cave ? [0xe4fbff, 0x9ad8ff] : [0xfff2c0, 0xffc050, 0xff8a2a], stretch: 0.05, gravity: 9, drag: 0.8 });
+    kit.shock(b.pos.x, b.pos.z, { power: Math.min(0.9, 0.35 + R * 0.12), life: 1.4 });
+    this.cam.addTrauma(0.22);
+    const show = (k: UiKit) => {
+      if (this.disposed) return;
+      this.card ??= this.makeCard();
+      this.card.show(k, b.name, b.title);
     };
-    // ---- the name, cast in voxels, standing in the sand in front of the boss
-    const name = b.name.toUpperCase();
-    const lines = splitTitle(name, 12);
-    const longest = Math.max(...lines.split('\n').map((l) => l.length));
-    const lh = Math.min(THREE.MathUtils.clamp(H * 0.32, 1.1, 2.4), 12 / Math.max(4, longest * 0.68));
-    const word = new VoxelWord(lines, { height: lh, style, fog: false, glow: 0.45 });
-    const L = new THREE.Vector3(b.pos.x, 0, b.pos.z).addScaledVector(u, -(bR + 2.4 + H * 0.12));
-    L.y = gAt(L.x, L.z);
-    const Dl = Math.max(word.width * 0.62 + 2.5, lh * 3.4 + 3);
-    const cPos = L.clone().addScaledVector(u, -Dl).addScaledVector(s, Dl * 0.24);
-    cPos.y = gAt(cPos.x, cPos.z) + lh * 0.45 + 0.4;
-    word.group.position.copy(L);
-    word.group.rotation.y = Math.atan2(cPos.x - L.x, cPos.z - L.z);
-    word.plant(gAt);
-    word.onLand = (_l, at, i) => {
-      kit.sandPop(at, 0.6, true);
-      kit.sfx(i % 2 ? 'sand_burst' : 'rock_crumble', at, 0.55, 0.8 + Math.random() * 0.3);
-      this.ccam.shake(0.08);
-    };
-    word.onCrumble = (at) => kit.particles.emit({ pos: at, count: 2, vel: { x: 0, y: -0.4, z: 0 }, spread: 0.8, life: [0.6, 1.2], size: [0.06, 0.04], sprite: GRAIN, color: style === 'ember' ? [0x3a2e28, 0xff7a2a, 0x6e5a4c] : SAND, gravity: 6, ground: true });
-    let sub: FloatText3D | null = null;
-    let entered = false;
-    const T1 = 1.45, T2 = 2.55, OUT = 4.35;
-    const seq: Seq = {
-      name: 'boss',
-      t: 0,
-      outro: OUT,
-      dur: OUT + 0.55,
-      worldRate: 0.12,
-      fxRate: 0.42,
-      update: (rdt) => {
-        const t = seq.t;
-        if (t < T1) {
-          // A: low past the hunter, the eruption beyond him; a slow push and roll
-          const k = t / T1;
-          const pos = aPos.clone().addScaledVector(u, k * 0.9).add(new THREE.Vector3(0, k * 0.15, 0));
-          this.ccam.set(pos, bossLook(), 46 - k * 6, 0.05 - k * 0.03);
-          seq.worldRate = 0.12;
-          seq.fxRate = 0.42;
-        } else if (t < T2) {
-          // B: the hero reaction, lit by the fire behind the lens
-          const k = (t - T1) / (T2 - T1);
-          const h = head();
-          const pos = h.clone().addScaledVector(u, 2.7 - k * 0.45).addScaledVector(s, 0.8).add(new THREE.Vector3(0, -0.22, 0));
-          this.ccam.set(pos, h.clone().add(new THREE.Vector3(0, -0.12, 0)), 34 - k * 4, -0.04);
-          seq.worldRate = 0.03;
-          seq.fxRate = 0.3;
-          if (Math.random() < rdt * 14) kit.ash(h.clone().addScaledVector(u, 0.6), 3, { x: s.x * 1.4, y: 0, z: s.z * 1.4 });
-        } else {
-          // C: the name rises out of the sand in front of the boss; a slow crane
-          const k = sat((t - T2) / (OUT + 0.5 - T2));
-          const pos = cPos.clone().addScaledVector(u, -k * 1.2).add(new THREE.Vector3(0, k * lh * 0.5, 0));
-          const look = L.clone().add(new THREE.Vector3(0, lh * 0.6, 0)).lerp(bossLook(), 0.38);
-          this.ccam.set(pos, look, 50 - k * 3, 0.02);
-          seq.worldRate = 0.03;
-          seq.fxRate = 0.55;
-          if (!entered) {
-            entered = true;
-            ctx.scene.add(word.group);
-            word.enter('rise', 0.065, 0.1);
-            kit.billows.thin(L, 7);
-            kit.sfx('quake_rumble', L, 0.7, 1.2);
-          }
-          if (!sub && t > T2 + 0.6 && b.title) {
-            sub = new FloatText3D(b.title, { size: lh * 0.38, px: 72, cps: 30, wrap: 34, color: '#fff0d8', glow: style === 'moon' ? '#46d8ff' : '#ff8a3a', hdr: 1.4 });
-            (sub.mesh.material as THREE.MeshBasicMaterial).fog = false;
-            sub.anchor.copy(L).add(new THREE.Vector3(0, word.height + lh * 0.55, 0));
-            ctx.scene.add(sub.mesh);
-          }
-        }
-        // cut moments
-        if (t >= T1 && t - rdt < T1) {
-          P.express('determined', 4);
-          kit.sfx('whoosh', null, 0.6, 0.7);
-          kit.after(0.4 * seq.fxRate + 0.05, () => kit.sfx('rev_hammer', P.pos, 0.9, 0.9));
-        }
-        if (t >= OUT && !word.leaving) {
-          word.leave('crumble');
-          sub?.show(false);
-          this.ccam.release(2.4);
-          this.restoreWorld();
-        }
-      },
-      late: (rdt) => {
-        word.update(rdt);
-        sub?.update(rdt, ctx.camera);
-      },
-      end: () => {
-        word.dispose();
-        sub?.dispose();
-      },
-    };
-    // ---- the eruption
-    const at = new THREE.Vector3(B0.x, gB, B0.z);
-    kit.blast(at, r, { debris: Math.round(30 + r * 8) });
-    kit.after(0.28, () => kit.blast(at.clone().addScaledVector(s, r * 0.7).addScaledVector(u, -r * 0.3), r * 0.55, { ring: false, flash: false, sound: false }));
-    kit.after(0.5, () => kit.blast(at.clone().addScaledVector(s, -r * 0.8).addScaledVector(u, r * 0.2), r * 0.5, { ring: false, flash: false, sound: false }));
-    kit.burn(at, r * 0.7, 9);
-    kit.sfx('time_slow', null, 0.7, 0.9);
-    this.ccam.shake(0.7);
-    this.start(seq);
+    const k = UiKit.peek();
+    if (k) show(k);
+    else void UiKit.load().then(show);
+  }
+
+  private makeCard() {
+    const c = new BossCard();
+    c.onSfx = (id, volume, pitch) => this.kit.sfx(id, null, volume, pitch);
+    return c;
   }
 
   // ------------------------------------------------------------------ area title
@@ -598,6 +506,7 @@ export class Cinema {
         this.beats.splice(i, 1);
       }
     }
+    if (this.card?.active) this.card.update(eng.paused || (window as any).__cineHold ? 0 : rdt);
     this.ccam.apply(rdt);
     for (const f of this.late) f(rdt);
     if (s) {
@@ -613,16 +522,20 @@ export class Cinema {
     for (const b of this.beats) b.word.dispose();
     this.beats.length = 0;
     this.offBoss?.();
+    this.card?.dispose();
+    this.card = null;
     this.kit.dispose();
     this.skipEl?.remove();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('pointerdown', this.onDown);
     if (Cinema.inst === this) Cinema.inst = null;
     if ((window as any).__cine === this) (window as any).__cine = null;
-    const list = this.ctx.engine.onAfterUpdate;
+    const list = this.ctx.engine.onAfterUpdate, over = this.ctx.engine.onOverlay;
     setTimeout(() => {
       const i = list.indexOf(this.tick);
       if (i >= 0) list.splice(i, 1);
+      const j = over.indexOf(this.overlay);
+      if (j >= 0) over.splice(j, 1);
     }, 0);
   }
 }

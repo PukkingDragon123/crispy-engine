@@ -1,7 +1,7 @@
 // Spoken lines as floating 3D text. Anyone who talks (Thoth in his hall, the bookworms,
 // Mama Toad and Sundown in the hideout, the trail folk, the bosses, the narration of the
 // death cinematic) puts the words in the world: Alagard type (FloatText3D) that types
-// itself out beside the speaker's head, follows them as they move, glows softly and
+// itself out beside the speaker's head, follows them as they move, crisp and inked (no glow), and
 // keeps the same apparent size at any distance. When the speaker is off screen the line
 // floats in 3D just inside the screen's edge on their side, so it is never lost.
 // Narration lines (no speaker) hang in 3D in front of the camera at a screen position.

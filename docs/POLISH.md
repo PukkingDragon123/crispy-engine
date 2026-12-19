@@ -13,14 +13,16 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 
 ## Next agents: top 8 (one area each)
 
-1. HUD tarot pile: sealed skill cards face up but dimmed and chained, the ultimate's face photographed first.
+1. HUD tarot pile: sealed skill cards face up but dimmed and chained, the ultimate's face photographed first. **[FIXED]**
 2. HUD vitals: the heart as an Egyptian *ib* amulet, the tail rooted in the vessel, the bottom plinth carved or cut.
-3. Boss arrival stamp: finer gilt-and-ink letters, no full-screen square pixel confetti.
-4. 3D words: no bloom on FloatText3D (bosses, Thoth, Serket); the bazaar keeper's speech readable.
-5. Boss waves: no spawns while the boss's arrival cinematic plays.
-6. Cave: HUD wells and pylon empty, the objective cut off, the vault still in 1 m blocks.
+   **[FIXED]**
+3. Boss arrival stamp: finer gilt-and-ink letters, no full-screen square pixel confetti. **[FIXED]**
+4. 3D words: no bloom on FloatText3D (bosses, Thoth, Serket); the bazaar keeper's speech readable. **[FIXED]**
+5. Boss waves: no spawns while the boss's arrival cinematic plays. **[FIXED]**
+6. Cave: HUD wells and pylon empty, the objective cut off (**[FIXED]**), the vault still in 1 m blocks.
 7. Thoth's Hall and the hideout: hall UI on gilt stone (STYLE.md), and time-sliced bakes (1.6 to 3.6 s frames).
-8. Results: a sharp WANTED portrait and the poster clear of the letterbox; the bazaar's garbled middle sign.
+8. Results: a sharp WANTED portrait and the poster clear of the letterbox; the bazaar's garbled middle sign
+   (**[FIXED]**).
 
 ## Boot / Menu
 
@@ -42,18 +44,32 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P1 | Tarot pile (bottom right) | for the first minutes all five cards lie face down: the four skill cards are
   sealed until a skill is learned, and the XIII ultimate card is dealt face down until its photo lands, so the
   pile reads as five identical backs | show sealed cards face up but dimmed and chained (a lapis wash, a seal), and
-  photograph the ultimate's face first (it is always usable).
+  photograph the ultimate's face first (it is always usable). | **[FIXED]** the ultimate is photographed first;
+  sealed cards turn face up under a lapis wash with dimmed gilt, bound by a lapis strap and a carnelian clay seal
+  with a gilt djed (hud_set.py `hs_seal_l/_r`, one instanced draw for the pile); learning the skill cracks it: a
+  tremble, the halves fly apart spinning, clay chips, gilt sparks and a dry crack (ui/TarotBar.ts).
 - P1 | Heart (bottom left) | still reads as a garnet muscle with pale veins: a meat lump next to the soul vessel |
   remodel as an Egyptian *ib* heart (the jar-shaped heart amulet) in carnelian and gilt with a lotus cap, still
-  beating; keep the aorta into the vessel.
+  beating; keep the aorta into the vessel. | **[FIXED]** `hs_heart` is now an *ib* amulet: banded carnelian heart-vase
+  with broad shoulders tapering to a gilt apex (a heart, not a jar), an engraved gilt band set with cut stones, gilt drops, lug handles, a collared neck and lapis-banded
+  rim; soul light beats through three cut windows (`hs_heartv`); a banded gilt vessel from its flank feeds the
+  reliquary's mouth (no arch over the top, which read as a jug handle);
+  faster beat when low, cracks and soul leak when nearly dead kept (HudSet3D, HudVessels).
 - P1 | Vitals group | heart, soul vessel and Serket's tail read as three loose parts; the tail arcs over the heart
-  and ends in the air | root the tail into the vessel's left cap and let the stinger rest over the vessel's end.
+  and ends in the air | root the tail into the vessel's left cap and let the stinger rest over the vessel's end. |
+  **[FIXED]** one unit on one carved base: the tail rises out of a stepped socket on the vessel's end cap as a
+  scorpion's stem and hooks clockwise at the tip, away from the heart (the curl grows toward the sting, so it never
+  closes into a ring); the heart stands on the base and feeds the vessel's mouth.
 - P1 | Bottom-left plinth (`hs_plinth`) | a flat, featureless cream plank runs along the bottom edge under the
-  vitals | carve it (stepped base, glyph band, gilt fillet) or cut it.
+  vitals | carve it (stepped base, glyph band, gilt fillet) or cut it. | **[FIXED]** carved: a stepped footing with a
+  lapis inlay and cut stones, battered end blocks with a carnelian on lapis, a sunk band of painted hieroglyphs in a
+  gilt bead, and a cap course with a gilt roll that every vital stands on.
 - P1 | Top-left counter wells | in the cave three of the four lapis wells are empty (no icon, no figure) | hide a
-  well that has nothing to show, or give the cave its own figures (depth, crystals, kills).
+  well that has nothing to show, or give the cave its own figures (depth, crystals, kills). | **[FIXED]** cells with
+  nothing to show fold away (`Hud.frameCells`; the cave keeps the purse alone).
 - P1 | Top-right dawn pylon | in the cave the pylon shows an empty tag strip and an empty hourglass niche | hide the
-  pylon in the cave or give it the cave's own count (the way out, the Olm).
+  pylon in the cave or give it the cave's own count (the way out, the Olm). | **[FIXED]** the pylon and its wells fold
+  away below ground (`Hud.framePylon`, CaveScene); the notes and the boss bar take the corner back.
 - P1 | Day plaque vs pylon (`__uiLayout.overlaps()`) | `hud:plaque0` and `hud:pylon` overlapped for every new
   wave's first 2.2 s, and the phantom banner held title cards back | **[FIXED]** with the HUD set up the plaque is
   always compact and on the pylon (ui/DayPlaque.ts).
@@ -70,18 +86,30 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 
 - P1 | Boss arrival stamp (wave 10, `Cinema.bossArrival`) | huge black-and-white chunky voxel letters fill the frame
   and square pixel confetti covers the whole sky: reads low-res and off-palette | finer voxel letters in gilt and
-  ink from the palette, a third of the size, and soft round-free dust motes instead of square pixels.
+  ink from the palette, a third of the size, and soft round-free dust motes instead of square pixels. |
+  **[FIXED]** a title card on the UI kit (cine/BossCard.ts): the winged sun drops and spreads over a lapis cartouche
+  that punches in with the name in gilt Alagard (letters strike in turn), the song epithet on a red kit ribbon, a
+  glint sweep, soft dust and gilt/carnelian spark streaks; about 1.75 s, no camera takeover (the player keeps
+  control), drawn after the HUD through `Engine.onOverlay`. The voxel name, billows and pixel confetti are gone.
 - P1 | Floating 3D speech (boss lines, Thoth, Serket) | the words carry a soft white bloom halo; "much less glow" |
-  keep FloatText3D under the bloom threshold (emissive near 0, or a no-bloom layer), ink outline only.
+  keep FloatText3D under the bloom threshold (emissive near 0, or a no-bloom layer), ink outline only. |
+  **[FIXED]** FloatText3D lives on `TEXT_LAYER` (30), drawn by a pass after bloom and before tone mapping
+  (render/Post.ts `TextLayerPass`): no bloom, motion blur or outline pass; crisp faces with a hard ink outline, a hard
+  drop shadow and a subtle top highlight, no canvas blur.
 - P1 | Boss waves | the director keeps spawning while the boss's arrival cinematic plays (wave 25: 5 foes at the
-  cut, 19 when control came back) | hold `spawnAcc` while `Cinema.busy()` or the boss is in its intro.
+  cut, 19 when control came back) | hold `spawnAcc` while `Cinema.busy()` or the boss is in its intro. |
+  **[FIXED]** spawns hold while the boss is in its intro, a cinema camera runs or input is off, then 3 s of calm;
+  the adds already alive are thinned to 4 to 8 (by wave) around the player (`Enemies.thin`), and the boss wave's
+  budget is capped the same (run/WaveDirector.ts). Base boss intro wait 2.4 s cut to 1.15 s.
 
 ## Bosses
 
 - P1 | Blood moon (run/Replay) | always brought back the boss of the day before | **[FIXED]** picks a random older
   boss wave (set-piece waves 50/75/85/100 left out).
 - P2 | Avatar of Khonsu (wave 25) | the arrival cinematic runs well over 10 s with the boss invulnerable (ESC SKIP
-  works) | trim the speech to one line, or let the fight start under the last line.
+  works) | trim the speech to one line, or let the fight start under the last line. | **[FIXED]** the fight starts
+  under his line (wait 2.6 s cut to 1.3 s; the line keeps typing over play), with the shorter base intro and the
+  new title card in place of the old arrival cinematic.
 - OK | Phases | stepping Khonsu through every phase with the admin tools logged no errors.
 - OK | Death | the reaping and Anubis' trial ran without errors (`?debug=death`); the trial was not played to its
   verdict headless (about 9 minutes of wall time), so the results screen was built straight from a run.
@@ -100,7 +128,8 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   concentric arcs | carve the floor (flagstones, drifts, cracks with the cave tiles) and break the wall steps with
   chamfers and talus.
 - P1 | Objective note (right) | "Follow the light and t..." is cut with an ellipsis at 1280x720 | wrap to two lines
-  or shorten the line ("Follow the light").
+  or shorten the line ("Follow the light"). | **[FIXED]** the objective wraps to a second line and the note grows to
+  fit it (ui/MissionPaper.ts), never an ellipsis.
 - P2 | Pocket slot | the pocket item (x2) floats mid-left beside the hunter, away from the rest of the HUD | dock it
   under the counter wells.
 - P2 | Tomb | not reached in this pass (the dim tomb note stays open).
@@ -114,9 +143,13 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P2 | Arrival skip | Enter skips the arrival before Gobi has turned and while Ozymandias is still in his shell, so
   the talk opens on an empty porch | on skip, snap Gobi's yaw and pop Ozymandias out.
 - P1 | Bazaar hall view | the keeper's speech is tiny floating text far off between the stalls ("Mind the roofs...")
-  and cannot be read | move the speech near the camera or show it on the keeper only when focused.
+  and cannot be read | move the speech near the camera or show it on the keeper only when focused. | **[FIXED]**
+  the line sits beside the keeper's head, faces the camera, is scaled to about 4.6% of the view height wherever the
+  camera is, and is clamped on screen (ui/bazaar/Bazaar.ts `speechAt`).
 - P1 | Bazaar stall signs | the middle stall's sign letters are garbled (unreadable word between TONICS and
   FORTUNES); this is likely the open "garbled parcel/label" item | re-letter the sign texture at the kit's type size.
+  | **[FIXED]** the signs are lettered only at Alagard's crisp sizes (48/32/16 px) with tightened tracking to fit
+  (tools/blender/bazaar_set.py); OZYMANDIAS and BLACK MARKET now read; the glb's props textures were swapped in place.
 - P2 | Bazaar floor | a red-and-green crate in the middle of the floor reads as a plain box, and the big cream tarp
   on the left fills a quarter of the frame as a flat blob | dress the crate (planks, stencil, rope) and fold the tarp.
 - P2 | Shop visit length | arrival, talk, walk-in and walk-out are about 20 s of cinematics per visit (all skippable)

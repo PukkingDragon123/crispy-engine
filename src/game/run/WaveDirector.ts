@@ -59,6 +59,10 @@ export interface WaveSpec {
 
 /** surge / breather cycle (s) */
 const PULSE = 14;
+/** after a boss's arrival, seconds before its adds start coming */
+const BOSS_CALM = 3;
+/** a boss wave keeps at most this many adds alive at once, so the fight reads */
+const bossAdds = (n: number) => Math.round(Math.min(8, Math.max(4, 3 + n * 0.12)));
 const smooth01 = (t: number) => {
   const k = t < 0 ? 0 : t > 1 ? 1 : t;
   return k * k * (3 - 2 * k);
@@ -84,6 +88,9 @@ export class WaveDirector {
   timer = 0;
   spec: WaveSpec | null = null;
   private spawnAcc = 0;
+  /** a boss wave: seconds of calm left after its arrival, and whether the field was thinned for it */
+  private bossCalm = 0;
+  private bossThinned = false;
   private alphaDone = false;
   /** groups spawned this wave (the opening ones come in closer, for instant action) */
   private groups = 0;
@@ -320,7 +327,33 @@ export class WaveDirector {
     this.timer = 0;
     // open hot: the first pack is already on its way
     if (this.spec.boss === 'none') this.spawnAcc = Math.max(this.spawnAcc, 1.6);
-    if (this.spec.boss !== 'none') this.boss = this.spawnBoss?.(this.wave, this.spec.boss === 'major') ?? null;
+    if (this.spec.boss !== 'none') {
+      this.spawnAcc = 0;
+      this.bossCalm = BOSS_CALM;
+      this.bossThinned = false;
+      this.boss = this.spawnBoss?.(this.wave, this.spec.boss === 'major') ?? null;
+    }
+  }
+
+  /**
+   * A boss wave's arrival owns the stage: no adds while its intro, a cinematic or the camera's shot of it plays,
+   * then the field is thinned to the boss wave's few adds and a short breath passes before more come.
+   */
+  private bossHold(dt: number) {
+    const b = this.boss as { introDone?: boolean } | null;
+    const arriving = b?.introDone === false || !!this.cam?.cine || !this.ctx.engine.input.enabled;
+    if (arriving) {
+      this.bossCalm = BOSS_CALM;
+      this.spawnAcc = 0;
+      return true;
+    }
+    if (!this.bossThinned) {
+      this.bossThinned = true;
+      const p = this.getPlayer().pos;
+      this.enemies.thin(bossAdds(this.wave), p.x, p.z);
+    }
+    this.bossCalm = Math.max(0, this.bossCalm - dt);
+    return this.bossCalm > 0;
   }
 
   /** seconds left in the wave — or in the intermission while it runs */
@@ -348,10 +381,11 @@ export class WaveDirector {
     // the day ramp and the night: more bodies, sent faster, more alphas
     const night = nightOf(n);
     const dm = dayMul();
-    const target = Math.min(this.cap, Math.round((8 + n * 1.35) * (this.spec.theme?.mult ?? 1) * (bossWave ? 0.45 : 1) * (0.78 + 0.34 * pulse) * dm.count));
+    const target = Math.min(this.cap, bossWave ? bossAdds(n) : Math.round((8 + n * 1.35) * (this.spec.theme?.mult ?? 1) * (0.78 + 0.34 * pulse) * dm.count));
     const rate = (0.75 + n * 0.07) * (bossWave ? 0.4 : 1) * (0.45 + 1.1 * pulse) * (1 + 0.25 * night);
     const spent = !bossWave && this.budget > 0 && this.sent >= this.budget;
-    if (this.enemies.alive < target && !spent) this.spawnAcc += rate * dt;
+    const bossHeld = bossWave && this.bossHold(dt);
+    if (this.enemies.alive < target && !spent && !bossHeld) this.spawnAcc += rate * dt;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       this.spawnGroup(sc.alphaChance + NIGHT_ALPHA * night + RUN_MODS.alpha);

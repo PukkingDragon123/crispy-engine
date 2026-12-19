@@ -1,13 +1,19 @@
 // Text that lives in the 3D world: dialogue lines that type themselves out next
-// to the speaker, glowing location titles, clickable response plaques. Alagard
-// typography on a canvas texture, billboarded toward the camera, drawn on top
-// with a soft glow (bloom catches it), a gentle float and fade.
+// to the speaker, location titles, clickable response plaques. Alagard typography
+// on a canvas texture, billboarded toward the camera, drawn on top with a gentle
+// float and fade. Crisp, never glowing (CLAUDE.md "much less glow", STYLE.md type):
+// an ink outline, a hard drop shadow down-right and a soft top-lit highlight on the
+// face, and the words live on the post stack's TEXT_LAYER, laid over the image
+// after the bloom, so no halo can ever catch them.
 import * as THREE from 'three';
+import { TEXT_LAYER, textLayer } from '../../engine/render/Post';
+import { PAL, css, rgba } from '../ui/kit/Palette';
 
 export interface FloatTextOpts {
   /** world height of one text line (m) */
   size?: number;
   color?: string;
+  /** (kept for old callers: words no longer glow, see the header) */
   glow?: string;
   /** canvas pixels per line */
   px?: number;
@@ -16,7 +22,7 @@ export interface FloatTextOpts {
   /** wrap after this many characters */
   wrap?: number;
   align?: 'center' | 'left';
-  /** HDR multiplier so bloom picks the glow up */
+  /** brightness against the scene's exposure (capped: the words sit after the bloom, never in it) */
   hdr?: number;
 }
 
@@ -35,6 +41,9 @@ export class FloatText3D {
   private t = Math.random() * 10;
   anchor = new THREE.Vector3();
   hover = 0;
+  /** extra scale (a caller keeping the words at a minimum size on screen) */
+  zoom = 1;
+  private disposed = false;
   private base = new THREE.Vector2(1, 1);
   private o: Required<FloatTextOpts>;
 
@@ -44,10 +53,12 @@ export class FloatText3D {
     this.tex = new THREE.CanvasTexture(this.cv);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.mat = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 0 });
-    this.mat.color.setScalar(this.o.hdr);
+    this.mat.color.setScalar(this.level());
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
     this.mesh.renderOrder = 990;
     this.mesh.frustumCulled = false;
+    this.mesh.layers.set(TEXT_LAYER);
+    textLayer.live++;
     this.setText(text);
   }
 
@@ -87,33 +98,55 @@ export class FloatText3D {
   get visibleAmount() {
     return this.fade;
   }
+  /** the whole text's size in the world (m), zoom included */
+  get width() {
+    return this.base.x * this.zoom;
+  }
+  get height() {
+    return this.base.y * this.zoom;
+  }
+
+  /** the material's brightness: the caller's level, capped so the face never blows out to white */
+  private level() {
+    return Math.min(1.45, this.o.hdr) * (1 + this.hover * 0.22);
+  }
 
   private draw() {
     const n = Math.floor(this.prog);
     if (n === this.shown) return;
     this.shown = n;
-    const { px, color, glow, align } = this.o;
+    const { px, color, align } = this.o;
     const c = this.c;
     c.clearRect(0, 0, this.cv.width, this.cv.height);
     c.font = `${px}px Alagard`;
     c.textBaseline = 'top';
     c.textAlign = align;
+    c.lineJoin = 'miter';
+    c.miterLimit = 2;
+    c.shadowBlur = 0;
+    const ink = Math.max(2, Math.round(px * 0.13));
+    const off = Math.max(1, Math.round(px * 0.06));
+    const hi = mixHex(color, '#ffffff', 0.42), lo = mixHex(color, css(PAL.ink), 0.16);
     let left = n;
     this.lines.forEach((line, i) => {
       if (left <= 0) return;
       const part = line.slice(0, left);
       left -= line.length + 1;
-      const x = align === 'center' ? this.cv.width / 2 : px * 0.5;
-      const y = px * 0.3 + i * px * 1.2;
-      // soft glow, a dark ink edge for readability, then the letters
-      c.shadowColor = glow;
-      c.shadowBlur = px * 0.45;
-      c.lineWidth = px * 0.12;
-      c.strokeStyle = 'rgba(20,10,4,0.85)';
+      const x = Math.round(align === 'center' ? this.cv.width / 2 : px * 0.5);
+      const y = Math.round(px * 0.3 + i * px * 1.2);
+      // a hard drop shadow down-right (no blur), the ink line round every letter, then the face: lit from above,
+      // a soft highlight on the top of the strokes fading into the colour and a touch of shade at the foot
+      c.lineWidth = ink;
+      c.strokeStyle = c.fillStyle = rgba(PAL.shadow, 0.45);
+      c.strokeText(part, x + off, y + off);
+      c.fillText(part, x + off, y + off);
+      c.strokeStyle = rgba(PAL.ink, 0.95);
       c.strokeText(part, x, y);
-      c.fillStyle = color;
-      c.fillText(part, x, y);
-      c.shadowBlur = 0;
+      const g = c.createLinearGradient(0, y + px * 0.1, 0, y + px * 0.95);
+      g.addColorStop(0, hi);
+      g.addColorStop(0.38, color);
+      g.addColorStop(1, lo);
+      c.fillStyle = g;
       c.fillText(part, x, y);
     });
     this.tex.needsUpdate = true;
@@ -140,12 +173,14 @@ export class FloatText3D {
     this.mat.opacity = this.fade * lens;
     this.mesh.visible = this.fade * lens > 0.01;
     this.mesh.quaternion.copy(camera.quaternion);
-    const s = (1 + this.hover * 0.12) * (0.92 + 0.08 * this.fade);
+    const s = (1 + this.hover * 0.12) * (0.92 + 0.08 * this.fade) * this.zoom;
     this.mesh.scale.set(this.base.x * s, this.base.y * s, 1);
-    this.mat.color.setScalar(this.o.hdr * (1 + this.hover * 0.5));
+    this.mat.color.setScalar(this.level());
   }
 
   dispose() {
+    if (!this.disposed) textLayer.live--;
+    this.disposed = true;
     this.mesh.removeFromParent();
     this.tex.dispose();
     this.mat.dispose();
@@ -155,6 +190,12 @@ export class FloatText3D {
 
 const _w = new THREE.Vector3();
 const _c = new THREE.Vector3();
+
+/** '#rrggbb' (or any CSS colour three can read) mixed toward another */
+function mixHex(a: string, b: string, t: number) {
+  const A = new THREE.Color(a), B = new THREE.Color(b);
+  return '#' + A.lerp(B, t).getHexString();
+}
 
 function wrapText(text: string, max: number) {
   const out: string[] = [];

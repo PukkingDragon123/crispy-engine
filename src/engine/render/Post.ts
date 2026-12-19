@@ -343,10 +343,48 @@ const _sv = new THREE.Vector3();
 const _fw = new THREE.Vector3();
 const _sp = new THREE.Vector3();
 
+/** the layer the 3D words live on (fx/FloatText3D): drawn after the bloom, so type never carries a halo (STYLE.md) */
+export const TEXT_LAYER = 30;
+/** objects living on TEXT_LAYER right now (the pass sleeps while there are none) */
+export const textLayer = { live: 0 };
+
+/**
+ * The words pass: renders only TEXT_LAYER over the bloomed image, before tone mapping, so speech and titles stay
+ * crisp (no bloom, no motion smear, no outline pass) yet share the scene's exposure. The words draw without depth.
+ */
+class TextLayerPass extends Pass {
+  scene: THREE.Scene | null = null;
+  camera: THREE.Camera | null = null;
+  constructor() {
+    super();
+    this.needsSwap = false;
+  }
+  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
+    const s = this.scene, cam = this.camera;
+    if (!s || !cam || textLayer.live <= 0) return;
+    const bg = s.background, auto = s.matrixWorldAutoUpdate, mask = cam.layers.mask, ac = renderer.autoClear;
+    s.background = null;
+    s.matrixWorldAutoUpdate = false; // the scene pass already placed everything this frame
+    cam.layers.set(TEXT_LAYER);
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.renderToScreen ? null : read);
+    try {
+      renderer.render(s, cam);
+    } finally {
+      s.background = bg;
+      s.matrixWorldAutoUpdate = auto;
+      cam.layers.mask = mask;
+      renderer.autoClear = ac;
+    }
+  }
+}
+
 export class PostStack {
   composer: EffectComposer;
   renderPass: RenderPass;
   bloom: UnrealBloomPass;
+  /** the 3D words, laid over the bloom (TEXT_LAYER) */
+  words: TextLayerPass;
   outline: OutlinePass;
   shafts: SunShaftPass;
   /** scales the sun shafts (a staged moment, like the card picker, holds them down so nothing washes over the cards) */
@@ -390,6 +428,10 @@ export class PostStack {
     // bloom only catches the sun disk and true highlights (no glow haze)
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.07, 0.25, 1.8);
     this.composer.addPass(this.bloom);
+    this.words = new TextLayerPass();
+    this.words.scene = scene;
+    this.words.camera = camera;
+    this.composer.addPass(this.words);
     this.output = new OutputPass();
     this.composer.addPass(this.output);
     this.grade = new ShaderPass(GradeShader);
@@ -440,6 +482,8 @@ export class PostStack {
   setSceneCamera(scene: THREE.Scene, camera: THREE.Camera) {
     this.renderPass.scene = scene;
     this.renderPass.camera = camera;
+    this.words.scene = scene;
+    this.words.camera = camera;
     this.outline.camera = camera as THREE.PerspectiveCamera;
     this.motion.camera = camera as THREE.PerspectiveCamera;
   }

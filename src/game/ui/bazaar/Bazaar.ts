@@ -140,6 +140,8 @@ interface Stall {
 }
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+/** the keeper's words: one line's height (m) before speechAt sizes it for the screen */
+const SPEECH = 0.1;
 const _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const smoother = (t: number) => {
   t = clamp(t, 0, 1);
@@ -675,9 +677,10 @@ export class Bazaar {
     }
     if (!k) return;
     const head = k.p.headPos(_v);
-    const dist = head.distanceTo(this.camera.position);
-    const ft = new FloatText3D(text, { size: clamp(dist * 0.036, 0.06, 0.16), px: 48, cps: 42, wrap: 26, hdr: 1.0, glow: 'rgba(36,18,8,0.85)' });
+    // (sized on screen every frame: see speechAt)
+    const ft = new FloatText3D(text, { size: SPEECH, px: 56, cps: 42, wrap: 26, hdr: 1.0 });
     ft.anchor.copy(head);
+    this.speechAt(ft, head);
     this.scene.add(ft.mesh);
     this.speech = ft;
     this.speechT = 1.8 + text.length / 38;
@@ -691,6 +694,28 @@ export class Bazaar {
     this.fading = [];
     this.speech = null;
     this.queued = null;
+  }
+  /**
+   * His words beside his head, facing the lens, at one size on screen wherever he stands (the far counter in
+   * the hall view included: a line is about 4.6% of the view's height) and always inside the frame.
+   */
+  private speechAt(ft: FloatText3D, head: THREE.Vector3) {
+    const cam = this.camera;
+    const d = Math.max(0.5, head.distanceTo(cam.position));
+    const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    ft.zoom = (2 * d * tanH * 0.046) / SPEECH;
+    const w = ft.width, ht = ft.height;
+    const nx = _b.copy(head).project(cam).x;
+    const side = nx > 0.25 ? -1 : 1;
+    const right = _a.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    ft.anchor.copy(head).addScaledVector(right, side * (0.12 * ft.zoom + w * 0.5));
+    ft.anchor.y += 0.18 + ht * 0.5;
+    // keep the whole line on screen (clear of the key caps along the bottom)
+    const p = _b.copy(ft.anchor).project(cam);
+    if (p.z > 1) return;
+    const hx = (w * 0.5) / (d * tanH * cam.aspect), hy = (ht * 0.5) / (d * tanH);
+    const x = clamp(p.x, -0.95 + hx, 0.95 - hx), y = clamp(p.y, -0.62 + hy, 0.9 - hy);
+    if (x !== p.x || y !== p.y) ft.anchor.copy(p.set(x, y, p.z).unproject(cam));
   }
   private updateSpeech(h: number) {
     const q = this.queued;
@@ -706,12 +731,7 @@ export class Bazaar {
         this.fading.push(this.speech);
         this.speech = null;
       } else {
-        const head = k.p.headPos(_v);
-        const nx = _b.copy(head).project(cam).x;
-        const side = nx > 0.25 ? -1 : 1;
-        const right = _a.set(1, 0, 0).applyQuaternion(cam.quaternion);
-        this.speech.anchor.copy(head).addScaledVector(right, side * (0.2 + this.speech.mesh.scale.x * 0.5));
-        this.speech.anchor.y += 0.18;
+        this.speechAt(this.speech, k.p.headPos(_v));
         this.speech.update(h, cam, (c, i, s) => Voice.syllable('ozymandias', c, { index: i, text: s }));
       }
     }

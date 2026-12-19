@@ -583,23 +583,40 @@ export class Enemies implements EnemyApi {
    * sand, flyers climb away, the rest run for the dunes) — no bounty for leavers.
    */
   calm() {
-    for (const e of this.list) {
-      if (!e.alive || e.retreat > 0) continue;
-      e.retreat = 0.001 + rnd.next() * 0.6;
-      if (e.state === 'windup' || e.state === 'strike') {
-        e.state = 'move';
-        e.stateT = 0;
-        this.clearTelegraph(e);
-        this.warn.cancelFor(e);
-      }
-      this.warn.endMark(e.mark);
-      e.mark = null;
-      e.qteHold = false;
-      if (e.state === 'hidden') e.state = 'move';
-      if (e.focus) e.focus = null;
-    }
+    for (const e of this.list) this.sendOff(e);
     if (this.snatching) this.releaseSnatch(this.snatching, true, 1, false);
     if (this.wrapping) this.releaseWrap(this.wrapping, false);
+  }
+
+  /**
+   * A boss takes the stage: all but the `keep` bounties nearest (x, z) slink off (no bounty), so the fight
+   * reads. Returns how many were sent off.
+   */
+  thin(keep: number, x: number, z: number) {
+    const live = this.list.filter((e) => e.alive && e.retreat <= 0 && e !== this.snatching && e !== this.wrapping);
+    if (live.length <= keep) return 0;
+    const d = (e: Enemy) => (e.pos.x - x) ** 2 + (e.pos.z - z) ** 2;
+    live.sort((a, b) => d(b) - d(a));
+    const n = live.length - keep;
+    for (let i = 0; i < n; i++) this.sendOff(live[i]);
+    return n;
+  }
+
+  /** one bounty stops fighting and slinks off */
+  private sendOff(e: Enemy) {
+    if (!e.alive || e.retreat > 0) return;
+    e.retreat = 0.001 + rnd.next() * 0.6;
+    if (e.state === 'windup' || e.state === 'strike') {
+      e.state = 'move';
+      e.stateT = 0;
+      this.clearTelegraph(e);
+      this.warn.cancelFor(e);
+    }
+    this.warn.endMark(e.mark);
+    e.mark = null;
+    e.qteHold = false;
+    if (e.state === 'hidden') e.state = 'move';
+    if (e.focus) e.focus = null;
   }
 
   // ------------------------------------------------------------- spawning

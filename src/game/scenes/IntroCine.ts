@@ -34,6 +34,7 @@ import type { World } from '../world/World';
 import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { ATMO } from '../../engine/render/VoxelMaterial';
+import { TEXT_LAYER } from '../../engine/render/Post';
 import type { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { modelEntry } from '../models/lookup';
 import { FloatText3D } from '../fx/FloatText3D';
@@ -622,6 +623,7 @@ export async function playIntro(d: IntroDeps): Promise<IntroResult> {
     let hoverIdx = -1;
     if (choices.length) {
       const rc = new THREE.Raycaster();
+      rc.layers.enable(TEXT_LAYER); // the floating words live on the post stack's text layer
       rc.setFromCamera(mouse, camera);
       const hit = rc.intersectObjects(choices.map((c) => c.mesh), false)[0];
       hoverIdx = hit ? choices.findIndex((c) => c.mesh === hit.object) : -1;

@@ -84,6 +84,8 @@ export abstract class Boss implements ExternalTarget {
   protected hitT = 9;
   protected hitDir = new THREE.Vector3();
   protected running = false;
+  /** its arrival (intro) has played: the wave director holds the adds until then */
+  introDone = false;
   protected cape: Cloth | null = null;
   protected anim = { walk: 0, wind: 0, strike: 0, lean: 0, jaw: 0, aimL: 0, aimR: 0, spin: 0 };
   onDefeated?: (b: Boss, escaped: boolean) => void;
@@ -233,7 +235,7 @@ export abstract class Boss implements ExternalTarget {
     }
   }
   taunt(text: string, color = '#ffb070') {
-    // the taunt hangs over the boss in big glowing type (off screen: at the screen's edge on its side)
+    // the taunt hangs over the boss in big inked type, crisp, no glow (off screen: at the screen's edge on its side)
     speak3D(this.ctx.engine, voiceFor(this.name), text, this.pos, { key: `boss:${this.id}`, lift: this.height * 1.05 + 0.3, side: this.radius * 0.6, size: 0.2, px: 64, wrap: 26, color: '#fff1dc', glow: color, hdr: 1.5, voice: { follow: true, key: `boss:${this.id}` } });
   }
   async qte(spec: Parameters<Qte['run']>[0]): Promise<QteResult> {
@@ -275,7 +277,8 @@ export abstract class Boss implements ExternalTarget {
     ctx.sfx('boss_roar', this.pos, 1);
     ctx.shake(0.5);
     ctx.events.emit('bossIntro', this);
-    await ctx.engine.tweens.wait(2.4);
+    // a quick look while the title card lands (cine/BossCard); the fight is on again in about a second
+    await ctx.engine.tweens.wait(1.15);
     cam.setCine(null);
     ctx.engine.letterbox(false, 0.5);
     this.setExpr('angry');
@@ -285,6 +288,7 @@ export abstract class Boss implements ExternalTarget {
     this.running = true;
     try {
       await this.intro();
+      this.introDone = true;
       await this.fight();
     } catch (e) {
       if (!(e instanceof Cancelled)) console.error(e);
