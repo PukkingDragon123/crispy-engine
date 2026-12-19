@@ -27,6 +27,7 @@ import { FaceQuads, RigEyes, EyeStyle } from '../fx/FaceFx';
 import { TarotBar } from './TarotBar';
 import { hudCylinder, hudRound } from '../models/props/hud';
 import { KitPause } from './kit/KitPause';
+import { uiLights } from './kit/UiKit';
 import { HudBullets } from './HudBullets';
 import { MissionPaper, questFromObjective } from './MissionPaper';
 import { OutlawHud } from './OutlawHud';
@@ -211,13 +212,11 @@ export class Hud3D implements HudPainter {
     this.ghostMat.depthWrite = false;
     this.ghostMat.depthTest = false;
 
-    this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x6a4a30, 1.1));
-    this.keyLight = new THREE.DirectionalLight(0xfff0d8, 2.4);
-    this.keyLight.position.set(-0.45, 0.8, 1).normalize();
-    this.scene.add(this.keyLight);
-    const fill = new THREE.DirectionalLight(0x9fc4ff, 0.5);
-    fill.position.set(0.8, -0.2, 0.6);
-    this.scene.add(fill);
+    // the overlay UI rig (kit/Palette UI_LIGHT), no back light (the HUD keeps its light count)
+    const [hemi, key, fill] = uiLights(1, false);
+    this.keyLight = key as THREE.DirectionalLight;
+    this.keyLight.position.normalize();
+    this.scene.add(hemi, this.keyLight, fill);
 
     this.roundGeo = buildVoxelGeometry(roundModel(false), { voxelSize: 1, pivot: [0.5, 0.5, 9] });
     this.venomGeo = buildVoxelGeometry(roundModel(true), { voxelSize: 1, pivot: [0.5, 0.5, 9] });
@@ -354,8 +353,8 @@ export class Hud3D implements HudPainter {
     this.cam.top = 0;
     this.cam.bottom = -H;
     this.cam.updateProjectionMatrix();
-    // the lower pieces' ink line: one HUD pixel and a bit, like the 2D art's outlines
-    setOutlinePx(s * 1.25, W, H);
+    // the lower pieces' ink line: one HUD pixel, like the kit bakes' contours (docs/STYLE.md)
+    setOutlinePx(s, W, H);
     this.quad.position.set(W / 2, -H / 2, -3000);
     this.quad.scale.set(W, H, 1);
     if (hud.canvas.width !== this.texW || hud.canvas.height !== this.texH) {

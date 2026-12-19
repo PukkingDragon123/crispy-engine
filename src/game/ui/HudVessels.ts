@@ -13,6 +13,7 @@
 // the liquid moves at full frame rate. The surface is a small CPU wave sim (columns on springs) fed by hits, heals
 // and the rider's acceleration; the wisps and particles are CPU sims passed in as uniforms.
 import * as THREE from 'three';
+import { PAL, RAMP, glsl } from './kit/Palette';
 
 /** where a vessel sits (HUD px) and what it holds: Hud lays these out, Hud3D draws them */
 export interface VesselAnchor {
@@ -68,29 +69,30 @@ uniform vec4 uPart[NP];
 uniform float uPartK[NP];
 varying vec2 vUv;
 
-const vec3 INK = vec3(26.0, 14.0, 8.0) / 255.0;
+// (the kit's ramps: kit/Palette.ts, docs/STYLE.md)
+const vec3 INK = ${glsl(PAL.ink)};
 const vec3 VOID = vec3(12.0, 8.0, 6.0) / 255.0;
-const vec3 G_O = vec3(46.0, 28.0, 6.0) / 255.0;
-const vec3 G_D = vec3(138.0, 92.0, 22.0) / 255.0;
-const vec3 G_M = vec3(204.0, 150.0, 44.0) / 255.0;
-const vec3 G_L = vec3(242.0, 198.0, 86.0) / 255.0;
-const vec3 G_H = vec3(255.0, 246.0, 196.0) / 255.0;
-const vec3 LP_D = vec3(20.0, 28.0, 58.0) / 255.0;
-const vec3 LP_M = vec3(40.0, 58.0, 122.0) / 255.0;
-const vec3 LP_L = vec3(68.0, 104.0, 192.0) / 255.0;
-const vec3 BN_D = vec3(150.0, 128.0, 96.0) / 255.0;
-const vec3 BN_M = vec3(214.0, 196.0, 160.0) / 255.0;
-const vec3 BN_L = vec3(240.0, 228.0, 200.0) / 255.0;
-const vec3 BN_H = vec3(255.0, 250.0, 236.0) / 255.0;
-const vec3 WD_D = vec3(70.0, 40.0, 20.0) / 255.0;
-const vec3 WD_M = vec3(130.0, 80.0, 42.0) / 255.0;
-const vec3 WD_L = vec3(170.0, 112.0, 58.0) / 255.0;
+const vec3 G_O = ${glsl(RAMP.gilt[0])};
+const vec3 G_D = ${glsl(RAMP.gilt[1])};
+const vec3 G_M = ${glsl(RAMP.gilt[3])};
+const vec3 G_L = ${glsl(RAMP.gilt[4])};
+const vec3 G_H = ${glsl(RAMP.gilt[6])};
+const vec3 LP_D = ${glsl(RAMP.lapis[1])};
+const vec3 LP_M = ${glsl(RAMP.lapis[3])};
+const vec3 LP_L = ${glsl(RAMP.lapis[4])};
+const vec3 BN_D = ${glsl(RAMP.bone[1])};
+const vec3 BN_M = ${glsl(RAMP.bone[3])};
+const vec3 BN_L = ${glsl(RAMP.bone[5])};
+const vec3 BN_H = ${glsl(RAMP.bone[6])};
+const vec3 WD_D = ${glsl(RAMP.walnut[1])};
+const vec3 WD_M = ${glsl(RAMP.walnut[3])};
+const vec3 WD_L = ${glsl(RAMP.walnut[4])};
 const vec3 GL_H = vec3(222.0, 240.0, 236.0) / 255.0;
 const vec3 GL_M = vec3(150.0, 190.0, 186.0) / 255.0;
 const vec3 GL_D = vec3(92.0, 124.0, 128.0) / 255.0;
-const vec3 SKY_L = vec3(124.0, 243.0, 220.0) / 255.0;
-const vec3 SKY_H = vec3(216.0, 255.0, 246.0) / 255.0;
-const vec3 RED = vec3(188.0, 42.0, 30.0) / 255.0;
+const vec3 SKY_L = ${glsl(RAMP.soul[4])};
+const vec3 SKY_H = ${glsl(RAMP.soul[5])};
+const vec3 RED = ${glsl(RAMP.blood[3])};
 
 float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }

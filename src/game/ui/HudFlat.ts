@@ -10,6 +10,7 @@
 // The materials keep the VoxelMaterial uniforms the HUD drives (userData.tint, userData.fx), so the
 // beat, the warm last round, the ready breathing and the flashes work unchanged.
 import * as THREE from 'three';
+import { PAL } from './kit/Palette';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { downsampleModel, type VoxelModel } from '../../engine/voxel/VoxelModel';
 import type { RigSpec } from '../../engine/voxel/Rig';
@@ -93,7 +94,7 @@ export function flatMat(): VoxelMaterial {
 // ------------------------------------------------------------------ the ink outline
 const INK = {
   px: { value: new THREE.Vector2(0.004, 0.006) },
-  col: { value: new THREE.Color(0x140a06) },
+  col: { value: new THREE.Color(PAL.ink) },
 };
 /** the line's width in css px, for the W×H css-px HUD camera (Hud3D calls it every frame) */
 export function setOutlinePx(px: number, W: number, H: number) {

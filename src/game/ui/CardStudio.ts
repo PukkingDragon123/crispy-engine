@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { PAL } from './kit/Palette';
 
 type V3 = [number, number, number];
 
@@ -613,7 +614,7 @@ export class CardStudio {
         uThick: { value: 1.6 },
         uStrength: { value: 0.95 },
         uRes: { value: new THREE.Vector2(1, 1) },
-        uColor: { value: col(0x1a0c06) },
+        uColor: { value: col(PAL.ink) },
       },
       vertexShader: QUAD_VS,
       fragmentShader: INK_FS,
@@ -690,7 +691,7 @@ export class CardStudio {
       uThick: { value: 1.2 },
       uInk: { value: 0.8 },
       uHatch: { value: 0.55 },
-      uInkCol: { value: col(0x1a0c06) },
+      uInkCol: { value: col(PAL.ink) },
     });
     this.quad = new FullScreenQuad(this.inkMat);
   }
@@ -869,7 +870,7 @@ export class CardStudio {
     iu.uRel.value = ink.rel ?? 0.03;
     iu.uThick.value = (ink.thick ?? 0.8) * ss;
     iu.uStrength.value = ink.strength ?? 0.95;
-    iu.uColor.value.set(ink.color ?? 0x1a0c06);
+    iu.uColor.value.set(ink.color ?? PAL.ink);
     this.quad.material = this.inkMat;
     r.setRenderTarget(rt.a);
     this.quad.render(r);
@@ -1005,7 +1006,7 @@ export class CardStudio {
     cu.uRel.value = ink.rel ?? 0.03;
     cu.uThick.value = (ink.thick ?? 1.0) * ss;
     cu.uInk.value = ink.strength ?? 0.85;
-    cu.uInkCol.value.set(ink.color ?? 0x1a0c06);
+    cu.uInkCol.value.set(ink.color ?? PAL.ink);
     cu.uHatch.value = cn.hatch ?? 0.55;
     run(this.cineMat, rt.b);
     // 7. the game's tone curve + sRGB

@@ -24,6 +24,7 @@ import { omenById } from '../run/Omens';
 import { routeById, type RouteId } from '../run/Routes';
 import { Hints } from '../meta/Save';
 import { DayPlaque } from './DayPlaque';
+import { PAL, css } from './kit/Palette';
 
 /** the mini tarot (HUD px at uiK 1): the card, and the square window inset in it */
 // (the kit tarot's own proportions: 0.62 wide to 1 tall)
@@ -40,7 +41,7 @@ const PEEK = 'KeyO';
 
 const INK = '#2a170c';
 const GREEN = '#2c6a12';
-const RED = '#9a2010';
+const RED = css(PAL.redInk);
 
 export interface BadgeState {
   omen: string | null;

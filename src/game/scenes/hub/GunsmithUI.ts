@@ -277,7 +277,8 @@ export class GunsmithUI {
   private drawSchematic(d: SmithView, x: number, y: number, w: number, h: number, a: number) {
     const S = this.S;
     const pw = Math.ceil(w / S), ph = Math.ceil(h / S);
-    this.kit(KitBake.frame('stone', pw, ph, this.K, { rail: 4, dark: true }), x, y, a);
+    // (the workbench is Sundown's own trade: walnut, like the gunsmith's other panels; docs/STYLE.md)
+    this.kit(KitBake.frame('wood', pw, ph, this.K, { rail: 4, dark: true }), x, y, a);
     this.rects.panels.push({ x, y, w: pw * S, h: ph * S });
     const img = d.schematic;
     const ix = x + 4 * S, iy = y + 4 * S, iw = pw * S - 8 * S, ih = ph * S - 8 * S;

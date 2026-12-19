@@ -12,6 +12,7 @@ import { text, measure, UI } from './PixelUI';
 import { LOADING_LORE } from '../meta/Lore';
 import type { MemoryEvent } from './loading/MemoryShards';
 import { KitBake, drawKit, type KitPanel } from './kit/KitBake';
+import { RAMP, TYPE_COL, css } from './kit/Palette';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
@@ -33,8 +34,8 @@ const TIPS = Array.from({ length: Math.max(PLAY_TIPS.length, LOADING_LORE.length
 // The bar is the UI kit's gilt stone frame (its papyrus dyed night-dark) carved as a channel. Khepri, the kit's
 // sculpted gilt scarab, crawls along it rolling his carnelian sun; behind him the channel fills with flowing,
 // glowing gold sand (fine grains at the screen's own resolution). Grains spray off his heels, sparks off the sun.
-const GD = { o: '#2e1c06', s: '#7c5214', m: '#b88426', l: '#e2b24a', h: '#fff0a6', w: '#fffbe8' };
-const JD = { l: '#7cf2b4' };
+const GD = { o: css(RAMP.gilt[0]), s: css(RAMP.gilt[1]), m: css(RAMP.gilt[2]), l: css(RAMP.gilt[3]), h: css(RAMP.gilt[5]), w: css(RAMP.gilt[6]) };
+const JD = { l: TYPE_COL.jade };
 const SAND = ['#7c5214', '#a8741e', '#c99030', '#e2b24a', '#f2cc6a', '#fff0a6'];
 const TH = 30, R = 15; // channel height, end allowance
 const CH0 = 11, CH1 = 19; // sand rows of the channel

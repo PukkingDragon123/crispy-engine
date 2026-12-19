@@ -15,6 +15,7 @@ import type { Ctx } from '../Ctx';
 import type { Input } from '../../engine/Input';
 import { ChoiceStage, type StageSpec } from '../cine/Stage';
 import { cineFlags } from '../cine/CineKit';
+import { PAL, css } from './kit/Palette';
 
 export interface ChoiceOption {
   title: string;
@@ -152,7 +153,7 @@ export function paintNotice(o: ChoiceOption, W = 512, H = 704) {
   cv.height = H;
   const c = cv.getContext('2d')!;
   c.imageSmoothingEnabled = false;
-  const ink = '#2a1a10';
+  const ink = css(PAL.sepia);
   c.textAlign = 'center';
   c.textBaseline = 'top';
   c.fillStyle = o.accent ?? '#8a2a18';

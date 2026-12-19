@@ -19,6 +19,7 @@
 // a piece in its own frame (KitGlint), masked by metalness, so gilt and brass catch it and wood barely does.
 import * as THREE from 'three';
 import { text3dCanvas } from '../Text3D';
+import { PAL, RAMP, TYPE_COL, UI_LIGHT } from './Palette';
 
 export const UI_KIT_URL = 'models/ui/ui_kit.glb';
 
@@ -97,13 +98,13 @@ const DEFAULT_META: KitMeta = {
 
 /** the label inks: paint on wood, or gilt (the kit's own gold leaf) */
 const INKS: Record<Exclude<InkStyle, 'gilt'>, { c: number; r: number; m: number; e: number }> = {
-  ink: { c: 0x2a160c, r: 0.7, m: 0, e: 0x5a2a10 },
+  ink: { c: PAL.sepia, r: 0.7, m: 0, e: 0x5a2a10 },
   cream: { c: 0xfff0d0, r: 0.55, m: 0, e: 0xffd08a },
-  blood: { c: 0xb8281c, r: 0.45, m: 0, e: 0xff6a3a },
+  blood: { c: RAMP.blood[3], r: 0.45, m: 0, e: RAMP.blood[5] },
   ember: { c: 0xff8a3a, r: 0.45, m: 0, e: 0xffb060 },
-  river: { c: 0x2f6aa8, r: 0.4, m: 0.2, e: 0x8ad0ff },
-  jade: { c: 0x2fa880, r: 0.4, m: 0.1, e: 0x8affd0 },
-  bone: { c: 0xeee2c8, r: 0.6, m: 0, e: 0xffe8b0 },
+  river: { c: RAMP.soul[2], r: 0.4, m: 0.2, e: RAMP.soul[4] },
+  jade: { c: RAMP.turquoise[3], r: 0.4, m: 0.1, e: RAMP.turquoise[5] },
+  bone: { c: RAMP.bone[4], r: 0.6, m: 0, e: 0xffe8b0 },
 };
 
 // ======================================================================= the glint (a swept light band)
@@ -872,7 +873,7 @@ export class KitText {
   /** the stand-in: Alagard painted on a plane (only when the glb did not load) */
   private paint(str: string, size: number) {
     const style = this.o.style ?? 'gilt';
-    const face = style === 'gilt' ? '#ffcf5a' : '#' + INKS[style].c.toString(16).padStart(6, '0');
+    const face = style === 'gilt' ? TYPE_COL.gilt : '#' + INKS[style].c.toString(16).padStart(6, '0');
     const sp = text3dCanvas(str, { size: 32, face });
     const t = new THREE.CanvasTexture(sp.cv);
     t.magFilter = THREE.NearestFilter;
@@ -1252,14 +1253,8 @@ export class UiStage {
     this.camera = this.mode === 'ortho' ? new THREE.OrthographicCamera(0, 1, 0, -1, -50, 50) : new THREE.PerspectiveCamera(o.fov ?? 30, 1, 0.05, 50);
     this.scene.add(this.root);
     // bright, clean UI light: warm key high left, cool fill, a rim from behind
-    this.scene.add(new THREE.HemisphereLight(0xfff2dc, 0x3a2a20, 1.1));
-    const key = new THREE.DirectionalLight(0xffe6c4, 2.2);
-    key.position.set(-2, 3, 4);
-    const fill = new THREE.DirectionalLight(0xa8c0ff, 0.5);
-    fill.position.set(3, -1, 3);
-    const rim = new THREE.DirectionalLight(0xffd8a0, 0.8);
-    rim.position.set(1, 2, -3);
-    this.scene.add(key, fill, rim);
+    // (one rig for every overlay UI scene: kit/Palette UI_LIGHT, docs/STYLE.md)
+    this.scene.add(...uiLights(1));
   }
   resize(w: number, h: number) {
     this.w = Math.max(1, w);
@@ -1381,7 +1376,7 @@ function standIn(name: string, M: KitMeta): THREE.Object3D | null {
       [0, 0.024], [r * 0.38, 0.022], [r * 0.62, 0.017], [r * 0.7, 0.012], [r * 0.76, 0.016],
       [r * 0.9, 0.019], [r * 0.98, 0.014], [r, 0.006], [r * 0.95, 0], [0, 0],
     ].reverse().map(([x, y]) => new THREE.Vector2(x, y)); // lathe faces point outward when the profile climbs
-    const geo = new THREE.LatheGeometry(prof, 40);
+    const geo = new THREE.LatheGeometry(prof, 8, Math.PI / 8); // an octagonal boss: no round UI (docs/STYLE.md)
     geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, name === 'tgl_cyl' ? SI.iron : SI.gilt);
     m.rotation.x = Math.PI / 2;
@@ -1390,4 +1385,22 @@ function standIn(name: string, M: KitMeta): THREE.Object3D | null {
   }
   if (name === 'logo') return g;
   return null;
+}
+
+/** the overlay UI light rig (kit/Palette UI_LIGHT) at a level (bakes without tone mapping take it at 0.8);
+ *  `rim` false leaves the back light out (the HUD keeps its light count) */
+export function uiLights(level = 1, rim = true): THREE.Light[] {
+  const L = UI_LIGHT;
+  const hemi = new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.i * (0.5 + 0.5 * level));
+  const key = new THREE.DirectionalLight(L.key.c, L.key.i * level);
+  key.position.set(...L.key.pos);
+  const fill = new THREE.DirectionalLight(L.fill.c, L.fill.i * level);
+  fill.position.set(...L.fill.pos);
+  const out: THREE.Light[] = [hemi, key, fill];
+  if (rim) {
+    const r = new THREE.DirectionalLight(L.rim.c, L.rim.i * level);
+    r.position.set(...L.rim.pos);
+    out.push(r);
+  }
+  return out;
 }

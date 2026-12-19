@@ -224,7 +224,11 @@ class Reveal {
     tg.addColorStop(1, '#5a3a10');
     c.fillStyle = tg;
     c.beginPath();
-    c.arc(tx0, ty0, 2.5, 0, Math.PI * 2);
+    c.moveTo(tx0, ty0 - 2.9);
+    c.lineTo(tx0 + 2.9, ty0);
+    c.lineTo(tx0, ty0 + 2.9);
+    c.lineTo(tx0 - 2.9, ty0);
+    c.closePath();
     c.fill();
     c.strokeStyle = 'rgba(42,22,10,0.9)';
     c.lineWidth = 0.55;

@@ -19,6 +19,7 @@ import { paintCardBack, canvasTex, TEXT_PPV } from './CardArt';
 import { skillFamily, SKILL_ART } from './SkillArt';
 import { UiKit, mergeKit, disposeMerged, patchCloth, type InkStyle } from './kit/UiKit';
 import { kitCard, cropUv } from './kit/KitCard';
+import { PAL, css } from './kit/Palette';
 
 /** the vignette photographs' aspect */
 const SKILL_ART_A = SKILL_ART[0] / SKILL_ART[1];
@@ -202,7 +203,7 @@ export function kitNamePlate(kit: UiKit, name: string, owned: { dispose(): void 
 // ------------------------------------------------------------------ the front typography
 
 const GREEN = '#2c6410';
-const RED = '#8e1e10';
+const RED = css(PAL.redInk);
 
 /** a plaque-sized transparent canvas */
 function surface(r: { x0: number; y0: number; x1: number; y1: number }) {

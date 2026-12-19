@@ -33,6 +33,7 @@ import { PageWorm } from './PageWorm';
 import { drawPanel, inkKey, panel, uiK, uiScale } from '../../ui/InkPanel';
 import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
 import { Astrolabe } from './Astrolabe';
+import { PAL, css } from '../../ui/kit/Palette';
 
 export interface PanelData {
   key: string;
@@ -101,7 +102,7 @@ type Rect = { id: string; x: number; y: number; w: number; h: number };
 
 // ---------------------------------------------------------------- palette
 const G = { o: '#3a2406', d: '#7c5214', m: '#b88426', l: '#e2b24a', h: '#fff0a6' };
-const INK = '#2e1c0e', RED = '#8a2a16', SEPIA = '#6a4a2a', DIM = '#8a7050';
+const INK = css(PAL.sepia), RED = css(PAL.redInk), SEPIA = css(PAL.sepiaSoft), DIM = '#8a7050';
 
 /** the night-lapis stain Thoth's plates wear (the kit's papyrus inset dyed deep blue under light words) */
 const LAPIS: [number, number, number] = [0.15, 0.22, 0.6];
@@ -641,8 +642,9 @@ export class HallUI {
         px(this.c, x + S, baseY + hPx * S - S, each * S, S * 2, '#000');
         this.c.globalAlpha = 1;
       }
-      // the drawer front: the kit's carved walnut frame round its parchment card (leafed gold when open)
-      this.kit(KitBake.frame('wood', each, hPx, this.K, { rail: 3, gilt: act }), x, y);
+      // the drawer front: the kit's carved stone frame round its papyrus card (leafed gold when open): the Hall is
+      // the gods' house, so its fittings wear stone (docs/STYLE.md, frame materials)
+      this.kit(KitBake.frame('stone', each, hPx, this.K, { rail: 3, gilt: act }), x, y);
       const cardMid = y + (hPx * S) / 2;
       this.ink(w.name, x + (each * S) / 2, cardMid - size + 1, act ? RED : INK, size, 'center');
       this.ink(`${w.found} / ${w.total}`, x + (each * S) / 2, cardMid + 1, SEPIA, size - 2, 'center');

@@ -8,6 +8,7 @@
 // so they stay crisp at any screen size. Alagard type (pixelText) goes on top.
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { KitBake } from './kit/KitBake';
+import { PAL } from './kit/Palette';
 
 export type PanelKind = 'parch' | 'linen' | 'wood' | 'brass' | 'stone' | 'key' | 'slot' | 'leather' | 'night' | 'dawn' | 'socket' | 'ribbon';
 export type PanelShape = 'rect' | 'capsule' | 'tag' | 'ribbon';
@@ -78,23 +79,23 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] 
 const mul = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 const css = (c: RGB, a = 1) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
 
-const INK: RGB = hex(0x2a160a);
+const INK: RGB = hex(PAL.ink);
 
 // ------------------------------------------------------------------ outlines
 /** the panel's outline (logical px, clockwise from the top-left), deckled by `deckle` px */
 function outline(w: number, h: number, shape: PanelShape, r: number, deckle: number, seed: number) {
   const pts: [number, number][] = [];
   const R = shape === 'capsule' ? h / 2 : Math.min(r, w / 2, h / 2);
-  const arc = (cx: number, cy: number, a0: number, a1: number) => {
-    const n = Math.max(3, Math.ceil(((Math.abs(a1 - a0) * R) / 1.2)));
-    for (let i = 0; i <= n; i++) {
-      const a = a0 + ((a1 - a0) * i) / n;
-      pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
-    }
-  };
   const line = (x0: number, y0: number, x1: number, y1: number) => {
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.5));
     for (let i = 1; i < n; i++) pts.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+  };
+  // a corner is cut straight (a chamfer), never rounded: no circles in the UI (docs/STYLE.md)
+  const arc = (cx: number, cy: number, a0: number, a1: number) => {
+    const x0 = cx + Math.cos(a0) * R, y0 = cy + Math.sin(a0) * R, x1 = cx + Math.cos(a1) * R, y1 = cy + Math.sin(a1) * R;
+    pts.push([x0, y0]);
+    line(x0, y0, x1, y1);
+    pts.push([x1, y1]);
   };
   if (shape === 'ribbon') {
     // a ribbon tab with a swallowtail notch cut in each end
@@ -181,8 +182,13 @@ function rivet(c: CanvasRenderingContext2D, x: number, y: number, r: number, k: 
   g.addColorStop(0.45, css(base));
   g.addColorStop(1, css(mul(base, 0.45)));
   c.fillStyle = g;
+  // a lozenge nail head (no round UI)
   c.beginPath();
-  c.arc(x * k, y * k, r * k, 0, Math.PI * 2);
+  c.moveTo(x * k, (y - r) * k);
+  c.lineTo((x + r) * k, y * k);
+  c.lineTo(x * k, (y + r) * k);
+  c.lineTo((x - r) * k, y * k);
+  c.closePath();
   c.fill();
   c.lineWidth = Math.max(0.6, 0.55 * k);
   c.strokeStyle = css(INK, 0.85);

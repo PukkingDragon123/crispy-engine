@@ -20,7 +20,7 @@
 // slots lift on hover, pop and glint when their value rises, the wing flares on a rank-up, the tail sways, whips
 // when stamina is spent and lights back up in a running wave as it returns.
 import * as THREE from 'three';
-import { UiKit } from './kit/UiKit';
+import { UiKit, uiLights } from './kit/UiKit';
 
 export const HUD_SET_URL = 'models/ui/hud_set.glb';
 
@@ -440,12 +440,8 @@ export class HudSet3D {
   ready = false;
 
   constructor(private front: THREE.Scene) {
-    this.back.add(new THREE.HemisphereLight(0xfff4e0, 0x6a4a30, 1.1));
-    const key = new THREE.DirectionalLight(0xfff0d8, 2.4);
-    key.position.set(-0.45, 0.8, 1).normalize();
-    const fill = new THREE.DirectionalLight(0x9fc4ff, 0.5);
-    fill.position.set(0.8, -0.2, 0.6);
-    this.back.add(key, fill);
+    // the overlay UI rig (kit/Palette UI_LIGHT), no back light (the HUD keeps its light count)
+    this.back.add(...uiLights(1, false));
     void SetKit.load().then((k) => (this.kit = k));
     window.addEventListener('pointermove', this.onMove, { passive: true });
     window.addEventListener('pointerdown', this.onDown, { passive: true });

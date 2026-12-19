@@ -33,9 +33,11 @@ The pieces (kit metres, x right, y up, the face toward +z; one node each):
                                         a lapis channel set with carnelians), an arched top under a winged sun
                                         (the number's well), four suit bosses (wedjat eye, scarab, ankh,
                                         revolver cylinder), mid-side lozenges, a raised cartouche nameplate
-  medallion, coin_rim                   an icon medallion (rope rim, studs, enamel well) and a reeded coin rim
+  medallion, coin_rim                   an icon seal (rope rim, studs, enamel well) and a studded rim, both cut to a
+                                        chamfered square (no round UI)
   sld_l, sld_m_0..1, sld_lever          a slotted plank with a brass rod, and a brass lever with a turned grip
-  tgl_frame, tgl_cyl                    a revolver-cylinder toggle: three chambers loaded, three empty
+  tgl_frame, tgl_cyl                    a hexagonal revolver-cylinder toggle under a stepped hood: three chambers
+                                        loaded, three empty
   tip_l, tip_m_0..1, tip_tack           a torn paper tooltip slip and its brass tack
   div_gilt_m_0..1, div_gilt_mid, div_gilt_end, div_rope_m_0..1, div_rope_end   dividers
   gl_<code>, go_<code>                  Alagard letterforms, extruded and bevelled (extras: adv), and their flat
@@ -938,15 +940,17 @@ def slab(poly, z0, z1, top, side=None, bev=0.002, uvo=(0.0, 0.0), back=False):
     return V
 
 
-def zlathe(p, prof, mp, n=12, lobes=0, lobe_amp=0.0, caps=None, rref=None):
+def zlathe(p, prof, mp, n=12, lobes=0, lobe_amp=0.0, caps=None, rref=None, gauge=None):
     """a turned piece round +z (toward the viewer) standing on p: prof [(r, z)];
-    u runs round it (at the widest radius), v along the profile"""
+    u runs round it (at the widest radius), v along the profile; gauge(t): a radius multiplier that cuts the
+    turning to an angular outline (chamfered square, hexagon: docs/STYLE.md, no round UI)"""
     prof = np.asarray(prof, float)
     t = np.arange(n + 1) / n * 2 * math.pi
     rref = rref or float(prof[:, 0].max())
+    gk = gauge(t) if gauge is not None else 1.0
     rings = []
     for r, z in prof:
-        rr = r * (1 + lobe_amp * np.cos(lobes * t)) if lobes else np.full(n + 1, r)
+        rr = (r * (1 + lobe_amp * np.cos(lobes * t)) if lobes else np.full(n + 1, r)) * gk
         rings.append(np.stack([p[0] + rr * np.cos(t), p[1] + rr * np.sin(t), np.full(n + 1, p[2] + z)], 1))
     V = np.array(rings).reshape(-1, 3)
     vc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(prof, axis=0), axis=1))])
@@ -960,6 +964,21 @@ def zlathe(p, prof, mp, n=12, lobes=0, lobe_amp=0.0, caps=None, rref=None):
             UV.append(((t[j] * rref, vc[i]), (t[j + 1] * rref, vc[i]), (t[j + 1] * rref, vc[i + 1]), (t[j] * rref, vc[i + 1])))
     emit(V, F, UV, mp)
     return V
+
+
+# the angular outlines a seal, rim or lasso is cut to (no circles in the UI): radius multipliers by angle
+CHAMF = 1.0 - math.tan(9 * math.pi / 48)  # the chamfer that puts the corners on a 96-step turning's vertices
+
+
+def g_chamf(t):
+    """a square (flats on the axes, half-width 1) with its corners cut at 45 degrees"""
+    c, s_ = np.abs(np.cos(t)), np.abs(np.sin(t))
+    return 1.0 / np.maximum(np.maximum(c, s_), (c + s_) / (2.0 - CHAMF))
+
+
+def g_hex(t):
+    """a hexagon, corners at 0, 60, 120 ... degrees, corner radius 1"""
+    return math.cos(math.pi / 6) / np.cos(np.mod(t, math.pi / 3) - math.pi / 6)
 
 
 def stud(p, r=0.008, h=0.006, mp=None, n=10):
@@ -1726,18 +1745,21 @@ def tarot():
 
 
 def medallion():
+    # an angular seal, not a disc: the turning cut to a chamfered square (flats on the axes, cut corners)
     with obj('medallion', extras=dict(role='medallion')):
         prof = [(r, z) for (r, z), _ in MEDAL]
-        zlathe((0.0, 0.0, 0.0), prof, K('medal'), n=48, caps=(False, False))
+        zlathe((0.0, 0.0, 0.0), prof, K('medal'), n=96, caps=(False, False), gauge=g_chamf)
         for i in range(8):
-            a = i * math.pi / 4 + math.pi / 8
-            stud((math.cos(a) * 0.095, math.sin(a) * 0.095, 0.019), r=0.0055, h=0.005, mp=K('gilt'))
+            a = i * math.pi / 4
+            g = float(g_chamf(np.array([a]))[0])
+            stud((math.cos(a) * 0.095 * g, math.sin(a) * 0.095 * g, 0.019), r=0.0055, h=0.005, mp=K('gilt'))
     with obj('coin_rim', extras=dict(role='coin')):
-        zlathe((0.0, 0.0, 0.0), [(0.1, 0.0), (0.1, 0.012), (0.096, 0.014), (0.084, 0.012), (0.08, 0.008), (0.08, 0.0)], K('gilt'), n=72, lobes=36,
-               lobe_amp=0.012, caps=(False, False))
+        zlathe((0.0, 0.0, 0.0), [(0.1, 0.0), (0.1, 0.012), (0.096, 0.014), (0.084, 0.012), (0.08, 0.008), (0.08, 0.0)], K('gilt'), n=96,
+               caps=(False, False), gauge=g_chamf)
         for i in range(24):
             a = i * math.pi / 12
-            stud((math.cos(a) * 0.09, math.sin(a) * 0.09, 0.013), r=0.0036, h=0.003, mp=K('gilt'), n=6)
+            g = float(g_chamf(np.array([a]))[0])
+            stud((math.cos(a) * 0.09 * g, math.sin(a) * 0.09 * g, 0.013), r=0.0036, h=0.003, mp=K('gilt'), n=6)
 
 
 def slider():
@@ -1763,7 +1785,7 @@ def slider():
 def toggle():
     with obj('tgl_cyl', extras=dict(role='cylinder')):
         prof = [(0.064, -0.06), (0.07, -0.054), (0.07, -0.006), (0.066, 0.0), (0.024, 0.0), (0.02, 0.004), (0.0, 0.004)]
-        zlathe((0.0, 0.0, 0.0), prof, K('iron'), n=36, lobes=6, lobe_amp=0.05, caps=(False, True))
+        zlathe((0.0, 0.0, 0.0), [(r * 1.08, z) for r, z in prof], K('iron'), n=36, caps=(False, True), gauge=g_hex)
         for i in range(6):
             a = math.pi / 2 + i * math.pi / 3
             p = (math.cos(a) * 0.042, math.sin(a) * 0.042)
@@ -1773,7 +1795,7 @@ def toggle():
             else:
                 zlathe((p[0], p[1], 0.0), [(0.0165, 0.0), (0.0165, 0.0008), (0.0, 0.0008)], K('hole'), n=14, caps=(False, True))
     with obj('tgl_frame', extras=dict(role='frame')):
-        P = arc((0.0, 0.0), 0.088, math.radians(160), math.radians(20), 18)
+        P = arc((0.0, 0.0), 0.088, math.radians(160), math.radians(20), 4)  # a stepped hood of three faces
         rail(P, [(0.0, 0.0), (0.0, 0.01), (0.003, 0.016), (0.012, 0.016), (0.015, 0.01), (0.015, 0.0)], K('iron'), inward='cw')
         slab([(-0.012, 0.104), (0.012, 0.104), (0.0, 0.084)], 0.012, 0.024, K('gilt'), bev=0.002)
         for a in (160, 20):
@@ -2103,22 +2125,27 @@ def scarab_token():
 
 
 def ring_rope():
-    """the QTE's closing ring: a gilt lasso, two strands braided round a 0.1 m circle, four studded clasps on the
-    diagonals"""
+    """the QTE's closing frame: a gilt lasso, two strands braided round a chamfered square 0.1 m in half-width, four
+    studded clasps on the cut corners"""
     with obj('ring_rope', extras=dict(role='ring')):
+        # braided round a chamfered square (half-width R), not a circle; the clasps sit on the cut corners
         R, n = 0.1, 240
         t = np.linspace(0.0, 2 * math.pi, n)
+        gk = g_chamf(t)
         for st in range(2):
             a = t * 22 + st * math.pi
-            r = R + 0.0052 * np.cos(a)
+            r = R * gk + 0.0052 * np.cos(a)
             pts = np.stack([r * np.cos(t), r * np.sin(t), 0.009 + 0.0052 * np.sin(a)], 1)
             tube2(pts, 0.0049, K('gilt_rope' if st == 0 else 'gilt'), n=6, caps=(False, False))
         for i in range(4):
             q = math.pi / 4 + i * math.pi / 2
+            Rq = R * float(g_chamf(np.array([q]))[0])
+            cq, sq = math.cos(q), math.sin(q)
             for d in (-0.012, 0.012):
-                tube2([(math.cos(q + d / R) * (R - 0.009), math.sin(q + d / R) * (R - 0.009), 0.009),
-                       (math.cos(q + d / R) * (R + 0.009), math.sin(q + d / R) * (R + 0.009), 0.009)], 0.0026, K('brass'), n=5)
-            stud((math.cos(q) * R, math.sin(q) * R, 0.0165), r=0.0072, h=0.0045, mp=K('gilt'))
+                ox, oy = -sq * d, cq * d
+                tube2([(cq * (Rq - 0.009) + ox, sq * (Rq - 0.009) + oy, 0.009),
+                       (cq * (Rq + 0.009) + ox, sq * (Rq + 0.009) + oy, 0.009)], 0.0026, K('brass'), n=5)
+            stud((cq * Rq, sq * Rq, 0.0165), r=0.0072, h=0.0045, mp=K('gilt'))
 
 
 def stamp_face():

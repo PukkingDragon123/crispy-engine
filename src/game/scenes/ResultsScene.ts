@@ -26,6 +26,7 @@ import { pxButton, pxTitle } from '../ui/PixelDom';
 import { UiKit } from '../ui/kit/UiKit';
 import { T3D } from '../ui/Text3D';
 import { UiLayout } from '../ui/UiLayout';
+import { PAL, css } from '../ui/kit/Palette';
 
 export interface RunResult {
   run: RunState;
@@ -289,7 +290,7 @@ const PW = 1.08, PH = 1.56; // poster sheet (m)
 /** the results wall shows the poster this much bigger than the hideout's */
 const POSTER_K = 1.14;
 const CW = 720, CH = 1040; // ink canvas (px)
-const INK = '#2a1a10';
+const INK = css(PAL.sepia);
 const STAMP_Y = 905; // stamp centre on the ink canvas (px)
 
 /** the player's own Sundown rig (passed in by the run, else the saved look) */

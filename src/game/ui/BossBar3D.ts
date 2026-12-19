@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { UiKit, mergeKit, disposeMerged, patchGlint, type GlintU, type KitText } from './kit/UiKit';
 import { bossTheme, type BossBarState } from './BossBar';
 import { uiSfx } from './HudKit';
+import { PAL, glsl } from './kit/Palette';
 
 export const BOSS_BARS_URL = 'models/ui/boss_bars.glb';
 
@@ -433,7 +434,7 @@ uniform vec3 uWave;     // the shockwave: origin, how far it has run (quad px), 
 uniform vec4 uCrumb;    // amount, chunk (px)
 varying vec2 vUv;
 
-const vec3 INK = vec3(20.0, 12.0, 8.0) / 255.0;
+const vec3 INK = ${glsl(PAL.ink)};
 const vec3 GL_H = vec3(236.0, 248.0, 244.0) / 255.0;
 const vec3 GL_M = vec3(150.0, 186.0, 184.0) / 255.0;
 const vec3 GL_D = vec3(70.0, 92.0, 98.0) / 255.0;

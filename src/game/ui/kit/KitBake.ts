@@ -10,7 +10,8 @@
 //   if (p) drawKit(c, p, x, y);                                          // (x, y): the panel's top-left, UI px
 //   p.inner                                                              // where words go (UI px, from x, y)
 import * as THREE from 'three';
-import { UiKit, type BtnState, type FrameKind, type InkStyle, patchCloth, patchGlint } from './UiKit';
+import { UiKit, type BtnState, type FrameKind, type InkStyle, patchCloth, patchGlint, uiLights } from './UiKit';
+import { PAL, css } from './Palette';
 
 export interface KitPanel {
   /** the bake at device resolution: the panel plus a margin `m` (UI px) all round for its ink and shadow */
@@ -62,14 +63,7 @@ function getStudio() {
   scene.add(root);
   // bright, clean: a warm key high left, a cool fill low right, a warm rim from behind; no tone mapping here,
   // so the levels sit a little under the stage's
-  scene.add(new THREE.HemisphereLight(0xfff2dc, 0x4a3828, 1.05));
-  const key = new THREE.DirectionalLight(0xffe6c4, 1.75);
-  key.position.set(-2, 3, 4);
-  const fill = new THREE.DirectionalLight(0xb0c4ff, 0.42);
-  fill.position.set(3, -1, 3);
-  const rim = new THREE.DirectionalLight(0xffd8a0, 0.55);
-  rim.position.set(1, 2, -3);
-  scene.add(key, fill, rim);
+  scene.add(...uiLights(0.8));
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -20, 20);
   cam.position.set(0, 0, 10);
   const rt = new THREE.WebGLRenderTarget(4, 4, { generateMipmaps: false, depthBuffer: true });
@@ -144,9 +138,10 @@ function finish(src: HTMLCanvasElement, k: number, ink: boolean, shadow: boolean
   const sc = sil.getContext('2d')!;
   sc.drawImage(src, 0, 0);
   sc.globalCompositeOperation = 'source-in';
-  sc.fillStyle = '#1a0c06';
+  sc.fillStyle = css(PAL.ink);
   sc.fillRect(0, 0, W, H);
-  const o = Math.max(1, Math.round(k * 0.55));
+  // one grid pixel (1 UI px) of ink, like the HUD's 3D outline (docs/STYLE.md)
+  const o = Math.max(1, Math.round(k));
   if (shadow) {
     c.save();
     c.shadowColor = 'rgba(20,10,4,0.5)';

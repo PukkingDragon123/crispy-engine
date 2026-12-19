@@ -6,6 +6,7 @@ import { Codex, CodexEntry, CodexSection, F_CLAIM, F_MASTER, F_READ, F_SEEN, MAS
 import { TECHNIQUES, isUnlocked } from '../../player/Techniques';
 import { INK_W, INK_H } from './PageSheet';
 import { Hints } from '../../meta/Save';
+import { PAL, css } from '../kit/Palette';
 
 export type PageSpec =
   | { kind: 'frontis' }
@@ -34,9 +35,9 @@ export const INDEX_ROWS = 26;
 /** where the plate sits on a plate page (canvas uv) */
 export const PLATE_RECT: [number, number, number, number] = [0.09, 0.115, 0.91, 0.64];
 
-const INK = '#2a1a10';
-const SEPIA = '#5a3a20';
-const RED = '#8e2616';
+const INK = css(PAL.sepia);
+const SEPIA = css(PAL.sepiaSoft);
+const RED = css(PAL.redInk);
 const FADE = 'rgba(42,26,16,0.42)';
 const M = 62; // page margin (px)
 

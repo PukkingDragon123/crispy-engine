@@ -24,6 +24,7 @@ import { isTouchDevice } from './TouchControls';
 import { drawPanel, glint, inkKey, panel, uiK, uiScale, type Panel } from './InkPanel';
 import { KitBake, drawKit } from './kit/KitBake';
 import { pixelText } from './HudSprites';
+import { PAL, RAMP, TYPE_COL, css } from './kit/Palette';
 
 export type QteResult = 'perfect' | 'good' | 'fail';
 export type QuickResult = QteResult | 'skip';
@@ -81,15 +82,32 @@ const TOUCH_WORD: Record<string, string> = { W: 'UP', A: 'LEFT', S: 'DOWN', D: '
 const KEYNAME: Record<string, string> = { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D', Space: 'SPACE', KeyZ: 'Z', KeyF: 'F', KeyE: 'E', Mouse0: 'LMB', KeyQ: 'Q', KeyR: 'R', KeyT: 'T', KeyG: 'G', KeyC: 'C', KeyX: 'X', Enter: 'ENTER' };
 
 // ink and metal (the pixel UI palette)
-const INK = '#1a0e06';
-const BONE = '#f6ead0';
-const BONE_D = '#c9b48a';
-const GOLD = '#e2b24a';
-const GOLD_H = '#fff0a6';
-const GOLD_D = '#9a6a1c';
-const JADE = '#6fe3cf';
-const JADE_H = '#d6fff4';
-const RED = '#dc4430';
+const INK = css(PAL.ink);
+const BONE = css(PAL.bone.l);
+const BONE_D = css(PAL.bone.d);
+const GOLD = css(PAL.gold.m);
+const GOLD_H = css(RAMP.gilt[5]);
+const GOLD_D = css(RAMP.gilt[2]);
+const JADE = TYPE_COL.jade;
+const JADE_H = css(RAMP.turquoise[6]);
+const RED = css(PAL.blood.m);
+
+/** the angular outline every QTE ring follows (no circles in the UI, docs/STYLE.md): the kit's chamfered square
+ *  (tools/blender/ui_kit.py g_chamf), flats on the axes; a radius multiplier by angle */
+const CHAMF = 1 - Math.tan((9 * Math.PI) / 48);
+function chamf(a: number) {
+  const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  return 1 / Math.max(c, s, (c + s) / (2 - CHAMF));
+}
+/** a stretch of that outline from angle a0 to a1 (as ctx.arc would run), half-width rr */
+function cutArc(c: CanvasRenderingContext2D, x: number, y: number, rr: number, a0: number, a1: number) {
+  const n = Math.max(2, Math.ceil((a1 - a0) / (Math.PI / 48)));
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n, g = rr * chamf(a);
+    if (i) c.lineTo(x + Math.cos(a) * g, y + Math.sin(a) * g);
+    else c.moveTo(x + Math.cos(a) * g, y + Math.sin(a) * g);
+  }
+}
 const RES_COL: Record<QteResult, [string, string]> = { perfect: [GOLD_H, GOLD], good: [JADE_H, JADE], fail: ['#ff9a80', RED] };
 const RES_WORD: Record<QteResult, string> = { perfect: 'PERFECT', good: 'GOOD', fail: 'MISS' };
 
@@ -508,7 +526,7 @@ export class Qte {
         const a0 = Math.max(s0, from), a1 = Math.min(s1, to);
         if (a1 <= a0) continue;
         c.beginPath();
-        c.arc(x + ox, y + oy, Math.max(0.5, rr), a0, a1);
+        cutArc(c, x + ox, y + oy, Math.max(0.5, rr), a0, a1);
         c.stroke();
       }
     };
@@ -586,8 +604,8 @@ export class Qte {
       const D = 112;
       const p = KitBake.piece('ring_rope', D, D, this.K * 0.5);
       if (!p) return false;
-      // (the bake's square holds the clasps' outer edge: the rope's centre line sits at 0.1 / 0.1116 of the half width)
-      const s = rr / ((D / 2) * (0.1 / 0.1116));
+      // (the bake's square holds the braid's outer edge: the rope's centre line sits at 0.1 / 0.1101 of the half width)
+      const s = rr / ((D / 2) * (0.1 / 0.1101));
       c.save();
       c.globalAlpha = a;
       if (glow) c.globalCompositeOperation = 'lighter';

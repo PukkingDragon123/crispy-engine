@@ -12,18 +12,19 @@
 // The palette (T3D) is the bright UI set: warm creams, bright brass and jade, blood and sky.
 import * as THREE from 'three';
 import { pixelTextWidth } from './HudSprites';
+import { TYPE_COL } from './kit/Palette';
 
 /** the bright UI type colours */
 export const T3D = {
-  cream: '#fff6e2',
-  dim: '#ead8b4',
-  brass: '#ffcf5a',
-  gold: '#ffe08a',
-  jade: '#62f0bc',
-  sky: '#8ee6ff',
-  blood: '#ff6a4c',
-  venom: '#b4f25a',
-  bone: '#f4ecdc',
+  cream: TYPE_COL.cream,
+  dim: TYPE_COL.dim,
+  brass: TYPE_COL.gilt,
+  gold: TYPE_COL.goldHi,
+  jade: TYPE_COL.jade,
+  sky: TYPE_COL.soul,
+  blood: TYPE_COL.blood,
+  venom: TYPE_COL.venom,
+  bone: TYPE_COL.bone,
 } as const;
 
 /** the HUD's type scale: a title, its body line and a quiet note (Alagard 16 is the one crisp size; the

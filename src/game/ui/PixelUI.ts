@@ -3,21 +3,23 @@
 // Everything is integer-aligned for crisp nearest-neighbour upscaling.
 import { RNG } from '../../engine/math/rand';
 import { HUD_ART } from './HudArt';
+import { RAMP, PAL, TYPE_COL, css } from './kit/Palette';
 
+// the canvas painters' palette, drawn from the kit's ramps (kit/Palette.ts, docs/STYLE.md): one gold, one soul blue
+const R5 = (r: readonly number[], o: number, d: number, m: number, l: number, h: number) => ({ o: css(r[o]), d: css(r[d]), m: css(r[m]), l: css(r[l]), h: css(r[h]) });
 export const UI = {
-  // brighter UI (user note): warmer creams, brighter brass and jade, higher contrast over the desert
-  wood: { o: '#24140a', d: '#5a3519', m: '#82502a', l: '#a46e38', h: '#cc9450', g: '#6a3e1c' },
+  wood: { ...R5(RAMP.walnut, 0, 2, 3, 4, 5), g: '#6a3e1c' },
   iron: { o: '#121519', d: '#323a44', m: '#525f6e', l: '#7c8b9a', h: '#bcc8d2' },
-  brass: { o: '#2e1c06', d: '#8a5c16', m: '#cc962c', l: '#f2c656', h: '#fff6c4' },
-  parch: { o: '#4e3218', d: '#bc965a', m: '#e6ca94', l: '#f8e8c0', h: '#fffaec' },
+  brass: R5(RAMP.gilt, 0, 1, 3, 4, 6),
+  parch: { ...R5(RAMP.parchment, 0, 1, 3, 5, 6), o: css(PAL.sepia) },
   leather: { o: '#1e110a', d: '#462a17', m: '#6a4024', l: '#8e5a32' },
-  blood: { o: '#2a0604', d: '#761510', m: '#bc2a1e', l: '#ee5238', h: '#ff9c7c' },
-  venom: { o: '#0e2208', d: '#327620', m: '#58b830', l: '#9cf048', h: '#e0ffac' },
-  sky: { o: '#0e1a22', d: '#226878', m: '#3cbccc', l: '#7cf3dc', h: '#d8fff6' },
-  bone: { o: '#3a2a1a', d: '#c4ae88', m: '#ebdbb6', l: '#fbf1dc', h: '#ffffff' },
-  text: '#fff9ea',
-  textDim: '#e0c494',
-  shadow: '#1a0e06',
+  blood: { ...R5(RAMP.blood, 0, 2, 4, 5, 6), o: css(RAMP.blood[0]) },
+  venom: R5(RAMP.venom, 0, 2, 4, 5, 6),
+  sky: R5(RAMP.soul, 0, 2, 3, 4, 5),
+  bone: { ...R5(RAMP.bone, 0, 2, 4, 5, 6), o: '#3a2a1a' },
+  text: TYPE_COL.cream as string,
+  textDim: TYPE_COL.dim as string,
+  shadow: css(PAL.ink),
 };
 
 export const FONT = 'Alagard';

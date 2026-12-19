@@ -36,6 +36,7 @@ import { buildWeaponRig } from '../player/Weapons';
 import { ITEMS, type ItemId } from '../player/Items';
 import type { GearId } from '../player/Equipment';
 import type { GunId } from '../meta/Blueprints';
+import { PAL } from './kit/Palette';
 
 // ------------------------------------------------------------------ shaders
 const QUAD_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -593,7 +594,7 @@ class Studio {
       depthWrite: false,
     });
     this.inkMat = new THREE.ShaderMaterial({
-      uniforms: U({ tPaint: null, tGeo: null, tDepth: null, uRes: new THREE.Vector2(), uLight2: new THREE.Vector2(-0.6, 0.8), uPx: 2, uNear: 0.01, uFar: 100, uThin: 0.9, uThick: 2.4, uDepthThr: 0.02, uSeed: 0, uHatch: 3.2, uHatchA: 0.8, uInner: 1, uPoolH: 1, uInk: new THREE.Vector3(0.13, 0.075, 0.05), uRimC: new THREE.Vector3(1.0, 0.95, 0.82), uPool: new THREE.Vector4(), uPlate: new THREE.Vector4() }),
+      uniforms: U({ tPaint: null, tGeo: null, tDepth: null, uRes: new THREE.Vector2(), uLight2: new THREE.Vector2(-0.6, 0.8), uPx: 2, uNear: 0.01, uFar: 100, uThin: 0.9, uThick: 2.4, uDepthThr: 0.02, uSeed: 0, uHatch: 3.2, uHatchA: 0.8, uInner: 1, uPoolH: 1, uInk: new THREE.Vector3(((PAL.ink >> 16) & 255) / 255, ((PAL.ink >> 8) & 255) / 255, (PAL.ink & 255) / 255), uRimC: new THREE.Vector3(1.0, 0.95, 0.82), uPool: new THREE.Vector4(), uPlate: new THREE.Vector4() }),
       vertexShader: QUAD_VS,
       fragmentShader: INK_FS,
       depthTest: false,

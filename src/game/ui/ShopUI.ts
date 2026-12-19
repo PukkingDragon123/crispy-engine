@@ -26,6 +26,7 @@ import type { Input } from '../../engine/Input';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, glint, inkKey, panel, uiK, uiScale } from './InkPanel';
 import { KitBake, drawKit } from './kit/KitBake';
+import { PAL, css } from './kit/Palette';
 import { UiLayout, hitRect, overlapArea, type LRect } from './UiLayout';
 import { drawArt, wareKey } from './ItemArt';
 
@@ -138,7 +139,7 @@ export interface HintState {
   foot?: string;
 }
 
-const INK = '#3a1c0a', RED = '#8a2016', GREEN = '#2e6a18', SOFT = '#6a4a28';
+const INK = css(PAL.sepia), RED = css(PAL.redInk), GREEN = '#2e6a18', SOFT = css(PAL.sepiaSoft);
 const _p = new THREE.Vector3();
 
 export class ShopUI {
@@ -398,7 +399,11 @@ export class ShopUI {
     g.addColorStop(1, '#5a3a10');
     c.fillStyle = g;
     c.beginPath();
-    c.arc(L.px, L.py, 1.6, 0, Math.PI * 2);
+    c.moveTo(L.px, L.py - 1.9);
+    c.lineTo(L.px + 1.9, L.py);
+    c.lineTo(L.px, L.py + 1.9);
+    c.lineTo(L.px - 1.9, L.py);
+    c.closePath();
     c.fill();
     c.strokeStyle = 'rgba(42,22,10,0.85)';
     c.lineWidth = 0.4;
@@ -422,13 +427,18 @@ export class ShopUI {
     // the brass grommet the twine runs through
     const gx = x + W / 2, gy = y + 1.5;
     c.fillStyle = '#b8883a';
-    c.beginPath();
-    c.ellipse(gx, gy, 1.5 * sq, 1.2, 0, 0, Math.PI * 2);
-    c.fill();
+    const lz = (rx: number, ry: number) => {
+      c.beginPath();
+      c.moveTo(gx, gy - ry);
+      c.lineTo(gx + rx, gy);
+      c.lineTo(gx, gy + ry);
+      c.lineTo(gx - rx, gy);
+      c.closePath();
+      c.fill();
+    };
+    lz(1.8 * sq, 1.5);
     c.fillStyle = '#2a160a';
-    c.beginPath();
-    c.ellipse(gx, gy, 0.6 * sq, 0.5, 0, 0, Math.PI * 2);
-    c.fill();
+    lz(0.75 * sq, 0.65);
     if (sq > 0.6) {
       const col = T.sold || T.deal || T.dear ? RED : INK;
       if (T.sold) pixelText(c, label, x + W / 2, y + 1, { size: 16, color: col, align: 'center', lip: '#f6e8c4' });

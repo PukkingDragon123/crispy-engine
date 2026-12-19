@@ -26,6 +26,7 @@ import { DayPlaque } from './DayPlaque';
 import { type VesselAnchor } from './HudVessels';
 import { drawPanel, inkKey, panel, uiScale } from './InkPanel';
 import { KitBake, drawKit } from './kit/KitBake';
+import { PAL, TYPE_COL, css } from './kit/Palette';
 import { UiLayout, hitRect, type LRect } from './UiLayout';
 import { drawArt, itemKey } from './ItemArt';
 import { drawReticle, drawMark, drawPin, giltRule } from './HudMarks';
@@ -629,9 +630,9 @@ export class Hud {
         {
           const hp = F.hp;
           const pulse = low && Math.sin(this.t * 9) > 0;
-          const hpCol = pulse ? '#ff7a6a' : this.hpFlash > 0.5 ? '#ffffff' : '#c8f4ff';
+          const hpCol = pulse ? TYPE_COL.blood : this.hpFlash > 0.5 ? '#ffffff' : TYPE_COL.soul;
           const hpS = `${Math.ceil(s.hp)}`;
-          if (this.frameUp) this.lt(() => rollText(c, 'hud:hp', hpS, hp.x + hp.w / 2 + sx, hp.y - 2 + sy, hp, { color: hpCol, hot: '#ffffff', outline: '#06040c', align: 'center' }, dt));
+          if (this.frameUp) this.lt(() => rollText(c, 'hud:hp', hpS, hp.x + hp.w / 2 + sx, hp.y - 2 + sy, hp, { color: hpCol, hot: '#ffffff', outline: css(PAL.ink), align: 'center' }, dt));
         }
         // the speed reading only speaks up on the move (a calm HUD: no "0 m/s" sitting there at rest)
         this.speedA += ((s.speed > 4 ? 1 : 0) - this.speedA) * Math.min(1, dt * 4);
@@ -738,8 +739,8 @@ export class Hud {
         const rs = String(s.rank), bs = '$' + bt.toLocaleString('en-US');
         const rp = this.rankPop;
         if (this.frameUp) this.lt(() => {
-          rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : '#ffd772', hot: '#ffffff', outline: '#070a1c', align: 'center' }, dt);
-          rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'right' }, dt);
+          rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : TYPE_COL.gilt, hot: '#ffffff', outline: css(PAL.ink), align: 'center' }, dt);
+          rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: TYPE_COL.goldHi, hot: '#ffffff', outline: css(PAL.ink), align: 'right' }, dt);
         });
       }
       // gold purse
@@ -752,7 +753,7 @@ export class Hud {
         const sl = F.slots[0];
         const gs = String(Math.round(s.gold));
         const gp = this.goldPop;
-        if (this.frameUp) this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : '#ffd772', hot: '#ffffff', outline: '#0a0604', align: 'center' }, dt));
+        if (this.frameUp) this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : TYPE_COL.gilt, hot: '#ffffff', outline: css(PAL.ink), align: 'center' }, dt));
       }
     }
 
