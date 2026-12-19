@@ -39,7 +39,12 @@
   simple 1-pixel 2D dot eyes; cool, funny and alive. His hall is a beautiful library run by worm librarians (bookworms): real eyeless earthworms with physics bodies.
 - Very high voxel counts everywhere. Fluid, procedural animation.
 - Enemy skill names reference Rolling Stones / Guns N' Roses / Beatles songs.
-- UI (latest note): the lower HUD stays live 3D: the heart (more 3D, with an effect), big revolver bullets on top of the
+- HUD (newest user note, overrides older HUD notes): never use circles anywhere in the game UI (no round medallions,
+  rings, discs or coin rims); use angular, Egyptian shapes (cartouches, stepped pylons, obelisk tips, lotus capitals,
+  winged frames). The whole HUD is one connected, cool, interactive set of Blender-built pieces, not scattered
+  badges. Health is a soul vessel with swimming soul liquid (no heart anywhere); stamina is a cool Egyptian-myth
+  piece, not a plain bar.
+- UI (older note): the lower HUD stays live 3D: big revolver bullets on top of the
   tarot card pile, the tarot cards (the ultimate is one of the cards). The soul jar is removed. Health is a soul vessel with swimming soul liquid and particles; stamina is a poison-green
   liquid vessel with particles (jumping, surfing, shooting and skills spend stamina). The day timer uses the loading
   screen's hourglass with soul particles. No lazy filler assets (random campfires and the like). Never replace those with 2D,
