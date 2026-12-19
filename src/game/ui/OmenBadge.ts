@@ -191,6 +191,10 @@ export class OmenBadge implements HudPainter {
     const k = Math.min(1.25, Math.max(0.8, hud.uiK || 1));
     const S = hud.scale;
     const F = A.frame;
+    if (F && !hud.frameUp) {
+      UiLayout.clear('badge');
+      return;
+    }
     hud.wellFill = [this.slots.some((q) => q.kind === 'omen'), this.slots.some((q) => q.kind === 'route')];
     const boxes: (URect & { s: Slot })[] = [];
     let x0: number, y0: number, right: number, bottom: number;

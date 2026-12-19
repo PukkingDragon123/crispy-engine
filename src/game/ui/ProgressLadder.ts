@@ -17,9 +17,9 @@
 //    In a fight only the badges and a short figure show; the tags slide out from
 //    behind the strap for the 30 s break, and for a few seconds whenever a row
 //    changes (it pops, glints and swings).
-//  • THE SHOP COMPASS: a brass pocket compass at the screen edge whose needle
-//    points at Ozymandias's walking shop when it is off-screen, beside a
-//    photograph of Gobi's turtle house and the distance; on screen, the little
+//  • THE SHOP POINTER: a winged arrow cartouche (3D, ui/HudSet3D) at the screen
+//    edge turned toward Ozymandias's walking shop when it is off-screen, beside
+//    Gobi's turtle house and the distance on a stepped tag; on screen, the little
 //    turtle house rides over him with the distance under it. It shows during
 //    the break, when the shop is near, and early in a ride; grey while he is
 //    dug in.
@@ -49,7 +49,7 @@ import { signpost } from '../models/props/western';
 import { sculpt, Surf, fbm3, h3, mixc, mulc, clamp, clamp01, len2, sdRoundBox2, TAU, METAL, KNZ } from './HudKit';
 import { SpriteBank, Shot, Sprite, blitC, blitObj, variant, wrap, pixelText, pixelTextWidth } from './HudSprites';
 import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
-import { sprite, nine, SWAP_DIM, HUD_PAL } from './PixelUI';
+import { sprite, nine, HUD_PAL } from './PixelUI';
 import { uiScale } from './InkPanel';
 import { UiLayout } from './UiLayout';
 import { KitBake, drawKit } from './kit/KitBake';
@@ -326,36 +326,29 @@ export class ProgressLadder {
       };
     });
   }
-  /** Gobi's turtle house, the compass's picture (greyed while he is dug in) */
-  private turtle(S: number, grey: boolean) {
-    void S;
-    return this.asSprite('turtle' + (grey ? ':grey' : ''), () => (grey ? sprite(ART.turtle_house, SWAP_DIM, 'dim') : sprite(ART.turtle_house)));
+  /** device px per HUD px: the pictures are photographed at screen resolution and drawn at their HUD size, so they
+   *  stay crisp (never a small picture blown up into chunky pixels) */
+  private get dpx() {
+    return Math.max(1, Math.min(3, (this.d.hud as unknown as { res?: number }).res ?? 2));
   }
-  /** the brass compass with its needle turned to one of 16 headings */
-  private compass(frame: number) {
-    return this.asSprite('cmp' + frame, () => {
-      const body = ART.compass, dial = ART.compass_dial;
-      const cv = document.createElement('canvas');
-      cv.width = body.w;
-      cv.height = body.h;
-      const g = cv.getContext('2d')!;
-      g.drawImage(sprite(body), 0, 0);
-      const cx = (body.w - 1) / 2, cy = cx + 5;
-      let R = 0;
-      for (let y = 0; y < dial.h; y++) for (let x = 0; x < dial.w; x++) if (dial.rows[y][x] === 'u') R = Math.max(R, Math.hypot(x - cx, y - cy));
-      const a = (frame / 16) * TAU;
-      // the needle: the north half painted red, the south half tin
-      for (let r = -R; r <= R; r += 0.5) {
-        const x = Math.round(cx + Math.sin(a) * r), y = Math.round(cy - Math.cos(a) * r);
-        g.fillStyle = r > 0 ? HUD_PAL.C : HUD_PAL.Q;
-        g.fillRect(x, y, 1, 1);
-      }
-      g.fillStyle = HUD_PAL.i;
-      g.fillRect(Math.round(cx), Math.round(cy), 1, 1);
-      return cv;
+  /** Gobi's turtle house, the shop marker's picture: a photograph of the real rig, at screen resolution (S HUD px) */
+  private turtle(S: number, grey: boolean) {
+    void grey;
+    const D = Math.round(S * this.dpx);
+    return this.bank.get('lg:turtle', D, 35, (): Shot | null => {
+      const spec = modelEntry('turtle_house')?.() as RigSpec | undefined;
+      if (!spec?.parts) return null;
+      const ck = 'ledger:turtle_house';
+      const rig = new RigInstance(buildRigGeo(spec, ck), { material: this.bank.material() });
+      return {
+        obj: wrap(rig.root), w: D, h: D, yaw: 0.65, pitch: 0.14, fit: true, rim: '#fff0c8',
+        after: () => {
+          rig.root.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
+          clearRigCache(ck);
+        },
+      };
     });
   }
-
   // ---------------------------------------------------------------- state -> rows
   private compute() {
     const { ctx, director: dr, world } = this.d;
@@ -470,16 +463,19 @@ export class ProgressLadder {
     void k;
     const hud = this.d.hud;
     const F = hud.anchors.frame;
-    if (!F) return;
+    // (no figure without its frame: they wait for the HUD set's pieces)
+    if (!F || !hud.frameUp) return;
     const K = this.s;
     // each picture fills its well, standing a little proud of the gilt rim
     const icS = Math.round(F.slots[1].well.s * 1.2);
+    // (photographed at screen resolution, drawn at icS HUD px: crisp, never blown-up pixels)
+    const icD = Math.round(icS * this.dpx);
     const icons: (Sprite | null)[] = [
       null,
-      this.boss(S.boss.model, icS),
+      this.boss(S.boss.model, icD),
       // (a three-armed post, pointing both ways: it reads as a signpost, never as a numeral)
-      this.model3d('sign1', icS, () => signpost(1), 0.12, 0.1),
-      this.model3d('scroll', icS, () => blueprintScroll('gun'), 0.9, 0.35),
+      this.model3d('sign1', icD, () => signpost(1), 0.12, 0.1),
+      this.model3d('scroll', icD, () => blueprintScroll('gun'), 0.9, 0.35),
     ];
     let figR = 0;
     for (let i = 1; i < this.rows.length && i < F.slots.length; i++) {
@@ -497,11 +493,12 @@ export class ProgressLadder {
         rollText(c, 'ledger:' + i, r.short, st.x + st.w / 2, sl.y - 9, st, { color: hot ? '#ff8a6a' : '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'center', alpha: fig }, dt);
       }
       figR = Math.max(figR, sl.box.x + sl.box.w);
-      if (r.slide > 0.02) this.paintTag(c, r, i, sl.box.x + sl.box.w + 2, sl.y, S);
+      // (the tags slide out right of the whole cluster, never over the cell beside)
+      if (r.slide > 0.02) this.paintTag(c, r, i, F.column.x + F.column.w + 2, sl.y, S);
       // the picture in the well
       const ic = icons[i];
       const sz = 1 + 0.18 * Math.sin(r.pop * Math.PI);
-      if (ic) blitObj(c, ic, sl.well.x, sl.y - 1, 1, this.show, ic.w * sz, ic.h * sz);
+      if (ic) blitObj(c, ic, sl.well.x, sl.y - 1, 1, this.show, icS * sz, ((icS * ic.h) / Math.max(1, ic.w)) * sz);
       if (r.pop > 0.6 && Math.random() < dt * 30) this.spark(sl.well.x + (Math.random() - 0.5) * 16, sl.y + (Math.random() - 0.5) * 14);
     }
     this.figR = figR;
@@ -539,6 +536,8 @@ export class ProgressLadder {
   private paintCompass(c: CanvasRenderingContext2D, dt: number, shop: ReturnType<Shop['nearestShop']>, brk: boolean) {
     const C = this.cmp;
     const run = this.d.ctx.run;
+    // (the HUD set draws the winged arrow and its stepped tag where this lays them out: none this frame unless set)
+    this.d.hud.compass = null;
     const want = !!shop && !this.d.shop.visiting && shop.dist > 22 && (brk || shop.dist < 170 || run.time < 75);
     C.show += ((want ? 1 : 0) - C.show) * Math.min(1, dt * 4);
     if (C.show < 0.03 || !shop) return;
@@ -548,7 +547,9 @@ export class ProgressLadder {
     let x = p.x / s, y = p.y / s;
     const onScreen = p.visible && !p.behind && x > 20 && x < W - 20 && y > 30 && y < H - 30;
     const dist = `${Math.round(shop.dist)} m`;
-    const tur = this.turtle(30, shop.hidden);
+    const TS = 26;
+    const tur = this.turtle(TS, shop.hidden);
+    const tw = TS, th = tur ? (TS * tur.h) / Math.max(1, tur.w) : TS;
     const al = C.show * this.show;
     if (onScreen) {
       // over Gobi: the little turtle house and the distance under it; where he rides behind the notes and
@@ -563,7 +564,7 @@ export class ProgressLadder {
       C.under += (under - C.under) * Math.min(1, dt * 8);
       const bob = Math.round(Math.sin(this.t * 2.2) * 1.5);
       const al = C.show * this.show * C.under;
-      if (tur) blitObj(c, tur, x, y - 14 + bob, 3, al);
+      if (tur) blitObj(c, tur, x, y - 14 + bob, 3, al * (shop.hidden ? 0.5 : 1), tw, th);
       c.globalAlpha = al;
       pixelText(c, shop.hidden ? 'dug in' : dist, x, y + 4 + bob, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });
       c.globalAlpha = 1;
@@ -590,15 +591,15 @@ export class ProgressLadder {
     const tr = this.tipRect;
     if (tr && x < tr.x + tr.w + 40 && y > tr.y - 44 && y < tr.y + tr.h + 30) y = Math.min(B, tr.y + tr.h + 30);
     C.ang += Math.atan2(Math.sin(ang - C.ang), Math.cos(ang - C.ang)) * Math.min(1, dt * 8);
-    const frame = ((Math.round((C.ang / TAU) * 16) % 16) + 16) % 16;
-    const cmp = this.compass(frame);
-    const wob = Math.round(Math.sin(this.t * 3.1) * 0.6);
-    if (cmp) blitObj(c, cmp, x, y + wob, 3, al);
-    // the turtle house and the distance on the inner side
-    const ix = x - Math.sin(ang) * 38, iy = y + Math.cos(ang) * 26;
-    if (tur) blitObj(c, tur, ix, iy - 4, 2, al * 0.95);
+    // (never down on the vitals' scorpion tail bottom left)
+    if (x < 280) y = Math.min(y, H - 150);
+    // the winged arrow cartouche at the edge, turned to the shop (3D, the HUD set); the stepped tag with the
+    // distance on the inner side, Gobi's turtle house standing on it
+    const ix = Math.max(36, Math.min(W - 36, x - Math.sin(ang) * 40)), iy = Math.max(30, Math.min(H - 20, y + Math.cos(ang) * 28));
+    if (this.d.hud.frameUp) this.d.hud.compass = { x, y, ang: C.ang, alpha: al, tag: { x: ix, y: iy } };
+    if (tur) blitObj(c, tur, ix, iy - 22, 2, al * (shop.hidden ? 0.5 : 0.95), tw, th);
     c.globalAlpha = al;
-    pixelText(c, shop.hidden ? 'dug in' : dist, ix, iy + 8, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });
+    pixelText(c, shop.hidden ? 'dug in' : dist, ix, iy - 9, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });
     c.globalAlpha = 1;
   }
 

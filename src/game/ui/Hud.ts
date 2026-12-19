@@ -14,7 +14,7 @@ import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
 import { BossBar, type BossBarState } from './BossBar';
 import { bossBarLayout, type BossBarAnchor } from './BossBar3D';
-import { frameLayout, type FrameLayout, type FrameState } from './HudSet3D';
+import { frameLayout, type CompassAnchor, type FrameLayout, type FrameState } from './HudSet3D';
 import { rollText } from './HudRoll';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
@@ -274,6 +274,10 @@ export class Hud {
   private bossBottom = 0;
   /** the trail ledger's slot pops (rows 1..3, ui/ProgressLadder): the frame's slots spring and glint with them */
   ledgerPop = [0, 0, 0, 0];
+  /** the HUD set's pieces are in (Hud3D sets it): until then no figure is drawn, so none floats without its frame */
+  frameUp = false;
+  /** the shop pointer this frame (ui/ProgressLadder lays it out, the HUD set draws it) */
+  compass: CompassAnchor | null = null;
   /** which of the pylon's hanging wells hold a picture (ui/OmenBadge) */
   wellFill: [boolean, boolean] = [false, false];
   /** bottom of the top-centre cluster (wave plaque / boss bar / hourglass), HUD px: side notes keep below it */
@@ -726,7 +730,7 @@ export class Hud {
         const g = F.glass;
         x = F.vx;
         y = g.cy - 8;
-        this.anchors.soul = { x: g.x0, cy: g.cy, len: 100, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: 1, z: F.k };
+        this.anchors.soul = { x: g.x0, cy: g.cy, len: (g.x1 - g.x0) / F.k, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: 1, z: F.k };
         this.vit = { hp: frac, stam };
         const S = this.scale;
         UiLayout.zone('vitals', [{ x: F.vitals.x * S, y: F.vitals.y * S, w: F.vitals.w * S, h: F.vitals.h * S }]);
@@ -735,7 +739,7 @@ export class Hud {
           const pulse = low && Math.sin(this.t * 9) > 0;
           const hpCol = pulse ? '#ff7a6a' : this.hpFlash > 0.5 ? '#ffffff' : '#c8f4ff';
           const hpS = `${Math.ceil(s.hp)}`;
-          this.lt(() => rollText(c, 'hud:hp', hpS, hp.x + hp.w / 2 + sx, hp.y - 2 + sy, hp, { color: hpCol, hot: '#ffffff', outline: '#06040c', align: 'center' }, dt));
+          if (this.frameUp) this.lt(() => rollText(c, 'hud:hp', hpS, hp.x + hp.w / 2 + sx, hp.y - 2 + sy, hp, { color: hpCol, hot: '#ffffff', outline: '#06040c', align: 'center' }, dt));
         }
         // the speed reading only speaks up on the move (a calm HUD: no "0 m/s" sitting there at rest)
         this.speedA += ((s.speed > 4 ? 1 : 0) - this.speedA) * Math.min(1, dt * 4);
@@ -848,7 +852,7 @@ export class Hud {
         const rk = F.rank, bo = F.bounty;
         const rs = String(s.rank), bs = '$' + bt.toLocaleString('en-US');
         const rp = this.rankPop;
-        this.lt(() => {
+        if (this.frameUp) this.lt(() => {
           rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : '#ffd772', hot: '#ffffff', outline: '#070a1c', align: 'center' }, dt);
           rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'right' }, dt);
         });
@@ -877,7 +881,7 @@ export class Hud {
         const sl = F.slots[0];
         const gs = String(Math.round(s.gold));
         const gp = this.goldPop;
-        this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : '#ffd772', hot: '#ffffff', outline: '#0a0604', align: 'center' }, dt));
+        if (this.frameUp) this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : '#ffd772', hot: '#ffffff', outline: '#0a0604', align: 'center' }, dt));
       } else {
         const gy = y + 30;
         this.spr('coinBig', x + 38, gy - Math.round(this.goldPop * 3));
@@ -1140,7 +1144,13 @@ export class Hud {
         const mx = (p.sx! + p.tx!) / 2 + p.vx * 0.3, my = Math.min(p.sy!, p.ty!) - 30 + p.vy * 0.2;
         const x = (1 - e2) * (1 - e2) * p.sx! + 2 * (1 - e2) * e2 * mx + e2 * e2 * p.tx!;
         const y = (1 - e2) * (1 - e2) * p.sy! + 2 * (1 - e2) * e2 * my + e2 * e2 * p.ty!;
-        this.spr(p.kind === 'coin' ? 'coinspin' + (Math.floor(p.t * 16) % 4) : 'chip', x - 4, y - 4);
+        // (the real gold coin's medium-res art, turning as it flies: never a tiny pixel sprite)
+        const turn = Math.abs(Math.cos(p.t * 9));
+        c.save();
+        c.translate(x, y);
+        c.scale(Math.max(0.18, turn), 1);
+        drawArt(c, 'model:gold_coin', -6, -6, 12, 12, this.res);
+        c.restore();
         if (k >= 1) {
           if (p.kind === 'coin') this.goldPop = 1;
           this.parts.splice(i, 1);

@@ -1,6 +1,5 @@
-// The day plaque (crisp type, no glow). With the HUD set up (ui/HudSet3D) its figures sit cut into the top-right
-// pylon: "DAY N" and the pips in the pylon's cartouche, the tag in its lapis strip; the banner below still rises at
-// the top centre for a moment on a new wave, break or warning. Without the set:
+// The day plaque (crisp type, no glow). With the HUD set up (ui/HudSet3D) only the countdown shows, cut into the
+// top-right dawn piece's lapis cartouche beside the soul hourglass (no day, no pips, no banner). Without the set:
 //  • a sandstone CARTOUCHE in a brass rim, rounded at both ends with the tie bar at
 //    one end, "DAY N" cut into the stone (dark carved type with a pale lip)
 //  • five carved diamond PIPS, one per wave of the day: gilded once fought, the one
@@ -139,7 +138,7 @@ export class DayPlaque implements HudPainter {
   private onPylon = false;
   /** `slot`: where it hangs (HUD px): its top edge `y`, and either its centre `x` or its `right` edge.
    *  `pylon`: the HUD set's pylon (its DAY cartouche and its tag strip, HUD px) when the set is up */
-  constructor(private state: () => PlaqueState, private slot?: () => { x?: number; right?: number; y: number } | null, private pylon?: () => { day: Box; tag: Box } | null) {}
+  constructor(private state: () => PlaqueState, private slot?: () => { x?: number; right?: number; y: number } | null, private pylon?: () => { tag: Box; up: boolean } | null) {}
 
   paint(c: CanvasRenderingContext2D, dt: number) {
     this.t += dt;
@@ -169,24 +168,22 @@ export class DayPlaque implements HudPainter {
     // the HUD set's pylon carries the day: its figures are cut into the cartouche and the lapis strip
     const PY = this.pylon?.() ?? null;
     this.onPylon = !!PY && this.compact;
+    if (PY && !PY.up) {
+      // (no figure without its frame: it waits for the HUD set's pieces)
+      this.rect.shown = false;
+      return;
+    }
     if (PY) {
-      // (the pylon always carries the day; a banner, while it is up, also rises at the top centre)
-      const d = PY.day, tg = PY.tag;
-      this.rect = { x: d.x, y: d.y, w: d.w, h: d.h, shown: true };
+      // (the dawn piece carries only the countdown: no day, no pips, no banner)
+      const tg = PY.tag;
+      this.rect = { x: tg.x, y: tg.y, w: tg.w, h: tg.h, shown: true };
       this.tagRect = this.warnRect = null;
       this.warnK = 0;
-      pixelText(c, `DAY ${st.day}`, d.x + d.w / 2, d.y + 1, { size: 16, color: '#2a1406', align: 'center', lip: '#fff4d8' });
-      for (let i = 0; i < 5; i++) {
-        const px = Math.round(d.x + d.w / 2 + (i - 2) * 9);
-        pip(c, px, d.y + d.h - 5.5, 3.2, i < st.done ? 'done' : i === st.slot && !st.inBreak ? (Math.sin(this.t * 3.2) > 0 ? 'now' : 'now2') : i >= 3 ? 'night' : 'day');
-      }
-      const words = fit(st.tag, tg.w - 6);
+      const words = fit(st.tag, tg.w - 8);
       const pulse = st.urgent && Math.sin(this.t * 8) > 0;
-      pixelText(c, words, tg.x + tg.w / 2, tg.y - 3, { size: 16, color: st.urgent ? (pulse ? '#ffffff' : '#ff8a6a') : '#f4e6c0', align: 'center', outline: '#070a1c' });
-      if (this.compact) {
-        if (st.day !== this.lastDay) this.lastDay = st.day;
-        return;
-      }
+      pixelText(c, words, tg.x + tg.w / 2, tg.y + tg.h / 2 - 9, { size: 16, color: st.urgent ? (pulse ? '#ffffff' : '#ff8a6a') : '#f4e6c0', align: 'center', outline: '#070a1c' });
+      if (st.day !== this.lastDay) this.lastDay = st.day;
+      return;
     }
     const small = this.compact || H < 260 || W < 420;
     const fs = small ? 16 : 32;

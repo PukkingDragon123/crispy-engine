@@ -164,8 +164,8 @@ export class Days {
     this.nightLoop = r.engine.audio.loop('night_loop', 0);
     const hud = r.hud as typeof r.hud & Slotted & { timeHud?: boolean };
     hud.timeHud = true;
-    // the HUD keeps the hourglass a spot (the top-right pylon's niche with the HUD set up, and retires the
-    // stopwatch); the plaque's figures sit cut into the pylon (its banner rises at the top centre for a moment)
+    // the HUD keeps the hourglass a spot (the top-right dawn piece's niche with the HUD set up, and retires the
+    // stopwatch); the countdown sits cut into the dawn piece's cartouche
     this.slot = hud.reserveSlot?.('hourglass', 40, 58) ?? null;
     this.plaque = new DayPlaque(() => this.plaqueState(), () => {
       const sl = this.slot;
@@ -173,7 +173,7 @@ export class Days {
       return { right: Math.round(sl.x - (sl.w / 2) * sl.k - 8), y: Math.max(4, Math.round(sl.y - (sl.h / 2) * sl.k)) };
     }, () => {
       const F = r.hud.anchors.frame;
-      return F ? { day: F.day, tag: F.tag } : null;
+      return F ? { tag: F.tag, up: r.hud.frameUp } : null;
     });
     hud.painters.push(this.plaque);
     this.glass = new SoulGlassHud(r.hud3d.scene, r.hud);

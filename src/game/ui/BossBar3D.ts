@@ -196,14 +196,12 @@ const NAME_GAP = 0.022; // from the casing's top to the letters' foot
 const EPI = 0.041; // the epithet's cap height
 const BAR_PX = 165; // HUD px per kit metre on a boss's bar (k = 1)
 const HAZE = 0.06; // the shimmer's reach over the tube (kit m)
-const RAIL_MEDK = 1.2; // the bounty rail's star medallion over its plank
-const NAME_RAIL = 0.082;
 
 export interface BossBarAnchor {
   st: BossBarState;
   fam: BarFam;
   mini: boolean;
-  /** the casing's start (a boss) or the medallion's centre (the rail), HUD px, and HUD px per kit metre */
+  /** the casing's start, HUD px, and HUD px per kit metre */
   mx: number;
   my: number;
   sc: number;
@@ -215,15 +213,13 @@ export interface BossBarAnchor {
   x0?: number;
   x1?: number;
   cx?: number;
-  /** the HUD's bounty rail, not a boss: the rank on the star, no name, epithet or gems; money pouring in
-   * sparkles, a rank-up empties it with a flash */
-  rail?: boolean;
 }
 
 /**
  * where the bar goes (null until its pieces have loaded: the painted bar stands in). About 55% of the screen
- * wide at the top centre; it keeps clear of the bounty rail on the left (room: twice the distance from cx to the
- * rail's right end), sliding a little right of centre when it must, and drops under the rail when there is no room
+ * wide at the top centre; it keeps clear of the HUD's header on the left (room: twice the distance from cx to the
+ * header's right end), sliding a little right of centre when it must, and drops under it when there is no room.
+ * A small screen (under 480 css px tall) draws it a size up and a little wider, so the name stays readable
  */
 export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number, k: number, room: number, below: number, xMax?: number): BossBarAnchor | null {
   const kit = BarKit.loaded;
@@ -234,7 +230,8 @@ export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number
   const fam = bossFamily(st);
   const mini = fam === 'mini';
   const M = kit.meta;
-  const sc = BAR_PX * k;
+  const small = typeof window !== 'undefined' && window.innerHeight < 480;
+  const sc = BAR_PX * k * (small ? 1.3 : 1);
   const E0 = kit.end(fam, 'l'), E1 = kit.end(fam, 'r');
   const margin = 8;
   // (`xMax`: the bar's right limit, the HUD set's top-right pylon; the screen's edge without it)
@@ -243,7 +240,7 @@ export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number
     y = below;
     lo = margin;
   }
-  const bw = Math.min(Math.round(W * (mini ? 0.47 : 0.55)), hi - lo);
+  const bw = Math.min(Math.round(W * (mini ? 0.47 : small ? 0.6 : 0.55)), hi - lo);
   let c = cx;
   if (c - bw / 2 < lo) c = lo + bw / 2;
   if (c + bw / 2 > hi) c = hi - bw / 2;
@@ -702,7 +699,6 @@ class BarInstance {
   private liqX0 = 0;
   private hazeRows = 0;
   done = false;
-  private rail = false;
   private emberT = 0.5;
   private awayT = 0;
   // the finials' life
@@ -718,7 +714,6 @@ class BarInstance {
 
   constructor(private kit: BarKit, a: BossBarAnchor, private scene: THREE.Scene) {
     this.lastA = a;
-    this.rail = !!a.rail;
     this.key = barKey(a.st);
     this.look = lookOf(a.fam, a.st);
     const heat = new THREE.Color(this.look.heat);
@@ -737,7 +732,7 @@ class BarInstance {
       uTint: { value: new THREE.Vector4(mt[0], mt[1], mt[2], mt[3]) },
     };
     this.bodyMat = kit.atlas.clone();
-    patchBar(this.bodyMat, this.U, { rig: !this.rail });
+    patchBar(this.bodyMat, this.U, { rig: true });
     this.sealMat = kit.atlas.clone();
     patchSeal(this.sealMat);
     patchBar(this.sealMat, this.U);
@@ -787,51 +782,8 @@ class BarInstance {
 
   // ---------------------------------------------------------------- assembly
   private build(a: BossBarAnchor) {
-    if (this.rail) this.buildRail(a);
-    else this.buildBoss(a);
+    this.buildBoss(a);
     this.buildLabel(a);
-  }
-
-  /** the bounty rail: the star medallion, the plank, its cap (the older, taller pieces) */
-  private buildRail(a: BossBarAnchor) {
-    const kit = this.kit;
-    const M = kit.meta;
-    const len = Math.round(a.len * 40) / 40;
-    const md = kit.bounds('bb_star_medal');
-    this.tubeX0 = Math.max(M.MR, md[2]) * RAIL_MEDK + 0.004;
-    this.tubeX1 = len - 0.02;
-    const bk = 'star|' + len;
-    if (bk === this.bodyKey) return;
-    this.bodyKey = bk;
-    if (this.body) disposeMerged(this.body);
-    const g = new THREE.Group();
-    const med = kit.piece('bb_star_medal');
-    med.scale.setScalar(RAIL_MEDK);
-    g.add(med);
-    const n = Math.max(1, Math.round(len / M.S));
-    const k = len / (n * M.S);
-    for (let i = 0; i < n; i++) {
-      const p = kit.piece('bb_star_m');
-      p.position.x = i * M.S * k;
-      p.scale.x = k;
-      g.add(p);
-    }
-    const cap = kit.piece('bb_star_cap');
-    cap.position.x = len;
-    g.add(cap);
-    this.body = mergeKit(g);
-    for (const c of this.body.children) {
-      (c as THREE.Mesh).material = this.bodyMat;
-      (c as THREE.Mesh).renderOrder = 1;
-    }
-    this.bodyRoot.add(this.body);
-    // the liquid quad: from behind the medallion's well to under the cap's collar
-    const x0 = M.PR * 0.8 * RAIL_MEDK, x1 = len - 0.004;
-    const hh = M.TH + 0.004;
-    this.liquid.position.set((x0 + x1) / 2, 0, 0.0035);
-    this.liquid.scale.set(x1 - x0, 2 * hh, 1);
-    this.liqX0 = x0;
-    this.hazeRows = 0;
   }
 
   /** a boss's bar: the left finial, the casing, the right finial and the broken gems' clasps, merged into one
@@ -953,10 +905,10 @@ class BarInstance {
     const kit = UiKit.peek();
     if (!kit) return;
     const M = this.kit.meta;
-    const name = this.rail ? a.st.name : a.st.name.toUpperCase();
+    const name = a.st.name.toUpperCase();
     // (a small screen keeps only the stamp: an epithet a few pixels tall would only smudge under the bar)
     const small = typeof window !== 'undefined' && window.innerHeight < 480;
-    const sub = this.rail ? '' : stamp || (small ? '' : a.st.title || '');
+    const sub = stamp || (small ? '' : a.st.title || '');
     const lk = name + '|' + sub + '|' + Math.round(a.len * 40) + (stamp ? '!' : '');
     if (lk === this.labelKey) return;
     this.labelKey = lk;
@@ -966,8 +918,8 @@ class BarInstance {
     const g = new THREE.Group();
     // deep-cut letters (a thick carved bevel) in their ink line, over a hard dark drop shadow (the ink outlines
     // again, set down-right and behind), so the metal reads crisp against any sky
-    const size = this.rail ? NAME_RAIL * RAIL_MEDK : NAME;
-    const nm = kit.text(name, { size, style: 'gilt', own: true, outline: true, depth: this.rail ? 2.2 : 2.6 });
+    const size = NAME;
+    const nm = kit.text(name, { size, style: 'gilt', own: true, outline: true, depth: 2.6 });
     const shadow = kit.text(name, { size, style: 'ink', outline: true, depth: 0.4 });
     const ol = kit.outlineMaterial();
     const drop: THREE.Object3D[] = [];
@@ -977,14 +929,12 @@ class BarInstance {
     });
     for (const o of drop) o.removeFromParent();
     const len = Math.round(a.len * 40) / 40;
-    const room = this.rail ? 0.086 * RAIL_MEDK : len * 0.94;
+    const room = len * 0.94;
     const fit = nm.width > room ? room / nm.width : 1;
     nm.group.scale.set(fit, fit, 1);
     shadow.group.scale.set(fit, fit, 1);
     const off = size * 0.085;
-    // (the rail: the rank stands on the star's sunk boss)
-    if (this.rail) nm.group.position.set(0, -0.002, 0.04);
-    else nm.group.position.set(len / 2, M.BH + NAME_GAP + NAME / 2, 0.016);
+    nm.group.position.set(len / 2, M.BH + NAME_GAP + NAME / 2, 0.016);
     this.nameX = [nm.group.position.x - (nm.width * fit) / 2, nm.group.position.x + (nm.width * fit) / 2];
     shadow.group.position.copy(nm.group.position).add(new THREE.Vector3(off * 0.8, -off, -0.006));
     g.add(shadow.group, nm.group);
@@ -1026,7 +976,7 @@ class BarInstance {
           patchGlint(m, this.glintU);
           this.nameMat = m;
         }
-        patchBar(m, this.U, { name: isName && !this.rail, glint: isName });
+        patchBar(m, this.U, { name: isName, glint: isName });
         swap.set(src, m);
         this.labelMats.push(m);
       }
@@ -1191,8 +1141,8 @@ class BarInstance {
     } else a = this.lastA;
     const st = a.st;
     const M = this.kit.meta;
-    const BH = this.rail ? M.H : M.BH;
-    const TH = this.rail ? M.TH : M.BTH;
+    const BH = M.BH;
+    const TH = M.BTH;
     const frac = this.out >= 0 && this.died ? 0 : Math.max(0, Math.min(1, st.frac));
     // a cinematic up (the HUD away, the letterbox down): the arrival waits to be forged and a fall waits, cracked,
     // to crumble until the HUD is back, so both are seen (never longer than a long cutscene)
@@ -1201,22 +1151,14 @@ class BarInstance {
     const hold = away && this.awayT < 30;
     // ------------------------------------------ arrival: the slam, then the forge
     if (!hold) this.intro = Math.min(1.6, this.intro + dt);
-    else if (this.intro < 0.32 && !this.rail) {
+    else if (this.intro < 0.32) {
       // (a cinematic cut in before the slam: it lands again when the HUD is back)
       this.intro = 0;
       this.slammed = false;
     }
-    let xa: number, xb: number;
-    if (this.rail) {
-      const md = this.kit.bounds('bb_star_medal'), cp = this.kit.bounds('bb_star_cap');
-      xa = md[0] * RAIL_MEDK - 0.05;
-      xb = a.len + cp[2] + 0.05;
-    } else {
-      xa = this.kit.end(a.fam, 'l')[0] - 0.04;
-      xb = a.len + this.kit.end(a.fam, 'r')[2] + 0.04;
-    }
+    const xa = this.kit.end(a.fam, 'l')[0] - 0.04;
+    const xb = a.len + this.kit.end(a.fam, 'r')[2] + 0.04;
     const drop = this.intro < 0.32 ? 1 - easeBack(this.intro / 0.32) : 0;
-    if (!this.slammed && this.intro >= 0.3 && this.rail) this.slammed = true;
     if (!this.slammed && this.intro >= 0.3) {
       this.slammed = true;
       this.shake = 1.5;
@@ -1231,23 +1173,15 @@ class BarInstance {
     const fillX = this.intro < 1.3 ? xa + (xb - xa) * ease((this.intro - 0.4) / 0.9) : 99;
     const unfold = ease((this.intro - 0.45) / 0.75);
     if (this.intro > 0.55 && !this.glintT && this.nameMat) this.glintT = 0.001;
-    if (!this.snapped && this.intro > 0.95 && !this.rail) {
+    if (!this.snapped && this.intro > 0.95) {
       // Sebek greets you with a snap
       this.snapped = true;
       this.snapT = 0;
     }
     // ------------------------------------------ hits, the chip trail
-    // (the first reading sets the level: a rail at 0 or a bar rebuilt mid-fight shows no chip from a full start)
+    // (the first reading sets the level: a bar rebuilt mid-fight shows no chip from a full start)
     if (this.lastFrac < 0) this.lastFrac = this.shown = this.trail = frac;
-    if (this.rail && frac < this.lastFrac - 0.0004) {
-      // a rank-up: the rail empties at once in a flash of gold, a shower off the star
-      this.flash = 1;
-      this.shown = this.trail = frac;
-      this.burst(0, 0, 14, this.look.shard, { up: 0.45, spread: 1.2, size: 0.01, life: 0.8, z: 0.05 });
-    } else if (this.rail && frac > this.lastFrac + 0.001 && this.intro > 0.5) {
-      // reward pouring in: sparks off the climbing front
-      this.burst(this.tubeAt(frac), (Math.random() - 0.5) * TH, 1 + Math.min(3, ((frac - this.lastFrac) * 80) | 0), [0xfff0b0, 0xffd36b, 0xffffff], { up: 0.35, spread: 0.6, size: 0.007, life: 0.5, z: 0.03 });
-    } else if (frac < this.lastFrac - 0.0004 && this.intro > 0.5) {
+    if (frac < this.lastFrac - 0.0004 && this.intro > 0.5) {
       const dmg = this.lastFrac - frac;
       this.shake = Math.min(1.4, this.shake + 0.2 + dmg * 16);
       this.flash = 1;
@@ -1328,7 +1262,7 @@ class BarInstance {
       this.seals.instanceMatrix.needsUpdate = true;
     }
     const hot = nph > 0 && ph >= nph ? 1 : 0;
-    const low = this.shown < 0.25 && !this.rail ? 1 : 0;
+    const low = this.shown < 0.25 ? 1 : 0;
     this.lowK += ((this.out < 0 ? low : 0) - this.lowK) * Math.min(1, dt * 3);
     const pulse = (hot || low) && this.out < 0 ? 0.5 + 0.5 * Math.sin(this.t * (low ? 5.2 : 7.5)) : 0;
     // ------------------------------------------ the end: crumble or lift away
@@ -1399,7 +1333,7 @@ class BarInstance {
     this.U.uT.value = this.t;
     this.U.uHaze.value = this.lowK;
     // the name: the family's faint glow, white-hot on a phase break, an ominous red throb when nearly done
-    if (this.nameMat && !this.rail) {
+    if (this.nameMat) {
       const e = this.nameMat.emissive;
       const hc = new THREE.Color(this.look.heat);
       const throb = this.lowK * (0.5 + 0.5 * Math.sin(this.t * 5.2));
@@ -1415,7 +1349,7 @@ class BarInstance {
       e.g += throb * 0.04;
     }
     // ------------------------------------------ the finials
-    if (!this.rail) {
+    {
       const A = this.U.uRigA.value;
       for (const r of this.rigs) this.pose(r, unfold, die, A[r.id]);
     }
@@ -1424,7 +1358,7 @@ class BarInstance {
     const qw = this.liquid.scale.x;
     const toPx = (x: number) => (x - L0) * a.sc;
     const lu = this.liqU;
-    const rows = Math.max(6, Math.round((this.liquid.scale.y - (this.rail ? 0 : HAZE)) * a.sc));
+    const rows = Math.max(6, Math.round((this.liquid.scale.y - HAZE) * a.sc));
     lu.uSize.value.set(Math.max(4, qw * a.sc), rows + this.hazeRows);
     lu.uHazeRows.value = this.hazeRows;
     lu.uHaze.value = this.lowK * (this.out < 0 ? 1 : 0);
@@ -1441,7 +1375,7 @@ class BarInstance {
     (lu.uWave.value as THREE.Vector3).set(toPx(wv.x), wv.r * a.sc, wv.k);
     this.liquid.visible = fillX > this.tubeX0 - 0.1;
     // the hot families throw embers off the meniscus, a few a second (more when it boils)
-    if (FX[a.fam] === 0 && !this.rail && this.out < 0 && this.intro > 1.3 && this.shown > 0.004) {
+    if (FX[a.fam] === 0 && this.out < 0 && this.intro > 1.3 && this.shown > 0.004) {
       this.emberT -= dt * (1 + hot * 1.5 + low * 1.5);
       if (this.emberT <= 0) {
         this.emberT = 0.16 + Math.random() * 0.3;

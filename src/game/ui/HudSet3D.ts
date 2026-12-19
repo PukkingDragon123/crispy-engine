@@ -1,17 +1,18 @@
 // THE HUD SET: the run HUD's frame, modelled in Blender (tools/blender/hud_set.py -> models/ui/hud_set.glb) and
 // drawn here as live 3D in the HUD's orthographic CSS-pixel camera. One connected Egyptian set, no round shapes:
 //
-//  • THE LEFT PYLON RAIL: a winged cartouche header (a battered sandstone rank block under a painted cavetto
-//    cornice, its rank on a sunk lapis panel; the onyx bounty bar with an obelisk tip and a shen tie bar; the
-//    molten-gold inlay below it filling toward the next rank; a falcon's wing hanging under it), a papyrus-umbel
-//    capital and a bundled-papyrus column running down the left edge, and four stepped cartouche SLOTS on
-//    corbels off the column (gold, the next boss, the next zone, blueprints), each with a square stepped well and an
-//    onyx figure strip. The purse's well holds three sculpted gold deben ingots.
-//  • THE VITALS: the column's foot lands on a stepped plinth. On it lies the soul reliquary (its glass and the
-//    soul liquid are HudVessels' shader quad) stoppered by a falcon-head canopic lid with an obelisk cap at the far
-//    end; a stepped onyx plate carries the soul's figure. STAMINA is SERKET'S TAIL lying along the plinth: seven
-//    bone-chitin segments and the telson, their venom windows lit from the base toward the stinger.
-//  • THE TOP-RIGHT PYLON: a stepped lintel with a cornice, the DAY cartouche, the lapis countdown strip and a
+//  • THE HEADER, top left: a winged cartouche (a battered sandstone rank block under a painted cavetto cornice,
+//    its rank on a sunk lapis panel; the onyx bounty bar with an obelisk tip and a shen tie bar; the molten-gold
+//    inlay below it filling toward the next rank; a falcon's wing hanging under it), and under it THE COUNTERS: a
+//    compact two-by-two cluster of stepped cartouche cells (gold, the next boss, the next zone, blueprints), each
+//    with a square stepped well and an onyx figure strip. The purse's well holds three sculpted gold deben ingots.
+//  • THE VITALS, bottom left, one unit on a stepped plinth: THE HEART (health), a sculpted anatomical heart in an
+//    ink hull, soul light pulsing in its veins with every beat (faster when low; it cracks and leaks soul when nearly
+//    gone), its aorta arching over into the mouth of the soul reliquary (its glass and the soul liquid are
+//    HudVessels' shader quad, an obelisk cap at the far end); a stepped onyx plate carries the soul's figure.
+//    STAMINA is SERKET'S TAIL arching up off the reliquary's far end: seven bone-chitin segments and the telson,
+//    their venom windows lit poison green from the base toward the stinger, which drips when full.
+//  • THE DAWN PIECE, top right: a compact stepped lintel with a cornice, the big lapis countdown cartouche and a
 //    stepped niche the soul hourglass stands in; two angular wells hang under it for the omen and the road.
 // Type and pictures are drawn by the 2D layers over the frame (Hud, ProgressLadder, DayPlaque, OmenBadge), at the
 // places frameLayout() gives them. The whole frame is two meshes (one behind the 2D canvas, one in front with the
@@ -24,12 +25,21 @@ import { UiKit } from './kit/UiKit';
 export const HUD_SET_URL = 'models/ui/hud_set.glb';
 
 // ======================================================================= the pieces' numbers (hud_set.py)
-const SEG = 24; // a column segment
 const TSEG = 15; // a tail segment
 const NSEG = 7;
-const NP = 16;
+const NP = 20;
 
 // ======================================================================= layout (HUD px)
+/** the soul's figure plate's size against its piece (smaller than the vessel art), the cap's, the heart's */
+const HPK = 0.85;
+const LIDK = 1.45;
+const HEARTK = 1.3;
+/** the heart's beat pivot (its local px) */
+const HEART_PIV: [number, number] = [-28, -1];
+/** Serket's tail: its segments' size, the root's heading and the curl per segment (radians, mesh y up) */
+const TAILK = 1.55;
+const TAIL_A0 = (82 * Math.PI) / 180;
+const TAIL_DA = (22 * Math.PI) / 180;
 export interface Rect {
   x: number;
   y: number;
@@ -46,29 +56,26 @@ export interface FrameLayout {
   bounty: Rect;
   fill: { x: number; y: number };
   wing: { x: number; y: number };
-  /** the column's centre x, the capital's origin y, the column's top and the foot's top */
-  colX: number;
-  capY: number;
-  colTop: number;
-  footY: number;
-  /** each slot: its origin (the corbel's left end, centre line), its well (centre, size) and its figure strip */
+  /** each counter cell: its origin (its left end, centre line), its well (centre, size) and its figure strip */
   slots: { x: number; y: number; well: { x: number; y: number; s: number }; strip: Rect; box: Rect }[];
-  /** the vitals: the plinth's bottom left, the glass (mouth, end, axis, radius), the figure's plate, the tail's root */
+  /** the vitals: the plinth's bottom left, the glass (mouth, end, axis, belly half-height), the figure's plate
+   *  (its origin and its onyx face), the tail's root (it arches up off the reliquary's far end), the cradles */
   vx: number;
   vb: number;
   glass: { x0: number; x1: number; cy: number; R: number };
+  hpAt: { x: number; y: number };
   hp: Rect;
   tail: { x: number; y: number };
+  cradles: number[];
   vitals: Rect;
-  /** the pylon's origin (top right), its DAY cartouche, countdown strip, the hourglass niche, the wells */
+  /** the dawn piece's origin (top right), its countdown cartouche, the hourglass niche, the wells */
   px: number;
   py: number;
-  day: Rect;
   tag: Rect;
   niche: { x: number; y: number; h: number };
   wells: { x: number; y: number; s: number }[];
   pylon: Rect;
-  /** the left rail's header and column of slots as boxes (UiLayout, keep-outs) */
+  /** the header and the counters' cluster as boxes (UiLayout, keep-outs) */
   head: Rect;
   column: Rect;
 }
@@ -78,50 +85,48 @@ export function frameLayout(W: number, H: number, k: number, slide: number): Fra
   const sl = slide * 240;
   const hx = 3 - sl, hy = 3;
   const K = (v: number) => v * k;
-  const colX = hx + K(15);
-  const capY = hy + K(41.4);
-  const colTop = capY + K(13.6);
   const vx = 1 - sl, vb = H - 1;
-  // (the foot hangs 12.5 px down from its top onto the plinth's top; the reliquary rests on the plinth)
-  const footY = vb - K(15.8 + 12.5);
-  const glassCy = vb - K(27);
-  const gx0 = vx + K(56), gx1 = vx + K(156);
+  // (the reliquary rests in its two cradles on the plinth, the heart at its mouth: one unit)
+  const glassCy = vb - K(35.8);
+  const gx0 = vx + K(73), gx1 = vx + K(177);
+  const hpx = gx1 + K(24), hpy = vb - K(15.8);
   const slots: FrameLayout['slots'] = [];
+  // (two by two under the header: gold and the next boss, then the next zone and the blueprints)
   for (let i = 0; i < 4; i++) {
-    const x = colX + K(7), y = hy + K(66 + i * 28);
+    const x = hx + K((i % 2) * 75), y = hy + K(66 + Math.floor(i / 2) * 26);
     slots.push({
       x, y,
-      well: { x: x + K(19.5), y, s: K(19) },
-      strip: { x: x + K(35), y: y - K(8), w: K(34), h: K(16) },
-      box: { x: x - K(2), y: y - K(13), w: K(86), h: K(26) },
+      well: { x: x + K(12.5), y, s: K(18) },
+      strip: { x: x + K(28), y: y - K(8), w: K(37), h: K(16) },
+      box: { x: x - K(1), y: y - K(12), w: K(74), h: K(24) },
     });
   }
   const px = W - 1 + sl, py = 1;
-  const pw = K(161.5);
+  const pw = K(133.5);
   return {
     k, hx, hy,
     rank: { x: hx + K(4.5), y: hy + K(10), w: K(21), h: K(23) },
     bounty: { x: hx + K(33), y: hy + K(8), w: K(88), h: K(12) },
     fill: { x: hx + K(33), y: hy + K(26.5) },
     wing: { x: hx + K(31), y: hy + K(36) },
-    colX, capY, colTop, footY,
     slots,
     vx, vb,
-    glass: { x0: gx0, x1: gx1, cy: glassCy, R: K(7) },
-    hp: { x: vx + K(176), y: vb - K(15.8) - K(17.2), w: K(50), h: K(14.4) },
-    tail: { x: vx + K(31), y: vb - K(9) },
-    vitals: { x: vx, y: vb - K(44), w: K(232), h: K(44) },
+    glass: { x0: gx0, x1: gx1, cy: glassCy, R: K(12) },
+    hpAt: { x: hpx, y: hpy },
+    hp: { x: hpx + K(3.4 * HPK), y: hpy - K(17.2 * HPK), w: K(50 * HPK), h: K(14.4 * HPK) },
+    tail: { x: gx1 + K(5), y: glassCy - K(12) },
+    cradles: [gx0 + K(24), gx1 - K(24)],
+    vitals: { x: vx, y: vb - K(140), w: K(257), h: K(140) },
     px, py,
-    day: { x: px - K(148), y: py + K(9.2), w: K(84), h: K(24.4) },
-    tag: { x: px - K(153), y: py + K(36.4), w: K(101), h: K(12.4) },
-    niche: { x: px - K(25), y: py + K(33.5), h: K(37) },
+    tag: { x: px - K(124), y: py + K(17), w: K(74), h: K(21) },
+    niche: { x: px - K(24), y: py + K(31), h: K(33) },
     wells: [
-      { x: px - K(158), y: py + K(57), s: K(30) },
-      { x: px - K(124), y: py + K(57), s: K(30) },
+      { x: px - K(128), y: py + K(53), s: K(30) },
+      { x: px - K(94), y: py + K(53), s: K(30) },
     ],
-    pylon: { x: px - pw, y: py, w: pw, h: K(56) },
+    pylon: { x: px - pw, y: py, w: pw, h: K(52) },
     head: { x: hx - K(1), y: hy, w: K(144), h: K(51) },
-    column: { x: hx, y: hy + K(51), w: K(98), h: slots[3].y + K(13) - (hy + K(51)) },
+    column: { x: hx - K(1), y: hy + K(53), w: K(150), h: slots[3].y + K(12) - (hy + K(53)) },
   };
 }
 
@@ -283,17 +288,48 @@ uniform float uT;
 varying vec2 vLoc;
 varying vec4 vPB;
 varying vec4 vPC;
-varying float vRole;`
+varying float vRole;
+float hsSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(1e-4, dot(ba, ba)), 0.0, 1.0); return length(pa - ba * h); }`
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
   {
     // the venom windows: lit up to their share of stamina, from the rear joint forward
-    if (vRole > 0.5 && vRole < 2.5) {
-      float x0 = vRole < 1.5 ? 2.4 : 1.0, x1 = vRole < 1.5 ? 12.4 : 11.4;
+    vec3 ven = vec3(0.03, 0.62, 0.01);
+    if (vRole > 5.5) {
+      // the heart's muscle: a faint inner glow with the beat; nearly gone, cracks that glow with leaking soul
+      totalEmissiveRadiance += vec3(0.55, 0.06, 0.1) * 0.1 * vPB.w;
+      if (vPB.z > 0.001 && dot(diffuseColor.rgb, vec3(0.33)) > 0.06) {
+        vec2 p = vLoc;
+        float d = 99.0;
+        float c = vPB.z * 3.2;
+        #define CRK(a, b, at) if (c > at) d = min(d, hsSeg(p, a, mix(a, b, clamp(c - at, 0.0, 1.0))));
+        CRK(vec2(-23.5, 9.0), vec2(-27.0, 3.5), 0.0)
+        CRK(vec2(-27.0, 3.5), vec2(-24.6, -1.5), 0.6)
+        CRK(vec2(-24.6, -1.5), vec2(-29.2, -7.4), 1.2)
+        CRK(vec2(-36.0, 3.0), vec2(-32.4, -2.6), 0.9)
+        CRK(vec2(-32.4, -2.6), vec2(-34.6, -8.2), 1.6)
+        CRK(vec2(-29.2, -7.4), vec2(-27.6, -13.0), 2.0)
+        CRK(vec2(-21.0, 0.0), vec2(-25.2, -5.0), 2.3)
+        float pl = 0.75 + 0.25 * sin(uT * 7.0);
+        if (d < 2.0) diffuseColor.rgb *= 0.25;
+        if (d < 1.0) totalEmissiveRadiance += mix(vec3(0.3, 0.8, 1.0), vec3(1.0), 1.0 - d) * 1.8 * pl;
+      }
+    } else if (vRole > 4.5) {
+      // the veins: soul light, brightest on the beat
+      metalnessFactor = 0.0;
+      roughnessFactor = 0.7;
+      totalEmissiveRadiance += vec3(0.28, 0.75, 1.0) * (0.25 + 0.95 * vPB.w);
+    } else if (vRole > 3.5) {
+      // a venom drop: always lit, deep poison green
+      metalnessFactor = 0.0;
+      roughnessFactor = 0.9;
+      diffuseColor.rgb = ven * 0.3;
+      totalEmissiveRadiance += ven * 1.1;
+    } else if (vRole > 0.5 && vRole < 2.5) {
+      float x0 = vRole < 1.5 ? 2.0 : 1.0, x1 = vRole < 1.5 ? 12.0 : 11.4;
       bool on = vLoc.x < mix(x0, x1, clamp(vPB.w, 0.0, 1.0)) && vPB.w > 0.001;
-      vec3 ven = vec3(0.22, 1.0, 0.06);
       // (the glass is lit from inside: no studio reflections washing the venom pale)
       metalnessFactor = 0.0;
       roughnessFactor = 0.95;
@@ -301,21 +337,22 @@ varying float vRole;`
         // lit venom: deep green glass with a bright core streak that runs along the window
         float sw = 0.8 + 0.2 * sin(uT * 3.4 + vLoc.x * 0.7 + vLoc.y * 0.9);
         float core = 1.0 - smoothstep(0.4, 1.6, abs(vLoc.y + 0.5));
-        diffuseColor.rgb = ven * 0.22;
-        totalEmissiveRadiance += ven * (1.0 + 0.8 * core) * sw;
-      } else diffuseColor.rgb = vec3(0.05, 0.08, 0.04);
+        // (kept below the tone curve's shoulder so it stays a saturated poison green, never mint)
+        diffuseColor.rgb = ven * 0.12;
+        totalEmissiveRadiance += ven * (0.62 + 0.5 * core) * sw + vec3(0.1, 0.5, 0.0) * core * 0.18 * sw;
+      } else diffuseColor.rgb = vec3(0.03, 0.06, 0.03);
     }
     // the molten inlay breathes
-    if (vRole > 2.5) totalEmissiveRadiance += vec3(1.0, 0.5, 0.1) * (0.45 + 0.15 * sin(uT * 2.3 + vLoc.x * 0.15));
+    if (vRole > 2.5 && vRole < 3.5) totalEmissiveRadiance += vec3(1.0, 0.5, 0.1) * (0.45 + 0.15 * sin(uT * 2.3 + vLoc.x * 0.15));
     // a glint sweeping a piece (metal catches it) and its glow when it pops
     float band = 1.0 - smoothstep(0.0, 5.0, abs(vLoc.x + vLoc.y * 0.6 - vPC.x));
     float metal = 0.25 + 0.75 * metalnessFactor;
-    totalEmissiveRadiance += uGlowC * (vPB.z * 0.45 * metal + band * metal * 1.1);
+    if (vRole < 4.5) totalEmissiveRadiance += uGlowC * (vPB.z * 0.45 * metal + band * metal * 1.1);
     totalEmissiveRadiance += vec3(1.0) * vPC.y * 0.7;
   }`
       );
   };
-  m.customProgramCacheKey = () => 'hudset-parts-1';
+  m.customProgramCacheKey = () => 'hudset-parts-2';
 }
 
 /** a damped spring (sub-stepped) */
@@ -356,8 +393,18 @@ export interface FrameState {
   fade: number;
 }
 
-const BACK = { rank: 0, bar: 1, fill: 2, wing: 3, col: 4, foot: 5, slot0: 6, ingot: 10, plinth: 11, hp: 12, pylon: 13, well0: 14 };
-const FRONT = { stopper: 0, endcap: 1, seg0: 2, sting: 9 };
+const BACK = { rank: 0, bar: 1, fill: 2, wing: 3, slot0: 6, ingot: 10, plinth: 11, hp: 12, pylon: 13, well0: 14, cradle0: 16 };
+const FRONT = { heart: 0, endcap: 1, seg0: 2, sting: 9, drop: 10, arrow: 11, tag: 12, aorta: 13 };
+
+/** the shop pointer (ui/ProgressLadder): where the winged arrow stands and turns, and its distance tag (HUD px) */
+export interface CompassAnchor {
+  x: number;
+  y: number;
+  /** heading: 0 up, clockwise (radians) */
+  ang: number;
+  alpha: number;
+  tag: { x: number; y: number };
+}
 
 export class HudSet3D {
   /** the frame behind the 2D canvas (Hud3D renders it first) */
@@ -376,6 +423,15 @@ export class HudSet3D {
   private fillShown = 0;
   private stamShown = 1;
   private wave = -1;
+  /** the tail's slow curl (full: tighter, the sting raised; low: it sags) */
+  private curl = new Spring(0);
+  /** the venom drop's life (s; negative: waiting), where it is and how fast it falls */
+  private drip = { t: -1, x: 0, y: 0, v: 0 };
+  private cmpK = new Spring(0);
+  /** the heart's beat phase (beats) */
+  private beat = 0;
+  private cmpAng = 0;
+  private cmpLast: CompassAnchor | null = null;
   private wellK = [new Spring(0), new Spring(0)];
   private hoverAt: { x: number; y: number } | null = null;
   private press: { x: number; y: number; t: number } | null = null;
@@ -404,24 +460,14 @@ export class HudSet3D {
 
   private build(L: FrameLayout) {
     const kit = this.kit!;
-    const k = L.k;
-    // the column runs from under the capital to the foot's top, its segments stretched a little to land exactly
-    const len = Math.max(SEG, (L.footY - L.colTop) / k + 2);
-    const n = Math.max(1, Math.round(len / SEG));
-    const key = n + ':' + len.toFixed(0);
-    if (key === this.buildKey && this.backMesh) return;
-    this.buildKey = key;
-    const sy = len / (n * SEG);
-    // (the capital hangs from its origin; the shaft's segments run down from under it)
-    const col: Place[] = [{ name: 'hs_capital', part: BACK.col }];
-    for (let i = 0; i < n; i++) col.push({ name: 'hs_colseg', part: BACK.col, at: [0, -13.6 - i * SEG * sy], sy });
+    void L;
+    if (this.buildKey === 'set' && this.backMesh) return;
+    this.buildKey = 'set';
     const back: Place[] = [
       { name: 'hs_rank', part: BACK.rank },
       { name: 'hs_bar', part: BACK.bar },
       { name: 'hs_fill', part: BACK.fill, role: 3 },
       { name: 'hs_wing', part: BACK.wing },
-      ...col,
-      { name: 'hs_foot', part: BACK.foot },
       ...[0, 1, 2, 3].map((i) => ({ name: 'hs_slot', part: BACK.slot0 + i })),
       { name: 'hs_ingot', part: BACK.ingot },
       { name: 'hs_plinth', part: BACK.plinth },
@@ -429,10 +475,19 @@ export class HudSet3D {
       { name: 'hs_pylon', part: BACK.pylon },
       { name: 'hs_well', part: BACK.well0 },
       { name: 'hs_well', part: BACK.well0 + 1 },
+      { name: 'hs_cradle', part: BACK.cradle0 },
+      { name: 'hs_cradle', part: BACK.cradle0 + 1 },
     ];
-    const front: Place[] = [{ name: 'hs_stopper', part: FRONT.stopper }, { name: 'hs_endcap', part: FRONT.endcap }];
+    // (the heart's muscle and its ink hull: role 6, its veins of soul light: role 5)
+    const front: Place[] = [
+      { name: 'hs_heart', part: FRONT.heart, role: 6 },
+      { name: 'hs_heartv', part: FRONT.heart, role: 5 },
+      { name: 'hs_aorta', part: FRONT.aorta },
+      { name: 'hs_endcap', part: FRONT.endcap },
+    ];
     for (let i = 0; i < NSEG; i++) front.push({ name: 'hs_tseg', part: FRONT.seg0 + i }, { name: 'hs_twin', part: FRONT.seg0 + i, role: 1 });
     front.push({ name: 'hs_tsting', part: FRONT.sting }, { name: 'hs_tswin', part: FRONT.sting, role: 2 });
+    front.push({ name: 'hs_drop', part: FRONT.drop, role: 4 }, { name: 'hs_arrow', part: FRONT.arrow }, { name: 'hs_tag', part: FRONT.tag });
     const make = (list: Place[], U: PartU, scene: THREE.Scene, old: THREE.Mesh | null) => {
       if (old) {
         old.geometry.dispose();
@@ -467,7 +522,7 @@ export class HudSet3D {
     return -1;
   }
 
-  update(dt: number, L: FrameLayout | null, st: FrameState | null, s: number, visible: boolean) {
+  update(dt: number, L: FrameLayout | null, st: FrameState | null, s: number, visible: boolean, cmp: CompassAnchor | null = null) {
     dt = Math.min(dt, 0.05);
     this.t += dt;
     if (!this.kit || !L || !st) {
@@ -566,22 +621,20 @@ export class HudSet3D {
     this.fillShown += (st.frac - this.fillShown) * Math.min(1, dt * 4);
     set(BACK.fill, L.fill.x, L.fill.y, [0, 0], 0, Math.max(0.001, this.fillShown), 1);
     set(BACK.wing, L.wing.x, L.wing.y, [0, 0], Math.sin(t * 1.3) * 0.018);
-    set(BACK.col, L.colX, L.capY, [0, 0]);
-    set(BACK.foot, L.colX, L.footY - 0.0, [0, 0]);
     for (let i = 0; i < 4; i++) set(BACK.slot0 + i, L.slots[i].x, L.slots[i].y, [0, 0], 0, 1, 1, 2 * k);
     {
       const w = L.slots[0].well;
       set(BACK.ingot, w.x, w.y + 1.5 * k, [0, -1], 0, 1.35, 1.35);
     }
     set(BACK.plinth, L.vx, L.vb, [0, 0]);
-    set(BACK.hp, L.vx + 172 * k, L.vb - 15.8 * k, [29, 10]);
+    set(BACK.hp, L.hpAt.x, L.hpAt.y, [29, 10], 0, HPK, HPK);
+    for (let i = 0; i < 2; i++) set(BACK.cradle0 + i, L.cradles[i], L.glass.cy + L.glass.R, [0, 0]);
     set(BACK.pylon, L.px, L.py, [-80, -26]);
     for (let i = 0; i < 2; i++) {
       const sc = this.wellK[i].step(st.wells[i] ? 1 : 0, dt, 180, 13);
       const w = L.wells[i];
       set(BACK.well0 + i, w.x, w.y, [15, 0], Math.sin(t * 1.1 + i * 1.7) * 0.03 * sc, Math.max(0.0001, sc), Math.max(0.0001, sc));
     }
-    // (the plinth and the slots never shrink below the column: hover only lifts and grows them a little)
     this.bU.uT.value = t;
 
     // ------------------------------------------------ the front: the reliquary's lid and cap, Serket's tail
@@ -627,19 +680,96 @@ export class HudSet3D {
     };
     const shake = st.hurt * 2.2 * k;
     const jx = (Math.random() - 0.5) * shake, jy = (Math.random() - 0.5) * shake;
-    fset(FRONT.stopper, L.glass.x0 + jx, L.glass.cy + jy, [0, 0], Math.sin(t * 0.9) * 0.01, 1, 0, P[BACK.hp].glow * 0.4);
-    fset(FRONT.endcap, L.glass.x1 + jx, L.glass.cy + jy, [0, 0], 0, 1, 0, 0);
-    // the tail: segments grow toward the telson; a slow wave sways it on the plinth
-    let x = L.tail.x;
+    // THE HEART beats (lub-dub), faster as the soul runs low; soul light pulses through its veins with each beat;
+    // nearly gone it cracks, the cracks glowing with the soul it leaks (HudVessels drips it)
+    {
+      const hp = Math.max(0, Math.min(1, st.hp));
+      const low = Math.max(0, Math.min(1, (0.42 - hp) / 0.3));
+      this.beat += dt * (1.05 + 1.6 * low);
+      const f = this.beat % 1;
+      const g = (c: number, w: number) => Math.exp(-(((f - c) / w) ** 2)) + Math.exp(-(((f - 1 - c) / w) ** 2));
+      const b = g(0.0, 0.055) + 0.6 * g(0.24, 0.05);
+      const crack = Math.max(0, Math.min(1, (0.24 - hp) / 0.18));
+      const heal = P[BACK.hp].glow;
+      fset(FRONT.heart, L.glass.x0 + jx, L.glass.cy + jy, HEART_PIV, Math.sin(t * 0.9) * 0.01, HEARTK * (1 + 0.065 * b), Math.min(1.4, 0.3 + 0.7 * b + heal * 0.6), crack);
+      fset(FRONT.aorta, L.glass.x0 + jx, L.glass.cy + jy, [0, 0], 0, HEARTK * (1 + 0.012 * b), 0, 0);
+    }
+    fset(FRONT.endcap, L.glass.x1 + jx, L.glass.cy + jy, [0, 0], 0, LIDK, 0, 0);
+    // SERKET'S TAIL arches up off the reliquary's far end and curls over it, the telson poised above the soul;
+    // it breathes and sways, whips when stamina is spent, curls tighter and raises the sting when full
+    this.curl.step(full ? 1 : stam < 0.25 ? -1 : 0, dt, 40, 7);
+    let x = L.tail.x, y = -L.tail.y;
+    let a = TAIL_A0 + this.curl.x * 0.05;
+    let tip: [number, number] | null = null;
     for (let i = 0; i <= NSEG; i++) {
-      const sc = 0.84 + 0.04 * i;
+      const sc = TAILK * (1.04 - 0.02 * i) * (i === NSEG ? 1.08 : 1);
       const lit = Math.max(0, Math.min(1, this.stamShown * nW - i));
       const wv = this.wave >= 0 ? Math.max(0, 1 - Math.abs(this.wave - i) / 1.4) : 0;
-      const sway = Math.sin(t * 2.1 - i * 0.7) * (0.018 + 0.012 * i / NSEG);
       const sting = i === NSEG;
-      const r0 = sting ? (full ? 0.16 + Math.sin(t * 4) * 0.03 : -0.02) + sway * 2 : sway;
-      fset(FRONT.seg0 + i, x, L.tail.y + Math.sin(t * 2.1 - i * 0.7) * 0.5 * k, [0, 0], r0, sc, lit, wv + (sting && full ? 0.35 + 0.25 * Math.sin(t * 5) : 0));
-      x += TSEG * sc * k * 0.97;
+      const p = F[FRONT.seg0 + i];
+      const rr = p.r.step(0, dt, 160, 9) * 0.04;
+      const yy = p.y.step(0, dt, 240, 12) * 0.04 * k;
+      p.flash = Math.max(0, p.flash - dt * 4);
+      const rot = a + rr;
+      FA[FRONT.seg0 + i].set(x + jx * 0.5, y + yy, rot, sc * k);
+      FB[FRONT.seg0 + i].set(0, 0, wv + (sting && full ? 0.3 + 0.25 * Math.sin(t * 5) : 0), lit);
+      FC[FRONT.seg0 + i].set(-999, p.flash, 1, 1);
+      if (sting) {
+        // the aculeus tip (hs_tsting's local px) in the HUD's mesh space
+        const lx = 13.4 * sc * k, ly = 15.6 * sc * k, c = Math.cos(rot), sn = Math.sin(rot);
+        tip = [x + lx * c - ly * sn, y + yy + lx * sn + ly * c];
+      }
+      const L0 = TSEG * sc * k * 0.93;
+      x += Math.cos(rot) * L0;
+      y += Math.sin(rot) * L0;
+      // the curl per joint: breathing, a sway running down the tail, the whip and the full-tail curl
+      a += TAIL_DA * (1 + this.curl.x * 0.12) + Math.sin(t * 1.9 - i * 0.8) * 0.035 + rr * 0.6;
+    }
+    // the venom drop: when the tail is full a bead swells on the sting's point, falls and is gone
+    {
+      const d = this.drip;
+      if (full && tip && d.t < 0) d.t = 0;
+      let dsc = 0, dx = tip ? tip[0] : 0, dy = tip ? tip[1] : 0;
+      if (d.t >= 0) {
+        d.t += dt;
+        if (d.t < 0.9) {
+          dsc = Math.min(1, d.t / 0.9);
+          d.x = dx;
+          d.y = dy;
+          d.v = 0;
+        } else {
+          d.v += 260 * k * dt;
+          d.y -= d.v * dt;
+          dx = d.x;
+          dy = d.y;
+          dsc = Math.max(0, 1 - (d.t - 0.9) / 0.5);
+          if (d.t > 1.4) d.t = full ? -0.6 : -1;
+        }
+      } else if (d.t > -1) d.t = Math.min(-0.0001, d.t + dt);
+      FA[FRONT.drop].set(dx, dy, 0, Math.max(0.0001, dsc * 1.3 * k));
+      FB[FRONT.drop].set(0, 0, 0, 0);
+      FC[FRONT.drop].set(-999, 0, 1, 1);
+    }
+    // the shop pointer: the winged arrow turns to the shop, the stepped tag under it carries the distance
+    {
+      const al = cmp ? cmp.alpha : 0;
+      this.cmpK.step(al > 0.3 ? 1 : 0, dt, 160, 12);
+      const sc = Math.max(0.0001, this.cmpK.x);
+      if (cmp) this.cmpLast = cmp;
+      const c0 = this.cmpLast;
+      if (c0) {
+        const want = Math.PI / 2 - c0.ang;
+        this.cmpAng += Math.atan2(Math.sin(want - this.cmpAng), Math.cos(want - this.cmpAng)) * Math.min(1, dt * 9);
+        FA[FRONT.arrow].set(c0.x, -c0.y + Math.sin(t * 3.1) * 0.6 * k, this.cmpAng, sc * 1.15 * k);
+        FA[FRONT.tag].set(c0.tag.x, -c0.tag.y, Math.sin(t * 1.7) * 0.02, sc * k);
+      } else {
+        FA[FRONT.arrow].set(0, 0, 0, 0.0001);
+        FA[FRONT.tag].set(0, 0, 0, 0.0001);
+      }
+      for (const i of [FRONT.arrow, FRONT.tag]) {
+        FB[i].set(0, 0, 0, 0);
+        FC[i].set(-999, 0, 1, 1);
+      }
     }
     this.fU.uT.value = t;
     this.last = { ...st, figs: [...st.figs] };

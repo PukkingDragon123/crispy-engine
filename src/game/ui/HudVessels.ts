@@ -2,14 +2,14 @@
 // HUD set's plinth (ui/HudSet3D), stoppered by a falcon-head canopic lid at its mouth and an obelisk cap at its far
 // end (both Blender pieces drawn in front of it); there is no heart and no round piece anywhere.
 //  Inside, luminous soul liquid (aqua to white, violet in the deeps) with a rolling surface and a rounded leading
-//  front that surges and recoils; soul currents stream through it, small ghostly wisps swim in it and the lead one
-//  is the ba, a soul-bird beating its little wings; soul motes rise off the surface and drift up out of the glass.
+//  front that surges and recoils; soul currents stream through it and two vortices turn in the belly, ghostly wisps
+//  swim in it and the lead one carries the ba, an inked soul-bird with a gold beak beating its wings; soul motes rise off the surface and drift up out of the glass.
 //  A hit splashes it, leaks a burst of motes and lets the wisp nearest the front escape; the drained part keeps a
 //  dissolving ghost trail for a moment. Healing sends a bright surge along the liquid and motes stream in.
 //  Low on soul: the liquid reddens and pulses, hairline cracks run into the glass and it leaks, drop by drop, out
 //  of the cracks. A shield is a pale ward that crackles along the glass.
 // The glass is one quad in the 3D HUD layer drawn by a shader on the HUD's own pixel grid (crisp pixel art,
-// ordered dither, a dark ink outline, cut (chamfered) angular ends, no glow), so it reads as part of the 2D UI while
+// ordered dither, a dark ink outline, a cut belly with sloped shoulders and narrow necks, never rounded, no glow), so it reads as part of the 2D UI while
 // the liquid moves at full frame rate. The surface is a small CPU wave sim (columns on springs) fed by hits, heals
 // and the rider's acceleration; the wisps and particles are CPU sims passed in as uniforms.
 import * as THREE from 'three';
@@ -38,7 +38,14 @@ export interface VesselAnchor {
 }
 
 /** the glass (HUD px): its radius; the tube runs from x to x + len */
-export const VESSEL = { R: 7 } as const;
+export const VESSEL = { R: 12 } as const;
+
+/** the glass's inner half-height at a column (quad px): the belly, the cut shoulders, the necks (as the shader) */
+function glassH(x: number, x0: number, x1: number, R: number) {
+  const hl = (x1 - x0) / 2, ex = Math.abs(x - (x0 + hl));
+  const Rn = Math.floor(R * 0.58), shl = Math.floor(R * 0.95), hb = hl - shl - 3;
+  return (ex <= hb ? R : ex < hb + shl ? R - (ex - hb) * (R - Rn) / shl : Rn) - 1;
+}
 
 const NW = 40, NP = 26, NWS = 7;
 
@@ -89,6 +96,7 @@ float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); 
 float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+float sdTap(vec2 p, vec2 a, vec2 b, float ra, float rb){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - mix(ra, rb, h); }
 float sdBox(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 
 vec3 liq(float i){
@@ -117,44 +125,51 @@ void main(){
   float x0 = uTube.x, x1 = uTube.y, cy = uTube.z, R = uTube.w;
   float Ri = R - 1.0;
   float dy = pc.y - cy;
-  // the glass: a long cartouche with its four corners cut (chamfered), never rounded
-  float hl = (x1 - x0) * 0.5;
-  float ax = abs(pc.x - (x0 + hl)) - hl, ay = abs(dy) - R;
-  float dT = max(length(max(vec2(ax, ay), 0.0)) + min(max(ax, ay), 0.0), (ax + ay + 3.0) * 0.7071);
+  // the glass: a cut reliquary, a long belly that steps down through sloped, faceted shoulders to a narrow neck at
+  // each end (straight cuts only, never rounded)
   float len = x1 - x0;
+  float hl = len * 0.5, xc = x0 + hl;
+  float ex = abs(pc.x - xc);
+  float Rn = floor(R * 0.58), shl = floor(R * 0.95), hb = hl - shl - 3.0;
+  float sl = (R - Rn) / shl;
+  bool onSh = ex > hb && ex < hb + shl;
+  float hx = ex <= hb ? R : onSh ? R - (ex - hb) * sl : Rn;
+  float dT = max(ex - hl, (abs(dy) - hx) * (onSh ? inversesqrt(1.0 + sl * sl) : 1.0));
+  float hi = hx - 1.0;
   vec3 inkC = INK;
   if (soul && uLow > 0.0) inkC = mix(INK, RED, uLow * (0.5 + 0.5 * sin(t * 9.0)) * 0.7);
   if (uFlash > 0.0) inkC = mix(inkC, RED, uFlash);
 
-  // ------------------------------------------------ the glass tube and what is in it
+  // ------------------------------------------------ the glass and what is in it
   if (dT <= 1.0) {
     bool ward = soul && uShield > 0.0 && pc.x < mix(uSpan.x, uSpan.y, uShield);
     if (dT > 0.0) {
       col = vec4(ward ? (h21(p + floor(t * 12.0)) > 0.9 ? SKY_H : SKY_L) : inkC, 1.0);
     } else if (dT > -1.0) {
-      vec3 g = dy < -R * 0.45 ? GL_H : dy > R * 0.45 ? GL_D : GL_M;
+      vec3 g = dy < -hx * 0.45 ? GL_H : dy > hx * 0.45 ? GL_D : GL_M;
+      if (onSh && dy < 0.0) g = GL_H;
       if (ward) g = dy < 0.0 ? SKY_H : SKY_L;
       if (uHurt > 0.5) g = vec3(1.0);
       col = vec4(g, 0.94);
     } else {
       // smoky glass, lit by the liquid where it spills light past the front
       vec3 bg = vec3(18.0, 13.0, 32.0) / 255.0;
-      float spill = pc.x > uFront ? clamp(1.0 - (pc.x - uFront) / 7.0, 0.0, 1.0) : 0.0;
+      float spill = pc.x > uFront ? clamp(1.0 - (pc.x - uFront) / 9.0, 0.0, 1.0) : 0.0;
       if (bayer4(p) < spill * 0.55) bg = mix(bg, liq(1.0), 0.5);
       col = vec4(bg, 0.86);
-      // the surface: the sim plus a gentle swell
+      // the surface: the sim plus a gentle swell; it sits lower where the glass narrows
       float u = clamp((pc.x - uSpan.x) / max(1.0, uSpan.y - uSpan.x), 0.0, 1.0) * float(NW - 1);
       int i0 = int(floor(u));
       int i1 = min(i0 + 1, NW - 1);
       float w = mix(uWave[i0], uWave[i1], fract(u));
-      w += sin(pc.x * 0.37 + t * 2.6) * 0.45 + sin(pc.x * 0.13 - t * 1.7) * 0.35;
-      float surf = uLevel + w;
-      float bot = cy + Ri;
+      w += sin(pc.x * 0.37 + t * 2.6) * 0.55 + sin(pc.x * 0.13 - t * 1.7) * 0.45;
+      float surf = uLevel + (R - hx) + w;
+      float bot = cy + hi;
       float depth = max(1.0, bot - surf);
       float dd = pc.y - surf;
-      // the rounded leading front; its crest leans with the flow
+      // the leading front; its crest leans with the flow
       float q = clamp((pc.y - (surf + bot) * 0.5) / (depth * 0.5), -1.0, 1.0);
-      float front = uFront - (1.0 - sqrt(max(0.0, 1.0 - q * q))) * 2.4 + uLean * clamp(1.0 - dd / depth, 0.0, 1.0) * 2.6;
+      float front = uFront - (1.0 - sqrt(max(0.0, 1.0 - q * q))) * 3.0 + uLean * clamp(1.0 - dd / depth, 0.0, 1.0) * 3.2;
       if (dd >= 0.0 && pc.x < front) {
         float li;
         if (dd < 1.0) li = 4.0;
@@ -162,15 +177,32 @@ void main(){
         else li = 2.0;
         if (pc.y > bot - 1.5) li = 1.0;
         if (li == 2.0) {
-          // soul currents stream from the mouth toward the front
-          float n = sin(pc.x * (soul ? 0.24 : 0.4) - t * (soul ? 3.2 : 1.6) + sin(pc.y * 0.9 + t * 1.3 + pc.x * 0.05) * 1.6);
-          if (n > 0.82) li = 3.0;
-          else if (n < -0.86 && dd > 3.0) li = 1.0;
-          if (dd > depth * 0.66 && bayer4(p) < 0.5) li = min(li, 1.0);
-          if (soul && dd > depth * 0.8) li = 0.0;
+          // soul currents stream from the mouth toward the front, and two slow vortices turn in the belly
+          float n = sin(pc.x * 0.24 - t * 3.2 + sin(pc.y * 0.9 + t * 1.3 + pc.x * 0.05) * 1.6);
+          float vw = 0.0;
+          for (int v = 0; v < 2; v++) {
+            float fv = float(v);
+            vec2 vc = vec2(mix(uSpan.x, uSpan.y, 0.3 + 0.4 * fv + 0.05 * sin(t * 0.37 + fv * 2.0)), cy + 2.0 + sin(t * 0.7 + fv * 3.0) * 1.5);
+            vec2 dv = (pc - vc) * vec2(0.5, 1.0);
+            float rr = length(dv);
+            float wv = clamp(1.0 - rr / (R * 0.95), 0.0, 1.0);
+            if (wv > 0.0) {
+              float an = atan(dv.y, dv.x);
+              float sp = sin(an * 2.0 + rr * 0.8 + t * (v == 0 ? 2.6 : -3.4));
+              float ww = wv * wv * (3.0 - 2.0 * wv);
+              n = mix(n, sp, ww);
+              vw = max(vw, ww);
+            }
+          }
+          // (the vortices' arms are broad bright and dark bands, so the turning reads)
+          if (n > mix(0.7, 0.38, vw)) li = 3.0;
+          else if (n < -mix(0.76, 0.42, vw) && dd > 2.0) li = 1.0;
+          if (vw > 0.55 && n > 0.86) li = 4.0;
+          if (dd > depth * 0.7 && bayer4(p) < 0.5) li = min(li, 1.0);
+          if (soul && dd > depth * 0.86) li = 0.0;
         }
         if (pc.x > front - 1.0 && li > 1.0) li = max(li, 3.0);
-        if (uPulse > 0.0 && abs(pc.x - uPulse) < 1.6) li = 4.0;
+        if (uPulse > 0.0 && abs(pc.x - uPulse) < 2.0) li = 4.0;
         col = vec4(liq(li), 1.0);
       } else if (soul && dd >= 0.0 && pc.x >= front && pc.x < uTrail) {
         // the ghost of what was lost, dissolving
@@ -187,31 +219,63 @@ void main(){
         vec2 nrm = vec2(-dir.y, dir.x);
         vec2 qq = pc - h;
         float al = -dot(qq, dir), ac = dot(qq, nrm);
-        float L = 4.0 + min(3.0, sp * 0.15);
+        float L = (i == 0 ? 9.0 : 5.0) + min(3.0, sp * 0.15);
         if (al > -1.7 && al < L) {
           float k = clamp(al / L, 0.0, 1.0);
-          ac -= sin(al * 1.3 - t * 10.0 + float(i) * 2.0) * 0.85 * k;
-          float rad = mix(1.4, 0.4, k);
+          ac -= sin(al * 1.1 - t * 10.0 + float(i) * 2.0) * 1.0 * k;
+          float rad = mix(1.6, 0.4, k);
           if (abs(ac) < rad) {
             bool head = al < 1.0 && abs(ac) < 1.05;
             vec3 wc = head ? liq(4.0) : (k < 0.5 ? liq(3.0) : liq(2.0));
             if (bayer4(p) < a * (head ? 1.0 : 1.05 - k * 0.55)) col = vec4(wc, 1.0);
           }
         }
-        // the lead wisp is the ba: a soul-bird, its two little wings beating
-        if (i == 0) {
-          float fl = 0.5 + 0.5 * sin(t * 15.0);
-          float aw = abs(dot(qq, nrm));
-          float sw = -dot(qq, dir) + aw * (0.25 + 0.6 * (1.0 - fl));
-          if (aw > 0.9 && aw < 1.4 + 2.2 * (0.55 + 0.45 * fl) && sw > -0.4 && sw < 1.3 && bayer4(p) < a) col = vec4(aw > 2.4 ? liq(3.0) : liq(4.0), 1.0);
+      }
+      // the ba, the soul-bird, rides the lead wisp: body, head, a gold beak, a fanned tail and two beating wings, inked
+      if (soul && uWispA[0] > 0.05) {
+        vec2 v = uWisp[0].zw;
+        const float BS = 1.55;
+        vec2 bq = (pc - uWisp[0].xy) / BS;
+        if (v.x < 0.0) bq.x = -bq.x;
+        bq.y -= bq.x * clamp(v.y / max(4.0, abs(v.x)), -0.3, 0.3);
+        float fl = 0.5 + 0.5 * sin(t * 11.0);
+        float fl2 = 0.5 + 0.5 * sin(t * 11.0 - 0.7);
+        vec2 sh = vec2(0.2, -1.1);
+        vec2 tip = vec2(-3.4 + fl, mix(-7.0, 2.6, fl));
+        vec2 tip2 = vec2(-1.6 + fl2, mix(-6.2, 1.6, fl2));
+        float dW = sdTap(bq, sh, tip, 1.7, 0.5);
+        float dW2 = sdTap(bq, sh + vec2(0.9, -0.2), tip2, 1.4, 0.4);
+        float dB = sdTap(bq, vec2(-2.8, 0.7), vec2(1.4, -0.3), 1.3, 1.8);
+        float dH = length(bq - vec2(2.7, -1.6)) - 1.45;
+        float dK = sdTap(bq, vec2(3.7, -1.5), vec2(5.4, -0.8), 0.6, 0.15);
+        float dTl = min(sdTap(bq, vec2(-2.6, 0.6), vec2(-5.6, 1.9), 0.9, 0.6), sdTap(bq, vec2(-2.6, 0.6), vec2(-5.8, -0.1), 0.8, 0.5));
+        float dA = min(min(min(dW, dW2), min(dB, dH)), min(dK, dTl));
+        if (dA * BS < 1.3 && bayer4(p) < uWispA[0] * 1.15) {
+          vec3 bc = mix(INK, liq(0.0), 0.3);
+          if (dA < 0.0) {
+            if (dK < 0.0) bc = G_L;
+            else if (dH < 0.0) bc = liq(4.0);
+            else if (dW < 0.0) {
+              // the near wing: a bright leading edge, feathered tips; inked where it crosses the body
+              float wa = clamp(dot(bq - sh, tip - sh) / dot(tip - sh, tip - sh), 0.0, 1.0);
+              bc = dW * BS > -0.9 && dB < 0.0 ? bc : wa > 0.62 && fract(wa * 7.0) < 0.35 ? liq(2.0) : liq(3.0);
+              if (wa < 0.62 && dot(bq - sh, vec2(tip.y - sh.y, sh.x - tip.x)) > 0.0) bc = liq(4.0);
+            }
+            else if (dB < 0.0) bc = bq.y > 0.9 ? liq(3.0) : liq(4.0);
+            else if (dTl < 0.0) bc = liq(3.0);
+            else bc = liq(2.0);
+          }
+          col = vec4(bc, 1.0);
         }
       }
       // glass: a broken highlight along the upper inside, a glint at the mouth, a soft bounce below
-      float yTop = cy - Ri + 0.5;
       float rel = pc.x - x0;
-      if (abs(pc.y - (yTop + 0.5)) < 0.5 && rel > R && rel < R + len * 0.5 && mod(rel, 19.0) < 12.0) col.rgb = mix(col.rgb, GL_H, 0.6);
-      if (abs(pc.y - (yTop + 1.5)) < 0.5 && rel > R + 9.0 && rel < R + 15.0) col.rgb = mix(col.rgb, vec3(1.0), 0.55);
-      if (abs(pc.y - (cy + Ri - 0.5)) < 0.5 && pc.x > x1 - R - 22.0 && pc.x < x1 - R - 6.0) col.rgb = mix(col.rgb, GL_M, 0.3);
+      float yTop = cy - hi + 0.5;
+      if (abs(pc.y - (yTop + 0.5)) < 0.5 && ex < hb && rel > R && rel < len * 0.62 && mod(rel, 31.0) < 24.0) col.rgb = mix(col.rgb, GL_H, 0.6);
+      if (abs(pc.y - (yTop + 1.5)) < 0.5 && ex < hb && rel > R + 6.0 && rel < R + 13.0) col.rgb = mix(col.rgb, vec3(1.0), 0.55);
+      if (abs(pc.y - (cy + hi - 0.5)) < 0.5 && ex < hb && pc.x > x1 - R - 26.0 && pc.x < x1 - R - 8.0) col.rgb = mix(col.rgb, GL_M, 0.3);
+      // the cut shoulders catch light along their slope
+      if (onSh && dT > -2.0 && dy < 0.0) col.rgb = mix(col.rgb, GL_H, 0.45);
       // a glint sweeps the glass now and then
       float g = mod(t * 22.0, len + 160.0) - 20.0;
       if (abs(rel - g + dy * 0.7) < 1.0) col.rgb = mix(col.rgb, vec3(1.0), 0.4);
@@ -220,30 +284,10 @@ void main(){
         if (uCracks <= float(k)) break;
         float fk = float(k);
         float cx = floor(x0 + len * (k == 0 ? 0.58 : k == 1 ? 0.31 : 0.8));
-        float L = k == 0 ? 7.0 : k == 1 ? 5.0 : 9.0;
-        float off = floor(sin(pc.y * 1.9 + fk * 2.1) * 1.3 + 0.5) + floor((pc.y - (cy - Ri)) * (k == 1 ? -0.4 : 0.35));
-        if (pc.y < cy - Ri + L && p.x == cx + off) col = vec4(mix(col.rgb, vec3(0.94, 1.0, 0.98), 0.85), 1.0);
-        else if (pc.y < cy - Ri + L - 1.0 && p.x == cx + off + 1.0) col.rgb *= 0.6;
-      }
-    }
-  }
-
-  // ------------------------------------------------ the gilt cage straps (quarter marks)
-  {
-    float nb = 4.0;
-    for (int k = 1; k < 4; k++) {
-      if (float(k) >= nb) break;
-      float b = floor(mix(uSpan.x, uSpan.y, float(k) / nb) + 0.5);
-      float ax = abs(pc.x - b);
-      float ay = abs(dy);
-      if (ay <= R + 2.0 && ax < 2.0) {
-        bool fill = ax < 1.0 && ay <= R + 1.0;
-        if (fill) {
-          vec3 g = goldAt(dy / (R + 1.0));
-          if (pc.x > b && g == G_L) g = G_M;
-          if (abs(dy) < 0.6) g = LP_L;
-          col = vec4(g, 1.0);
-        } else col = vec4(inkC, 1.0);
+        float L = k == 0 ? 9.0 : k == 1 ? 7.0 : 12.0;
+        float off = floor(sin(pc.y * 1.9 + fk * 2.1) * 1.3 + 0.5) + floor((pc.y - (cy - hi)) * (k == 1 ? -0.4 : 0.35));
+        if (pc.y < cy - hi + L && p.x == cx + off) col = vec4(mix(col.rgb, vec3(0.94, 1.0, 0.98), 0.85), 1.0);
+        else if (pc.y < cy - hi + L - 1.0 && p.x == cx + off + 1.0) col.rgb *= 0.6;
       }
     }
   }
@@ -290,6 +334,7 @@ export class LiquidVessel {
   private pulseT = 1;
   private spawnT = 0;
   private dripT = 1;
+  private heartT = 0;
 
   constructor(scene: THREE.Scene) {
     const v4 = () => Array.from({ length: NWS }, () => new THREE.Vector4());
@@ -324,8 +369,9 @@ export class LiquidVessel {
     this.t += dt;
     const R = VESSEL.R;
     // the quad: the glass plus headroom for what rises off it and room under it for the leaking drops (HUD px)
-    const padT = 17, below = R + 9;
-    const qx = Math.round(a.x) - 1, qw = a.len + 3;
+    // (and room left of the mouth over the heart (ui/HudSet3D), which leaks soul when nearly gone)
+    const padT = 17, below = R + 9, padL = 56;
+    const qx = Math.round(a.x) - 1 - padL, qw = a.len + 3 + padL;
     const qy = Math.round(a.cy) - R - 1 - padT, qh = R + 1 + padT + below;
     const cy = Math.round(a.cy) - qy;
     const x0 = Math.round(a.x) - qx, x1 = x0 + a.len;
@@ -433,8 +479,11 @@ export class LiquidVessel {
           w.x += w.vx * dt;
           w.y += w.vy * dt;
           if (room) {
-            w.x = Math.max(xs, Math.min(fx - 1, w.x));
-            w.y = Math.max(minY - 1, Math.min(maxY + 0.5, w.y));
+            // the ba keeps to the belly, where it has room to beat its wings
+            const lo = i === 0 ? Math.min(fx - 1, x0 + R * 2 + 4) : xs, hi = i === 0 ? Math.min(fx - 6, x1 - R * 2 - 4) : fx - 1;
+            w.x = Math.max(lo, Math.min(Math.max(lo, hi), w.x));
+            const gh = glassH(w.x, x0, x1, R);
+            w.y = Math.max(Math.max(minY - 1, cy - gh + (i === 0 ? 9 : 2.5)), Math.min(Math.min(maxY + 0.5, cy + gh - (i === 0 ? 5 : 1.5)), w.y));
           }
           if (Math.abs(Math.cos(w.th)) < 0.2) w.th += Math.sign(Math.sin(w.th) || 1) * 0.6;
         }
@@ -455,7 +504,21 @@ export class LiquidVessel {
     if (cracks > 0 && this.dripT <= 0) {
       this.dripT = (0.9 + rnd() * 0.8) / cracks;
       const at = [0.58, 0.31, 0.8][Math.floor(rnd() * cracks)];
-      this.spawn(4, Math.floor(x0 + a.len * at) + 0.5, cy + R + 0.5, 0, 4, 0.75, 0.75);
+      {
+        const dx = Math.floor(x0 + a.len * at) + 0.5;
+        this.spawn(4, dx, cy + glassH(dx, x0, x1, R) + 1.5, 0, 4, 0.9, 0.75);
+      }
+    }
+    // nearly gone, the heart's cracks leak soul: drops fall from them, motes rise off them
+    if (frac < 0.24) {
+      this.heartT -= dt * (1 + (0.24 - frac) * 8);
+      if (this.heartT <= 0) {
+        this.heartT = 0.28 + rnd() * 0.35;
+        // (the heart's crack field, its local px x1.3: HudSet3D's HEARTK)
+        const hx = x0 - 28 * 1.3 + (rnd() - 0.5) * 14, hy = cy + 1 + (rnd() - 0.3) * 14;
+        if (rnd() < 0.55) this.spawn(4, hx, hy, (rnd() - 0.5) * 6, 2, 0.9, 0.7);
+        else this.spawn(0, hx, hy - 4, (rnd() - 0.5) * 8, -10 - rnd() * 10, 0.6 + rnd() * 0.5, 1.1 + rnd() * 0.6);
+      }
     }
     const P = u.uPart.value as THREE.Vector4[], PK = u.uPartK.value as Float32Array;
     this.pts.forEach((p, i) => {

@@ -437,7 +437,8 @@ export class Hud3D implements HudPainter {
     }
 
     // ------------------------------------------------ the frame, the soul, the boss's bar
-    this.set.update(dt, A.frame, A.frameSt, s, visible);
+    this.set.update(dt, A.frame, A.frameSt, s, visible, hud.compass);
+    hud.frameUp = this.set.ready;
     this.soulV.update(dt, A.soul, s, visible);
     this.bossBar.update(dt, A.boss ?? null, s, visible);
 
