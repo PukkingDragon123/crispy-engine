@@ -28,9 +28,11 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+// the octagon's "radius" (no round light in the UI, docs/STYLE.md): everything falls off in octagons
+float oct(vec2 p){ p = abs(p); return max(max(p.x, p.y), (p.x + p.y) * 0.7071); }
 void main(){
   vec2 p = (vUv - vec2(0.5, 0.53)) * uAspect;
-  float r = length(p);
+  float r = oct(p * vec2(1.0, 0.82));
   // the souls' vortex: smoke turns faster near the glass
   vec2 q = rot(uTime * 0.04 + 0.9 / (r + 0.45)) * p;
   float n = fbm(q * 2.4 + vec2(0.0, -uTime * 0.05));
@@ -41,8 +43,10 @@ void main(){
   vec3 col = base;
   col += vec3(0.07, 0.018, 0.13) * smoke * 0.5;
   col += vec3(0.02, 0.24, 0.15) * veins * smoke * 0.3;
-  // the soft jade halo the hourglass stands in
-  col += vec3(0.008, 0.07, 0.05) * exp(-r * r * 6.0);
+  // the soft jade halo the hourglass stands in: stepped octagonal terraces of light, each riser softened
+  float hl = exp(-r * r * 6.0) * 4.0;
+  hl = (floor(hl) + smoothstep(0.78, 1.0, fract(hl))) * 0.25;
+  col += vec3(0.008, 0.07, 0.05) * hl * 1.15;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -100,8 +104,9 @@ void main(){
   float ink = smoothstep(0.05, 0.14, e / d0);
   c = mix(c, c * 0.18 + vec3(0.012, 0.006, 0.03), ink * 0.9);
   c += texture2D(tBloom, vUv).rgb * 0.55;
-  vec2 q = (vUv - 0.5) * uAspect;
-  c *= 1.0 - smoothstep(0.3, 1.0, length(q)) * 0.8;
+  vec2 q = abs((vUv - 0.5) * uAspect);
+  // an octagonal vignette, like the frame (no round UI)
+  c *= 1.0 - smoothstep(0.3, 1.0, max(max(q.x, q.y * 1.12), (q.x + q.y) * 0.7071)) * 0.8;
   // a little grain keeps the dark gradients from banding
   float g = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453);
   c += (g - 0.5) * 0.006;
@@ -360,7 +365,9 @@ export class HourglassView {
     (this.compM.uniforms.uTime as THREE.IUniform).value = t;
     for (const g of this.glyphs) {
       const a = g.a + t * 0.045;
-      g.m.position.set(Math.cos(a) * 3.9, 0.25 + Math.sin(a) * 2.2, -3.4 + Math.sin(a * 2 + g.i) * 0.3);
+      // they wheel round an octagon, not a circle (straight runs, turning at the corners)
+      const o = Math.cos(Math.PI / 8) / Math.cos((((a % (Math.PI / 4)) + Math.PI / 4) % (Math.PI / 4)) - Math.PI / 8);
+      g.m.position.set(Math.cos(a) * o * 3.9, 0.25 + Math.sin(a) * o * 2.2, -3.4 + Math.sin(a * 2 + g.i) * 0.3);
       g.m.rotation.set(Math.sin(t * 0.21 + g.i) * 0.25, Math.sin(t * 0.33 + g.i * 2.1) * 0.5, Math.sin(t * 0.17 + g.i) * 0.12);
       g.u.value = 0.09 + 0.07 * Math.max(0, Math.sin(t * 0.7 + g.i * 1.9));
     }

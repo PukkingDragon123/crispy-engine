@@ -264,18 +264,18 @@ CH_ANG = [math.pi / 2 + k * math.pi / 3 for k in range(6)]
 
 
 def pt_cylface(S):
-    """the cylinder's front face (planar, S texels across): blued steel, a gilt engraved ring round the rim with a vine,
-    bright countersink lips round the chambers, a rosette round the pin"""
+    """the cylinder's front face (planar, S texels across): blued steel, a gilt engraved band following the facets
+    with a vine, bright octagonal countersink lips round the chambers, a six-point star round the pin (no rings)"""
     tx, ty = grid(S, S)
     x = (tx + 0.5) / D - S / D / 2
     y = (ty + 0.5) / D - S / D / 2
-    r = np.hypot(x, y)
+    a = np.arctan2(y, x)
+    r = np.hypot(x, y) / cyl_gauge(a)  # the prism's own "radius": the engraving follows its facets
     rgbT, _ = pt_blued(32, 41)
     rgb = np.tile(rgbT, (S // 32 + 1, S // 32 + 1, 1))[:S, :S].copy()
     cls = np.full((S, S), IRONC)
     band = (r > CYL_R - 0.036) & (r < CYL_R - 0.012)
     rgb[band] = BLUED[2]
-    a = np.arctan2(y, x)
     vine = band & (np.abs((r - (CYL_R - 0.024)) * D - np.sin(a * 18) * 1.6) < 0.8)
     leaf = band & (np.abs(np.sin(a * 36)) > 0.96) & (np.abs((r - (CYL_R - 0.024)) * D) < 2.6)
     gl = vine | leaf | (np.abs((r - (CYL_R - 0.036)) * D) < 0.6) | (np.abs((r - (CYL_R - 0.012)) * D) < 0.6)
@@ -283,13 +283,20 @@ def pt_cylface(S):
     cls[gl] = GILTC
     for ang in CH_ANG:
         cx, cy = math.cos(ang) * CH_R, math.sin(ang) * CH_R
-        d = np.hypot(x - cx, y - cy)
+        # the octagon the bore is turned to (corners on the axes): its corner "radius"
+        u, v = x - cx, y - cy
+        c8, s8 = math.cos(math.pi / 8), math.sin(math.pi / 8)
+        ru, rv = np.abs(u * c8 + v * s8), np.abs(-u * s8 + v * c8)
+        d = np.maximum(np.maximum(ru, rv), (ru + rv) * math.sqrt(0.5)) / c8
         lip = (d > CH_CS) & (d < CH_CS + 0.006)
         rgb[lip] = BLUED[5]
         ring = np.abs(d - (CH_CS + 0.011)) * D < 0.6
         rgb[ring] = U.GILT[5]
         cls[ring] = GILTC
-    ros = (r > 0.03) & (r < 0.05) & (np.abs(np.sin(a * 8)) * 0.012 + 0.032 > r)
+    rr = np.hypot(x, y)
+    hx = rr * np.cos(np.mod(a, math.pi / 3) - math.pi / 6) / math.cos(math.pi / 6)  # the hexagon's corner "radius"
+    pk = 1.0 - np.abs(np.mod(a * 6 / (2 * math.pi), 1.0) * 2 - 1)  # pointed star rays on the hexagon's corners
+    ros = (hx > 0.03) & (rr < 0.032 + 0.018 * (1 - pk))
     rgb[ros] = U.GILT[4]
     cls[ros] = GILTC
     return rgb, cls
@@ -578,16 +585,49 @@ CYL_PROF = [(0.0, -CYL_HZ), (CYL_R - 0.012, -CYL_HZ), (CYL_R, -CYL_HZ + 0.012), 
 CYL_FS = int(math.ceil(2 * CYL_R * D)) + 2  # the front face's texels across
 
 
+# ANGULAR (docs/STYLE.md, no round UI): the cylinder is a faceted six-sided prism, a broad flat over each chamber and
+# a narrow chamfer at each corner between them, a sharp V-flute sunk in every chamfer (six-fold, so it still clicks
+# round one chamber at a time and reads as a revolver at a glance)
+CYL_CHAMF = 1.0 / math.cos(math.pi / 6) - 0.1  # the chamfers' distance (the flats' is 1)
+FLUTE_W = math.radians(6.5)  # the V-flute's half-width (angle)
+
+
+def cyl_gauge(t):
+    """the prism's radius by angle (flats at 1): flats over the chambers, chamfers between them"""
+    t = np.asarray(t, float)
+    out = np.full(t.shape, 1e9)
+    for k in range(6):
+        for a, d in ((math.pi / 2 + k * math.pi / 3, 1.0), (math.pi / 2 + math.pi / 6 + k * math.pi / 3, CYL_CHAMF)):
+            c = np.cos(t - a)
+            out = np.minimum(out, np.where(c > 1e-6, d / np.maximum(c, 1e-6), 1e9))
+    return out
+
+
+def cyl_angles(n):
+    """the turning's angles: an even spread plus every facet corner and flute edge, so they stay crisp"""
+    j = math.atan((CYL_CHAMF - math.cos(math.pi / 6)) / math.sin(math.pi / 6))  # flat / chamfer junction from a flat's middle
+    ex = []
+    for k in range(6):
+        a0 = math.pi / 2 + k * math.pi / 3
+        fl = a0 + math.pi / 6
+        ex += [a0 + j, a0 + math.pi / 3 - j, fl - FLUTE_W, fl, fl + FLUTE_W]
+    t = np.concatenate([np.arange(n) / n * 2 * math.pi, np.mod(ex, 2 * math.pi)])
+    t = np.unique(np.round(t, 9))
+    return np.append(t, t[0] + 2 * math.pi)
+
+
 def flute_lathe(prof, mp, n, flute, rref):
-    """the cylinder's body round +z, fluted between the chambers on its middle rings (flute: depth per ring)"""
+    """the cylinder's body round +z, V-fluted between the chambers on its middle rings (flute: depth per ring)"""
     prof = np.asarray(prof, float)
-    t = np.arange(n + 1) / n * 2 * math.pi
+    t = cyl_angles(n)
+    n = len(t) - 1
+    gk = cyl_gauge(t)
     rings = []
     for (r, z), fd in zip(prof, flute):
-        # six round-bottomed flutes centred between the chambers
-        ph = (t - math.pi / 2 - math.pi / 6) * 6
-        cut = np.maximum(0.0, np.cos(ph)) ** 6 * fd
-        rr = r - cut
+        # six sharp V-flutes, one down each chamfer
+        ph = np.abs(np.mod(t - math.pi / 2, math.pi / 3) - math.pi / 6)  # the angle off the nearest flute's line
+        cut = np.maximum(0.0, 1.0 - ph / FLUTE_W) * fd
+        rr = r * gk - cut
         rings.append(np.stack([rr * np.cos(t), rr * np.sin(t), np.full(n + 1, z)], 1))
     V = np.array(rings).reshape(-1, 3)
     vc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(prof, axis=0), axis=1))])
@@ -603,14 +643,18 @@ def flute_lathe(prof, mp, n, flute, rref):
 
 
 def face_with_holes(z, R, holes, mp, n=96, nh=28):
-    """a flat face at z (toward +z) of radius R with round holes [(cx, cy, r)], planar UVs centred on the axis"""
+    """a flat face at z (toward +z) cut to the prism's outline (radius R on the flats) with angular holes
+    [(cx, cy, r, sides)], planar UVs centred on the axis"""
     import bpy  # noqa: F401  (brings mathutils in)
     from mathutils.geometry import tessellate_polygon
     from mathutils import Vector
-    outer = [Vector((math.cos(a) * R, math.sin(a) * R, z)) for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
+    ta = cyl_angles(n)[:-1]
+    gk = cyl_gauge(ta)
+    outer = [Vector((math.cos(a) * R * g, math.sin(a) * R * g, z)) for a, g in zip(ta, gk)]
     loops = [outer]
-    for cx, cy, r in holes:
-        loops.append([Vector((cx + math.cos(a) * r, cy + math.sin(a) * r, z)) for a in np.linspace(2 * math.pi, 0, nh, endpoint=False)])
+    for cx, cy, r, sides in holes:
+        # the same corners as the bores' turnings (zlathe puts its first vertex on +x)
+        loops.append([Vector((cx + math.cos(a) * r, cy + math.sin(a) * r, z)) for a in np.linspace(2 * math.pi, 0, sides, endpoint=False)])
     tris = tessellate_polygon(loops)
     V = np.array([[v.x, v.y, v.z] for lp in loops for v in lp])
     F, UV = [], []
@@ -630,17 +674,17 @@ def cylinder():
         n = 72
         flute = [0, 0, 0, 0, 0.012, 0.026, 0.026, 0.012, 0, 0, 0]
         flute_lathe(CYL_PROF, K('cylbody'), n, flute, CYL_R)
-        holes = [(math.cos(a) * CH_R, math.sin(a) * CH_R, CH_CS) for a in CH_ANG] + [(0.0, 0.0, 0.026)]
+        holes = [(math.cos(a) * CH_R, math.sin(a) * CH_R, CH_CS, 8) for a in CH_ANG] + [(0.0, 0.0, 0.026, 6)]
         face_with_holes(CYL_HZ, CYL_R - 0.012, holes, K('cylface'))
-        # each chamber: a countersink, the bore, a lead nose seated in it
+        # each chamber: an octagonal countersink and bore (angular chambers), a lead nose seated in it
         for a in CH_ANG:
             c = (math.cos(a) * CH_R, math.sin(a) * CH_R, 0.0)
-            zlathe(c, [(CH_CS, CYL_HZ), (CH_BORE, CYL_HZ - 0.008), (CH_BORE, CYL_HZ - 0.07)], K('bore'), n=28, caps=(False, False))
+            zlathe(c, [(CH_CS, CYL_HZ), (CH_BORE, CYL_HZ - 0.008), (CH_BORE, CYL_HZ - 0.07)], K('bore'), n=8, caps=(False, False))
             zlathe((c[0], c[1], CYL_HZ - 0.07), [(CH_BORE - 0.002, 0.0), (CH_BORE - 0.003, 0.012), (0.04, 0.026), (0.028, 0.038), (0.014, 0.046), (0.0, 0.049)],
                    K('bul_lead'), n=20)
-        # the centre pin: a knurled head standing proud of the face
+        # the centre pin: a knurled hexagonal head standing proud of the face
         zlathe((0.0, 0.0, CYL_HZ - 0.03), [(0.026, 0.0), (0.024, 0.03), (0.024, 0.036), (0.021, 0.04), (0.021, 0.05), (0.024, 0.052), (0.024, 0.066),
-                                          (0.019, 0.072), (0.0, 0.074)], K('checker'), n=24)
+                                          (0.019, 0.072), (0.0, 0.074)], K('checker'), n=6)
 
 
 FRAME_Z0 = -CYL_HZ - 0.012  # the recoil shield's face
@@ -649,8 +693,10 @@ PIVOT = (0.0, CYL_R + 0.004, FRAME_Z0 - 0.09)  # the hammer's pivot (cylinder sp
 
 def frame():
     with obj('ms_frame', extras=dict(role='frame')):
-        # the recoil shield: a round plate behind the cylinder with a tang rising to the hammer
-        sh = [(math.cos(a) * (CYL_R + 0.022), math.sin(a) * (CYL_R + 0.022)) for a in np.linspace(math.radians(110), math.radians(430), 60)]
+        # the recoil shield: a plate cut to the cylinder's facets behind it, with a tang rising to the hammer
+        ta = [a for a in cyl_angles(72)[:-1] if math.radians(110) <= (a if a >= math.radians(70) else a + 2 * math.pi) <= math.radians(430)]
+        ta = sorted(a if a >= math.radians(70) else a + 2 * math.pi for a in ta)
+        sh = [(math.cos(a) * (CYL_R + 0.022) * g, math.sin(a) * (CYL_R + 0.022) * g) for a, g in zip(ta, cyl_gauge(np.array(ta)))]
         sh += [(0.06, CYL_R + 0.12), (0.02, CYL_R + 0.15), (-0.02, CYL_R + 0.15), (-0.06, CYL_R + 0.12)]
         P = np.array(sh)
         with at((0.0, 0.0, 0.0), yaw=0.0):
@@ -682,7 +728,7 @@ def hammer():
             slab(np.array([(0.07, 0.0), (0.098, 0.006), (0.098, 0.016), (0.07, 0.022)]), -0.006, 0.006, K('gilt'), bev=0.002, back=True)
         # the pivot boss, both sides
         with at((0.0, 0.0, 0.0), yaw=math.pi / 2):
-            zlathe((0.0, 0.0, -0.024), [(0.026, 0.0), (0.028, 0.004), (0.028, 0.044), (0.026, 0.048)], K('iron'), n=18)
+            zlathe((0.0, 0.0, -0.024), [(0.026, 0.0), (0.028, 0.004), (0.028, 0.044), (0.026, 0.048)], K('iron'), n=8)
             for s in (-1, 1):
                 stud((0.0, 0.0, s * 0.024), r=0.012, h=0.004, mp=K('gilt'), n=10)
 

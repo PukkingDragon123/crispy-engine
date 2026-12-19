@@ -35,7 +35,7 @@ sys.path.insert(0, HERE)
 import ui_kit as U  # noqa: E402
 import bazaar_set as B  # noqa: E402
 from bazaar_set import hsh, vn, fbm, ramp, at, obj  # noqa: E402
-from ui_kit import K, put, pal, grid, slab, rail, zlathe, tube2, gem, stud, offset_poly, signed_area, petal, wing  # noqa: E402
+from ui_kit import K, put, pal, grid, slab, rail, zlathe, tube2, gem, stud, offset_poly, signed_area, petal, wing, g_oct, g_hex  # noqa: E402
 
 OUT = os.path.join(U.ROOT, 'public', 'models', 'ui', 'boss_bars.glb')
 
@@ -323,13 +323,13 @@ def etube(P, ry, rz, mp, n=8, caps=(True, True), z=0.0):
 
 
 def ferrule(mat, R=None, L=0.0275):
-    """the turned ferrule capping the casing's end (round the bar's axis, squashed in depth so it sits flush): a
-    bead, a waist, a second bead and a domed end"""
+    """the ferrule capping the casing's end (an eight-faced sleeve round the bar's axis, squashed in depth so it sits
+    flush): a stepped collar, a waist, a second step and an obelisk point (no round beads or domes: docs/STYLE.md)"""
     R = R or BH + 0.006
-    prof = [(R * 0.9, -0.006), (R * 0.98, -0.003), (R, 0.0015), (R * 0.97, 0.005), (R * 0.86, 0.008), (R * 0.84, 0.012), (R * 0.9, 0.0155), (R * 0.93, 0.019),
-            (R * 0.88, 0.0225), (R * 0.7, L - 0.002), (R * 0.36, L - 0.0004), (0.0, L)]
+    prof = [(R * 0.9, -0.006), (R, -0.003), (R, 0.004), (R * 0.84, 0.0055), (R * 0.84, 0.012), (R * 0.95, 0.0135), (R * 0.95, 0.019),
+            (R * 0.82, 0.0215), (R * 0.56, L - 0.004), (R * 0.2, L - 0.0006), (0.0, L)]
     with at((0.0, 0.0, 0.003), roll=-math.pi / 2, sc=(1.0, 1.0, 0.44)):
-        B.lathe(prof, K(mat), n=22, caps=(True, False))
+        B.lathe(prof, K(mat), n=8, caps=(True, False))
 
 
 def cut_gem(outline, z0, zg, zt, tk, mat):
@@ -445,9 +445,10 @@ def end_sun():
     D = (0.054, 0.0)
     with obj('bb_sun_r', extras=dict(role='end', fam='sun')):
         ferrule(M['rail'])
-        # the sun disc between the wings: a rope rim, a molten dome
-        zlathe((D[0], D[1], 0.004), [(0.031, -0.004), (0.031, 0.006), (0.028, 0.012), (0.023, 0.0145), (0.02, 0.011)], K('gilt_rope'), n=28, caps=(False, False))
-        zlathe((D[0], D[1], 0.004), [(0.02, 0.011), (0.018, 0.016), (0.011, 0.0205), (0.0, 0.022)], K('molten'), n=28)
+        # the sun between the wings, cut as an octagonal stone: a rope-gilt octagon, a faceted molten table
+        zlathe((D[0], D[1], 0.004), [(0.029, -0.004), (0.029, 0.006), (0.026, 0.012), (0.021, 0.0145), (0.0185, 0.011)], K('gilt_rope'), n=96, caps=(False, False),
+               gauge=g_oct)
+        zlathe((D[0], D[1], 0.004), [(0.0185, 0.011), (0.0165, 0.017), (0.009, 0.021), (0.0, 0.022)], K('molten'), n=16, gauge=g_oct)
     # the falcon's wings: one sweeping up and out, one down and out (they flare)
     with living('bb_sun_r_a', (0.04, 0.016)):
         with at((0.04, 0.016, -0.004), roll=0.4):
@@ -560,19 +561,19 @@ def end_iron():
     # the right: an anchor on a ring, swinging, a coil of rope round its shank
     with obj('bb_iron_r', extras=dict(role='end', fam='iron')):
         ferrule(M['rail'])
-        zlathe((0.03, 0.0, 0.004), [(0.008, 0.0), (0.008, 0.008), (0.006, 0.013), (0.0, 0.015)], K('brass'), n=12)
+        zlathe((0.03, 0.0, 0.004), [(0.008, 0.0), (0.008, 0.008), (0.006, 0.013), (0.0, 0.015)], K('brass'), n=12, gauge=g_hex)
     with living('bb_iron_r_a', (0.036, 0.0)):
-        ring = [(0.046 + math.cos(a) * 0.011, math.sin(a) * 0.011, 0.012) for a in np.linspace(0, 2 * math.pi, 21)]
-        tube2(ring, 0.0032, K('iron'), n=6, caps=(False, False))
+        ring = [(0.046 + math.cos(a) * 0.0115, math.sin(a) * 0.0115, 0.012) for a in np.linspace(0, 2 * math.pi, 9) + math.pi / 8]  # a forged octagonal ring
+        tube2(ring, 0.0032, K('iron'), n=4, caps=(False, False))
         tube2([(0.056, 0.0, 0.01), (0.11, 0.0, 0.011), (0.162, 0.0, 0.01)], np.array([0.0058, 0.0052, 0.0066]), K('iron'), n=8)
         tube2([(0.068, -0.043, 0.017), (0.068, 0.0, 0.019), (0.068, 0.043, 0.017)], np.array([0.0046, 0.0052, 0.0046]), K('iron'), n=8)
         for sg in (1, -1):
-            zlathe((0.068, sg * 0.045, 0.017), [(0.0062, -0.004), (0.0062, 0.002), (0.004, 0.005), (0.0, 0.006)], K('iron'), n=10)
+            zlathe((0.068, sg * 0.045, 0.017), [(0.0062, -0.004), (0.0062, 0.002), (0.004, 0.005), (0.0, 0.006)], K('iron'), n=4)
             arm = [(0.163, 0.0, 0.01), (0.161, sg * 0.021, 0.011), (0.151, sg * 0.039, 0.012), (0.134, sg * 0.051, 0.012), (0.116, sg * 0.055, 0.011)]
             tube2(arm, np.array([0.0062, 0.0056, 0.005, 0.0046, 0.004]), K('iron'), n=7)
             fl = [(0.1, sg * 0.056), (0.112, sg * 0.046), (0.128, sg * 0.043), (0.134, sg * 0.05), (0.13, sg * 0.064), (0.116, sg * 0.068)]
             slab(poly(fl), 0.004, 0.017, K('iron'), bev=0.0035)
-        zlathe((0.166, 0.0, 0.008), [(0.0085, -0.004), (0.0085, 0.004), (0.006, 0.009), (0.0, 0.011)], K('brass'), n=12)
+        zlathe((0.166, 0.0, 0.008), [(0.0085, -0.004), (0.0085, 0.004), (0.006, 0.009), (0.0, 0.011)], K('brass'), n=12, gauge=g_hex)
         coil = [(x, 0.0085 * math.cos(x * 520), 0.011 + 0.0085 * math.sin(x * 520)) for x in np.linspace(0.078, 0.132, 40)]
         tube2(coil, 0.0026, K('rope'), n=5, twist=24 * math.pi)
 
@@ -601,8 +602,10 @@ def end_moon():
             gem((C1[0] + math.cos(math.radians(a)) * r, math.sin(math.radians(a)) * r, 0.0105), 0.0032, 'pearl')
     # the full moon in its cup (it breathes)
     with living('bb_moon_r_b', (0.083, 0.0)):
-        zlathe((0.083, 0.0, 0.0), [(0.0315, -0.004), (0.0315, 0.006), (0.029, 0.0105), (0.0265, 0.0095)], K('silver_rope'), n=30, caps=(False, False))
-        zlathe((0.083, 0.0, 0.0), [(0.0265, 0.0095), (0.024, 0.014), (0.015, 0.0185), (0.0, 0.0205)], K('pearl'), n=30)
+        # an octagonal moonstone in a rope-silver octagon (no round discs on the bars)
+        zlathe((0.083, 0.0, 0.0), [(0.0295, -0.004), (0.0295, 0.006), (0.027, 0.0105), (0.0245, 0.0095)], K('silver_rope'), n=96, caps=(False, False),
+               gauge=g_oct)
+        zlathe((0.083, 0.0, 0.0), [(0.0245, 0.0095), (0.022, 0.015), (0.012, 0.019), (0.0, 0.0205)], K('pearl'), n=16, gauge=g_oct)
     with living('bb_moon_r_c', (0.138, 0.047)):
         star4(0.138, 0.047, 0.016, 0.0, k=0.3)
 
@@ -735,7 +738,7 @@ def end_thorn():
 def end_oasis():
     with obj('bb_oasis_r', extras=dict(role='end', fam='oasis')):
         ferrule('gilt')
-        zlathe((0.04, 0.0, 0.0), [(0.017, -0.004), (0.017, 0.008), (0.013, 0.014), (0.0, 0.016)], K('gilt_rope'), n=16)
+        zlathe((0.04, 0.0, 0.0), [(0.016, -0.004), (0.016, 0.008), (0.012, 0.014), (0.0, 0.016)], K('gilt_rope'), n=16, gauge=g_oct)
     with living('bb_oasis_r_a', (0.04, 0.0)):
         for i, a in enumerate((-78, -52, -26, 0, 26, 52, 78)):
             with at((0.04, 0.0, -0.012 + 0.0012 * abs(i - 3)), roll=math.radians(a) - math.pi / 2):
@@ -744,7 +747,7 @@ def end_oasis():
         for i, a in enumerate((-48, -16, 16, 48)):
             with at((0.042, 0.0, -0.002 + 0.001 * i), roll=math.radians(a) - math.pi / 2):
                 petal(0.05, 0.028, 'lotus', t=0.005)
-        zlathe((0.05, 0.0, 0.006), [(0.011, 0.0), (0.011, 0.005), (0.008, 0.009), (0.0, 0.011)], K('gilt'), n=14)
+        zlathe((0.05, 0.0, 0.006), [(0.0105, 0.0), (0.0105, 0.005), (0.0075, 0.009), (0.0, 0.011)], K('gilt'), n=16, gauge=g_oct)
         for k in range(5):
             a = k * 2 * math.pi / 5
             gem((0.05 + math.cos(a) * 0.006, math.sin(a) * 0.006, 0.0155), 0.0018, 'carn')
@@ -759,11 +762,11 @@ def end_mini():
         slab(blade, -0.002, 0.009, K('iron'), bev=0.0042)
         slab(poly([(0.042, 0.0025), (0.12, 0.0012), (0.13, 0.0), (0.12, -0.0012), (0.042, -0.0025)]), 0.006, 0.0115, K('iron'), bev=0.0015)
         for x in (0.026, 0.036):
-            zlathe((x, 0.0, 0.004), [(0.0035, 0.0), (0.0035, 0.004), (0.0, 0.0062)], K('brass'), n=8)
+            zlathe((x, 0.0, 0.004), [(0.0035, 0.0), (0.0035, 0.004), (0.0, 0.0062)], K('brass'), n=4)
     with living('bb_mini_r_a', (0.03, -0.034)):
         tube2([(0.03, -0.03, 0.008), (0.03, -0.04, 0.008)], np.array([0.003, 0.003]), K('iron'), n=6)
-        ring = [(0.03 + math.cos(a) * 0.0115, -0.052 + math.sin(a) * 0.0115, 0.008) for a in np.linspace(0, 2 * math.pi, 21)]
-        tube2(ring, 0.0034, K('brass'), n=6, caps=(False, False))
+        ring = [(0.03 + math.cos(a) * 0.012, -0.052 + math.sin(a) * 0.012, 0.008) for a in np.linspace(0, 2 * math.pi, 9) + math.pi / 8]  # octagonal
+        tube2(ring, 0.0034, K('brass'), n=4, caps=(False, False))
 
 
 # =============================================================================== the phase gems

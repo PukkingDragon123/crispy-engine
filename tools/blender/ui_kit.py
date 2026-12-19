@@ -981,8 +981,15 @@ def g_hex(t):
     return math.cos(math.pi / 6) / np.cos(np.mod(t, math.pi / 3) - math.pi / 6)
 
 
-def stud(p, r=0.008, h=0.006, mp=None, n=10):
-    zlathe(p, [(r, 0.0), (r, h * 0.3), (r * 0.85, h * 0.72), (r * 0.5, h * 0.95), (0.0, h)], mp or K('brass'), n=n)
+def g_oct(t):
+    """a regular octagon, flats on the axes and the diagonals, inradius 1 (a sun-stone, a boss, a socket)"""
+    return 1.0 / np.cos(np.mod(np.asarray(t) + math.pi / 8, math.pi / 4) - math.pi / 8)
+
+
+def stud(p, r=0.008, h=0.006, mp=None, n=4):
+    """a pin or rivet head cut as a stepped four-sided lozenge (no round rivets: docs/STYLE.md); n is ignored"""
+    r *= 1.2
+    zlathe(p, [(r, 0.0), (r, h * 0.3), (r * 0.8, h * 0.55), (r * 0.62, h * 0.72), (r * 0.3, h * 0.95), (0.0, h)], mp or K('brass'), n=4)
 
 
 def tube2(P, r, mp, n=6, twist=0.0, caps=(True, True)):
@@ -1234,17 +1241,20 @@ def name_poly():
 
 
 def gem(p, r, mat):
-    """a cabochon in a gilt bezel"""
+    """a faceted lozenge (a tall table-cut diamond) in a gilt lozenge bezel: no round cabochons (docs/STYLE.md)"""
     k = r / 0.006
-    zlathe(p, [(r, 0.0), (r, 0.0015 * k), (r * 0.86, 0.0024 * k), (r * 0.78, 0.0018 * k)], K('gilt'), n=12, caps=(False, False))
-    zlathe(p, [(r * 0.78, 0.0018 * k), (r * 0.7, 0.0032 * k), (r * 0.45, 0.0044 * k), (0.0, 0.0049 * k)], K(mat), n=12, caps=(False, True))
+    R = r * 1.3  # a lozenge's corner reach, so it holds the old cabochon's presence
+    with at(p, sc=(0.8, 1.2, 1.0)):
+        zlathe((0.0, 0.0, 0.0), [(R, 0.0), (R, 0.0015 * k), (R * 0.86, 0.0024 * k), (R * 0.78, 0.0018 * k)], K('gilt'), n=4, caps=(False, False))
+        zlathe((0.0, 0.0, 0.0), [(R * 0.78, 0.0018 * k), (R * 0.66, 0.0036 * k), (R * 0.34, 0.0048 * k), (R * 0.3, 0.0049 * k), (0.0, 0.0049 * k)], K(mat), n=4,
+               caps=(False, True))
 
 
 def nail(p, seed, mp=None):
     """a worn forged nail head, each a little different"""
     j = float(hsh(int(p[0] * 1000) + 7, int(-p[1] * 1000) + 3, seed))
     h = 0.003 + 0.0014 * j
-    zlathe((p[0], p[1] + (j - 0.5) * 0.002, p[2]), [(0.0047, 0.0), (0.0047, h * 0.35), (0.0039, h * 0.75), (0.0021, h * 0.96), (0.0, h)], mp or K('iron'), n=8,
+    zlathe((p[0], p[1] + (j - 0.5) * 0.002, p[2]), [(0.0047, 0.0), (0.0047, h * 0.35), (0.0039, h * 0.75), (0.0021, h * 0.96), (0.0, h)], mp or K('iron'), n=4,
            caps=(False, True))
 
 
@@ -1289,7 +1299,7 @@ def frame_wood():
         slab(blk, 0.0, Bz, K('pw_blk'), K('walnut'), bev=0.005, uvo=(-o, -b + o))
         c = (b / 2 - o, -b / 2 + o)
         zlathe((c[0], c[1], Bz - 0.002), [(0.037, 0.0), (0.037, 0.004), (0.034, 0.009), (0.027, 0.012), (0.021, 0.010), (0.017, 0.013), (0.011, 0.017),
-                                          (0.006, 0.018), (0.0, 0.0185)], K('walnut'), n=48, lobes=8, lobe_amp=0.16, caps=(False, True))
+                                          (0.006, 0.018), (0.0, 0.0185)], K('walnut'), n=48, caps=(False, True), gauge=g_oct)
         stud((c[0], c[1], Bz + 0.0155), r=0.0075, h=0.007, mp=K('brass'))
         for (x, y) in ((0.008, -0.008), (b - 0.02, -0.008), (0.008, -b + 0.02), (b - 0.02, -b + 0.02)):
             stud((x, y, Bz), r=0.0045, h=0.004, mp=K('brass'))
@@ -1371,19 +1381,20 @@ def uraeus():
     hood = [(0.052, 0.012), (0.046, 0.006), (0.0445, -0.004), (0.048, -0.012), (0.056, -0.012), (0.0595, -0.004), (0.058, 0.006)]
     slab(hood, 0.02, 0.0245, K('gilt'), bev=0.001)
     slab(offset_poly(np.array(hood)[::-1] if signed_area(hood) < 0 else np.array(hood), 0.0022), 0.0235, 0.0255, K('carn'), bev=0.0005)
-    zlathe((0.052, 0.013, 0.021), [(0.0038, 0.0), (0.0036, 0.002), (0.0022, 0.0038), (0.0, 0.0042)], K('gilt'), n=10, caps=(False, True))
+    zlathe((0.052, 0.013, 0.021), [(0.0038, 0.0), (0.0036, 0.002), (0.0022, 0.0038), (0.0, 0.0042)], K('gilt'), n=4, caps=(False, True))
 
 
 def winged_sun(sc=1.0, well='carn', flat=False, cobras=True):
     """the winged sun disk (Behdety): a gilt rope-rimmed disk with an enamel well, two uraei, wings of four feather
     rows in gilt cells with lapis, carnelian and turquoise inlays (built round the disk's centre at scale sc)"""
     with at((0.0, 0.0, 0.0), sc=(sc, sc, sc)):
-        zlathe((0.0, 0.0, 0.012), [(0.05, -0.012), (0.05, 0.004), (0.047, 0.009), (0.042, 0.011), (0.039, 0.008), (0.035, 0.008)], K('gilt_rope'), n=40,
-               caps=(False, False))
+        # the sun cut as an octagonal stone in a rope-gilt octagon (no round discs in the UI: docs/STYLE.md)
+        zlathe((0.0, 0.0, 0.012), [(0.047, -0.012), (0.047, 0.004), (0.044, 0.009), (0.039, 0.011), (0.036, 0.008), (0.033, 0.008)], K('gilt_rope'), n=96,
+               caps=(False, False), gauge=g_oct)
         if flat:
-            zlathe((0.0, 0.0, 0.012), [(0.035, 0.008), (0.034, 0.011), (0.0, 0.011)], K(well), n=32, caps=(False, True))
+            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.032, 0.011), (0.0, 0.011)], K(well), n=16, caps=(False, True), gauge=g_oct)
         else:
-            zlathe((0.0, 0.0, 0.012), [(0.035, 0.008), (0.033, 0.013), (0.026, 0.019), (0.014, 0.023), (0.0, 0.024)], K(well), n=32, caps=(False, True))
+            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.031, 0.014), (0.022, 0.02), (0.012, 0.023), (0.0, 0.024)], K(well), n=16, caps=(False, True), gauge=g_oct)
         for sg in (-1, 1):
             with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
                 wing()
@@ -1476,8 +1487,8 @@ def buttons():
             slab(tipP, 0.0, Z, K(f'b_{st}_tip'), K('pine_end'), bev=c, uvo=tuple(tipP.min(0)), back=True)
             # an iron chevron shoe on the point, a rosette rivet
             rail(tipP[1:-1], fer, metal, inward='cw', z0=Z - 0.0025)
-            zlathe((BTN['tip'] - 0.03, -H / 2, Z), [(0.0085, 0.0), (0.0085, 0.0018), (0.0072, 0.0036), (0.004, 0.0052), (0.0, 0.0058)], metal, n=16,
-                   lobes=4, lobe_amp=0.22, caps=(False, True))
+            zlathe((BTN['tip'] - 0.03, -H / 2, Z), [(0.0105, 0.0), (0.0105, 0.0018), (0.0084, 0.0036), (0.0044, 0.0052), (0.0, 0.0058)], metal, n=4,
+                   caps=(False, True))
 
 
 def ribbon():
@@ -1587,7 +1598,8 @@ def emb_scarab():
             for P2 in (((0.009, 0.014), (0.017, 0.022), (0.013, 0.031), (0.0075, 0.0345)), ((0.012, 0.004), (0.024, 0.006), (0.03, -0.004)),
                        ((0.014, -0.016), (0.024, -0.024), (0.026, -0.036))):
                 tube2([(sx * x, y, 0.0035) for x, y in P2], 0.0017, g, n=4)
-        zlathe((0.0, 0.037, 0.0), [(0.0085, 0.0), (0.0084, 0.002), (0.0066, 0.0055), (0.0035, 0.0072), (0.0, 0.0076)], K('carn'), n=16, caps=(False, True))
+        zlathe((0.0, 0.037, 0.0), [(0.008, 0.0), (0.0079, 0.002), (0.006, 0.0055), (0.0032, 0.0072), (0.0, 0.0076)], K('carn'), n=16, caps=(False, True),
+               gauge=g_oct)
 
 
 def emb_ankh():
@@ -1601,15 +1613,16 @@ def emb_ankh():
 
 def emb_cylinder():
     """a gilt revolver cylinder: six fluted chambers, three loaded (brass heads), a centre pin"""
-    zlathe((0, 0, 0), [(0.03, 0.0), (0.031, 0.003), (0.031, 0.008), (0.029, 0.011), (0.009, 0.011), (0.007, 0.0125), (0.0, 0.0125)], K('gilt'), n=36, lobes=6,
-           lobe_amp=0.07, caps=(False, True))
+    zlathe((0, 0, 0), [(0.029, 0.0), (0.03, 0.003), (0.03, 0.008), (0.028, 0.011), (0.009, 0.011), (0.007, 0.0125), (0.0, 0.0125)], K('gilt'), n=12,
+           caps=(False, True), gauge=g_hex)
     for i in range(6):
         a = i * math.pi / 3
         p = (math.cos(a) * 0.019, math.sin(a) * 0.019, 0.011)
         if i % 2 == 0:
-            zlathe(p, [(0.0075, 0.0), (0.0075, 0.0012), (0.0062, 0.0018), (0.0026, 0.0018), (0.0026, 0.0024), (0.0, 0.0024)], K('brass'), n=12, caps=(False, True))
+            zlathe(p, [(0.0072, 0.0), (0.0072, 0.0012), (0.006, 0.0018), (0.0025, 0.0018), (0.0025, 0.0024), (0.0, 0.0024)], K('brass'), n=16, caps=(False, True),
+                   gauge=g_oct)
         else:
-            zlathe(p, [(0.0072, 0.0), (0.0072, 0.0004), (0.0, 0.0004)], K('hole'), n=12, caps=(False, True))
+            zlathe(p, [(0.0068, 0.0), (0.0068, 0.0004), (0.0, 0.0004)], K('hole'), n=16, caps=(False, True), gauge=g_oct)
     stud((0, 0, 0.0125), r=0.0045, h=0.003, mp=K('iron'))
 
 
@@ -1714,9 +1727,9 @@ def tarot():
             gem((sx * (xw - 0.007), ys - 0.004, 0.017), 0.004, 'lapis')
         # the suit bosses, raised clear of the border: a rope-rimmed gilt cup with a lapis well, the emblem in it
         for (sx, sy, emb), c in zip(boss, bc):
-            zlathe((c[0], c[1], 0.0), [(0.058, 0.0), (0.058, 0.027), (0.055, 0.035), (0.05, 0.04), (0.046, 0.037), (0.045, 0.033)], K('gilt_rope'),
-                   n=40, caps=(False, False))
-            zlathe((c[0], c[1], 0.0), [(0.045, 0.033), (0.044, 0.031), (0.0, 0.031)], K('lapis'), n=32, caps=(False, True))
+            zlathe((c[0], c[1], 0.0), [(0.055, 0.0), (0.055, 0.027), (0.052, 0.035), (0.047, 0.04), (0.043, 0.037), (0.042, 0.033)], K('gilt_rope'),
+                   n=96, caps=(False, False), gauge=g_oct)
+            zlathe((c[0], c[1], 0.0), [(0.042, 0.033), (0.041, 0.031), (0.0, 0.031)], K('lapis'), n=16, caps=(False, True), gauge=g_oct)
             with at((c[0], c[1], 0.031)):
                 EMBLEMS[emb]()
         # lozenges mid-side, a carnelian in each, C-scrolls above and below
@@ -1774,12 +1787,12 @@ def slider():
         for y in (-0.016, -H + 0.016):
             stud((-E / 2, y, 0.036), r=0.0045, h=0.0035, mp=K('iron'))
     with obj('sld_lever', extras=dict(role='lever')):
-        zlathe((0.0, 0.0, 0.012), [(0.02, 0.0), (0.02, 0.008), (0.016, 0.014), (0.006, 0.016), (0.0, 0.016)], K('brass'), n=16, caps=(False, True))
+        zlathe((0.0, 0.0, 0.012), [(0.02, 0.0), (0.02, 0.008), (0.016, 0.014), (0.006, 0.016), (0.0, 0.016)], K('brass'), n=12, caps=(False, True), gauge=g_hex)
         slab([(-0.008, 0.0), (0.008, 0.0), (0.0055, 0.1), (-0.0055, 0.1)], 0.02, 0.032, K('brass'), bev=0.002)
         with at((0.0, 0.098, 0.026)):
             B.lathe([(0.007, 0.0), (0.009, 0.004), (0.007, 0.008), (0.012, 0.016), (0.016, 0.03), (0.014, 0.042), (0.008, 0.05), (0.0, 0.052)], K('walnut'),
-                    n=12, caps=(True, True))
-            B.lathe([(0.0085, -0.004), (0.0095, -0.002), (0.0095, 0.004), (0.0085, 0.006)], K('brass'), n=12, caps=(False, False))
+                    n=8, caps=(True, True))  # an eight-faced knob, whittled, not turned round
+            B.lathe([(0.0085, -0.004), (0.0095, -0.002), (0.0095, 0.004), (0.0085, 0.006)], K('brass'), n=8, caps=(False, False))
 
 
 def toggle():
@@ -1790,10 +1803,10 @@ def toggle():
             a = math.pi / 2 + i * math.pi / 3
             p = (math.cos(a) * 0.042, math.sin(a) * 0.042)
             if i % 2 == 0:
-                zlathe((p[0], p[1], 0.0), [(0.017, 0.0), (0.017, 0.003), (0.0155, 0.0045), (0.0055, 0.0045), (0.0055, 0.0052), (0.0, 0.0052)],
-                       K('brass'), n=14, caps=(False, True))
+                zlathe((p[0], p[1], 0.0), [(0.016, 0.0), (0.016, 0.003), (0.0145, 0.0045), (0.0052, 0.0045), (0.0052, 0.0052), (0.0, 0.0052)],
+                       K('brass'), n=16, caps=(False, True), gauge=g_oct)
             else:
-                zlathe((p[0], p[1], 0.0), [(0.0165, 0.0), (0.0165, 0.0008), (0.0, 0.0008)], K('hole'), n=14, caps=(False, True))
+                zlathe((p[0], p[1], 0.0), [(0.0155, 0.0), (0.0155, 0.0008), (0.0, 0.0008)], K('hole'), n=16, caps=(False, True), gauge=g_oct)
     with obj('tgl_frame', extras=dict(role='frame')):
         P = arc((0.0, 0.0), 0.088, math.radians(160), math.radians(20), 4)  # a stepped hood of three faces
         rail(P, [(0.0, 0.0), (0.0, 0.01), (0.003, 0.016), (0.012, 0.016), (0.015, 0.01), (0.015, 0.0)], K('iron'), inward='cw')
@@ -1822,7 +1835,7 @@ def tooltip():
             return np.stack([x, y, z], -1)
         B.sheet(4, 6, fn, K('tip_paper', ds=True), uvfn=lambda U, Vv, P: (0.02 + (1 - U) * E * 0.6, (1 - Vv) * H + 0.004))
     with obj('tip_tack', extras=dict(role='tack')):
-        zlathe((0.0, 0.0, 0.0), [(0.013, 0.0), (0.013, 0.002), (0.011, 0.004), (0.006, 0.007), (0.0, 0.0075)], K('brass'), n=16, caps=(False, True))
+        zlathe((0.0, 0.0, 0.0), [(0.016, 0.0), (0.016, 0.002), (0.0132, 0.004), (0.007, 0.007), (0.0, 0.0075)], K('brass'), n=4, caps=(False, True))
 
 
 def dividers():
@@ -1840,7 +1853,8 @@ def dividers():
     with obj('div_gilt_mid', extras=dict(role='mid')):
         dia = [(-0.05, 0.0), (0.0, 0.026), (0.05, 0.0), (0.0, -0.026)]
         slab(dia, 0.0, 0.012, K('gilt'), bev=0.003)
-        zlathe((0.0, 0.0, 0.012), [(0.012, 0.0), (0.012, 0.002), (0.009, 0.006), (0.0, 0.008)], K('lapis'), n=14, caps=(False, True))
+        with at((0.0, 0.0, 0.0), sc=(1.35, 0.8, 1.0)):
+            zlathe((0.0, 0.0, 0.012), [(0.0145, 0.0), (0.0145, 0.002), (0.011, 0.006), (0.0, 0.008)], K('lapis'), n=4, caps=(False, True))
         for sx in (-1, 1):
             stud((sx * 0.03, 0.0, 0.009), r=0.004, h=0.0035, mp=K('gilt'))
     with obj('div_gilt_end', extras=dict(role='cap')):
@@ -2095,15 +2109,18 @@ def back_scarab(wsx=0.8, wings=True, shen=True):
                 tube2([(sg * x, y, 0.006), (sg * (x + 0.006), y + 0.005, 0.007)], 0.0013, g, n=4)
         # the sun: a carnelian dome in a gilt rope ring, held up between the fore legs
         with at((0.0, 0.118, 0.0)):
-            zlathe((0, 0, 0), [(0.04, -0.004), (0.04, 0.008), (0.0375, 0.013), (0.0335, 0.0145), (0.031, 0.012), (0.028, 0.012)], K('gilt_rope'), n=40,
-                   caps=(False, False))
-            zlathe((0, 0, 0), [(0.028, 0.012), (0.0265, 0.017), (0.02, 0.0215), (0.011, 0.024), (0.0, 0.0248)], K('carn'), n=32, caps=(False, True))
+            # cut as an octagonal sun-stone in a rope-gilt octagon (no round discs in the UI: docs/STYLE.md)
+            zlathe((0, 0, 0), [(0.038, -0.004), (0.038, 0.008), (0.0355, 0.013), (0.0315, 0.0145), (0.029, 0.012), (0.026, 0.012)], K('gilt_rope'), n=96,
+                   caps=(False, False), gauge=g_oct)
+            zlathe((0, 0, 0), [(0.026, 0.012), (0.0245, 0.018), (0.016, 0.0225), (0.009, 0.0245), (0.0, 0.0248)], K('carn'), n=16, caps=(False, True),
+                   gauge=g_oct)
         # the shen ring: a gilt torus, its bar under it
         if not shen:
             return
         with at((0.0, -0.142, 0.0)):
-            t = np.linspace(0, 2 * math.pi, 28)
-            tube2(np.stack([0.022 * np.cos(t), 0.022 * np.sin(t), np.full(28, 0.006)], 1), 0.0048, g, n=7, caps=(False, False))
+            # an octagonal loop (no round rings)
+            t = np.linspace(0, 2 * math.pi, 9) + math.pi / 8
+            tube2(np.stack([0.023 * np.cos(t), 0.023 * np.sin(t), np.full(9, 0.006)], 1), 0.0048, g, n=4, caps=(False, False))
             slab([(-0.03, -0.026), (0.03, -0.026), (0.03, -0.034), (-0.03, -0.034)], 0.0, 0.009, g, bev=0.002)
 
 
@@ -2114,7 +2131,7 @@ def lotus(sc, flip=False):
                                    (-30, 0.062, 0.026, 'carn', 0.0016), (0, 0.074, 0.03, 'lapis', 0.0032)):
             with at((0.0, 0.0, z), roll=-math.radians(ang)):
                 petal(L, wd, inl)
-        zlathe((0.0, 0.0, 0.0), [(0.016, 0.0), (0.016, 0.004), (0.013, 0.0085), (0.007, 0.0108), (0.0, 0.0112)], K('gilt'), n=16, caps=(False, True))
+        zlathe((0.0, 0.0, 0.0), [(0.015, 0.0), (0.015, 0.004), (0.012, 0.0085), (0.0065, 0.0108), (0.0, 0.0112)], K('gilt'), n=16, caps=(False, True), gauge=g_oct)
 
 
 def scarab_token():

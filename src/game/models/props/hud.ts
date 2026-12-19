@@ -225,7 +225,25 @@ export function hudCylinder(n = 6): HudCylinder {
     ch.push([Math.cos(a) * CYL_CR, Math.sin(a) * CYL_CR]);
   }
   const fluteA = chamberA.map((a) => a - Math.PI / n);
-  const fluteR = 6.0, fluteC = R + 2.2, zF0 = zf + 7, zF1 = zr - 12;
+  const fluteR = 6.0, zF0 = zf + 7, zF1 = zr - 12;
+  // ANGULAR (docs/STYLE.md, no round UI): the skin is a faceted prism, one broad flat over each chamber and a narrow
+  // chamfer at each corner between them, a V-flute sunk in every chamfer; chambers and the centre pin are octagonal
+  // (n-fold, so it still clicks round one chamber at a time and reads as a revolver at a glance)
+  const chA = chamberA.map((a) => [Math.cos(a), Math.sin(a)] as const);
+  const flA = fluteA.map((a) => [Math.cos(a), Math.sin(a)] as const);
+  const RC = R * (1 / Math.cos(Math.PI / n) - 0.035); // the chamfers' inradius (flats at R): a narrow cut off each corner
+  /** the prism's "radius" through (px, py): flats over the chambers, chamfers at the flutes */
+  const polyR = (px: number, py: number) => {
+    let m = 0;
+    for (const [c, s_] of chA) m = Math.max(m, px * c + py * s_);
+    for (const [c, s_] of flA) m = Math.max(m, ((px * c + py * s_) * R) / RC);
+    return m;
+  };
+  /** an octagon's inradius metric in a chamber's own frame (rho along the radius, t across it) */
+  const oct2 = (a: number, b: number) => {
+    const x = Math.abs(a), y = Math.abs(b);
+    return Math.max(x, y, (x + y) * Math.SQRT1_2);
+  };
   // engraving on two lands (above chamber 0 and the opposite chamber)
   const landW = R * (TAU / n) - 2 * Math.sqrt(fluteR * fluteR - 2.2 * 2.2);
   const uS = Math.min(1, (landW - 3) / 21), vS = 1.15, zE0 = zf + 8;
@@ -260,26 +278,31 @@ export function hudCylinder(n = 6): HudCylinder {
   };
   const solid = (px: number, py: number, pz: number): boolean => {
     const r = len2(px, py);
+    const rp = polyR(px, py);
     if (pz > zf && pz < zr) {
       const dEnd = Math.min(zr - pz, pz - zf);
-      const wear = r > R - 6 ? wearAt(Math.atan2(py, px), pz) : 0;
-      if (r > R - Math.max(0, 2.6 - dEnd) - wear) return false; // chamfered, dented, out-of-round skin
+      const wear = rp > R - 6 ? wearAt(Math.atan2(py, px), pz) * 0.6 : 0;
+      if (rp > R - Math.max(0, 2.6 - dEnd) - wear) return false; // faceted, end-chamfered, dented skin
       if (r > R - 5 && (pz > zr - 5 || pz < zf + 5))
         for (const c of chipPts) if (len3(px - c.x, py - c.y, pz - c.z) < c.s + 0.6 * NZ.n2(px * 0.7, py * 0.7)) return false;
       if (pz > zr - 1)
         for (const dg of dings) if (len2(px - dg.x, py - dg.y) < dg.s + 0.5 * NZ.n2(px * 0.9 + 3, py * 0.9)) return false;
-      if (r < 2.5 && pz < 0) return false; // centre-pin bore (front half)
-      if (r >= 2.5 && r < 3.7 && pz > zr - 1.2) return false; // ring groove round the pin
-      for (const [cx, cy] of ch) {
-        const d = len2(px - cx, py - cy);
+      const ro = oct2(px, py);
+      if (ro < 2.5 && pz < 0) return false; // centre-pin bore (front half)
+      if (ro >= 2.5 && ro < 3.7 && pz > zr - 1.2) return false; // octagonal groove round the pin
+      for (let k = 0; k < n; k++) {
+        const [cx, cy] = ch[k], [ca, sa] = chA[k];
+        const dx = px - cx, dy = py - cy;
+        const d = oct2(dx * ca + dy * sa, -dx * sa + dy * ca);
         const cs = Math.max(0, 1.7 - (zr - pz)) + Math.max(0, 0.9 - (pz - zf)); // countersunk mouths
         if (d < rb + cs) return false;
       }
-      if (r > R - 7) {
-        for (const b of fluteA) {
-          const fx = Math.cos(b) * fluteC, fy = Math.sin(b) * fluteC;
-          const zc = pz < zF0 ? zF0 : pz > zF1 ? zF1 : pz;
-          if (len3(px - fx, py - fy, pz - zc) < fluteR) return false;
+      if (rp > R - 7) {
+        // the V-flutes: a sharp groove down each chamfer, its ends ramped out flat (no round-bottomed cuts)
+        const ramp = Math.max(0, zF0 - pz, pz - zF1);
+        for (const [c, s_] of flA) {
+          const rho = px * c + py * s_, t = -px * s_ + py * c;
+          if (rho > RC - fluteR * 0.62 + Math.abs(t) * 0.95 + ramp * 0.9) return false;
         }
         for (const a of chamberA) {
           const ca = Math.cos(a), sa = Math.sin(a);
@@ -288,29 +311,32 @@ export function hudCylinder(n = 6): HudCylinder {
           if (pz > zr - 17.5 && pz < zr - 12.5 && Math.abs(t) < 2.3 && rho > R - 2.4) return false;
           if (pz > zr - 16.5 && pz < zr - 13.5 && t > 2.3 && t < 9 && rho > R - 1.6 * (1 - (t - 2.3) / 6.7)) return false;
         }
-        if (r > R - wear - 1.35 && engraveHit(px, py, pz)) return false;
+        if (rp > R - wear - 1.35 && engraveHit(px, py, pz)) return false;
       }
       return true;
     }
     // rear: ratchet star (n teeth) and the centre pin
     if (pz >= zr && pz < zr + 2.4) {
-      if (r < 2.5) return true;
-      if (r < 3.7) return false;
+      if (oct2(px, py) < 2.5) return true;
+      if (oct2(px, py) < 3.7) return false;
       const t = (((Math.atan2(py, px) - chamberA[0]) * n) / TAU) % 1;
       const tt = t < 0 ? t + 1 : t;
       return r < 7.8 + 4.6 * tt * tt; // ratchet teeth: slow ramp, sharp drop
     }
     if (pz >= zr + 2.4 && pz < zr + 4.8) {
       const k = pz - (zr + 3.4);
-      return r < (k > 0 ? 2.5 * Math.sqrt(Math.max(0, 1 - (k / 1.4) * (k / 1.4))) : 2.5);
+      // the pin's head: an octagonal pyramid stepped up from the ratchet
+      return oct2(px, py) < (k > 0 ? 2.5 * Math.max(0, 1 - k / 1.4) + 0.6 : 2.5);
     }
-    // front: gas ring
-    if (pz <= zf && pz > zf - 1.6) return r > 5.6 && r < 9.2;
+    // front: an octagonal gas collar
+    if (pz <= zf && pz > zf - 1.6) return oct2(px, py) > 5.6 && oct2(px, py) < 9.2;
     return false;
   };
 
-  const g = new Grid(-R - 3, -R - 3, zf - 3, R + 3, R + 3, zr + 7);
-  const R2 = (R + 0.6) * (R + 0.6);
+  // the faceted prism's corners reach past R (short of the sharp corner's R / cos(pi / n): the chamfers cut it)
+  const RX = Math.ceil(R / Math.cos(Math.PI / n) + 1);
+  const g = new Grid(-RX - 2, -RX - 2, zf - 3, RX + 2, RX + 2, zr + 7);
+  const R2 = (RX + 0.6) * (RX + 0.6);
   for (let z = g.z0; z < g.z0 + g.sz; z++) {
     const pz = z + 0.5;
     const rMax2 = pz > zf - 1.6 && pz < zr ? R2 : 121; // ratchet / pin / gas ring are small
@@ -349,12 +375,12 @@ export function hudCylinder(n = 6): HudCylinder {
   };
   const nearestChamber = (px: number, py: number) => {
     let best = 1e18;
-    for (const [cx, cy] of ch) {
+    for (let k = 0; k < n; k++) {
+      const [cx, cy] = ch[k], [ca, sa] = chA[k];
       const dx = px - cx, dy = py - cy;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < best) best = d2;
+      best = Math.min(best, oct2(dx * ca + dy * sa, -dx * sa + dy * ca));
     }
-    return Math.sqrt(best);
+    return best;
   };
   // the rust field is sampled once per surface cell and reused by both passes
   const rf = new Float32Array(g.a.length).fill(NaN);
@@ -472,7 +498,7 @@ export function hudCylinder(n = 6): HudCylinder {
         if (j < 0.02) c = mulRGB(c, 0.8);
         if (conv < -0.3) c = mulRGB(c, 0.72);
         // faint engraving: floor of the cut is filled with dark oxide
-        if (r > R - 2.7 && pz > zf + 3 && pz < zr - 3 && engraveHit(px, py, pz)) c = mix(mulRGB(c, 0.6), 0x3a2214, 0.4);
+        if (polyR(px, py) > R - 2.7 && pz > zf + 3 && pz < zr - 3 && engraveHit(px, py, pz)) c = mix(mulRGB(c, 0.6), 0x3a2214, 0.4);
         m.set(x, y, z, c, f);
         // flaking scale lifts off the heavy rust
         if (rho > 0.62 && NZ.n3(px * 0.3 + 1, py * 0.3, pz * 0.3 - 7) > 0.6 && h3(x, y, z, 3) < 0.45) {

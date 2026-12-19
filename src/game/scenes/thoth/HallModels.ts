@@ -153,11 +153,14 @@ export function hallFloor(): Built {
         m.set(x, -1, z, c, f);
       }
     }
-  // the medallion at the crossing: a ring of lapis with gold stars, a silver crescent moon, an ibis in gold
+  // the inlay at the crossing: an octagonal band of lapis with gold stars (no round medallions), a silver crescent
+  // moon (the moon keeps its own shape), an ibis in gold
   const R = 18;
-  for (let x = -R - 2; x <= R + 2; x++)
-    for (let z = -R - 2; z <= R + 2; z++) {
-      const d = Math.hypot(x, z);
+  for (let x = -R - 3; x <= R + 3; x++)
+    for (let z = -R - 3; z <= R + 3; z++) {
+      const ax = Math.abs(x), az = Math.abs(z);
+      const d = Math.max(ax, az, (ax + az) * Math.SQRT1_2);
+      const dm = Math.hypot(x, z);
       if (d > R + 1.5) continue;
       let c: number | null = null, f = 0;
       if (d > R + 0.5) c = GOLD.base, (f = VF.METAL);
@@ -169,8 +172,8 @@ export function hallFloor(): Built {
       else {
         c = mixRGB(SAND[3], 0xf4e2bc, 0.4);
         // the crescent
-        if (d < 10 && Math.hypot(x - 3.5, z + 1.5) > 8.2) (c = TOON.silver.hi), (f = VF.METAL);
-        else if (d < 10.8 && d > 10) c = TOON.silver.shade;
+        if (dm < 10 && Math.hypot(x - 3.5, z + 1.5) > 8.2) (c = TOON.silver.hi), (f = VF.METAL);
+        else if (dm < 10.8 && dm > 10 && Math.hypot(x - 3.5, z + 1.5) > 8.2) c = TOON.silver.shade;
       }
       if (c !== null) m.set(x, -1, medZ + z, c, f);
     }
@@ -790,11 +793,14 @@ export function moonRoundel(): Built {
   for (let x = -R - 5; x <= R + 5; x++)
     for (let y = -R - 5; y <= R + 5; y++) {
       const d = Math.hypot(x, y);
-      if (d > R + 5) continue;
+      // the setting is an octagon of lapis and gold round the moon (the moon itself stays a moon)
+      const ax = Math.abs(x), ay = Math.abs(y);
+      const o = Math.max(ax, ay, (ax + ay) * Math.SQRT1_2);
+      if (o > R + 5) continue;
       if (d > R + 1) {
         const a = Math.atan2(y, x);
-        const st = Math.abs(((a / (Math.PI * 2)) * 36 + 36) % 1 - 0.5) < 0.14 && Math.abs(d - (R + 3)) < 0.9;
-        m.set(x, y, 0, st ? GOLD.hi : d > R + 4 ? GOLD.shade : LAPIS[1], st ? VF.EMISSIVE : d > R + 4 ? VF.METAL : 0);
+        const st = Math.abs(((a / (Math.PI * 2)) * 36 + 36) % 1 - 0.5) < 0.14 && Math.abs(o - (R + 3)) < 0.9;
+        m.set(x, y, 0, st ? GOLD.hi : o > R + 4 ? GOLD.shade : LAPIS[1], st ? VF.EMISSIVE : o > R + 4 ? VF.METAL : 0);
         continue;
       }
       const cr = Math.hypot(x + 9, y - 4);

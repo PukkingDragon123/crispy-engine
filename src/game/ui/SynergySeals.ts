@@ -57,14 +57,14 @@ function scarabModel() {
     const ex = x / 8.2, ey = (y + 3) / 9.6;
     const eR = Math.sqrt(ex * ex + ey * ey);
     if (z < 0.2) return [GOLD.dark, VF.SOLID];
-    // the gem's bezel ring on the wing cases (the stone itself is its own piece)
-    const g = len2(x, y + 3.2);
-    if (eR < 1.02 && g > 3.6 && g < 4.7 && z > 2.4) return [s.ny > 0.2 ? GOLD.hi : GOLD.base, VF.SOLID | VF.METAL];
+    // the gem's lozenge bezel on the wing cases (the stone itself is its own piece; no round settings)
+    const g = (Math.abs(x) / 3.9 + Math.abs(y + 3.2) / 4.4) * 4;
+    if (eR < 1.02 && g > 4.1 && g < 5.2 && z > 2.4) return [s.ny > 0.2 ? GOLD.hi : GOLD.base, VF.SOLID | VF.METAL];
     // lapis inlay: the suture and two stripes on the pronotum
     if (eR < 1 && Math.abs(x) < 0.6 && y < 5.5) return [LAPIS.base, VF.SOLID];
     if (y > 5 && y < 10.5 && Math.abs(Math.abs(x) - 3.2) < 0.55 && z > 1.4) return [LAPIS.hi, VF.SOLID];
     // striae on the wing cases, worn bright on the crowns
-    const stria = eR < 1 && Math.abs(Math.sin(x * 1.25)) < 0.18 && g > 4.7;
+    const stria = eR < 1 && Math.abs(Math.sin(x * 1.25)) < 0.18 && g > 5.2;
     const wear = fbm3(x * 0.4, y * 0.4, z * 0.4) > 0.62 || h3(X, Y, Z, 5) > 0.97;
     const lit = s.ny * 0.6 + s.nx * -0.35 + s.nz * 0.5;
     const c = stria ? GOLD.shade : lit > 0.62 || wear ? GOLD.hi : lit < 0.05 ? GOLD.shade : GOLD.base;
@@ -72,15 +72,15 @@ function scarabModel() {
   });
 }
 
-/** the cabochon: a domed oval cut with a table and facets (white; each seal tints it) */
+/** the stone: a tall faceted lozenge, a table on top and four crown facets falling to its points (white; each seal
+ *  tints it). No round cabochons in the UI (docs/STYLE.md). */
 function gemModel() {
   const u = (v: number) => v / K;
   return sculpt('hud_syn_gem', [-5 * K, -5 * K, 0, 5 * K, 5 * K, 5 * K], (X, Y, Z) => {
     const x = u(X), y = u(Y), z = u(Z);
-    const r = len2(x / 3.7, y / 3.4);
-    // facets: the dome flattened into eight planes and a table on top
-    const a = Math.atan2(y, x), f = Math.cos(((a / TAU) * 8 - Math.round((a / TAU) * 8)) * TAU / 8) ** 0.5;
-    const top = Math.min(3.6, 4.2 * Math.sqrt(Math.max(0, 1 - r * r)) * (0.9 + 0.1 * f));
+    const r = Math.abs(x) / 3.9 + Math.abs(y) / 4.4;
+    // flat crown facets (planes, not a dome) up to the table
+    const top = Math.min(3.4, 1.2 + 3.6 * (1 - r));
     return Math.max(r - 1, z - top);
   }, (X, Y, Z, s) => {
     const x = u(X), y = u(Y), z = u(Z);

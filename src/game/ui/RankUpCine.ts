@@ -267,7 +267,8 @@ export class LightPillar {
     if (!pillarGeo) {
       // hand-shaped profile: a wide splash where it breaks the sand, a pinched waist, a soft crown
       const prof = [[1.0, 0], [0.7, 0.025], [0.48, 0.07], [0.36, 0.15], [0.3, 0.28], [0.27, 0.45], [0.28, 0.62], [0.31, 0.8], [0.36, 0.93], [0.4, 1.0]];
-      pillarGeo = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48);
+      // an eight-sided shaft of light (angular, like the rest of the UI)
+      pillarGeo = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 8, Math.PI / 8);
     }
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uK: { value: 0 }, uT: globalUniforms.uTime, uCol: { value: new THREE.Color(color) }, uSeed: { value: Math.random() * 10 } },
@@ -1761,7 +1762,12 @@ function godSigilModel(god: string) {
   const B = khepri ? 0xffa040 : 0xd8ffb0; // accents
   const C = 0xfff6e0;
   const strokes: ((u: number, v: number) => number | null)[] = [];
-  const ring = (rr: number, w: number, col: number) => strokes.push((u, v) => (Math.abs(Math.hypot(u, v) - rr) < w ? col : null));
+  // the sigil's bands are octagons, never circles (docs/STYLE.md: no round UI)
+  const oct = (u: number, v: number) => {
+    const a = Math.abs(u), b = Math.abs(v);
+    return Math.max(a, b, (a + b) * Math.SQRT1_2);
+  };
+  const ring = (rr: number, w: number, col: number) => strokes.push((u, v) => (Math.abs(oct(u, v) - rr) < w ? col : null));
   const seg = (a: number[], b: number[], w: number, col: number) => strokes.push((u, v) => (segD(u, v, a, b) < w ? col : null));
   const ell = (cx: number, cy: number, rx: number, ry: number, w: number, col: number) =>
     strokes.push((u, v) => {
@@ -1773,7 +1779,7 @@ function godSigilModel(god: string) {
   ring(27.4, 0.5, A);
   ring(20.6, 0.55, A);
   strokes.push((u, v) => {
-    const r = Math.hypot(u, v);
+    const r = oct(u, v);
     if (Math.abs(r - 28.4) > 0.75) return null;
     const k = (Math.atan2(v, u) / (Math.PI * 2)) * 48;
     return Math.abs(k - Math.round(k)) < 0.16 ? C : null;
@@ -1828,7 +1834,7 @@ function godSigilModel(god: string) {
   }
   for (let z = -SIG_R; z <= SIG_R; z++)
     for (let x = -SIG_R; x <= SIG_R; x++) {
-      if (Math.hypot(x, z) > SIG_R + 0.5) continue;
+      if (oct(x, z) > SIG_R + 0.5) continue;
       for (const s of strokes) {
         const c = s(x, z);
         if (c !== null) {

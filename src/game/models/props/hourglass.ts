@@ -98,6 +98,18 @@ const hash = (x: number, y: number, z: number) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+/** the octagonal "radius" (inradius of the regular octagon, flats on the axes and diagonals, through x, z): the frame
+ *  is cut to octagons, never turned round (docs/STYLE.md, no round UI) */
+const oct = (x: number, z: number) => {
+  const ax = Math.abs(x), az = Math.abs(z);
+  return Math.max(ax, az, (ax + az) * Math.SQRT1_2);
+};
+/** a pointed chevron wave (1 at each petal's tip, 0 between): angular lotus petals instead of a cosine's round lobes */
+const chev = (th: number, n: number) => {
+  const f = ((th * n) / (Math.PI * 2)) % 1;
+  return 1 - Math.abs((f < 0 ? f + 1 : f) * 2 - 1);
+};
+
 // ------------------------------------------------------------------ the cap (bottom when s = -1, top when s = +1)
 const BAND_R = 21;
 const FRIEZE_N = Math.round(2 * Math.PI * BAND_R);
@@ -112,7 +124,7 @@ function buildCap(m: VoxelModel, s: 1 | -1) {
     for (let x = -R; x < R; x++)
       for (let z = -R; z < R; z++) {
         const cx = x + 0.5, cz = z + 0.5;
-        const r = Math.hypot(cx, cz);
+        const r = oct(cx, cz);
         const th = Math.atan2(cz, cx);
         if (d === 0) {
           // the seat: a beaded gold collar that cups the glass
@@ -155,8 +167,8 @@ function buildCap(m: VoxelModel, s: 1 | -1) {
           continue;
         }
         if (d === 9) {
-          // lotus lip: twelve petals, each with a raised midrib
-          const pk = Math.abs(Math.cos(th * 6));
+          // lotus lip: sixteen pointed petals (two to each face of the octagon), each with a raised midrib
+          const pk = chev(th + Math.PI / 16, 16);
           const rr = 21.2 + 2.2 * Math.pow(pk, 0.55);
           if (r >= rr) continue;
           const rib = pk > 0.97 && r > 20;
@@ -165,7 +177,7 @@ function buildCap(m: VoxelModel, s: 1 | -1) {
         }
         if (d === 10) {
           // stepped back bevel, the petal tips folding over it
-          const pk = Math.abs(Math.cos(th * 6));
+          const pk = chev(th + Math.PI / 16, 16);
           const rr = 19.5 + 2.2 * Math.pow(pk, 0.8);
           if (r >= rr) continue;
           m.set(x, y, z, r > rr - 1 ? GOLD.l : GOLD.m, METAL);
@@ -193,7 +205,8 @@ function buildColumns(m: VoxelModel) {
       for (let x = Math.floor(px - R - 1); x <= Math.ceil(px + R + 1); x++)
         for (let z = Math.floor(pz - R - 1); z <= Math.ceil(pz + R + 1); z++) {
           const dx = x + 0.5 - px, dz = z + 0.5 - pz;
-          const r = Math.hypot(dx, dz);
+          // an octagonal shaft (faces square to the glass), never a turned round one
+          const r = oct(dx * Math.cos(a) + dz * Math.sin(a), -dx * Math.sin(a) + dz * Math.cos(a));
           const phi = Math.atan2(dz, dx) - a;
           // a bundle of four stems: lobed cross-section, grooves between them
           const lobe = Math.pow(Math.abs(Math.cos(phi * 2)), 0.7);
@@ -244,18 +257,20 @@ function buildFeet(m: VoxelModel) {
   }
 }
 
-// ------------------------------------------------------------------ the winged soul-disc on top
+// ------------------------------------------------------------------ the winged soul-stone on top
 function buildFinial(m: VoxelModel) {
   const yb = HG.glassH + 11; // first free row above the top cap
-  // the disc: a jade soul-orb held in a gold ring
+  // the stone: a faceted jade soul-lozenge (tall diamond, a ridge down each face) in a gold lozenge bezel
   const cy = yb + 6.5;
   for (let y = yb; y < yb + 13; y++)
     for (let x = -6; x < 6; x++)
       for (let z = -3; z < 3; z++) {
         const dx = x + 0.5, dy = y + 0.5 - cy, dz = z + 0.5;
-        const r = Math.hypot(dx, dy);
-        if (r < 4.2 && Math.abs(dz) < 2.2 - (r > 3.4 ? 0.8 : 0)) m.set(x, y, z, r < 1.8 ? 0xd8fff0 : JADE.glow, GLOWF);
-        else if (r < 5.6 && r >= 4.2 && Math.abs(dz) < 1.5) m.set(x, y, z, dy > 2 ? GOLD.h : GOLD.l, METAL);
+        const r = Math.abs(dx) + Math.abs(dy) * 0.9;
+        // the cut: faces fall away from the central ridge, so the facets catch the light one by one
+        const cut = 2.4 - (r > 3.2 ? 0.9 : 0) - (Math.abs(dx) > 2.2 ? 0.5 : 0);
+        if (r < 4.6 && Math.abs(dz) < cut) m.set(x, y, z, r < 1.6 || Math.abs(dx) < 0.6 ? 0xd8fff0 : JADE.glow, GLOWF);
+        else if (r < 6.0 && r >= 4.6 && Math.abs(dz) < 1.5) m.set(x, y, z, dy > 2 ? GOLD.h : GOLD.l, METAL);
       }
   // a pair of uraeus cobras rearing either side of the disc
   for (const sx of [-1, 1]) {

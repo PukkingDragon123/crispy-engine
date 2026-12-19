@@ -278,21 +278,18 @@ export class HourglassRig {
   private buildGlass(ortho: boolean) {
     const pts: THREE.Vector2[] = [];
     const H = HG.glassH + 0.4;
+    // cut glass: eight flat facets round the bulbs (no round UI, docs/STYLE.md); the octagon's inradius follows the
+    // old round profile, so the sand still fits inside it and the caps' octagonal collars seat it
+    const sec = 1 / Math.cos(Math.PI / 8);
     for (let i = 0; i <= 72; i++) {
       // denser samples at the waist
       const u = i / 72 * 2 - 1;
       const y = Math.sign(u) * Math.pow(Math.abs(u), 1.35) * H;
-      pts.push(new THREE.Vector2(Math.max(glassR(Math.min(Math.abs(y), HG.glassH)), 1.1) + HG.glassT, y));
+      pts.push(new THREE.Vector2((Math.max(glassR(Math.min(Math.abs(y), HG.glassH)), 1.1) + HG.glassT) * sec, y));
     }
-    const geo = new THREE.LatheGeometry(pts, 56);
-    // hand-blown: the bulbs are not quite true
-    const p = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const th = Math.atan2(z, x);
-      const k = 1 + 0.014 * Math.sin(3 * th + y * 0.19) + 0.007 * Math.sin(5 * th - y * 0.11);
-      p.setXYZ(i, x * k, y, z * k);
-    }
+    // corners on the 22.5 degree lines: the facets face the axes and diagonals, like the frame's octagons
+    const geo = new THREE.LatheGeometry(pts, 8, Math.PI / 8).toNonIndexed();
+    geo.computeVertexNormals();
     const mk = (front: boolean) =>
       new THREE.ShaderMaterial({
         vertexShader: GLASS_VERT, fragmentShader: GLASS_FRAG, transparent: true, depthWrite: false,

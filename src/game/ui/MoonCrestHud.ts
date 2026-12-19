@@ -1,6 +1,7 @@
 // Mark's magazine in the live 3D lower HUD (where Sundown's revolver cylinder floats):
-// a moon-god medallion, a disc whose face is the full moon in relief (maria, rayed
-// craters, glowing faintly) set in a lapis rim studded with silver phase beads, and
+// a moon-god seal: the full moon in relief (maria, rayed craters, glowing faintly) set
+// in an octagonal lapis rim (no round medallions in the UI) studded with faceted silver
+// phase lozenges on its corners, and
 // his moon crests orbiting it. A thrown crest leaves its place on the orbit and spins
 // off the edge of the screen; while it is in the air a faint ghost marks its slot,
 // and the catch snaps it back in with a pixel sparkle. In ADS the next crest swells
@@ -35,24 +36,30 @@ function discModel() {
     }
     return h;
   };
+  /** the octagon's inradius metric (flats on the axes and diagonals) */
+  const oct = (x: number, y: number) => {
+    const a = Math.abs(x), b = Math.abs(y);
+    return Math.max(a, b, (a + b) * Math.SQRT1_2);
+  };
   return sculpt('hud_moon_disc', [-DR - 2, -DR - 2, -4, DR + 2, DR + 2, 4], (x, y, z) => {
-    const r = len2(x, y);
+    const r = len2(x, y), o = oct(x, y);
+    // the moon stays round inside; its setting is an octagon
     const rim = r > DR - 3.2;
-    const top = rim ? 2.6 - Math.max(0, r - DR + 0.8) * 0.9 : 1.6 + face(x, y) * 0.5;
+    const top = rim ? 2.6 - Math.max(0, o - DR + 0.8) * 0.9 : 1.6 + face(x, y) * 0.5;
     const dz = z > 0 ? z - top : -z - 2.2;
-    let d = Math.max(r - DR, dz);
-    // silver phase beads on the rim
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU;
-      d = Math.min(d, Math.hypot(x - Math.cos(a) * (DR - 1.6), y - Math.sin(a) * (DR - 1.6), z - 2.8) - 1.05);
+    let d = Math.max(o - DR, dz);
+    // faceted silver phase lozenges on the octagon's corners
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI / 8 + (i / 8) * TAU, rr = (DR - 1.7) / Math.cos(Math.PI / 8);
+      d = Math.min(d, (Math.abs(x - Math.cos(a) * rr) + Math.abs(y - Math.sin(a) * rr) + Math.abs(z - 2.8)) * 0.7 - 1.0);
     }
     return d;
   }, (x, y, z, s) => {
-    const r = len2(x, y);
+    const r = len2(x, y), o = oct(x, y);
     if (z > 2.3 && r > DR - 3) return [s.exp > 0.6 ? SILVER.hi : SILVER.base, METAL];
     if (r > DR - 3.2) {
       if (z < -1.5) return [SILVER.shade, METAL];
-      if (r > DR - 0.9) return [SILVER.base, METAL];
+      if (o > DR - 0.9) return [SILVER.base, METAL];
       return [h3(Math.floor(x), Math.floor(y), Math.floor(z), 3) < 0.06 ? LAPIS.fleck : s.ny > 0.3 ? LAPIS.hi : LAPIS.base, VF.SOLID];
     }
     if (z < 0) return [SILVER.shade, METAL];

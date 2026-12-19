@@ -377,7 +377,9 @@ void main(){
 const PXF = /* glsl */ `varying vec4 vC; uniform float uAdd;
 void main(){
   vec2 q = gl_PointCoord - 0.5;
-  float r = length(q) * 2.0;
+  // no round sprites in the UI: a glint is a soft diamond, a speck a soft octagon
+  vec2 aq = abs(q);
+  float r = uAdd > 0.5 ? (aq.x + aq.y) * 2.0 : max(max(aq.x, aq.y), (aq.x + aq.y) * 0.7071) * 2.0;
   if (r > 1.0 || vC.a < 0.02) discard;
   float a;
   vec3 col = vC.rgb;

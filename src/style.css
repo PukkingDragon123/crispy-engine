@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #120d0a; col
 #overlay .bar-top { top: 0; }
 #overlay .bar-bot { bottom: 0; }
 #hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; image-rendering: pixelated; }
-#boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(ellipse at 50% 60%, #3a2414 0%, #120d0a 70%); z-index: 20; transition: opacity .8s; }
+#boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: linear-gradient(180deg, #120d0a 0%, #2a1a0f 46%, #2a1a0f 62%, #120d0a 100%); z-index: 20; transition: opacity .8s; }
 .boot-title { font-family: 'Alagard', serif; font-size: clamp(64px, 10vw, 128px); color: #f3d9a6; letter-spacing: 2px; text-shadow: 0 4px 0 #6b3f20, 0 8px 24px #000; }
 .boot-title span { color: #9dff3a; text-shadow: 0 4px 0 #2a5a14, 0 0 24px #9dff3a88; }
 .boot-bar { width: min(420px, 70vw); height: 10px; background: #2a1d14; border: 2px solid #6b4a2c; image-rendering: pixelated; }

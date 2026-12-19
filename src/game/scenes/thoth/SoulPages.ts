@@ -524,12 +524,16 @@ class Pen {
   plate(id: string, t: Tally, x: number, y: number, w: number, h: number, live: boolean) {
     const s = Math.max(60, Math.min(w - 16, h - 124));
     if (t.boss) {
-      // bosses stand on a gilt ring
+      // bosses stand in a gilt octagon (no round frames: docs/STYLE.md)
       const c = this.c;
       c.strokeStyle = 'rgba(154,106,20,0.7)';
       c.lineWidth = 3;
       c.beginPath();
-      c.ellipse(x + w / 2, y + s * 0.52, s * 0.5, s * 0.5, 0, 0, Math.PI * 2);
+      for (let k = 0; k < 8; k++) {
+        const a = Math.PI / 8 + (k * Math.PI) / 4, r = (s * 0.5) / Math.cos(Math.PI / 8);
+        c.lineTo(x + w / 2 + Math.cos(a) * r, y + s * 0.52 + Math.sin(a) * r);
+      }
+      c.closePath();
       c.stroke();
     }
     this.art(t.art, x + (w - s) / 2, y, s);
