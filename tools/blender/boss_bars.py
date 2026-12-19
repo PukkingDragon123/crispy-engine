@@ -563,7 +563,7 @@ def end_iron():
         ferrule(M['rail'])
         zlathe((0.03, 0.0, 0.004), [(0.008, 0.0), (0.008, 0.008), (0.006, 0.013), (0.0, 0.015)], K('brass'), n=12, gauge=g_hex)
     with living('bb_iron_r_a', (0.036, 0.0)):
-        ring = [(0.046 + math.cos(a) * 0.0115, math.sin(a) * 0.0115, 0.012) for a in np.linspace(0, 2 * math.pi, 9) + math.pi / 8]  # a forged octagonal ring
+        ring = [(0.046 + math.cos(a) * 0.0115, math.sin(a) * 0.0115, 0.012) for a in np.linspace(0, 2 * math.pi, 5)]  # a forged lozenge shackle (no rings in the UI)
         tube2(ring, 0.0032, K('iron'), n=4, caps=(False, False))
         tube2([(0.056, 0.0, 0.01), (0.11, 0.0, 0.011), (0.162, 0.0, 0.01)], np.array([0.0058, 0.0052, 0.0066]), K('iron'), n=8)
         tube2([(0.068, -0.043, 0.017), (0.068, 0.0, 0.019), (0.068, 0.043, 0.017)], np.array([0.0046, 0.0052, 0.0046]), K('iron'), n=8)
@@ -764,9 +764,14 @@ def end_mini():
         for x in (0.026, 0.036):
             zlathe((x, 0.0, 0.004), [(0.0035, 0.0), (0.0035, 0.004), (0.0, 0.0062)], K('brass'), n=4)
     with living('bb_mini_r_a', (0.03, -0.034)):
-        tube2([(0.03, -0.03, 0.008), (0.03, -0.04, 0.008)], np.array([0.003, 0.003]), K('iron'), n=6)
-        ring = [(0.03 + math.cos(a) * 0.012, -0.052 + math.sin(a) * 0.012, 0.008) for a in np.linspace(0, 2 * math.pi, 9) + math.pi / 8]  # octagonal
-        tube2(ring, 0.0034, K('brass'), n=4, caps=(False, False))
+        # a swinging lozenge tab, not a ring (no circles in the UI): a stepped brass bail, a bevelled lozenge plate
+        # and a cut carnelian lozenge set in it, its point hanging down like an obelisk tip
+        tube2([(0.03, -0.03, 0.008), (0.03, -0.039, 0.008)], np.array([0.003, 0.003]), K('iron'), n=6)
+        slab(B.chamfer_rect(0.0062, 0.0021, 0.0012) + [0.03, -0.0405], 0.004, 0.0115, K('brass'), bev=0.0012)
+        slab(B.chamfer_rect(0.0042, 0.0016, 0.0009) + [0.03, -0.0372], 0.005, 0.0105, K('brass'), bev=0.001)
+        loz = [(0.03, -0.0425), (0.0405, -0.0535), (0.03, -0.0685), (0.0195, -0.0535)]
+        slab(poly(loz), 0.0035, 0.0105, K('brass'), bev=0.0022)
+        cut_gem([(0.03, -0.0458), (0.0362, -0.0535), (0.03, -0.0632), (0.0238, -0.0535)], 0.0095, 0.0118, 0.0152, 0.5, FAM['mini']['seal'])
 
 
 # =============================================================================== the phase gems

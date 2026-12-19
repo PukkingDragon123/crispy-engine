@@ -9,7 +9,7 @@
 //    Ra's falcon wings flare and his rays burst, Sebek's bronze jaw snaps on big hits and his tail sways, the
 //    warship's ram and swinging anchor (its rivets pop), Khonsu's crescent rocks round a breathing moon, Cleopatra's
 //    cobras rear and strike, the Set beasts toss their heads, the sphinx's paws flex their claws, the Olm's crystals
-//    pulse, the thorns bristle, the lotus opens; the rest share a plainer casing with spear points and a swinging ring
+//    pulse, the thorns bristle, the lotus opens; the rest share a plainer casing with spear points and a swinging lozenge tab
 //  • the HEALTH: a glass tube of swirling liquid in the boss's colour, drawn on the HUD's pixel grid (currents,
 //    bubbles or embers or murk, a wobbling meniscus); a lagging chip trail, a hit flash
 //  • PHASE GEMS: cut stones set across the casing at the boss's thresholds; they crack as the liquid nears them and

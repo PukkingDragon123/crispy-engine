@@ -133,8 +133,11 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   new title card in place of the old arrival cinematic. | **[FIXED]** (again) the whole invulnerable arrival is 1.9 s
   (0.1 hold, a 1.1 s surge out of the sand with denser bursts, 0.7 s on his line).
 - OK | Boss bar finials (BossBar3D) | checked with The Dust Marshal up at 1280x720 and 640x360 once the forge
-  intro finishes: both spear finials and their ring pendants show in full, inside the screen and clear of the name
-  and epithet. No change needed.
+  intro finishes: both spear finials show in full, inside the screen and clear of the name and epithet.
+- P2 | Boss bar end pendants (every boss outside the named families) | a small round ring hung under each end, and the
+  iron family's anchor swung on a ring (no circles in the UI) | **[FIXED]** a stepped brass bail and lozenge tab with
+  a cut carnelian lozenge (boss_bars.py `end_mini`), the anchor on a lozenge shackle; the grey dithered disc seen
+  left of the bar was a world particle dissolving near the lens, not a HUD piece (it did not come back in two repeats).
 - OK | Phases | stepping Khonsu through every phase with the admin tools logged no errors.
 - OK | Death | the reaping and Anubis' trial ran without errors (`?debug=death`); the trial was not played to its
   verdict headless (about 9 minutes of wall time), so the results screen was built straight from a run.
