@@ -811,7 +811,7 @@ export class Hud {
         }
         this.tl(c, l1, ex, wy - 13, col, 16, 'right');
         if (l2) this.tl(c, l2, ex, wy + 1, col, 16, 'right');
-      } else if (!glass) this.tl(c, s.zone, cx, Math.round(py + 15 * k + (tl < 900 ? 14 : 3) * k) + 4 - drop, 'rgba(240,220,180,0.85)', 16, 'center');
+      } else if (!glass && s.zone.toUpperCase() !== s.waveLabel.toUpperCase()) this.tl(c, s.zone, cx, Math.round(py + 15 * k + (tl < 900 ? 14 : 3) * k) + 4 - drop, 'rgba(240,220,180,0.85)', 16, 'center');
     } else if (s.boss) {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
@@ -1119,7 +1119,7 @@ export class Hud {
       subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' }));
       c.globalAlpha = 1;
       colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
-      ty += 20 + subs.length * 13 + 2;
+      ty += 20 + subs.length * 13 + 4; // (the next toast's box starts clear of this one's)
       colB = ty;
     }
     this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };

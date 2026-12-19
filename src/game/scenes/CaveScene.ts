@@ -997,7 +997,7 @@ export class CaveScene implements GameScene {
       bountyTotal: this.run.totalBounty,
       gold: this.run.gold,
       wave: this.run.wave,
-      waveTime: 0,
+      waveTime: 999, // (no clock below ground: the plaque shows the place alone)
       waveLabel: 'THE GLASS HOLLOW',
       boss: (() => {
         const b = this.bosses.find((x) => x.alive && !x.escaped && x.root.visible);

@@ -164,9 +164,10 @@ export class DayPlaque implements HudPainter {
       this.drop = Math.max(this.drop, 0.5);
     }
     this.bannerT = Math.max(0, this.bannerT - dt);
-    this.compact = this.bannerT <= 0;
     // the HUD set's pylon carries the day: its figures are cut into the cartouche and the lapis strip
     const PY = this.pylon?.() ?? null;
+    // (on the pylon there is never a banner: always compact, so no phantom banner holds title cards or the top centre)
+    this.compact = this.bannerT <= 0 || !!PY;
     this.onPylon = !!PY && this.compact;
     if (PY && !PY.up) {
       // (no figure without its frame: it waits for the HUD set's pieces)

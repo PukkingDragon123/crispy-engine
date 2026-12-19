@@ -383,8 +383,8 @@ export class Replay {
     if (r.id === 'strange') RIDE.strange = true;
     this.recompute();
     d.ctx.sfx('divine_chime', null, 0.5);
-    // (no note: the road's thing drops onto the HUD beside the omen; the ledger keeps the words)
-    d.hud.note(r.title.toUpperCase(), r.accent, `+ ${r.reward}  ·  - ${r.risk}`);
+    // the road's name shows once as it is taken (its thing drops onto the HUD beside the omen; the ledger keeps the words)
+    d.hud.toast(r.title.toUpperCase(), r.accent, `${r.tag}  ·  + ${r.reward}  ·  - ${r.risk}`);
   }
 
   /** the day the road held is over: its bonuses lift (the nest pays its chest) */
@@ -454,7 +454,11 @@ export class Replay {
     d.ctx.engine.tweens.after(4, () => {
       if (OWNER !== this || !this.bloodOn || !d.player.alive) return;
       try {
-        this.bloodBoss = d.boss(Math.max(5, firstWaveOfDay(dayOf(n)) - 1));
+        // an OLD bounty: a past day's boss wave picked at random, not always yesterday's (skips the set-piece waves)
+        const last = Math.max(5, firstWaveOfDay(dayOf(n)) - 1);
+        const past: number[] = [];
+        for (let w = 5; w < last; w += 5) if (![50, 75, 85, 100].includes(w)) past.push(w);
+        this.bloodBoss = d.boss(past.length ? past[Math.floor(rnd.next() * past.length)] : last);
         this.bloodOwed.add(this.bloodBoss);
         d.director.hold = () => !!this.bloodBoss?.alive;
       } catch (err) {

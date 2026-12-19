@@ -561,7 +561,7 @@ export class Tutorial {
       const mark = (this.mark = new LightSigil(this.ctx.scene, at, Math.atan2(at.x - from.x, at.z - from.z), this.ground, 0.6));
       let dodged = false;
       for (let k = 0; k < 3; k++) {
-        this.ctx.sfx('ui_tick', at, 0.35, 0.9 + k * 0.15);
+        this.ctx.sfx('ui_hover', at, 0.35, 0.9 + k * 0.15);
         for (let t = 0; t < 0.4; t += 0.05) {
           mark.reveal = Math.min(1, (k * 0.4 + t + 0.05) / 1.1);
           mark.update();
@@ -573,7 +573,7 @@ export class Tutorial {
       if (this.player.dodgeT > 0) dodged = true;
       if (!this.stepSkip) {
         this.ctx.fx.sandBurst(at, 1.3);
-        this.ctx.sfx('sand_slam', at, 0.7);
+        this.ctx.sfx('sand_burst', at, 0.7);
       }
       // the sigil burns out with the blow
       for (let f = 1; f > 0; f -= 0.2) {
