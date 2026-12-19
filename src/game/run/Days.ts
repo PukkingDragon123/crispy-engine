@@ -114,7 +114,7 @@ export interface DaysHost {
   player: { pos: THREE.Vector3; alive: boolean };
   props?: { list: { kind: string; matrix: THREE.Matrix4; broken: boolean }[]; glows?: THREE.Vector3[] };
   scene: THREE.Scene;
-  opts: { stage?: string };
+  opts: { stage?: string; startWave?: number; intro?: boolean; newGame?: unknown };
 }
 
 /** the HUD worker's layout slot (Hud.reserveSlot): a live centre and size in HUD px */
@@ -126,7 +126,8 @@ export class Days {
   private saved: EnvPreset | null = null;
   private skyOn: boolean;
   private ext = -1;
-  private extT = 0;
+  // (no hold at the start: the run's own sky is not someone else's)
+  private extT = 2.5;
   private wasHeld = true;
   private from: EnvPreset | null = null;
   private blend = 1;
@@ -134,6 +135,8 @@ export class Days {
   private bakedKey = '';
   private bakeT = 0;
   private started = false;
+  /** the first hour is snapped, not blended (a run started on a night wave opens on the night sky) */
+  private cold = true;
   /** 0 day .. 1 night, of the sky as shown */
   night = 0;
   private lantern: THREE.PointLight;
@@ -194,7 +197,7 @@ export class Days {
   /** the time of day now (0..1, may run past 1 in the night-to-dawn break) */
   clock() {
     const d = this.r.director;
-    if (d.wave <= 0) return SLOT_T[slotOf(Math.max(1, d.nextWave || 1))][0];
+    if (d.wave <= 0) return SLOT_T[slotOf(Math.max(1, d.nextWave || this.r.opts.startWave || 1))][0];
     const s = slotOf(d.wave);
     const [a, b] = SLOT_T[s];
     if (d.phase === 'break') {
@@ -227,7 +230,9 @@ export class Days {
       if (this.ext >= 0) this.extT = 0;
       this.ext = env.extApplies;
     } else this.extT += dt;
-    if (d.wave > 0) this.started = true;
+    // a run started on a later wave (?wave=9, admin JUMP, the next area) takes its hour at once, before the omen deal
+    const o = r.opts;
+    if (d.wave > 0 || ((o.startWave ?? 1) > 1 && !o.intro && !o.newGame)) this.started = true;
     const oasis = typeof window !== 'undefined' ? (window as any).__oasis : null;
     const held = !this.skyOn || !this.started || d.phase === 'boss' || this.extT < 2.5 || (!!oasis && oasis.envApplied > 0.004);
     if (held) {
@@ -236,10 +241,13 @@ export class Days {
     }
     const tg = this.target();
     if (this.wasHeld) {
-      // someone else had the sky: blend back from wherever they left it
+      // someone else had the sky: blend back from wherever they left it; the run's first hour snaps in (a quick
+      // blend from the golden default read as day under the NIGHT label for seconds)
       this.wasHeld = false;
-      this.from = { ...env.preset };
-      this.blend = 0;
+      this.from = this.cold ? null : { ...env.preset };
+      this.blend = this.cold ? 1 : 0;
+      if (this.cold) this.applyT = 0;
+      this.cold = false;
       this.bakedKey = '';
     }
     let p = tg.p;

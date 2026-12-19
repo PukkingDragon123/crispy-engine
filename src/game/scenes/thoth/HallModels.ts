@@ -784,8 +784,8 @@ export function rug(wm: number, dm: number, seed = 0): Built {
 }
 
 // ======================================================================= the apse moon (1/16)
-/** the great carved moon on the apse wall: a silver disc with craters and maria, a crescent of
- *  bright gold, set in a lapis roundel ringed with stars; it glows faintly (Thoth is the moon) */
+/** the great carved moon on the apse wall: a silver disc with craters and maria, a gold rim, set in a lapis
+ *  octagon ringed with stars; only its thin crescent glows, faintly (Thoth is the moon) */
 export function moonRoundel(): Built {
   const vs = 1 / 16;
   const m = new VoxelModel('moon_roundel');
@@ -817,7 +817,10 @@ export function moonRoundel(): Built {
       const rim = !lit && d > R - 3;
       if (rim) c = GOLD.hi;
       const limb = lit && Math.hypot(x - 11, y - 3) < R + 1.5;
-      for (let z = 0; z <= depth + 1; z++) m.set(x, y, z, z === depth + 1 ? (limb ? 0xeef2f8 : c) : 0x5a6274, z === depth + 1 ? (rim || limb ? VF.GLOW : VF.EMISSIVE) : 0);
+      // a soft moon, not a lamp: only the thin lit crescent and its limb glow (gently, no GLOW ring to bloom over
+      // Thoth's words); the gold rim is polished metal and the shadowed face takes the hall's own light
+      const fl = limb || lit ? VF.EMISSIVE : rim ? VF.METAL : 0;
+      for (let z = 0; z <= depth + 1; z++) m.set(x, y, z, z === depth + 1 ? (limb ? 0xd4dae4 : c) : 0x5a6274, z === depth + 1 ? fl : 0);
     }
   return { model: m, voxelSize: vs, pivot: [0, 0, 0] };
 }

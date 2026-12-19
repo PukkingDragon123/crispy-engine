@@ -1280,7 +1280,7 @@ export class RunScene implements GameScene {
       this.ledger.toggle(true);
       return;
     }
-    if (!modal && !this.picker.active && e.input.hit('pause')) this.setPaused(!this.pausedByUser);
+    if (!modal && !this.picker.active && e.input.hit('pause') && !(this.pausedByUser && this.hud3d.pauseBack())) this.setPaused(!this.pausedByUser);
     this.qte.update(rdt);
     this.picker.update(rdt);
     this.gearLoot.update(dt, rdt);

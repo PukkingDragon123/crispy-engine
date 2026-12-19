@@ -1982,7 +1982,7 @@ export class HubScene implements GameScene {
     // the pause board holds the hideout still (Esc or its first plank folds it)
     const pz = KitPause.get();
     if (pz.shown) {
-      if (inp.wasPressed('Escape')) pz.show(false);
+      if (inp.wasPressed('Escape') && !pz.back()) pz.show(false);
       this.drawHUD(rdt, '');
       return;
     }

@@ -798,7 +798,7 @@ export class CaveScene implements GameScene {
     const e = this.engine;
     this.run.time += dt;
     this.touch?.update(this.picker.active || this.pausedByUser || this.gearLoot.active);
-    if (!this.picker.active && !this.gearLoot.active && !this.cine && e.input.hit('pause')) this.setPaused(!this.pausedByUser);
+    if (!this.picker.active && !this.gearLoot.active && !this.cine && e.input.hit('pause') && !(this.pausedByUser && this.hud3d.pauseBack())) this.setPaused(!this.pausedByUser);
     this.qte.update(rdt);
     this.picker.update(rdt);
     this.gearLoot.update(dt, rdt);

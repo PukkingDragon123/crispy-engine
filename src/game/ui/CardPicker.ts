@@ -148,6 +148,9 @@ export class CardPicker {
   private ranks: number[] = [];
   /** vignette photos per upgrade family (cached across picks) */
   private art = new SkillArt();
+  /** the next rank-up's hand, rolled the moment it is queued so its photos develop under the bullet-cam and the
+   *  deal (never while the cards are on screen) */
+  private pre: Offer[] | null = null;
   private cine: RankUpCine;
   private hero: CineHero | null = null;
   private stageQ = new THREE.Quaternion();
@@ -326,6 +329,31 @@ export class CardPicker {
   }
 
   /** a rank-up opens on the bullet-cam: true if it started (the cards follow when it is done) */
+  /** the tarot dioramas show the player's own Sundown and revolver (set once) */
+  private heroForArt(hero: CineHero | null) {
+    if (!hero || this.heroArt) return;
+    this.heroArt = true;
+    const spec = hero.rig.geo.spec;
+    this.art.setHero(spec, spec.name + ':player');
+    this.art.setGun(((hero as any).gun?.geo?.spec as any) ?? null);
+  }
+
+  /** roll the next rank-up's hand as soon as it is queued and send its photos to the darkroom */
+  private preRoll() {
+    if (this.busy) return;
+    // a dealt hand (the omens) is fixed already: its photos start developing while it waits for the screen
+    for (const d of this.deals) this.art.request(d.offers.map((o) => o.def));
+    if (this.pre || this.queue <= 0 || this.deals.length) return;
+    const n = this.ctx.run && (this.up as any).stats?.get?.('luck') >= 10 ? 4 : 3;
+    const offers = this.up.roll(n);
+    if (!offers.length) return;
+    this.pre = offers;
+    const hero = this.heroNow();
+    this.heroForArt(hero);
+    this.art.request(offers.map((o) => o.def));
+    if (hero) this.art.requestKeys(offers.filter((o) => o.def.learn).map((o) => 'tarot:' + o.def.learn));
+  }
+
   private startBullet() {
     if (this.opts.noBulletCam || this.active) return false;
     const rank = this.ranks.length ? this.ranks[0] : null;
@@ -369,7 +397,8 @@ export class CardPicker {
     this.dealing = dl;
     const rank = dl ? null : this.ranks.length ? this.ranks.shift()! : null;
     const n = this.ctx.run && (this.up as any).stats?.get?.('luck') >= 10 ? 4 : 3;
-    const offers = dl ? dl.offers : this.up.roll(n);
+    const offers = dl ? dl.offers : (this.pre ?? this.up.roll(n));
+    if (!dl) this.pre = null;
     if (!offers.length) {
       if (this.active) this.release();
       return;
@@ -383,13 +412,7 @@ export class CardPicker {
       eng.audio.setMuffle(0.4);
       eng.input.setWantLock(false);
       this.hero = this.heroNow();
-      if (this.hero && !this.heroArt) {
-        // the tarot dioramas show the player's own Sundown and revolver
-        this.heroArt = true;
-        const spec = this.hero.rig.geo.spec;
-        this.art.setHero(spec, spec.name + ':player');
-        this.art.setGun(((this.hero as any).gun?.geo?.spec as any) ?? null);
-      }
+      this.heroForArt(this.hero);
       tCards = this.cine.begin(this.hero, rank, from);
       this.stage();
     } else tCards = this.cine.again(rank);
@@ -673,6 +696,12 @@ export class CardPicker {
   // ---------------------------------------------------------------- per frame
 
   update(rdt: number) {
+    // pre-bake: a queued rank-up rolls its hand at once and its photos develop a slice a frame (small slices in the
+    // hunt, bigger under the bullet-cam's slow motion), so the cards land with their art already printed
+    if (!this.active) {
+      this.preRoll();
+      if (this.art.busy) this.art.step(this.ctx.engine.renderer, this.bulletOn ? 10 : 4);
+    }
     // the bullet-cam plays first (driven from the late hook, after the world has moved)
     if (this.bulletOn) return;
     // the cards are built from the Blender kit: a hand waits (never dealt bare) until it has loaded
@@ -707,8 +736,9 @@ export class CardPicker {
     const inp = this.input;
     const cine = this.cine;
     const T = cine.t;
-    // develop the vignette photos a slice per frame; each card fades its art in when ready
-    this.art.step(ctx.engine.renderer, 9);
+    // the photos were pre-baked when the rank-up was queued; anything still missing (a second hand, the omens)
+    // develops during the deal, before the cards land; on screen only a card still without its art keeps it going
+    if (this.art.busy && (!cine.inCards || this.cards.some((c) => !c.card.hasArt))) this.art.step(ctx.engine.renderer, cine.inCards ? 6 : 12);
     for (const c of [...this.cards, ...this.dying]) {
       if (!c.card.hasArt) c.card.setArt(this.art.texture(c.offer.def));
       c.card.update(rdt, c.hover);

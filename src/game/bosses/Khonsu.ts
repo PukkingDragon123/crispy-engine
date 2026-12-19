@@ -193,15 +193,16 @@ export class KhonsuAvatar extends Boss {
     const low = look.clone().addScaledVector(md, -8.5).addScaledVector(new THREE.Vector3(md.z, 0, -md.x), 2.2);
     low.y = Math.max(g + 0.7, this.ground(low.x, low.z) + 0.7);
     cam.setCine({ pos: low, look: look.clone().add(new THREE.Vector3(0, 1.2, 0)), fov: 56 });
-    await this.wait(0.15);
+    await this.wait(0.1);
     // heavy meshes are built under the letterbox while the camera holds still
     this.prebuild();
     ctx.sfx('quake_rumble', this.pos, 1);
     ctx.shake(0.4);
-    const rise = 2.2;
+    // a quick surge out of the sand (the whole arrival, invulnerable, is under 2 s: the fight starts fast)
+    const rise = 1.1;
     for (let t = 0; t < rise; t += 0.05) {
       this.pos.y = g - this.height * 0.9 * (1 - t / rise) ** 2;
-      if (rnd.chance(0.5)) ctx.fx.sandBurst({ x: this.pos.x + (rnd.next() - 0.5) * 2, y: g, z: this.pos.z + (rnd.next() - 0.5) * 2 }, 0.8);
+      if (rnd.chance(0.8)) ctx.fx.sandBurst({ x: this.pos.x + (rnd.next() - 0.5) * 2, y: g, z: this.pos.z + (rnd.next() - 0.5) * 2 }, 0.8);
       await this.wait(0.05);
     }
     this.pos.y = g;
@@ -215,7 +216,7 @@ export class KhonsuAvatar extends Boss {
     ctx.sfx('boss_roar', this.pos, 1, 0.85);
     ctx.events.emit('bossIntro', this);
     // the fight starts under his line (it keeps typing over the play)
-    await this.wait(1.3);
+    await this.wait(0.7);
     cam.setCine(null);
     ctx.engine.letterbox(false, 0.5);
     this.invulnerable = false;

@@ -298,7 +298,11 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               vec2 qr = (floor(vWP.xz * 16.0) + 0.5) / 16.0;
               vec2 pw = vec2(dot(qr, wd), dot(qr, vec2(-wd.y, wd.x)));
               float hR = uHFInfo.w > 0.5 && ${cave ? 'false' : 'true'} ? hfAt(qr) : 0.0;
-              float ph = pw.x * 2.667 + hR * 3.2 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
+              // low-frequency phase warps (continuous value noise over tens of metres): their gradient tilts the crest
+              // lines (about +-15 deg) and stretches or tightens their pitch (about +-20 percent) from patch to patch, so
+              // they never run as one regular set, while every ripple keeps its crisp five-to-seven-texel pixel profile
+              float wA = vn(qr * 0.03 + vec2(7.3, 1.9)) * 6.0 + vn(qr * 0.09 + vec2(2.2, 5.6)) * 2.0;
+              float ph = pw.x * 2.667 + hR * 3.2 + wA + sin(pw.y * 0.31 + vn(qr * 0.02 + vec2(1.7, 4.2)) * 6.0) * 1.3 - uTime * 0.11;
               float rf = fract(ph);
               float dh = rf < 0.67 ? 1.0 / 0.67 : -1.0 / 0.33;
               // everywhere but the slipfaces (flats included), a little weaker in drifting patches; drawn crisp while
@@ -331,9 +335,13 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
                 jit += pn > 0.66 ? -0.03 : (pn < 0.32 ? 0.035 : 0.0);
               }
               // mega-ripples: long sand waves that keep the far dunes detailed
-              float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
+              // these carry the middle distance, so they wander hardest: a strong warp (pitch from about half to about
+              // double, direction +-35 deg), bent round the dunes by their height, and patchy (gone in some swathes)
+              float wB = vn(qr * 0.012 + vec2(4.4, 8.8)) * 9.0 + vn(qr * 0.035 + vec2(1.3, 3.1)) * 2.5;
+              float ph2 = pw.x * 0.36 + wB + hR * 0.45 + sin(pw.y * 0.045 + vn(qr * 0.006 + vec2(2.9, 0.4)) * 6.0) * 2.2 - uTime * 0.02;
               float rf2 = fract(ph2);
               float far = smoothstep(220.0, 26.0, camD) * smoothstep(4.0, 18.0, camD) * (1.0 - lee * 0.85)${cave ? ' * 0.0' : ''};
+              far *= 0.15 + 0.85 * smoothstep(0.3, 0.72, vn(qr * 0.02 + vec2(6.1, 2.4)) * 0.75 + vn(qr * 0.07 + vec2(0.8, 5.5)) * 0.25);
               float dh2 = rf2 < 0.78 ? 1.0 / 0.78 : -1.0 / 0.22;
               vec2 g2 = wd * dh2 * 0.36 * 0.22 * far;
               sandBump += vec3(-g2.x, 0.0, -g2.y);

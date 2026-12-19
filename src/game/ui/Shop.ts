@@ -657,9 +657,10 @@ class Tamsin {
       default:
         ch.neck = ch.limb = ch.tail = ch.drop = ch.tuck = 0;
     }
-    // springs (two substeps keep them stable at low frame rates)
-    for (let s = 0; s < 2; s++) {
-      const h = dt / 2;
+    // springs (substeps of 25 ms or less keep them stable at low frame rates)
+    const nSub = Math.max(2, Math.ceil(dt / 0.025));
+    for (let s = 0; s < nSub; s++) {
+      const h = dt / nSub;
       this.sqV += (-260 * this.sq - 13 * this.sqV) * h;
       this.sq += this.sqV * h;
       this.heaveV += (-60 * this.heave - 7 * this.heaveV) * h;
@@ -767,10 +768,13 @@ class Tamsin {
       const tx = Math.sin(this.t * 1.2 + s.ph) * 0.03 * s.amp;
       const tz = Math.sin(this.t * 0.9 + s.ph * 1.3) * 0.025 * s.amp;
       if (s.head) s.vz -= headVel * 0.6 * dt;
-      s.vx += (-70 * (s.x - tx) - 5 * s.vx) * dt;
-      s.vz += (-70 * (s.z - tz) - 5 * s.vz) * dt;
-      s.x = clamp(s.x + s.vx * dt, -0.6, 0.6);
-      s.z = clamp(s.z + s.vz * dt, -0.6, 0.6);
+      const ns = Math.max(1, Math.ceil(dt / 0.034)), sh = dt / ns;
+      for (let k = 0; k < ns; k++) {
+        s.vx += (-70 * (s.x - tx) - 5 * s.vx) * sh;
+        s.vz += (-70 * (s.z - tz) - 5 * s.vz) * sh;
+        s.x = clamp(s.x + s.vx * sh, -0.6, 0.6);
+        s.z = clamp(s.z + s.vz * sh, -0.6, 0.6);
+      }
       s.o.rotation.set(s.x, 0, s.z);
     }
   }
@@ -816,6 +820,20 @@ class Tamsin {
   }
   readyToGreet() {
     return this.mode === 'out';
+  }
+  /** a skipped arrival: straight to the end state (all the way out, settled), no pop or thump on the way */
+  settle() {
+    this.hold = false;
+    if (this.mode === 'out') return;
+    this.mode = 'out';
+    this.mt = 0;
+    const ch = this.ch, f = this.from;
+    ch.neck = ch.limb = ch.tail = ch.drop = ch.tuck = 0;
+    f.neck = f.limb = f.tail = f.drop = f.tuck = 0;
+    this.thumped = false;
+    const cb = this.onOut;
+    this.onOut = null;
+    cb?.();
   }
 }
 
@@ -1093,6 +1111,26 @@ class Turtle {
     const turned = this.yawTarget === null || Math.abs(wrapPi(this.yawTarget - this.yaw)) < 0.12;
     return this.mode === 'out' && turned && (!this.rider || this.rider.mode === 'out');
   }
+  /** a skipped arrival: snap to the end state (porch turned to the rider, risen out of the sand, shutters open,
+   *  Ozymandias out of his shell) so the talk never opens on an empty porch */
+  settle() {
+    this.hold = false;
+    if (this.yawTarget !== null) this.root.rotation.y = this.yawTarget;
+    this.rider?.settle();
+    if (this.mode === 'out') return;
+    this.mode = 'out';
+    this.mt = 0;
+    const ch = this.ch, f = this.from;
+    ch.neck = ch.limb = ch.tail = ch.drop = ch.tuck = 0;
+    f.neck = f.limb = f.tail = f.drop = f.tuck = 0;
+    this.dig = this.digFrom = 0;
+    this.thumped = false;
+    for (const sh of this.shut) sh.want = 0;
+    this.pauseT = Math.max(this.pauseT, 2.5);
+    const cb = this.onOut;
+    this.onOut = null;
+    cb?.();
+  }
   /** the arrival scene: he stops and turns his porch to the rider; Ozymandias ducks */
   startle() {
     this.halt = true;
@@ -1361,8 +1399,9 @@ class Turtle {
       }
       if (this.mode === 'emerging' && rnd.chance(dt * 30)) this.shellPour();
     }
-    for (let s = 0; s < 2; s++) {
-      const h = dt / 2;
+    const nSub = Math.max(2, Math.ceil(dt / 0.025));
+    for (let s = 0; s < nSub; s++) {
+      const h = dt / nSub;
       this.sqV += (-120 * this.sq - 9 * this.sqV) * h;
       this.sq += this.sqV * h;
       this.heaveV += (-26 * this.heave - 5 * this.heaveV) * h;
@@ -2114,7 +2153,11 @@ export class Shop {
         eng.paused = true;
       }
     } else if (inp.wasPressed('Escape')) return this.abortArrival();
-    else if (A.t > 0.9 && (inp.wasPressed('Mouse0') || inp.wasPressed('Space') || inp.wasPressed('KeyT') || inp.wasPressed('Enter'))) return this.openFromArrival();
+    else if (A.t > 0.9 && (inp.wasPressed('Mouse0') || inp.wasPressed('Space') || inp.wasPressed('KeyT') || inp.wasPressed('Enter'))) {
+      // skipped: finish the arrival to its end state first (turned, out of the shell), never cut it mid-turn
+      her.settle();
+      return this.openFromArrival();
+    }
     // ---- the camera: riding rig -> up past the sign -> down to her
     const T = her instanceof Turtle ? 3.2 : 2.7;
     const u = smoother(A.t / T) * 2;
@@ -3454,9 +3497,11 @@ export class Shop {
   update(rdt: number) {
     // the purse stays on screen the whole visit
     this.ui.gold = this.active ? Math.floor(this.ctx.run.gold) : null;
-    this.ui.draw(Math.min(rdt, 0.05)); // (last frame's state; empty when the shop is shut)
+    // real time with the engine's 0.1 s cap (a 0.05 s cap put the whole visit in slow motion under 20 fps); the
+    // keepers' springs, the swings and the wares substep inside, so the anims hold steady at that step
+    const h = Math.min(rdt, 0.1);
+    this.ui.draw(h); // (last frame's state; empty when the shop is shut)
     if (!this.active && !this.arrival) return;
-    const h = Math.min(rdt, 0.05);
     const ctx = this.ctx;
     this.t += h;
     this.pt += h;

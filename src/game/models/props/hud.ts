@@ -123,6 +123,23 @@ export function hudChamberAngle(i: number, n: number) {
   return Math.PI / 2 - (i / n) * TAU;
 }
 
+/** a hexagon's inradius metric in a chamber's own frame (x across, y along the radius): flats face the rim, the
+ *  axis and (for six chambers exactly) both neighbours, like the hex seat plate the cylinder floats in */
+function hexM(x: number, y: number) {
+  const ax = Math.abs(x), ay = Math.abs(y);
+  return Math.max(ay, ax * 0.8660254 + ay * 0.5);
+}
+/** how far a hex (in a chamber's frame) reaches toward the next chamber, per unit inradius (1 at six chambers) */
+function hexReach(n: number) {
+  const u = ((((-180 / n - 30) % 60) + 60) % 60);
+  return 1 / Math.cos((Math.min(u, 60 - u) * Math.PI) / 180);
+}
+/** the rear chamber mouths' hex counterbore: inradius (voxels) and depth */
+function cylMouthR(n: number) {
+  return Math.min(cylChamberR(n) + 0.4, (CYL_CR * Math.sin(Math.PI / n) - 1.2) / hexReach(n));
+}
+const MOUTH_D = 2.2;
+
 // faint engraved scorpion (line art, 21 × 31; row 0 = claws, toward the front face)
 const SCORPION = [
   '....#.#.......#.#....',
@@ -217,6 +234,7 @@ export function hudCylinder(n = 6): HudCylinder {
   if (hit) return hit;
   const R = CYL_R, L = CYL_L, zr = L / 2, zf = -L / 2;
   const rb = cylChamberR(n);
+  const mR = cylMouthR(n);
   const chamberA: number[] = [];
   const ch: [number, number][] = [];
   for (let i = 0; i < n; i++) {
@@ -294,8 +312,9 @@ export function hudCylinder(n = 6): HudCylinder {
         const [cx, cy] = ch[k], [ca, sa] = chA[k];
         const dx = px - cx, dy = py - cy;
         const d = oct2(dx * ca + dy * sa, -dx * sa + dy * ca);
-        const cs = Math.max(0, 1.7 - (zr - pz)) + Math.max(0, 0.9 - (pz - zf)); // countersunk mouths
-        if (d < rb + cs) return false;
+        if (d < rb + Math.max(0, 0.9 - (pz - zf))) return false; // the bore (a small countersink at the front)
+        // the rear mouth: a stepped hexagonal counterbore (no round cut faces the viewer)
+        if (zr - pz < MOUTH_D && hexM(-dx * sa + dy * ca, dx * ca + dy * sa) < mR) return false;
       }
       if (rp > R - 7) {
         // the V-flutes: a sharp groove down each chamfer, its ends ramped out flat (no round-bottomed cuts)
@@ -382,6 +401,16 @@ export function hudCylinder(n = 6): HudCylinder {
     }
     return best;
   };
+  /** inside a rear hex mouth's reach (its floor and walls), in its own metric minus its inradius */
+  const nearestMouth = (px: number, py: number) => {
+    let best = 1e18;
+    for (let k = 0; k < n; k++) {
+      const [cx, cy] = ch[k], [ca, sa] = chA[k];
+      const dx = px - cx, dy = py - cy;
+      best = Math.min(best, hexM(-dx * sa + dy * ca, dx * ca + dy * sa) - mR);
+    }
+    return best;
+  };
   // the rust field is sampled once per surface cell and reused by both passes
   const rf = new Float32Array(g.a.length).fill(NaN);
   const rust = (i: number, px: number, py: number, pz: number) => {
@@ -453,7 +482,7 @@ export function hudCylinder(n = 6): HudCylinder {
         const sm = 0.5 + 0.5 * NZ.n3(px * 0.16 + 3, py * 0.16, pz * 0.16 - 1);
         // ---- chamber bores: worn mouth ring, then soot fading to black
         const dch = nearestChamber(px, py);
-        if (pz > zf && pz < zr && dch < rb + 1.25 && r > 4) {
+        if (pz > zf && pz < zr && (dch < rb + 1.25 || (zr - pz < MOUTH_D + 1 && nearestMouth(px, py) < 1.0)) && r > 4) {
           const depthR = zr - pz, depthF = pz - zf;
           let c: number;
           let f: number = VF.SOLID;
@@ -568,7 +597,9 @@ export function hudRound(kind: HudRoundKind = 'brass', n = 6): HudRound {
   const rb = cylChamberR(n);
   const sc = rb / 10.95;
   const caseR = rb - 0.75;
-  const rimR = Math.min(rb + 1.9, CYL_CR * Math.sin(Math.PI / n) - 0.4);
+  // the head is a cut hexagon (rim and primer cup), not a disc: rimR is its inradius, flats toward the cylinder's
+  // rim, its axis and the neighbouring heads (Hud3D turns each round to its chamber); it still covers the bore
+  const rimR = Math.min(rb + 0.9, (CYL_CR * Math.sin(Math.PI / n) - 0.5) / hexReach(n));
   const rimT = 2, caseL = 40, bulletL = kind === 'spent' ? 0 : 17;
   const total = rimT + caseL + bulletL;
   const pr = 3.6 * sc; // primer pocket radius
@@ -605,16 +636,17 @@ export function hudRound(kind: HudRoundKind = 'brass', n = 6): HudRound {
         let t = 0;
         if (pz > -rimT && pz < 0) {
           const rear = pz > -1;
-          const nick = r > rimR - 2.2 && (len2(px - Math.cos(0.8) * rimR, py - Math.sin(0.8) * rimR) < 1.9 || len2(px - Math.cos(3.6) * rimR, py - Math.sin(3.6) * rimR) < 1.5);
-          if (r < rimR - (rear ? 0.7 : 0) && !nick) {
+          const rh = hexM(px, py); // the head's hex metric (rim, its chamfer, the primer cup)
+          const nick = rh > rimR - 2.2 && (len2(px - Math.cos(0.8) * rimR, py - Math.sin(0.8) * rimR) < 1.9 || len2(px - Math.cos(3.6) * rimR, py - Math.sin(3.6) * rimR) < 1.5);
+          if (rh < rimR - (rear ? 0.7 : 0) && !nick) {
             t = 1;
-            if (r < pr) {
+            if (rh < pr) {
               if (rear) {
                 t = 0;
-                if (kind === 'venom' && r < pr - 1.6) t = 5;
+                if (kind === 'venom' && rh < pr - 1.6) t = 5;
                 if (kind === 'spent' && r >= 1.4 && r < 2.2) t = 4; // crater lip pushed back
               } else {
-                t = r < pr - 0.6 ? (kind === 'venom' ? 5 : 4) : 0; // primer cup + pocket gap ring
+                t = rh < pr - 0.6 ? (kind === 'venom' ? 5 : 4) : 0; // primer cup + pocket gap ring
                 if (kind === 'spent' && r < 1.4) t = 0; // firing-pin crater
                 if (kind === 'brass' && x === 1 && y === 0) t = 0; // the dent
               }
@@ -649,7 +681,8 @@ export function hudRound(kind: HudRoundKind = 'brass', n = 6): HudRound {
           continue;
         }
         const px = x + 0.5, py = y + 0.5, pz = z + 0.5;
-        const r = len2(px, py);
+        // (the head's soot, pocket ring and primer read in its hex metric; the case below stays round)
+        const r = pz > -rimT ? hexM(px, py) : len2(px, py);
         const conv = (g.exposure(x, y, z) - 9) / 9;
         const j = h3(x, y, z, 11);
         let c: number;

@@ -259,6 +259,10 @@ export class Hud3D implements HudPainter {
   showPause(open: boolean, actions?: { label: string; fn: () => void }[]) {
     KitPause.get().show(open, actions);
   }
+  /** Esc on the board's SETTINGS page steps back to its PAUSE page (true = handled, keep the run paused) */
+  pauseBack(): boolean {
+    return KitPause.get().back();
+  }
 
   /** player rig spec (and its geometry cache key) used for the cut-in bust */
   setBust(spec: RigSpec, cacheKey: string, gun?: RigSpec) {
@@ -305,6 +309,8 @@ export class Hud3D implements HudPainter {
         const r = new THREE.Mesh(this.roundGeo, mat);
         if (keep) outline(r);
         r.position.set(chambers[i][0], chambers[i][1], seat);
+        // each round's hex head turns to its chamber (flats to the rim and the neighbours, like the hex mouths)
+        r.rotation.z = chamberAngle(i, n) - Math.PI / 2;
         r.userData.seat = seat;
         g.add(r);
         if (keep) this.rounds[i] = r;

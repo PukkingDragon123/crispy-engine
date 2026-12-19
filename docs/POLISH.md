@@ -28,11 +28,13 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 ## Boot / Menu
 
 - P2 | Pause and settings | Esc on the SETTINGS page shuts the whole board and resumes, instead of going back to
-  the PAUSE page | in KitPause, Esc on 'settings' should `go('pause')`; only Esc on 'pause' resumes.
+  the PAUSE page | in KitPause, Esc on 'settings' should `go('pause')`; only Esc on 'pause' resumes. | **[FIXED]**
+  KitPause.back(): Esc on a run's SETTINGS page steps back to PAUSE (run, cave, hideout); Esc on PAUSE resumes.
 - P2 | Settings on touch (640x360) | the slider row still reads MOUSE SPEED on a touch device | label it AIM SPEED
-  when `input.touchDevice`.
+  when `input.touchDevice`. | **[FIXED]** reads AIM SPEED (and INVERT AIM) on a touch device.
 - P2 | Settings at 640x360 | the slider values (90, 55, 100, x1.0) sit against the rails' end caps | move the value
-  text 0.03 m further right or shorten the rail.
+  text 0.03 m further right or shorten the rail. | **[FIXED]** rail 0.34 to 0.31 m and the figures 0.02 m right: a
+  clear gap at both caps (checked at 640x360).
 - OK | Menu | every choice works (NEW RUN to the fork, HEAT cycle, Esc back, SETTINGS, THOTH, HIDEOUT); all five
   rounds sit on screen at 640x360 touch.
 - OK | Tutorial (Serket's domain) | every lesson (HUD marks, ride, carve, jump, charged jump, flip, aim, reload, The
@@ -85,9 +87,12 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P1 | Route name (run/Replay) | the road's song title was only written to the ledger, never shown | **[FIXED]** a
   toast with the title and its tag as the road is taken.
 - P2 | Revolver (bottom right) | the hex plate reads angular now; only the six round chamber mouths and the round
-  bullets read round (allowed: real objects) | optional: bevel the chamber mouths into hex counterbores.
+  bullets read round (allowed: real objects) | optional: bevel the chamber mouths into hex counterbores. | **[FIXED]**
+  the voxel cylinder (models/props/hud.ts, not hud_set.py) cuts stepped hex counterbores, and the rounds' rims and
+  primer cups are hex heads turned to their chambers (flats to the neighbours, like the hex plate).
 - P2 | Run started on a night wave (`?wave=9`, admin JUMP) | the label says NIGHT but the sky stays golden for about
-  10 s while the clock blends | snap the day clock to the wave's time on a cold start.
+  10 s while the clock blends | snap the day clock to the wave's time on a cold start. | **[FIXED]** run/Days snaps the
+  first hour (no 2.5 s hold, no 3 s blend) and a later-wave start takes its hour at once: night 1.0 at 2.5 s.
 
 ## Combat / Enemies
 
@@ -121,7 +126,8 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - P2 | Avatar of Khonsu (wave 25) | the arrival cinematic runs well over 10 s with the boss invulnerable (ESC SKIP
   works) | trim the speech to one line, or let the fight start under the last line. | **[FIXED]** the fight starts
   under his line (wait 2.6 s cut to 1.3 s; the line keeps typing over play), with the shorter base intro and the
-  new title card in place of the old arrival cinematic.
+  new title card in place of the old arrival cinematic. | **[FIXED]** (again) the whole invulnerable arrival is 1.9 s
+  (0.1 hold, a 1.1 s surge out of the sand with denser bursts, 0.7 s on his line).
 - OK | Phases | stepping Khonsu through every phase with the admin tools logged no errors.
 - OK | Death | the reaping and Anubis' trial ran without errors (`?debug=death`); the trial was not played to its
   verdict headless (about 9 minutes of wall time), so the results screen was built straight from a run.
@@ -129,7 +135,9 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 ## World / Env
 
 - P2 | Desert sand (day) | the ripple bands read as regular horizontal stripes in the middle distance | break the
-  bands with the dune normal and fade them with distance.
+  bands with the dune normal and fade them with distance. | **[FIXED]** continuous low-frequency phase warps tilt and
+  re-pitch the fine ripples (+-15 deg, +-20 pct, still 5-7 texels) and swing the mega-ripples hard, bent by dune
+  height and patchy; the old per-cell hash phase (seams) is gone.
 - P2 | Sand at the board | near sand reads soft (depth of field); noted in earlier passes, still true.
 
 ## Cave
@@ -149,7 +157,8 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   or shorten the line ("Follow the light"). | **[FIXED]** the objective wraps to a second line and the note grows to
   fit it (ui/MissionPaper.ts), never an ellipsis.
 - P2 | Pocket slot | the pocket item (x2) floats mid-left beside the hunter, away from the rest of the HUD | dock it
-  under the counter wells.
+  under the counter wells. | **[FIXED]** the pockets dock under the left column's last shown cell (key cap in the gap,
+  the streak under them); `__uiLayout.overlaps()` is empty in the cave.
 - P2 | Tomb | not reached in this pass (the dim tomb note stays open).
 
 ## Shop / Bazaar
@@ -157,9 +166,11 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 - OK | "Shop stalls headless" | not a bug: the arrival waits for Gobi to turn his porch (about 6.5 s of game time)
   and the shop runs on `min(rdt, 0.05)`, so at 1 fps it crawls; it completes on its own or with Enter.
 - P2 | Shop timing (ui/Shop.ts update) | the 0.05 s cap puts the whole visit in slow motion under 20 fps (low-end
-  phones) | use the engine's 0.1 s cap.
+  phones) | use the engine's 0.1 s cap. | **[FIXED]** real dt capped at 0.1 s; the keepers' springs and swings substep at
+  25-34 ms so the anims hold steady.
 - P2 | Arrival skip | Enter skips the arrival before Gobi has turned and while Ozymandias is still in his shell, so
-  the talk opens on an empty porch | on skip, snap Gobi's yaw and pop Ozymandias out.
+  the talk opens on an empty porch | on skip, snap Gobi's yaw and pop Ozymandias out. | **[FIXED]** a skip calls the
+  keeper's settle(): Gobi turned, out of the sand, shutters open, Ozymandias out (its onOut fires), then the talk.
 - P1 | Bazaar hall view | the keeper's speech is tiny floating text far off between the stalls ("Mind the roofs...")
   and cannot be read | move the speech near the camera or show it on the keeper only when focused. | **[FIXED]**
   the line sits beside the keeper's head, faces the camera, is scaled to about 4.6% of the view height wherever the
@@ -201,7 +212,8 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   for its pin, the title plaque's inset is enamelled lapis (frame `lapis`), the key straps are lapis cartouches,
   and the round medallions (study ready, the page rule) are gilt scarabs.
 - P2 | Moon window | the huge glowing moon ring behind Thoth dominates the nave and blooms over his words | pull its
-  emissive down, crop it with the lintel, keep his words off it.
+  emissive down, crop it with the lintel, keep his words off it. | **[FIXED]** no GLOW ring: only the thin crescent is
+  faintly emissive, the rim is metal; set 0.6 m higher so his words float clear below it (no bloom over them).
 - P2 | Open stall | opening the hall from the menu had one frame of about 1.6 s (menu frames about 0.6 s on the same
   machine) | time-slice the hall build and the soul page bakes. | **[FIXED]** behind the loading screen the build,
   the shader compile (a slice a frame, two passes) and the UI bakes each take their own frames before the fade in;
@@ -257,7 +269,8 @@ Measured headless (SwiftShader, so only relative numbers mean anything):
 - P2 | Results screen build took about 16 s headless with the poster and diorama; the diorama (88x88 columns) and
   the poster bake could be time-sliced behind the fade.
 - P2 | Card picker | photographs the offered cards while the cards are on screen (`art.step(9)` a frame) | bake the
-  offers when the rank-up is queued.
+  offers when the rank-up is queued. | **[FIXED]** the hand is rolled the moment it is queued and its photos develop
+  under the bullet-cam and the deal (omen hands too); on screen only a card still without art keeps baking.
 - Admin perf (`__admin.setPerf(true)`) samples only some frames; read draws over several seconds.
 
 ## Balance

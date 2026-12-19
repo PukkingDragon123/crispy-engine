@@ -181,6 +181,14 @@ export class KitPause {
     }
   }
 
+  /** Esc while open: the SETTINGS page of a run's board steps back to the PAUSE page (true = handled); only Esc on
+   *  the PAUSE page (or the menu's own settings) closes the board */
+  back(): boolean {
+    if (!this.shown || this.leaving || this.mode !== 'run' || this.page !== 'settings') return false;
+    this.go('pause');
+    return true;
+  }
+
   /** open (the pause board with `actions` as planks; the menu opens straight onto the settings) or close */
   show(open: boolean, actions?: PauseAction[], mode: 'run' | 'menu' = 'run'): boolean {
     if (!open) {
@@ -296,8 +304,11 @@ export class KitPause {
       // the sliders column
       SLIDERS.forEach((d, i) => {
         const y = ROW0 - i * ROW;
-        this.owned.push(this.text(kit, d.label, -0.86, y, 0.04, 'ink'));
-        const len = 0.34, x = -0.21;
+        // a touch device aims with the thumb, so its speed slider reads AIM SPEED
+        const name = d.key === 'sens' && this.eng?.input.touchDevice ? 'AIM SPEED' : d.label;
+        this.owned.push(this.text(kit, name, -0.86, y, 0.04, 'ink'));
+        // the rail ends short of the value column so the figures sit clear of its end cap
+        const len = 0.31, x = -0.235;
         const s = new KitSlider(kit, len);
         s.group.position.set(x, y - 0.03, 0.01);
         s.set((st[d.key] - d.min) / (d.max - d.min));
@@ -307,7 +318,7 @@ export class KitPause {
         proxy.position.set(x, y, 0.06);
         this.board.add(proxy);
         this.owned.push(proxy.geometry);
-        const val = this.text(kit, d.show(st[d.key]), 0.0, y, 0.036, 'ink');
+        const val = this.text(kit, d.show(st[d.key]), 0.02, y, 0.036, 'ink');
         this.owned.push(val);
         this.slds.push({ key: d.key, s, proxy, x, len, min: d.min, max: d.max, val, show: d.show });
       });
@@ -320,7 +331,7 @@ export class KitPause {
       const eng = this.eng;
       const touch = !!eng?.input.touchDevice;
       const rows: { id: keyof GameSettings | 'full' | 'lesson'; name: string; on: () => boolean; fn: () => void }[] = [
-        { id: 'invertY', name: 'INVERT MOUSE', on: () => getSettings().invertY, fn: () => eng && setSetting(eng, 'invertY', !getSettings().invertY) },
+        { id: 'invertY', name: touch ? 'INVERT AIM' : 'INVERT MOUSE', on: () => getSettings().invertY, fn: () => eng && setSetting(eng, 'invertY', !getSettings().invertY) },
         touch
           ? { id: 'lesson', name: 'TOUCH LESSON', on: () => false, fn: () => resetTutor() }
           : { id: 'autoPush', name: 'AUTO PUSH', on: () => !!eng?.input.autoPushDesktop, fn: () => eng && setSetting(eng, 'autoPush', !eng.input.autoPushDesktop) },

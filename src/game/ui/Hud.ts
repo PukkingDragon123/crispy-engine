@@ -649,8 +649,11 @@ export class Hud {
             c.globalAlpha = 1;
           });
         }
-        itemX = Math.round(g.x0);
-        itemY = Math.round(F.vitals.y - 26);
+        // the pockets dock under the left column's counter wells (the last cell shown), one with the header and
+        // the column, not floating mid-left over the vitals' tail; their key caps sit in the gap under the cell
+        const cb = F.slots[Math.max(0, Math.min(3, this.frameCells - 1))].box;
+        itemX = Math.round(cb.x + 3);
+        itemY = Math.round(cb.y + cb.h + (this.touch ? 8 : 22));
         stx = Math.round(F.vitals.x + F.vitals.w + 6);
         sty = Math.round(F.vb - 26);
       } else {
@@ -667,7 +670,8 @@ export class Hud {
         // the kill streak sits above the consumables, crisp and quiet until it climbs
         const col = s.combo >= 25 ? '#ffffff' : s.combo >= 10 ? UI.brass.h : UI.parch.l;
         const bump = Math.round(this.streakPop * 3);
-        const sx0 = itemX, sy0 = itemY - 30;
+        // (under the pockets when they dock under the column, else above them)
+        const sx0 = itemX, sy0 = this.anchors.frame ? itemY + 30 : itemY - 30;
         this.lt(() => {
           const w0 = pixelText(c, `x${s.combo}`, sx0, sy0 - bump, { size: 16, color: col, outline: UI.shadow });
           pixelText(c, 'STREAK', sx0 + w0 + 4, sy0, { size: 16, color: UI.textDim, outline: UI.shadow });

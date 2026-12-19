@@ -335,7 +335,8 @@ export class ThothHall {
       for (const sd of [-1, 1]) for (const z of [-7.55, -9.85]) place(bcA[n++ % 2], sd * (H.APSE_X - D2), APSE_Y + lvl * 3.2, z, -sd * Math.PI / 2, false);
     }
     // the moon on the apse wall, the ibis statues at the apse's mouth
-    const moonM = place(geo('moon', HM.moonRoundel), 0, 4.55, H.APSE_Z + 0.02, 0, false);
+    // (set high on the apse wall: the cornice crops its top and Thoth's words float clear below it)
+    const moonM = place(geo('moon', HM.moonRoundel), 0, 5.15, H.APSE_Z + 0.02, 0, false);
     moonM.castShadow = false;
     try {
       const st = modelEntry('statue_thoth')?.() as any;
