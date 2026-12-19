@@ -45,13 +45,8 @@
   badges. No pillar/column HUD. Top right shows only the dawn countdown (with the soul hourglass), no day/wave
   plaque. Health (latest note): a heart, modelled beautifully in Blender, on a soul-liquid vessel; stamina is a big,
   obvious Egyptian-myth piece (Serket's venom tail). Never any old low-res, chunky, lazy pixel art anywhere.
-- UI (older note): the lower HUD stays live 3D: big revolver bullets on top of the
-  tarot card pile, the tarot cards (the ultimate is one of the cards). The soul jar is removed. Health is a soul vessel with swimming soul liquid and particles; stamina is a poison-green
-  liquid vessel with particles (jumping, surfing, shooting and skills spend stamina). The day timer uses the loading
-  screen's hourglass with soul particles. No lazy filler assets (random campfires and the like). Never replace those with 2D,
-  but draw them low-res, flat-shaded and outlined so they read like 2D icons that still turn and move in 3D: 2-4x coarser
-  chunky voxels, flat colour with one soft shade step (no specular or bloom), a crisp dark ink outline
-  (`src/game/ui/HudFlat.ts`).
+- UI (older note, trimmed): the lower HUD stays live 3D: big revolver bullets on top of the tarot card pile (the
+  ultimate is one of the cards). The dawn timer uses the soul hourglass. No lazy filler assets.
 - UI and items (newest user note, overrides older UI notes): no lazy low-res pixel art, ever. All 2D UI, consumables
   and item art is medium-resolution, detailed, stylized art with a hand-drawn feel (inked contours with varied
   line weight, hatching, painted shading, paper grain); never generic or "AI slop". User loves the ink effect, and
@@ -94,6 +89,8 @@
   only as original nods (coffee gum, a scruffy terrier dog NPC), never copies. Days with several waves; nights harder.
 - Guns: very high resolution models.
 - Model details: `src/game/models/CONTRACT.md`.
+- Consistency (newest user note): UI and art share one style everywhere. Follow `docs/STYLE.md` (palette, ink
+  weight, pixel grid, materials, shapes, type sizes) for every new or changed piece.
 
 ## Workflow
 - Develop on branch `claude/awesome-gates-xl4c4a`. Commit with clear messages and push there; no PRs unless asked.
