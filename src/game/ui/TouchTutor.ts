@@ -4,12 +4,14 @@
 // (pokes in, the wings flex), sways with a drag, taps on the beat and flicks, shedding gilt sparks, while an
 // Alagard caption names it. Every spot it points at stays clear of the vitals (heart, soul glass, Serket's
 // tail) and above the tarot pile, except the card it asks you to tap. Each step waits for the player to do it
-// (or moves on after a while); the last one marks the tutorial as seen.
+// (or moves on after a while); the last one marks the tutorial as seen. The caption sits beside its arrow, on
+// whichever side keeps it clear of every HUD panel and keep-out zone (ui/UiLayout), and claims its own rect there.
 // Re-run it with ?touchtutor=1.
 import * as THREE from 'three';
 import { PixelFx, TAU, uiSfx } from './HudKit';
 import { hudSetPiece } from './HudSet3D';
 import { RAMP } from './kit/Palette';
+import { UiLayout, overlapArea, type URect } from './UiLayout';
 import type { Hud } from './Hud';
 
 const KEY = 'dustup.touchTutor';
@@ -137,8 +139,8 @@ const STEPS: Step[] = [
 
 /** a step moves on by itself after this long (s) */
 const STEP_MAX = 14;
-/** the pointer's size against the HUD's own pixels */
-const SIZE = 1.55;
+/** the pointer's size against the HUD's own pixels (about a sixth of the screen's height at 640x360) */
+const SIZE = 2.4;
 const GILT = RAMP.gilt;
 
 export class TouchTutor {
@@ -149,8 +151,12 @@ export class TouchTutor {
   private mesh: THREE.Mesh | null = null;
   private mat: THREE.MeshStandardMaterial | null = null;
   private failed = false;
-  /** the arrow's tip and half height in the piece's own px */
+  /** the arrow's tip, length and half height in the piece's own px */
   private tip = 12.5;
+  private len = 25;
+  private half = 6;
+  /** the caption's chosen side of its arrow (kept while it stays clear, so it never hops about) */
+  private side = -1;
   private step = 0;
   private t = 0;
   private fade = 0;
@@ -173,6 +179,8 @@ export class TouchTutor {
       p.geo.computeBoundingBox();
       const b = p.geo.boundingBox!;
       this.tip = b.max.x;
+      this.len = b.max.x - b.min.x;
+      this.half = (b.max.y - b.min.y) / 2;
       const mat = p.mat.clone();
       mat.transparent = true;
       mat.depthTest = false;
@@ -232,19 +240,21 @@ export class TouchTutor {
     const step = STEPS[this.step];
     const p = step.pose(this.t, W, H, hud);
     this.lastPose = p;
-    const reach = this.pose(p, dt);
-    // caption over the pointer's tail, kept on screen
-    const text = `${step.title}<small>${step.sub.toUpperCase()}</small>`;
-    if (this.title.dataset.k !== String(this.step)) {
-      this.title.dataset.k = String(this.step);
-      this.title.innerHTML = text;
+    this.pose(p, dt);
+    // the caption beside its arrow, clear of the HUD (sized to the HUD's scale, two short lines at most)
+    const key = this.step + ':' + s + ':' + W;
+    if (this.title.dataset.k !== key) {
+      this.title.dataset.k = key;
+      this.title.style.fontSize = Math.round(12 + 10 * s) + 'px';
+      this.title.innerHTML = `${step.title}<small style="max-width:${Math.round(Math.min(300 * s, W * 0.8))}px">${step.sub.toUpperCase()}</small>`;
+      this.side = -1;
     }
-    const half = this.title.offsetWidth / 2 + 10;
-    // (clear of the HUD's left column: its medallions and figures keep their own strip)
-    const colR = 92 * s;
-    const lo = W - half > half + colR ? half + colR : half;
-    this.title.style.left = Math.min(W - half, Math.max(lo, p.x)) + 'px';
-    this.title.style.top = Math.max(8, p.y - reach - this.title.offsetHeight - 6 * s) + 'px';
+    const cw = this.title.offsetWidth, ch = this.title.offsetHeight;
+    const at = this.placeCaption(p, cw, ch, W, H, hud);
+    this.title.style.left = Math.round(at.x + cw / 2) + 'px';
+    this.title.style.top = Math.round(at.y) + 'px';
+    if (this.fade > 0.05) UiLayout.set('tutor', [{ id: 'caption', x: at.x, y: at.y, w: cw, h: ch, soft: true }]);
+    else UiLayout.clear('tutor');
     // gilt sparks off the tip, a spit of light where it meets the glass
     if (this.fade > 0.3) {
       const k = s;
@@ -257,8 +267,75 @@ export class TouchTutor {
     }
   }
 
-  /** set the pointer: tip on (x, y), lifted pointers back off along their own axis; returns how far above the spot
-   *  the pointer's tail reaches (css px) */
+  /** the arrow's screen box (css px): from its tip back along its axis to the tail, as wide as its wings */
+  private arrowBox(p: Pose): URect {
+    const k = this.s * SIZE;
+    const L = (this.len + 9) * k, w = this.half * k;
+    const tx = p.x - Math.cos(this.ang) * L, ty = p.y - Math.sin(this.ang) * L;
+    const x0 = Math.min(p.x, tx) - w, y0 = Math.min(p.y, ty) - w;
+    return { x: x0, y: y0, w: Math.abs(p.x - tx) + 2 * w, h: Math.abs(p.y - ty) + 2 * w };
+  }
+
+  /** what the caption must keep off: every other layer's panels, the keep-out zones, the cylinder and the tarot pile */
+  private keepOut(hud: Hud, W: number, H: number): URect[] {
+    const out: URect[] = [...UiLayout.others('tutor'), ...UiLayout.allZones()];
+    const s = hud.scale;
+    const cy = hud.anchors.cyl;
+    let x0 = Infinity, y0 = Infinity;
+    for (const c of hud.cardAnchors) {
+      x0 = Math.min(x0, (c.x - (c.h * CARD_RATIO) / 2) * s);
+      y0 = Math.min(y0, (c.y - c.h / 2) * s);
+    }
+    if (cy && cy.x > 0) {
+      x0 = Math.min(x0, (cy.x - cy.R) * s);
+      y0 = Math.min(y0, (cy.y - cy.R) * s);
+    }
+    if (x0 < W) out.push({ x: x0 - 8 * s, y: y0 - 8 * s, w: W - x0 + 8 * s, h: H - y0 + 8 * s });
+    return out;
+  }
+
+  /**
+   * Where the caption's box goes (top left, css px): beside its arrow (above, below, left or right, slid along that
+   * side), on screen, over nothing of the HUD's. The nearest clear spot wins; the side once chosen is kept while it
+   * stays clear, so the caption follows its arrow without hopping.
+   */
+  private placeCaption(p: Pose, cw: number, ch: number, W: number, H: number, hud: Hud) {
+    const A = this.arrowBox(p);
+    const keep = [...this.keepOut(hud, W, H), A];
+    const g = 6 * this.s, m = 6;
+    const acx = A.x + A.w / 2, acy = A.y + A.h / 2;
+    const cands: [number, number][] = [];
+    for (const f of [0, -0.33, 0.33, -0.66, 0.66, -1, 1]) {
+      cands.push([acx - cw / 2 + f * cw, A.y - g - ch]); // above
+      cands.push([acx - cw / 2 + f * cw, A.y + A.h + g]); // below
+      cands.push([A.x - g - cw, acy - ch / 2 + f * ch]); // left
+      cands.push([A.x + A.w + g, acy - ch / 2 + f * ch]); // right
+    }
+    const score = (i: number) => {
+      const [cx, cy0] = cands[i];
+      const x = Math.min(W - cw - m, Math.max(m, cx)), y = Math.min(H - ch - m, Math.max(m, cy0));
+      const r = { x: x - 3, y: y - 3, w: cw + 6, h: ch + 6 };
+      let hit = 0;
+      for (const k of keep) hit += overlapArea(r, k);
+      return { x, y, hit, d: Math.hypot(x + cw / 2 - acx, y + ch / 2 - acy) };
+    };
+    let best = -1, bs = { x: 0, y: 0, hit: Infinity, d: Infinity };
+    for (let i = 0; i < cands.length; i++) {
+      const sc = score(i);
+      if (sc.hit < bs.hit - 1 || (Math.abs(sc.hit - bs.hit) <= 1 && sc.d < bs.d)) {
+        best = i;
+        bs = sc;
+      }
+    }
+    if (this.side >= 0) {
+      const cur = score(this.side);
+      if (cur.hit <= 1 && cur.d < bs.d + 60 * this.s) return cur;
+    }
+    this.side = best;
+    return bs;
+  }
+
+  /** set the pointer: tip on (x, y), lifted pointers back off along their own axis */
   private pose(p: Pose, dt: number) {
     const k = this.s * SIZE;
     const lift = 1 - p.press;
@@ -274,8 +351,6 @@ export class TouchTutor {
     this.arm.scale.set(k * (1 - p.press * 0.1), k * (1 + p.press * 0.08), k);
     this.mat!.opacity = this.fade;
     this.mat!.emissiveIntensity = 0.15 + p.press * 0.35;
-    // the tail's height above the tip: the piece's length along the pointing direction
-    return (this.tip + 16 + back) * k * Math.max(0.35, Math.sin(this.ang));
   }
 
   private burst(p: Pose, n: number) {
@@ -290,11 +365,13 @@ export class TouchTutor {
     this.finished = true;
     this.running = false;
     this.title.style.opacity = '0';
+    UiLayout.clear('tutor');
     markSeen();
     this.dispose();
   }
 
   dispose() {
+    UiLayout.clear('tutor');
     this.root.removeFromParent();
     this.mat?.dispose();
     void this.scene;

@@ -78,6 +78,8 @@ export function mysteryPhoto(renderer: THREE.WebGLRenderer, geo: RigGeo): HTMLCa
 
 /** the results poster's portrait grid (art pixels; printed at 3x on the 720 px ink sheet) */
 export const HERO_W = 120, HERO_H = 106;
+/** how much of his height the bust shows, and how full the window is */
+const HERO_CROP = 0.5, HERO_FILL = 1.32;
 
 /**
  * Sundown's hero portrait for the WANTED poster: his own rig and iron, chest up, the revolver raised upright by his
@@ -101,15 +103,19 @@ export function heroPhoto(renderer: THREE.WebGLRenderer, spec: RigSpec, gun: Rig
     pose.rot('torso', -0.06, 0.16, 0.02).rot('head', 0.02, 0.26, -0.05);
     // the iron upright by his cheek, the claw up and open at the other shoulder
     pose.aim('arm_r', [-0.4, -0.72, 0.42]).aim('fore_r', [-0.06, 0.96, 0.26]);
-    pose.aim('arm_l', [0.78, 0.02, 0.42]).aim('fore_l', [0.32, 0.86, 0.36]);
+    pose.aim('arm_l', [0.5, -0.12, 0.56]).aim('fore_l', [0.06, 0.94, 0.34]);
     pose.rot('chelaf_l', 0, 0, 0.7);
     const root = new THREE.Group();
     root.add(rig.root);
     root.updateMatrixWorld(true);
-    // chest up: the top 52% of him, the raised iron and claw included
+    // a tight bust: from the hat's crown down to mid-chest fills the window (the iron's muzzle and the claw's tips
+    // may run off the top, as on a printed bill)
     const box = boxOf([rig.root]);
-    box.min.y = box.max.y - (box.max.y - box.min.y) * 0.52;
-    const cam = posterCam(box, { yaw: 0.36, pitch: -0.14, fov: 30, fill: 1.04, roll: 0.05, sy: -0.02 }, HERO_W / HERO_H);
+    const full = box.max.y - box.min.y;
+    const top = n.head ? boxOf([n.head]).max.y + full * 0.02 : box.max.y;
+    box.max.y = top;
+    box.min.y = top - full * HERO_CROP;
+    const cam = posterCam(box, { yaw: 0.36, pitch: -0.1, fov: 30, fill: HERO_FILL, roll: 0.05, sy: -0.02 }, HERO_W / HERO_H);
     const c = box.getCenter(new THREE.Vector3());
     const head = n.head ? boxOf([n.head]).getCenter(new THREE.Vector3()) : c;
     const shot: Shot = {
@@ -120,7 +126,7 @@ export function heroPhoto(renderer: THREE.WebGLRenderer, spec: RigSpec, gun: Rig
       hemi: { sky: 0x6a6a9a, ground: 0x4a3020, intensity: 0.45 },
       rim: { dir: [0.5, 0.35, -1], color: 0xffd8a0, intensity: 3.4 },
       kicker: { dir: [-0.9, 0.1, -0.4], color: 0xc0d0ff, intensity: 1.2 },
-      grade: { exposure: 0.95, sat: 1.0, contrast: 1.3, vignette: 0.4 },
+      grade: { exposure: 0.95, sat: 1.0, contrast: 1.3, vignette: 0 },
       ink: { thick: 1.0, strength: 0.95 },
       env: 0.15,
       cine: cine({ teal: 0.3, hatch: 0.7, grain: 0.01, colors: 32, fringe: 0, dof: { focus: [head.x, head.y, head.z], blur: 0.5, max: 1.5 }, haze: { density: 0 } }),

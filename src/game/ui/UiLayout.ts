@@ -74,6 +74,12 @@ export const UiLayout = {
     const o = zones.get(owner);
     return o && fresh(o) ? o.rects : [];
   },
+  /** every owner's fresh keep-out zones (css px) */
+  allZones(): URect[] {
+    const out: URect[] = [];
+    for (const o of zones.values()) if (fresh(o)) out.push(...o.rects);
+    return out;
+  },
   /** is the point (css px) over a fresh keep-out zone, within `padX` / `padY` */
   inZone(x: number, y: number, padX = 0, padY = padX) {
     for (const o of zones.values()) if (fresh(o)) for (const r of o.rects) if (x > r.x - padX && x < r.x + r.w + padX && y > r.y - padY && y < r.y + r.h + padY) return true;
