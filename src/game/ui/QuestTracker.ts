@@ -1,10 +1,9 @@
 // THE OBJECTIVE TRACKER: one quest is tracked at a time and always shows where it is.
-// Stylized 2D pixel art on its own HUD layer (the HUD's pixel grid, authored sprites,
-// Alagard type), like the trail ledger:
-//  • THE WAYPOINT: a brass-rimmed blood-red pin bobbing over the tracked objective,
-//    its distance under it and its name over it; off screen it rides the screen
-//    edge as a brass arrow pointing the way, with the distance beside it.
-//  • QUEST GIVERS: a little parchment tag with a red "!" over everyone who has a job
+// On its own HUD layer, painted at the HUD's screen resolution (the trail ledger's way):
+//  • THE WAYPOINT: the sacrificial dagger's inked illustration (ui/HudMarks), blade down
+//    and bobbing over the tracked objective, its distance under it and its name over it;
+//    off screen it rides the screen edge turned to point the way, the distance beside it.
+//  • QUEST GIVERS: the UI kit's torn paper slip on its brass tack with a red "!" over everyone who has a job
 //    for you (landmarks, the stranded prospector, the traveler, the frog mother) once
 //    they are within a couple of hundred metres; a job not open yet is greyed.
 //  • ONE-KEY TRACKING: J (or, on a touch screen only, tapping the little plaque under the
@@ -16,10 +15,9 @@ import * as THREE from 'three';
 import type { Engine } from '../../engine/Engine';
 import type { Hud } from './Hud';
 import type { PaperQuest } from './MissionPaper';
-import { blitObj, pixelText, pixelTextWidth } from './HudSprites';
-import { sprite, nine, keycap, drawSprite, SWAP_DIM, type PixelSprite } from './PixelUI';
-import { uiScale } from './InkPanel';
-import { HUD_ART as ART } from './HudArt';
+import { pixelTextWidth } from './HudSprites';
+import { uiScale, inkKey, drawPanel } from './InkPanel';
+import { drawPin } from './HudMarks';
 import { text3d, T3D } from './Text3D';
 import { isTouchDevice } from './TouchControls';
 import { KitBake, drawKit } from './kit/KitBake';
@@ -38,61 +36,6 @@ export interface TrackGiver {
   open: boolean;
 }
 
-// ------------------------------------------------------------------ authored sprites (HUD palette)
-const PIN: PixelSprite = { w: 11, h: 15, rows: [
-  '...kkkkk...',
-  '..kjiiihk..',
-  '.kjiDDDChk.',
-  'kjiDEEDCChk',
-  'kiDEEDDCCgk',
-  'kiDEDDDCBgk',
-  'khDDDDCCBgk',
-  '.khCCCCBgk.',
-  '.kghBBBggk.',
-  '..kghhhgk..',
-  '...kghgk...',
-  '...kghgk...',
-  '....kgk....',
-  '....kgk....',
-  '.....k.....',
-] };
-const ARROW_UP: PixelSprite = { w: 9, h: 9, rows: [
-  '....k....',
-  '...kjk...',
-  '..kjihk..',
-  '.kjiihgk.',
-  'kjiiihhgk',
-  'kkkihgkkk',
-  '..kihgk..',
-  '..kihgk..',
-  '..kkkkk..',
-] };
-const ARROW_DIAG: PixelSprite = { w: 9, h: 9, rows: [
-  '...kkkkkk',
-  '...kjjiik',
-  '....kjihk',
-  '...kjiihk',
-  '..kjihkhk',
-  '.kjihk.kk',
-  'kjihk....',
-  'kihk.....',
-  'kkk......',
-] };
-const GIVER: PixelSprite = { w: 7, h: 12, rows: [
-  '.kkkkk.',
-  'kuttttk',
-  'ktsDCsk',
-  'ktsDCsk',
-  'ktsDCsk',
-  'ktsDCsk',
-  'ktssssk',
-  'ktsDCsk',
-  'krssssk',
-  '.kkrkk.',
-  '...k...',
-  '...k...',
-] };
-
 const _v = new THREE.Vector3();
 
 export interface TrackerDeps {
@@ -109,6 +52,8 @@ export class QuestTracker {
   private cv = document.createElement('canvas');
   private c: CanvasRenderingContext2D;
   private s = 2;
+  /** device px per HUD px of this layer */
+  private K = 1;
   private w = 0;
   private h = 0;
   private t = 0;
@@ -171,10 +116,14 @@ export class QuestTracker {
   private resize() {
     this.s = this.d.hud.scale || uiScale();
     const w = Math.ceil(window.innerWidth / this.s), h = Math.ceil(window.innerHeight / this.s);
-    if (w === this.w && h === this.h) return;
-    this.w = this.cv.width = w;
-    this.h = this.cv.height = h;
-    this.c.imageSmoothingEnabled = false;
+    // painted at the HUD's own resolution (device px per HUD px): the pictures, kit bakes and type stay crisp
+    const K = Math.max(1, Math.min(3, (this.d.hud as unknown as { res?: number }).res ?? 2));
+    if (w === this.w && h === this.h && K === this.K) return;
+    this.K = K;
+    this.w = w;
+    this.h = h;
+    this.cv.width = Math.ceil(w * K);
+    this.cv.height = Math.ceil(h * K);
   }
 
   private pick(src: ReturnType<TrackerDeps['source']>) {
@@ -208,6 +157,8 @@ export class QuestTracker {
     this.show += ((vis ? 1 : 0) - this.show) * Math.min(1, dt * 6);
     this.resize();
     const c = this.c;
+    c.setTransform(this.K, 0, 0, this.K, 0, 0);
+    c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, this.w, this.h);
     if (this.btn) this.btn.style.display = 'none';
     if (this.show < 0.02) return;
@@ -233,25 +184,15 @@ export class QuestTracker {
     let x = p.x / s, y = p.y / s;
     const topEdge = 26;
     const onScreen = p.visible && !p.behind && x > 14 && x < W - 14 && y > topEdge && y < H - 40;
-    const pin = sprite(PIN);
     if (onScreen) {
-      const bob = Math.round(Math.sin(this.t * 3.4) * 2);
-      // a soft pulse ring on the ground under the pin: pixel dots round it
-      const r = 5 + ((this.t * 9) % 7);
-      c.fillStyle = '#ffd36b';
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        c.globalAlpha = this.show * (1 - (r - 5) / 7) * 0.8;
-        c.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + 6 + Math.sin(a) * r * 0.4), 1, 1);
-      }
+      const bob = Math.sin(this.t * 3.4) * 2;
       // calm HUD: over the action (the middle third) the pin stays, faint, and keeps its words to itself
       const calm = this.d.hud.inAction(x, y);
-      c.globalAlpha = this.show * (calm ? 0.4 : 1);
-      blitObj(c, pin, x, y - 8 + bob, 2, this.show * (calm ? 0.4 : 1));
+      drawPin(c, x, y - 12 + bob, 26, this.K, this.show * (calm ? 0.4 : 1));
       if (!calm) {
         text3d(c, dtext, x, y + 2 + bob, { face: T3D.gold, align: 'center', depth: 1 });
         // the quest's name only while it is still far off (up close the place speaks for itself)
-        if (dist > 30) text3d(c, q.title, x, y - 30 + bob, { face: T3D.cream, align: 'center', depth: 1 });
+        if (dist > 30) text3d(c, q.title, x, y - 38 + bob, { face: T3D.cream, align: 'center', depth: 1 });
       }
       this.bob.on = false;
       return;
@@ -272,13 +213,11 @@ export class QuestTracker {
     y = cy + sy * k;
     // never on the day plaque and the hourglass at the top centre
     if (Math.abs(x - cx) < 170) y = Math.max(y, (this.d.hud.topCentreBottom?.() ?? 0) + 24);
-    const oct = ((Math.round((B.ang / (Math.PI * 2)) * 8) % 8) + 8) % 8;
-    const diag = oct % 2 === 1;
-    const push = Math.round(Math.sin(this.t * 6) * 1.5);
-    drawSprite(c, sprite(diag ? ARROW_DIAG : ARROW_UP), x + sx * push, y + sy * push, { turns: Math.floor(oct / 2), alpha: 1 });
-    // the pin and the distance on the inner side
-    const ix = x - sx * 18, iy = y - sy * 16;
-    blitObj(c, pin, ix, iy - 6, 1, this.show * 0.95);
+    // the dagger at the edge, its blade turned toward the quest (0 = blade down; B.ang 0 = ahead, up the screen)
+    const push = Math.sin(this.t * 6) * 1.5;
+    drawPin(c, x + sx * push, y + sy * push, 24, this.K, this.show, B.ang + Math.PI);
+    // the distance on the inner side
+    const ix = x - sx * 20, iy = y - sy * 18;
     text3d(c, dtext, ix, iy + 4, { face: T3D.gold, align: 'center', depth: 1 });
   }
 
@@ -293,9 +232,14 @@ export class QuestTracker {
     if (x < 10 || x > this.w - 10 || y < 20 || y > this.h - 30) return;
     const near = dist < 60;
     const bob = Math.round(Math.sin(this.t * 2.6 + g.pos.x) * 1.5);
-    const spr = g.open ? sprite(GIVER) : sprite(GIVER, SWAP_DIM, 'dim');
     const calm = this.d.hud.inAction(x, y);
-    blitObj(c, spr, x, y - 6 + bob, 2, this.show * (near ? 1 : 0.85) * (calm ? 0.4 : 1));
+    // the kit's torn paper slip on its brass tack, a red "!" inked on it (a job not open yet: faded)
+    const al = this.show * (near ? 1 : 0.85) * (calm ? 0.4 : 1) * (g.open ? 1 : 0.6);
+    const slip = KitBake.strip('tip', 16, 18, this.K, { tack: true });
+    if (slip) drawKit(c, slip, x - 8, y - 26 + bob, al);
+    c.globalAlpha = al;
+    text3d(c, '!', x + 1, y - 24 + bob, { face: g.open ? T3D.blood : T3D.dim, align: 'center', depth: 1 });
+    c.globalAlpha = this.show;
     const label = near ? g.name : `${Math.round(dist)} m`;
     if (!calm) text3d(c, label, x, y + 2 + bob, { face: g.open ? T3D.cream : T3D.dim, align: 'center', depth: 1 });
   }
@@ -310,18 +254,18 @@ export class QuestTracker {
     const hp = this.d.hud as unknown as { paperBottom?: number; scale?: number };
     const bottom = ((hp.paperBottom ?? 30) * (hp.scale ?? s)) / s;
     const label = `${this.touch ? 'TAP: ' : ''}NEXT QUEST  ${Math.max(1, this.list.indexOf(tq) + 1)}/${n}`;
-    const kc = this.touch ? null : keycap('J');
-    const tw = Math.ceil(pixelTextWidth(label, 16)) + 12 + (kc ? kc.width + 4 : 0);
+    const kc = this.touch ? null : inkKey('J', this.K);
+    const tw = Math.ceil(pixelTextWidth(label, 16)) + 12 + (kc ? kc.w + 4 : 0);
     const w = tw, h = 20;
     const x = Math.round(this.w - 16 - w), y = Math.round(bottom + 4 + P.pulse * -2);
     // keycap and 3D type on the UI kit's walnut plaque (a Blender kit bake; its volute ends stand past the words)
     c.globalAlpha = this.show * 0.92;
-    const pq = KitBake.strip('plq', w + 26, h, 1);
+    const pq = KitBake.strip('plq', w + 26, h, this.K);
     if (pq) drawKit(c, pq, x - 13, y);
     let tx = x + 6;
     if (kc) {
-      c.drawImage(kc, tx, y + 3);
-      tx += kc.width + 4;
+      drawPanel(c, kc, tx, y + 3);
+      tx += kc.w + 4;
     }
     text3d(c, label, tx, y + 3, { face: pq ? T3D.cream : T3D.dim, depth: 1 });
     c.globalAlpha = 1;

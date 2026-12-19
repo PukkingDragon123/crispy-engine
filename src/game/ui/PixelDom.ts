@@ -6,14 +6,14 @@
 //    bone key cap and the label set in 3D type (Text3D). Hover lights the board and lifts it;
 //    a press knocks it down; a primary board wears a brass boss on its top edge and a brass
 //    rail under its lettering. They swing in on their nails.
-//  - TITLES are Text3D canvases (crisp extruded letterforms), optionally flanked by lotus marks.
+//  - TITLES are Text3D canvases (crisp extruded letterforms), optionally flanked by the kit's gilt lozenges.
 //  - THE CONTROLS STRAP is the kit's walnut plaque with the kit's carved key caps (KitBake.key).
 //  - PAPER and TAGS are inked, ruled parchment as 9-slice border images, with ink type on them.
 // Soft painted shadows, no glows. Pointer events, so taps work as clicks.
-import { sprite } from './PixelUI';
 import { drawPanel, inkKey, panel, uiK, uiScale } from './InkPanel';
 import { pixelTextWidth } from './HudSprites';
-import { T3D, text3dCanvas, uiMark } from './Text3D';
+import { T3D, text3dCanvas } from './Text3D';
+import { markBake } from './HudMarks';
 import { touchScreen } from '../../engine/Input';
 import { KitBake, drawKit } from './kit/KitBake';
 
@@ -97,23 +97,34 @@ export function pxType(face: string = T3D.cream, k = 1, rim = RIM) {
 export function pxTitle(str: string, o: { face?: string; size?: number; marks?: boolean; scale?: number } = {}) {
   const el = document.createElement('canvas');
   el.className = 'pxd-img';
+  let tries = 0;
   const paint = () => {
     const s = o.scale ?? pxScale();
     const t = text3dCanvas(str, { face: o.face ?? T3D.gold, size: o.size ?? 16 });
     if (!o.marks) return show(el, t.cv, s);
-    // flanked by brass lotus marks, the HUD titles' Egyptian voice
-    const lo = uiMark('lotus');
-    const gap = 3;
-    const w = t.cv.width + (lo.width + gap) * 2, h = Math.max(t.cv.height, lo.height);
+    // flanked by the UI kit's gilt lozenges (Blender kit bakes at screen resolution), the HUD titles' Egyptian voice
+    const k = Math.max(1, Math.round(s * (window.devicePixelRatio || 1)));
+    const mh = Math.round((o.size ?? 16) * 0.5);
+    const m = markBake('lozenge', mh, k);
+    if (!m) {
+      // the kit is still loading: the bare title for now, the marks once it is in
+      show(el, t.cv, s);
+      if (tries++ < 120) requestAnimationFrame(paint);
+      return;
+    }
+    const gap = 4;
+    const w = t.cv.width + (m.w + gap) * 2, h = Math.max(t.cv.height, m.h);
     const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
+    cv.width = Math.ceil(w * k);
+    cv.height = Math.ceil(h * k);
     const c = cv.getContext('2d')!;
-    const my = Math.round(t.oy + (o.size ?? 16) * 0.42 - lo.height / 2);
-    c.drawImage(lo, 0, my);
-    c.drawImage(lo, w - lo.width, my);
-    c.drawImage(t.cv, lo.width + gap, Math.round((h - t.cv.height) / 2));
-    show(el, cv, s);
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.imageSmoothingEnabled = false;
+    const my = Math.round(t.oy + (o.size ?? 16) * 0.42 - m.h / 2);
+    drawKit(c, m, 0, my);
+    drawKit(c, m, w - m.w, my);
+    c.drawImage(t.cv, m.w + gap, Math.round((h - t.cv.height) / 2));
+    showHi(el, cv, k, s);
   };
   whenFont(paint);
   return el;
@@ -419,5 +430,3 @@ export function pxSkip(onSkip: () => void) {
   return b;
 }
 
-/** re-export for screens that place a lone sprite (a seal, a mark) */
-export { sprite as pxSprite };

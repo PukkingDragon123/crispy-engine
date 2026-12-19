@@ -6,9 +6,8 @@
 //  • bone-and-blood health with damage trail, shake + flash; boost tail bar
 //  • sheriff-star rank badge, coins fly from the world into the gold purse
 //  • wave sign swings on chains; boss wanted-banner; ribbon toasts slide in
-import { atlas } from '../fx/PixelArt';
 import { STATUS_INFO, StatusId } from '../combat/Status';
-import { UI, FONT, woodPanel, ironPlate, slot, parchment, ribbon, barFrame, drawBarFill, starBadge, chain, text, measure, px } from './PixelUI';
+import { UI, FONT, text, measure } from './PixelUI';
 import type { PaperQuest } from './MissionPaper';
 import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
@@ -21,16 +20,16 @@ import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
 import { isTouchDevice } from './TouchControls';
 import { SLOT, type ArsenalAnchors } from './ArsenalHud';
 import { shadowOffset, variant } from './HudSprites';
-import { HUD_ART as ART } from './HudArt';
-import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
+import { text3d, text3dReveal, T3D, TYPE } from './Text3D';
 import { blitObj } from './HudSprites';
 import { DayPlaque } from './DayPlaque';
 import { type VesselAnchor } from './HudVessels';
-import { sprite } from './PixelUI';
 import { drawPanel, inkKey, panel, uiScale } from './InkPanel';
 import { KitBake, drawKit } from './kit/KitBake';
 import { UiLayout, hitRect, type LRect } from './UiLayout';
 import { drawArt, itemKey } from './ItemArt';
+import { drawReticle, drawMark, drawPin, giltRule } from './HudMarks';
+import { registerStatusArt, statusKey } from './StatusArt';
 import type { ItemId } from '../player/Items';
 
 /** one quest note on the mission paper stack */
@@ -384,8 +383,6 @@ export class Hud {
   onShot() {
     this.cylVel = 14;
     this.recoil = 1;
-    const cx = Math.round(this.w / 2), cy = this.h - 30;
-    for (let i = 0; i < 3; i++) this.parts.push({ kind: 'smoke', x: cx + (Math.random() - 0.5) * 6, y: cy - 22, vx: (Math.random() - 0.5) * 12, vy: -12 - Math.random() * 10, t: 0, life: 0.5 });
   }
   onHurt(amount: number) {
     this.hpShake = Math.min(1, 0.3 + amount / 40);
@@ -437,21 +434,6 @@ export class Hud {
     this.questEnds.set(id, ok);
   }
 
-  private spr(name: string, x: number, y: number, s = 1, alpha = 1, rot = 0) {
-    const f = atlas().get(name);
-    const img = atlas().canvas;
-    const c = this.ctx;
-    const sx = Math.round(f.u0 * img.width - 0.5), sy = Math.round((1 - f.v1) * img.height - 0.5);
-    c.globalAlpha = alpha;
-    if (rot) {
-      c.save();
-      c.translate(Math.round(x), Math.round(y));
-      c.rotate(rot);
-      c.drawImage(img, sx, sy, f.w, f.h, Math.round((-f.w * s) / 2), Math.round((-f.h * s) / 2), f.w * s, f.h * s);
-      c.restore();
-    } else c.drawImage(img, sx, sy, f.w, f.h, Math.round(x), Math.round(y), f.w * s, f.h * s);
-    c.globalAlpha = 1;
-  }
   /** a frame, plate, plank or key cap: a physical piece, so it casts a little shadow down-right */
   private blit(cv: HTMLCanvasElement, x: number, y: number, lift = 2) {
     const c = this.ctx;
@@ -474,57 +456,6 @@ export class Hud {
   }
 
   // ------------------------------------------------------------------ cylinder
-  private cylCache = new Map<string, HTMLCanvasElement>();
-  private cylinderImage(n: number, loaded: boolean[], venom: boolean[], R: number) {
-    const key = `${n}:${loaded.map((b) => (b ? 1 : 0)).join('')}:${venom.map((b) => (b ? 1 : 0)).join('')}`;
-    let cv = this.cylCache.get(key);
-    if (cv) return cv;
-    const S = R * 2 + 4;
-    cv = document.createElement('canvas');
-    cv.width = cv.height = S;
-    const c = cv.getContext('2d')!;
-    const cx = S / 2 - 0.5, cy = S / 2 - 0.5;
-    const I = UI.iron, B = UI.brass;
-    for (let y = 0; y < S; y++)
-      for (let x = 0; x < S; x++) {
-        const dx = x - cx, dy = y - cy;
-        const d = Math.hypot(dx, dy);
-        if (d > R) continue;
-        // flutes between chambers
-        const a = Math.atan2(dy, dx) + Math.PI / 2;
-        const seg = ((a / (Math.PI * 2)) * n + n + 0.5) % 1;
-        const flute = d > R * 0.62 && Math.abs(seg - 0.5) < 0.09;
-        const lit = (-dx * 0.6 - dy * 0.8) / R;
-        let col = lit > 0.35 ? I.l : lit > -0.2 ? I.m : I.d;
-        if (d > R - 1.2) col = I.o;
-        else if (d > R - 2.2) col = lit > 0 ? I.h : I.d;
-        if (flute) col = d > R - 2 ? I.o : I.d;
-        px(c, x, y, 1, 1, col);
-      }
-    for (let i = 0; i < n; i++) {
-      const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
-      const hx = cx + Math.cos(a) * R * 0.55, hy = cy + Math.sin(a) * R * 0.55;
-      const hr = R * 0.24;
-      for (let y = -4; y <= 4; y++)
-        for (let x = -4; x <= 4; x++) {
-          const d = Math.hypot(x, y);
-          if (d > hr + 0.3) continue;
-          let col = '#0c0a08';
-          if (loaded[i]) {
-            const ven = venom[i];
-            col = d > hr - 1 ? (ven ? UI.venom.d : B.d) : d > hr - 2 ? (ven ? UI.venom.l : B.l) : d < 1.3 ? (ven ? UI.venom.h : B.h) : ven ? UI.venom.m : B.m;
-          } else if (d > hr - 1) col = I.o;
-          px(c, Math.round(hx + x), Math.round(hy + y), 1, 1, col);
-        }
-    }
-    // center pin
-    px(c, Math.round(cx) - 1, Math.round(cy) - 1, 3, 3, I.o);
-    px(c, Math.round(cx), Math.round(cy), 1, 1, I.h);
-    this.cylCache.set(key, cv);
-    if (this.cylCache.size > 64) this.cylCache.delete(this.cylCache.keys().next().value!);
-    return cv;
-  }
-
   private drawCylinder(dt: number, s: HudState, cx: number, cy: number) {
     const c = this.ctx;
     const wk = s.weapon?.kind ?? 'cylinder';
@@ -573,13 +504,7 @@ export class Hud {
       loaded.push(i < showAmmo);
       venom.push(i < s.venom);
     }
-    const img = this.cylinderImage(n, loaded, venom, R);
     const ox = cx - this.cylOpen * 16, oy = cy - this.cylOpen * 6 + this.recoil * 2;
-    // backing plaque
-    if (!this.use3D) {
-      const plaque = woodPanel(64, 56, 3, { iron: true, dark: true });
-      this.blit(plaque, cx - 32, cy - 28);
-    }
     // motion blur ghosts
     const signedVel = (this.cylRot - prev) / Math.max(dt, 1e-3);
     this.anchors.cyl = { x: ox, y: oy, R, rot: this.cylRot, angVel: signedVel, open: this.cylOpen, recoil: this.recoil, shown: showAmmo, n, venom: s.venom, phase: rel.active ? rel.phase : '', active: rel.active };
@@ -588,60 +513,36 @@ export class Hud {
       const pk = this.pileK;
       this.anchors.bullets = { x: cx + R + 12 * pk, y: cy + R + 2, h: 26 * pk, gap: Math.min(12, 66 / Math.max(1, n - 1)) * pk, n, shown: showAmmo, venom: s.venom, reloading: rel.active, hidden: false };
     } else this.anchors.bullets = null;
-    const ghosts = this.use3D ? 0 : Math.min(4, Math.floor(angVel / 4));
-    for (let g = ghosts; g >= 1; g--) {
-      c.save();
-      c.globalAlpha = 0.22;
-      c.translate(Math.round(ox), Math.round(oy));
-      c.rotate(this.cylRot + g * 0.09 * Math.sign(angVel));
-      c.drawImage(img, -img.width / 2, -img.height / 2);
-      c.restore();
-    }
-    if (!this.use3D) {
-      c.save();
-      c.translate(Math.round(ox), Math.round(oy));
-      c.rotate(this.cylRot);
-      // fake swing-out: squash horizontally when open
-      c.scale(1 - this.cylOpen * 0.18, 1);
-      c.drawImage(img, -img.width / 2, -img.height / 2);
-      c.restore();
-    }
-    // reload: brass sweet-spot arc + Pinch crawling the rim (over the cylinder picture)
+    // ACTIVE RELOAD: a gilt rule under the cylinder (the UI kit's divider), its sweet spot a hot brass inlay, and
+    // the kit's gilt lozenge riding along it as the reload runs: press R (or tap) while it is over the inlay
     if (rel.active) {
-      const rr = R + 4;
+      const L = 52, x0 = Math.round(ox - L / 2), ry = oy + R + 7;
       const w0 = rel.window[0], w1 = rel.window[1];
-      const t = this.t, touch = this.touch, jam = rel.jam, rt = rel.t;
+      const t = this.t, touch = this.touch, jam = rel.jam, rt = rel.t, k = this.res;
       this.lt(() => {
-        for (let i = 0; i <= 60; i++) {
-          const f = i / 60;
-          const a = -Math.PI / 2 + f * Math.PI * 2;
-          const inWin = f >= w0 && f <= w1;
-          if (!inWin && i % 3) continue;
-          px(this.ctx, Math.round(ox + Math.cos(a) * rr), Math.round(oy + Math.sin(a) * rr), inWin ? 2 : 1, inWin ? 2 : 1, inWin ? (Math.sin(t * 14) > 0 ? UI.brass.h : UI.brass.l) : 'rgba(255,240,200,0.35)');
-        }
-        const pa = -Math.PI / 2 + rt * Math.PI * 2;
-        const pxp = ox + Math.cos(pa) * (rr + 3), pyp = oy + Math.sin(pa) * (rr + 3);
-        const frame = Math.floor(t * 14) % 2 ? 'pinchA' : 'pinchB';
-        this.spr(frame, pxp, pyp, 1, jam > 0 ? 0.5 + 0.5 * Math.sin(t * 40) : 1, pa + Math.PI / 2);
+        const c2 = this.ctx;
+        giltRule(c2, x0 + L, ry, L, L, k, 0.95);
+        const hot = Math.sin(t * 14) > 0;
+        c2.beginPath();
+        c2.rect(x0 + w0 * L, ry - 1.3, Math.max(1, (w1 - w0) * L), 2.6);
+        c2.strokeStyle = 'rgba(20,10,4,0.8)';
+        c2.lineWidth = 1 / k;
+        c2.fillStyle = hot ? '#fff0b0' : '#ffc23a';
+        c2.fill();
+        c2.stroke();
+        drawMark(c2, 'lozenge', x0 + rt * L, ry, 9, k, jam > 0 ? 0.5 + 0.5 * Math.sin(t * 40) : 1);
         const inside = rt >= w0 && rt <= w1;
         // on touch the cylinder itself is the switch: say so instead of showing a key
         if (inside || jam > 0) {
           const bob = inside ? Math.sin(t * 20) : 0;
-          if (touch) text(c, 'TAP', ox, oy + R + 7 + bob, UI.brass.h, 16, 'center');
+          if (touch) text3d(c2, 'TAP', ox, ry + 6 + bob, { face: T3D.brass, align: 'center', depth: 1 });
           else {
-            const kc = inkKey('R', this.res);
-            drawPanel(c, kc, ox - kc.w / 2, oy + R + 8 + bob);
+            const kc = inkKey('R', k);
+            drawPanel(c2, kc, ox - kc.w / 2, ry + 7 + bob);
           }
         }
-        if (jam > 0) text(c, 'JAMMED', ox, oy - R - 22, UI.blood.h, 16, 'center');
+        if (jam > 0) text3d(c2, 'JAMMED', ox, oy - R - 22, { face: T3D.blood, align: 'center', depth: 1 });
       });
-      // casings eject at start of eject phase
-      if (!this.use3D && rel.phase === 'eject' && Math.random() < dt * 30) this.parts.push({ kind: 'casing', x: ox + (Math.random() - 0.5) * 10, y: oy, vx: (Math.random() - 0.5) * 50, vy: -30 - Math.random() * 30, t: 0, life: 1.2, rot: Math.random() * 6 });
-    }
-    // speed plaque (the 3D HUD sets it by the boost bar)
-    if (!this.use3D) {
-      this.tl(c, `${Math.round(s.speed)}`, cx + 38, cy - 6, s.speed > 20 ? UI.brass.h : UI.textDim, 16, 'left');
-      this.tl(c, 'm/s', cx + 38, cy + 6, UI.textDim, 16, 'left');
     }
   }
 
@@ -673,20 +574,11 @@ export class Hud {
       const rt = s.reticle;
       const head = (rt?.head ?? 0) > 0.05;
       const sticky = rt?.sticky ?? 0;
-      // ticks sit on the edge of the real shot cone, with a small punch on hit
-      const gap = Math.round(Math.min(22, (s.aiming ? 2 : 3) + (s.spreadPx ?? 0) + (rt?.hit ?? 0) * 2));
-      const len = s.aiming ? 3 : 4;
-      const col = km > 0 ? UI.blood.h : head ? '#ffffff' : hm > 0 ? UI.brass.h : sticky > 0.5 ? '#ffd9a0' : 'rgba(255,244,216,0.95)';
-      for (const [dx, dy, w, h] of [[-gap - len, 0, len, 1], [gap + 1, 0, len, 1], [0, -gap - len, 1, len], [0, gap + 1, 1, len]]) {
-        px(c, cx + dx + 1, cy + dy + 1, w, h, 'rgba(20,10,4,0.6)');
-        px(c, cx + dx, cy + dy, w, h, col);
-      }
-      px(c, cx, cy, 1, 1, col);
-      if (hm > 0 || km > 0 || head) {
-        const k1 = km > 0 ? 8 : head ? 7 : 5;
-        const mc = km > 0 ? UI.blood.h : head ? '#ffffff' : UI.brass.h;
-        for (let i = 3; i < k1; i++) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) px(c, cx + sx * i, cy + sy * i, 1, 1, mc);
-      }
+      // the blades sit on the edge of the real shot cone, with a small punch on hit (ui/HudMarks: crisp at screen res)
+      const gap = Math.min(22, (s.aiming ? 2 : 3) + (s.spreadPx ?? 0) + (rt?.hit ?? 0) * 2);
+      const col = km > 0 ? '#ff5a3c' : head ? '#ffffff' : hm > 0 ? '#ffd36b' : sticky > 0.5 ? '#ffd9a0' : 'rgba(255,244,216,0.95)';
+      const mark = hm > 0 || km > 0 || head ? { col: km > 0 ? '#ff5a3c' : head ? '#ffffff' : '#ffd36b', reach: km > 0 ? 6 : head ? 5 : 3.5 } : null;
+      drawReticle(c, cx, cy, { gap, len: s.aiming ? 3 : 4, col, mark }, this.res);
     }
 
     // ---------------------------------------------------------- cylinder + rounds
@@ -756,20 +648,10 @@ export class Hud {
         stx = Math.round(F.vitals.x + F.vitals.w + 6);
         sty = Math.round(F.vb - 26);
       } else {
+        // (the HUD set's frame not laid out: nothing is painted here, the pieces wait for it)
         x = 8 - slide * 200;
         y = H - 28;
         this.anchors.soul = null;
-        const bw = 156, bh = 16;
-        this.blit(barFrame(bw, bh), x + 18 + sx, y + sy);
-        drawBarFill(c, x + 18 + sx, y + sy, bw, bh, frac, this.hpFlash > 0.5 ? { o: '#fff', d: '#fff', m: '#ffe0d0', l: '#fff', h: '#fff' } : low && Math.sin(this.t * 9) > 0 ? { ...UI.blood, m: '#ff5a3a' } : UI.blood, this.hpTrail);
-        if (s.shield > 0) drawBarFill(c, x + 18 + sx, y - 6 + sy, bw, 9, Math.min(1, s.shield / s.maxHp), UI.sky);
-        this.spr('skullIcon', x - 2 + sx, y - 1 + sy + (low ? Math.round(Math.sin(this.t * 9)) : 0));
-        this.tl(c, `${Math.ceil(s.hp)}`, x + 26 + sx, y + 1 + sy, UI.text, 16);
-        this.tl(c, `/${Math.round(s.maxHp)}`, x + 26 + measure(c, `${Math.ceil(s.hp)}`) + sx, y + 1 + sy, UI.textDim, 16);
-        const by = y + 18;
-        this.blit(barFrame(110, 10), x + 18, by);
-        drawBarFill(c, x + 18, by, 110, 10, stam, UI.venom);
-        this.spr('scorp', x + 130, by + 1);
         itemX = x + 18;
         itemY = y - 30;
         stx = x + 182;
@@ -788,17 +670,21 @@ export class Hud {
       if (s.combo > this.lastCombo) this.streakPop = 1;
       this.lastCombo = s.combo;
       this.streakPop = Math.max(0, this.streakPop - dt * 5);
-      // statuses
+      // statuses: a gilt stone cartouche well each (no round pieces in the HUD), holding the status's own
+      // sculpted piece, inked by the item illustrator (ui/StatusArt); the stack count is cut in beside it
+      registerStatusArt();
+      const SW = 22;
       for (const st of s.status) {
         if (st.stacks <= 0) continue;
         const info = STATUS_INFO[st.id];
-        // a little gilt stone cartouche well holds each status (no round pieces in the HUD)
-        const md = KitBake.frame('stone', 18, 18, this.res, { rail: 3, gilt: true, dark: true });
-        if (md) drawKit(c, md, stx, sty);
-        else drawPanel(c, panel('slot', 18, 18, this.res, { seed: 2 }), stx, sty);
-        this.spr(info.icon, stx + 5, sty + 5);
-        this.tl(c, String(Math.round(st.stacks)), stx + 15, sty + 8, info.css, 16);
-        stx += 30;
+        const md = KitBake.frame('stone', SW, SW, this.res, { rail: 3, gilt: true, dark: true });
+        if (md) drawKit(c, md, stx, sty - 4);
+        const bob = Math.sin(this.t * 2.1 + stx * 0.07) * 0.5;
+        drawArt(c, statusKey(st.id), stx + 1, sty - 3 + bob, SW - 2, SW - 2, this.res);
+        const n = String(Math.round(st.stacks));
+        const nx = stx + SW + 1, ny = sty + 4;
+        this.lt(() => text3d(c, n, nx, ny, { face: info.css, align: 'left', depth: 1 }));
+        stx += SW + 8 + (n.length - 1) * 8;
       }
       // the pockets: a gilt stone well each, the item's own illustration in it (ui/ItemArt)
       let ix = itemX;
@@ -832,7 +718,6 @@ export class Hud {
 
     // ---------------------------------------------------------- rank + purse (top left)
     {
-      const x = 6 - slide * 160, y = 6;
       if (s.rank !== this.lastRank) {
         this.rankPop = 1;
         this.lastRank = s.rank;
@@ -856,20 +741,6 @@ export class Hud {
           rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : '#ffd772', hot: '#ffffff', outline: '#070a1c', align: 'center' }, dt);
           rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'right' }, dt);
         });
-      } else {
-        const star = starBadge(15);
-        const bounce = Math.round(Math.sin(this.rankPop * Math.PI) * 4);
-        this.blit(star, x, y - bounce);
-        this.tl(c, String(s.rank), x + star.width / 2, y + 8 - bounce, UI.wood.o, 16, 'center', false);
-        // the bounty is a purse of reward money, counted up like a wanted poster's figure
-        const bt = Math.round(s.bountyTotal ?? 0);
-        if (bt > this.bountyShown + 0.5) this.bountyPop = 1;
-        this.bountyShown += (bt - this.bountyShown) * Math.min(1, dt * 7);
-        if (Math.abs(bt - this.bountyShown) < 0.5) this.bountyShown = bt;
-        this.bountyPop = Math.max(0, this.bountyPop - dt * 3);
-        this.tl(c, 'BOUNTY', x + 38, y + 1, UI.textDim, 16);
-        const lift = Math.round(this.bountyPop * 3);
-        this.tl(c, '$' + Math.round(this.bountyShown).toLocaleString('en-US'), x + 38, y + 14 - lift, this.bountyPop > 0.2 ? '#fff3d6' : UI.brass.h, 16);
       }
       // gold purse
       this.goldShown += (s.gold - this.goldShown) * Math.min(1, dt * 8);
@@ -882,11 +753,6 @@ export class Hud {
         const gs = String(Math.round(s.gold));
         const gp = this.goldPop;
         if (this.frameUp) this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : '#ffd772', hot: '#ffffff', outline: '#0a0604', align: 'center' }, dt));
-      } else {
-        const gy = y + 30;
-        this.spr('coinBig', x + 38, gy - Math.round(this.goldPop * 3));
-        this.tl(c, String(Math.round(this.goldShown)), x + 54, gy - 1, UI.brass.l, 16);
-        if (s.combo > 2) this.tl(c, `${s.combo} KILL STREAK`, x + 2, gy + 16, s.combo > 25 ? UI.blood.h : UI.brass.h, 16);
       }
     }
 
@@ -944,31 +810,7 @@ export class Hud {
         this.tl(c, l1, ex, wy - 13, col, 16, 'right');
         if (l2) this.tl(c, l2, ex, wy + 1, col, 16, 'right');
       } else if (!glass) this.tl(c, s.zone, cx, Math.round(py + 15 * k + (tl < 900 ? 14 : 3) * k) + 4 - drop, 'rgba(240,220,180,0.85)', 16, 'center');
-    } else if (!s.boss) {
-      if (s.wave !== this.lastWave) {
-        this.lastWave = s.wave;
-        this.waveDrop = 0;
-        this.signSwing = 0.6;
-      }
-      this.waveDrop = Math.min(1, this.waveDrop + dt * 2);
-      this.signSwing *= Math.exp(-dt * 1.5);
-      const drop = Math.round((1 - easeOutBounce(this.waveDrop)) * -40) - slide * 60;
-      const sw = Math.round(Math.sin(this.t * 3) * this.signSwing * 4);
-      const sgW = 116, sgH = 26;
-      const sx = cx - sgW / 2 + sw, sy = 8 + drop;
-      chain(c, sx + 12, -2, sy + 1);
-      chain(c, sx + sgW - 12, -2, sy + 1);
-      this.blit(woodPanel(sgW, sgH, 11, { iron: true }), sx, sy);
-      this.tl(c, s.waveLabel, cx + sw, sy + 5, UI.text, 16, 'center');
-      const tl = Math.ceil(s.waveTime);
-      if (tl < 900) {
-        const pw = 84;
-        this.blit(parchment(pw, 16, 4), cx - pw / 2 + sw, sy + sgH + 1);
-        this.tl(c, `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}`, cx + sw, sy + sgH + 2, UI.wood.o, 16, 'center', false);
-      }
-      this.tl(c, s.zone, cx, sy + sgH + 20, 'rgba(240,220,180,0.85)', 16, 'center');
-      this.topClear = sy + sgH + 36;
-    } else {
+    } else if (s.boss) {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
       // (the rail's real right end, its cap: the bar takes all the room the rail leaves it)
@@ -1024,46 +866,6 @@ export class Hud {
         }
         if (a.cd > 0.05 && a.cd < 99) this.tl(c, a.cd < 1 ? a.cd.toFixed(1) : String(Math.ceil(a.cd)), a.x, a.y - 8, UI.text, 16, 'center');
       }
-    } else {
-      const ux = W - 26 + slide * 200, uy = H - 30;
-      // ultimate ring
-      const R = 19;
-      this.blit(ironPlate(46, 46, 7), ux - 23, uy - 23);
-      const ready = s.ult >= 1;
-      for (let i = 0; i < 64; i++) {
-        const t = i / 64;
-        if (t > s.ult) break;
-        const a = -Math.PI / 2 + t * Math.PI * 2;
-        px(c, Math.round(ux + Math.cos(a) * (R - 2)), Math.round(uy + Math.sin(a) * (R - 2)), 2, 2, ready ? (Math.sin(this.t * 8 + i * 0.3) > 0 ? UI.brass.h : UI.brass.l) : UI.brass.m);
-      }
-      this.anchors.ult = { x: ux, y: uy, frac: s.ult, ready };
-      if (!this.use3D) this.spr('scorp_x2', ux - 8, uy - 8, 1, ready ? 1 : 0.5);
-      if (!this.touch) drawPanel(c, inkKey('Z', this.res), ux - 7, uy + 20);
-      let kx = ux - 52;
-      for (let i = s.skills.length - 1; i >= 0; i--) {
-        const sk = s.skills[i];
-        const sz = 24;
-        const x = kx - sz / 2, y = uy - 14;
-        this.blit(slot(sz, i + 1), x, y);
-        this.spr(sk.icon, x + 8, y + 8, 1, sk.cd > 0 ? 0.45 : 1);
-        if (sk.cd > 0) {
-          const f = Math.max(0, Math.min(1, sk.cd / sk.max));
-          // clockwise sweep
-          c.save();
-          c.beginPath();
-          c.moveTo(x + sz / 2, y + sz / 2);
-          c.arc(x + sz / 2, y + sz / 2, sz, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
-          c.closePath();
-          c.clip();
-          px(c, x + 3, y + 3, sz - 6, sz - 6, 'rgba(10,6,3,0.6)');
-          c.restore();
-          if (sk.cd < 9.5) this.tl(c, sk.cd < 1 ? sk.cd.toFixed(1) : String(Math.ceil(sk.cd)), x + sz / 2, y + 4, UI.text, 16, 'center');
-        } else if (Math.sin(this.t * 3 + i) > 0.97) px(c, x + 4, y + 4, 2, 2, UI.brass.h);
-        const kc = inkKey(sk.key, this.res);
-        if (!this.touch) drawPanel(c, kc, x + sz / 2 - kc.w / 2, y + sz + 1);
-        if (sk.charges !== undefined && sk.charges > 1) this.tl(c, String(sk.charges), x + sz - 4, y - 6, UI.text, 16);
-        kx -= 30;
-      }
     }
 
     // ---------------------------------------------------------- objective + marker
@@ -1113,7 +915,10 @@ export class Hud {
           // over the action the pin shrinks back and keeps its distance to itself
           const calm = !edge && this.inAction(mx, my);
           ar.markers.push({ x: mx, y: my, kind: t.kind, edge, ang, calm });
-          if (hw && !calm) this.tl(c, `${Math.round(d)} m`, mx - (edge ? Math.cos(ang) * 8 : 0), my + 14, 'rgba(255,236,190,0.95)', 16, 'center');
+          if (hw && !calm) {
+            const dm = `${Math.round(d)} m`, tx = mx - (edge ? Math.cos(ang) * 8 : 0), ty = my + 12;
+            this.lt(() => text3d(c, dm, tx, ty, { face: T3D.gold, align: 'center', depth: 1 }));
+          }
         }
       }
       this.anchors.arsenal = ar;
@@ -1122,13 +927,6 @@ export class Hud {
     const hot = s.hitMarker > 0 || s.killMarker > 0 || !!s.boss || s.aiming || this.hpFlash > 0;
     this.heat += ((hot ? 1 : 0) - this.heat) * Math.min(1, dt * (hot ? 6 : 0.7));
     this.anchors.paper = { right: W - 8 + slide * 220, y: Math.max(10 * k, this.cornerBottom + 6), k, compact: H < 250 || W < 520, speed: s.speed, heat: this.heat };
-    if (s.objective && !this.use3D) {
-      const ow = Math.max(150, Math.ceil(Math.max(measure(c, s.objective.text, 16), measure(c, s.objective.sub, 16))) + 20);
-      const ox = W - ow - 8 + slide * 200, oy = 8;
-      this.blit(parchment(ow, 38, 7), ox, oy);
-      this.tl(c, s.objective.text.toUpperCase(), ox + 8, oy + 3, UI.blood.d, 16, 'left', false);
-      this.tl(c, s.objective.sub, ox + 8, oy + 19, UI.wood.d, 16, 'left', false);
-    }
     // ---------------------------------------------------------- the picture layer, then the type over it
     for (const p of this.painters) p.paint(c, dt);
     for (const f of this.late) f();
@@ -1157,27 +955,7 @@ export class Hud {
         }
         continue;
       }
-      p.vy += (p.kind === 'smoke' ? -10 : p.kind === 'spark' ? 120 : 260) * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (p.kind === 'casing') {
-        if (p.y > H - 4) {
-          p.y = H - 4;
-          p.vy *= -0.35;
-          p.vx *= 0.6;
-        }
-        p.rot! += dt * 14;
-        px(c, p.x, p.y, 2, 3, UI.brass.l);
-        px(c, p.x, p.y, 2, 1, UI.brass.h);
-      } else if (p.kind === 'spark') {
-        const a = Math.max(0, 1 - p.t / p.life);
-        c.globalAlpha = a;
-        px(c, p.x, p.y, 2, 2, p.col ?? UI.brass.h);
-        c.globalAlpha = 1;
-      } else if (p.kind === 'smoke') {
-        const a = 1 - p.t / p.life;
-        px(c, p.x, p.y, 3, 3, `rgba(220,210,190,${a * 0.6})`);
-      }
+      // (the old square pixel specks are gone: only the coin flights fly on this layer)
       if (p.t > p.life) this.parts.splice(i, 1);
     }
 
@@ -1206,7 +984,7 @@ export class Hud {
           const press = this.promptT % 1.4 < 0.12 ? 1 : 0;
           drawPanel(c, kc, x - bw / 2, y - 9 - pop + press);
           const ptw = text3d(c, s.prompt.text, x - bw / 2 + kc.w + 6, y - 8 - pop, { face: T3D.cream });
-          brassRule(c, x - bw / 2 + kc.w + 6 + ptw, y + 6 - pop, Math.round(ptw * easeOutCubic(Math.min(1, this.promptT / 0.3))), this.promptT);
+          giltRule(c, x - bw / 2 + kc.w + 6 + ptw, y + 7 - pop, ptw * easeOutCubic(Math.min(1, this.promptT / 0.3)), ptw, this.res);
         }
         c.globalAlpha = 1;
       }
@@ -1222,13 +1000,11 @@ export class Hud {
         mx = W / 2 + dx * Math.min(1, k);
         my = H / 2 + dy * Math.min(1, k);
       }
-      const bob = Math.round(Math.sin(this.t * 5) * 2);
-      const col = Math.sin(this.t * 6) > 0 ? UI.brass.h : UI.brass.l;
-      // (over the action it stays, faint)
-      if (!off && this.inAction(mx, my)) c.globalAlpha = 0.35;
-      for (let i = 0; i < 6; i++) px(c, Math.round(mx) - 5 + i, Math.round(my) - 10 + bob + i, 11 - i * 2, 1, i === 0 ? UI.wood.o : col);
-      px(c, Math.round(mx) - 1, Math.round(my) - 18 + bob, 3, 7, col);
-      px(c, Math.round(mx) - 1, Math.round(my) - 8 + bob, 3, 2, col);
+      const bob = Math.sin(this.t * 3.2) * 1.5;
+      // the dagger waypoint (ui/HudMarks), blade down over the spot; at the edge it turns to point the way
+      const fa = !off && this.inAction(mx, my) ? 0.35 : 1;
+      const ang = off ? Math.atan2(my - H / 2, mx - W / 2) - Math.PI / 2 : 0;
+      drawPin(c, mx, my - 12 + (off ? 0 : bob), 26, this.res, fa, ang);
       c.globalAlpha = 1;
     }
 
@@ -1297,8 +1073,8 @@ export class Hud {
         text3dReveal(c, tt.text, cx, yy, { size: 32, face: T3D.cream, align: 'center', depth: 2 }, tt.t / 0.45);
         const bloom = easeOutBack(Math.min(1, Math.max(0, (tt.t - 0.3) / 0.3)));
         if (bloom > 0) {
-          blitObj(c, uiMark('lotus'), cx - tw2 - 12, yy + 2 - bloom * 6 + Math.sin(this.t * 2.2) * 1.2, 2, Math.min(1, bloom));
-          blitObj(c, uiMark('gem'), cx + tw2 + 9, yy + 26 + Math.round(Math.sin(this.t * 2.2 + 1.6)), 1, Math.min(1, bloom));
+          drawMark(c, 'lozenge', cx - tw2 - 16, yy + 10 - bloom * 4 + Math.sin(this.t * 2.2) * 1.2, 9, this.res, Math.min(1, bloom));
+          drawMark(c, 'lozenge', cx + tw2 + 16, yy + 22 + Math.sin(this.t * 2.2 + 1.6), 7, this.res, Math.min(1, bloom));
         }
         placed.push({ id: 'title', x: (cx - tw2 - 18) * S, y: yy * S, w: (tw2 * 2 + 36) * S, h: (tt.sub ? 62 : 36) * S });
         if (tt.sub && k > 0.6) {
@@ -1333,9 +1109,9 @@ export class Hud {
       const title = title0;
       const tw = text3d(c, title, xr, ty, { ...TYPE.body, face: inkFor(tt.color), align: 'right' });
       // a brass rule draws itself in under the words, a bud at its tip, a glint running along it once
-      brassRule(c, xr, ty + 14, Math.round(tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3)))), tt.t);
+      giltRule(c, xr, ty + 15, tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3))), tw, this.res);
       const wink = tt.t < 0.45 ? 1 + Math.round(Math.sin(tt.t * 40) * 0.5) : 1;
-      blitObj(c, uiMark('gem'), xr - tw - 8, ty + 6 + Math.round(Math.sin(this.t * 3 + i * 1.3) * 0.8), wink, 1);
+      drawMark(c, 'lozenge', xr - tw - 9, ty + 7 + Math.sin(this.t * 3 + i * 1.3) * 0.8, 6 + (wink - 1) * 2, this.res);
       // the hint under it: short lines in the corner column, at most three (the whole note is kept in the ledger)
       const subs = subs0;
       subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' }));
@@ -1425,19 +1201,3 @@ function inkFor(css: string) {
 }
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-/** a thin brass rule ending at `right`, drawn leftward `w` px: a dark seat under it, a lotus bud at its open
- *  end, and a glint that runs along it once as it lands (toasts, prompts) */
-function brassRule(c: CanvasRenderingContext2D, right: number, y: number, w: number, t: number) {
-  if (w < 3) return;
-  const l = Math.round(right - w);
-  px(c, l + 1, y + 1, w, 1, UI.shadow);
-  px(c, l, y, w, 1, UI.brass.l);
-  const g = Math.round((t - 0.35) * 160);
-  if (g >= 0 && g < w) px(c, right - g - 3, y, 3, 1, UI.brass.h);
-  // the bud: a little stepped lotus, ink-edged
-  px(c, l - 3, y - 1, 3, 3, UI.shadow);
-  px(c, l - 2, y - 2, 1, 5, UI.shadow);
-  px(c, l - 2, y - 1, 1, 3, UI.brass.h);
-  px(c, l - 3, y, 3, 1, UI.brass.m);
-  px(c, right, y - 1, 1, 3, UI.brass.m);
-}

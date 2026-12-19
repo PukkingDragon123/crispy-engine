@@ -20,9 +20,8 @@
 import * as THREE from 'three';
 import { PixelFx, wrapInk, h3, clamp, clamp01, TAU, uiSfx, KNZ } from './HudKit';
 import { blitObj, blitShear, blitShearObj, shadowOffset, variant, pixelText, pixelTextWidth } from './HudSprites';
-import { sprite, nine } from './PixelUI';
-import { HUD_ART as ART } from './HudArt';
-import { text3d, uiMark, T3D } from './Text3D';
+import { text3d, T3D } from './Text3D';
+import { drawMark } from './HudMarks';
 import { KitBake } from './kit/KitBake';
 
 /** what one note says */
@@ -77,7 +76,7 @@ const sm = (a: number, b: number, v: number) => {
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-/** the note's paper: the authored torn-parchment frame (HudArt nine_parch) stretched to the note */
+/** the note's backing: a faint feathered smoke wash under the type */
 function notePaper(w: number, h: number, seed: number, coffee: [number, number, number], scorch: [number, number]) {
   const cv = document.createElement('canvas');
   cv.width = w;
@@ -96,8 +95,6 @@ function notePaper(w: number, h: number, seed: number, coffee: [number, number, 
       img.data[o + 3] = Math.round(a * a * 0.17 * 255);
     }
   c.putImageData(img, 0, 0);
-  void nine;
-  void ART;
   void coffee;
   void scorch;
   return cv;
@@ -450,9 +447,6 @@ export class MissionPaper {
     this.glow.update(dt, s);
   }
 
-  private nailSprite() {
-    return sprite(ART.nail);
-  }
 
 
   paint(c: CanvasRenderingContext2D, dt: number, quests: PaperQuest[], pa: PaperAnchor, s: number, recent: { text: string; age: number }[]) {
@@ -579,7 +573,7 @@ export class MissionPaper {
     // a brass lotus on the title's left shoulder, breathing, tipping a little in the wind (asymmetric on purpose)
     if (n.state !== 'burn' && n.titleW > 0) {
       const lx = left + n.w / 2 - n.titleW / 2 - 9 * u, ly = top + n.titleY + 5 * u + Math.sin(t * 1.9) * 1.1;
-      blitObj(c, uiMark('lotus'), lx + Math.sin(t * 1.3) * 0.6, ly, 1, alpha);
+      drawMark(c, 'lozenge', lx + Math.sin(t * 1.3) * 0.6, ly, 8, c.getTransform().a || 1, alpha);
     }
   }
 

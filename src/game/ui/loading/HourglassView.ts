@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { buildVoxelGeometry } from '../../../engine/voxel/Mesher';
 import { globalUniforms } from '../../../engine/render/VoxelMaterial';
-import { HG, glyphModel, FLOAT_GLYPHS } from '../../models/props/hourglass';
+import { HG, glyphModelFine, FLOAT_GLYPHS } from '../../models/props/hourglass';
 import { HourglassRig, PT_FRAG, hash1 } from './HourglassRig';
 import { MemoryShards, type MemoryEvent } from './MemoryShards';
 
@@ -244,7 +244,7 @@ export class HourglassView {
 
   private buildGlyphs() {
     FLOAT_GLYPHS.forEach((def, i) => {
-      const geo = buildVoxelGeometry(glyphModel(def), { voxelSize: 0.05, pivot: 'center', ao: 0.4 });
+      const geo = buildVoxelGeometry(glyphModelFine(def, 5), { voxelSize: 0.01, pivot: 'center', ao: 0.4 });
       const u = { value: 0.2 };
       const m = new THREE.ShaderMaterial({ vertexShader: GLYPH_VERT, fragmentShader: GLYPH_FRAG, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uA: u } });
       const mesh = new THREE.Mesh(geo, m);

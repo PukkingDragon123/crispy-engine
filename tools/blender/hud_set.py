@@ -21,7 +21,8 @@ Units: every piece is drawn in HUD pixels through q() (PXM HUD px a kit metre), 
   hs_foot       the column's foot: a binding and a stepped base (origin: its top centre)
   hs_slot       a stepped cartouche slot on a corbel: a square stepped well, an onyx figure strip, a tie bar
                 (origin: its left end at the column's face, on its centre line)
-  hs_ingot      three gold deben ingots, stamped (the purse's icon in the first slot's well; origin: its centre)
+  hs_ingot      a stack of three gold deben bars with lit top faces, stamped (the purse's icon in the first
+                slot's well; origin: its centre)
   hs_plinth     the vitals' stepped sandstone plinth (origin: its bottom left)
   hs_hp         the stepped onyx plate for the soul's figure (origin: its bottom left)
   hs_stopper    the soul reliquary's canopic lid: a falcon head (Qebehsenuef), a lapis wig, a gilt collar
@@ -307,14 +308,22 @@ def slot():
 
 def ingots():
     with obj('hs_ingot', extras=dict(role='ingot')):
-        # three gold deben bars, battered trapezoids, a stamp pressed in each
-        for (cx, cy, w, z, tilt) in ((-3.6, -4.2, 6.6, 0.0, 0.04), (3.8, -4.4, 6.4, 0.3, -0.05), (0.2, 1.4, 6.2, 2.2, 0.06)):
+        # a little stack of gold deben bars seen from a touch above: each bar a long, low battered trapezoid (its
+        # front face in shade) under a lit top face that narrows back toward the wall, a stamp pressed into the top;
+        # two bars side by side and a third laid across them, a little askew. Wider than tall: a pile, not a bell.
+        bars = ((-3.7, -3.2, 7.0, 0.0, 0.03, 0.0), (3.6, -3.4, 6.8, 0.5, -0.04, 0.0), (0.3, 0.6, 7.4, 2.4, 0.05, 0.4))
+        for (cx, cy, w, z, tilt, lean) in bars:
             hw = w / 2
-            P = np.array([(-hw, -2.6), (hw, -2.6), (hw - 1.3, 2.6), (-hw + 1.3, 2.6)])
             c, s_ = math.cos(tilt), math.sin(tilt)
-            P = P @ np.array([[c, s_], [-s_, c]]) + [cx, cy]
-            pslab(P, z, z + 4.2, 'gilt', bev=1.0)
-            pslab(crect(cx, cy, 1.6, 0.9, 0.4), z + 3.9, z + 4.5, 'brass', bev=0.2)
+            R = np.array([[c, s_], [-s_, c]])
+            # the front face: wide at its foot, its shoulders chamfered in
+            F = np.array([(-hw, -1.3), (hw, -1.3), (hw - 0.7, 1.0), (-hw + 0.7, 1.0)]) @ R + [cx, cy]
+            pslab(F, z, z + 3.6, 'gilt', bev=0.5)
+            # the top face, receding (narrower at its back edge, shifted by the bar's lean)
+            T = np.array([(-hw + 0.7, 1.0), (hw - 0.7, 1.0), (hw - 1.5 + lean, 2.5), (-hw + 1.5 + lean, 2.5)]) @ R + [cx, cy]
+            pslab(T, z - 0.6, z + 3.0, 'brass', bev=0.35)
+            # the stamp: a small sunk cartouche on the top face, and a nick out of the front edge
+            pslab(crect(cx + lean * 0.5, cy + 1.75, 1.3, 0.35, 0.2), z + 2.8, z + 3.25, 'gilt', bev=0.1)
 
 
 # =============================================================================== the vitals

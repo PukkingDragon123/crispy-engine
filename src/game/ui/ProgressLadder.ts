@@ -48,12 +48,11 @@ import { blueprintScroll } from '../models/props/treasure';
 import { signpost } from '../models/props/western';
 import { sculpt, Surf, fbm3, h3, mixc, mulc, clamp, clamp01, len2, sdRoundBox2, TAU, METAL, KNZ } from './HudKit';
 import { SpriteBank, Shot, Sprite, blitC, blitObj, variant, wrap, pixelText, pixelTextWidth } from './HudSprites';
-import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
-import { sprite, nine, HUD_PAL } from './PixelUI';
+import { text3d, text3dReveal, T3D, TYPE } from './Text3D';
+import { drawMark, sparkle } from './HudMarks';
 import { uiScale } from './InkPanel';
 import { UiLayout } from './UiLayout';
 import { KitBake, drawKit } from './kit/KitBake';
-import { HUD_ART as ART } from './HudArt';
 import { Blueprints } from '../meta/Blueprints';
 import { SUBAREAS } from '../world/RegionGen';
 import { NILE_AREAS } from '../world/NileGen';
@@ -225,10 +224,14 @@ export class ProgressLadder {
   private resize() {
     this.s = this.d.hud.scale || uiScale();
     const w = Math.ceil(window.innerWidth / this.s), h = Math.ceil(window.innerHeight / this.s);
-    if (w === this.w && h === this.h) return;
-    this.w = this.cv.width = w;
-    this.h = this.cv.height = h;
-    this.c.imageSmoothingEnabled = false;
+    // painted at the HUD's own resolution (device px per HUD px), so its photographs, kit bakes and type stay crisp
+    const K = this.dpx;
+    if (w === this.w && h === this.h && K === this.K) return;
+    this.K = K;
+    this.w = w;
+    this.h = h;
+    this.cv.width = Math.ceil(w * K);
+    this.cv.height = Math.ceil(h * K);
   }
 
   private readCounts() {
@@ -257,58 +260,7 @@ export class ProgressLadder {
     this.tipQ.push(id);
   }
 
-  // ---------------------------------------------------------------- pictures (authored pixel sprites)
-  private ledgerCache = new Map<string, Sprite>();
-  /** a canvas as the Sprite shape the paint code uses */
-  private asSprite(key: string, make: () => HTMLCanvasElement): Sprite {
-    let sp = this.ledgerCache.get(key);
-    if (!sp) {
-      const cv = make();
-      sp = { cv, w: cv.width, h: cv.height, bx: 0, by: 0, bw: cv.width, bh: cv.height };
-      this.ledgerCache.set(key, sp);
-    }
-    return sp;
-  }
-  /** the leather strap hanging from its brass buckle */
-  private strap() {
-    return this.asSprite('strap', () => {
-      const w = ART.strap.w, h = STRAP_L + 18;
-      const cv = document.createElement('canvas');
-      cv.width = Math.max(w, ART.buckle.w);
-      cv.height = h;
-      const g = cv.getContext('2d')!;
-      const sx = Math.round((cv.width - w) / 2);
-      for (let y = 6; y < h; y += ART.strap.h) g.drawImage(sprite(ART.strap), sx, y);
-      g.drawImage(sprite(ART.buckle), Math.round((cv.width - ART.buckle.w) / 2), 0);
-      return cv;
-    });
-  }
-  private concho(S: number) {
-    void S;
-    return this.asSprite('concho', () => sprite(ART.concho_l));
-  }
-  /** a pinned parchment tag (the authored torn-parchment frame), its nail at the left or the top */
-  private paper(W: number, H: number, pin: 'left' | 'top') {
-    return this.asSprite(`paper${W}x${H}${pin}`, () => {
-      const cv = document.createElement('canvas');
-      cv.width = W + 4;
-      cv.height = H + 6;
-      const g = cv.getContext('2d')!;
-      g.drawImage(nine(ART.nine_parch, W, H, 8), 2, 3);
-      const nl = sprite(ART.nail);
-      if (pin === 'left') g.drawImage(nl, 3, Math.round(3 + H / 2 - nl.height / 2));
-      else g.drawImage(nl, Math.round(2 + W / 2 - nl.width / 2), 3);
-      return cv;
-    });
-  }
-  private cartridge() {
-    return this.asSprite('cart', () => sprite(ART.cart));
-  }
-  /** the zone badge (a signpost) and the finds badge (a blueprint roll) */
-  private prop(name: string, S: number, ..._rest: unknown[]) {
-    void S;
-    return this.asSprite('prop:' + name, () => sprite(name === 'sign' ? ART.signpost : ART.prize_blueprint));
-  }
+  // ---------------------------------------------------------------- pictures (photographs of the game's own 3D models)
   /** the next boss, photographed from its own rig (its portrait in the badge; built once, then let go) */
   private boss(key: string, S: number) {
     return this.bank.get('lg:boss', key + '@' + S, 40, (): Shot | null => {
@@ -328,6 +280,8 @@ export class ProgressLadder {
   }
   /** device px per HUD px: the pictures are photographed at screen resolution and drawn at their HUD size, so they
    *  stay crisp (never a small picture blown up into chunky pixels) */
+  /** device px per HUD px of this layer's canvas */
+  private K = 1;
   private get dpx() {
     return Math.max(1, Math.min(3, (this.d.hud as unknown as { res?: number }).res ?? 2));
   }
@@ -408,6 +362,8 @@ export class ProgressLadder {
     this.resize();
     const { hud, engine: eng, director: dr, world } = this.d;
     const c = this.c;
+    c.setTransform(this.K, 0, 0, this.K, 0, 0);
+    c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, this.w, this.h);
     const vis = hud.visible && !eng.paused;
     this.show += ((vis ? 1 : 0) - this.show) * Math.min(1, dt * 6);
@@ -465,7 +421,7 @@ export class ProgressLadder {
     const F = hud.anchors.frame;
     // (no figure without its frame: they wait for the HUD set's pieces)
     if (!F || !hud.frameUp) return;
-    const K = this.s;
+    const K = this.K;
     // each picture fills its well, standing a little proud of the gilt rim
     const icS = Math.round(F.slots[1].well.s * 1.2);
     // (photographed at screen resolution, drawn at icS HUD px: crisp, never blown-up pixels)
@@ -514,7 +470,7 @@ export class ProgressLadder {
     const tw = Math.max(pixelTextWidth(r.title, 16), pixelTextWidth(r.sub, 16) + 4);
     const W = Math.min(230, Math.ceil((tw + 26) / 8) * 8);
     const H = 30;
-    const pp = KitBake.strip('tip', W, H, this.s, { tack: true });
+    const pp = KitBake.strip('tip', W, H, this.K, { tack: true });
     const e = 1 - Math.pow(1 - r.slide, 3);
     const px = Math.round(x - (W + 10) * (1 - e));
     const swing = Math.sin(this.t * 1.3 + i) * 0.4 + Math.sin(r.pop * Math.PI * 3) * r.pop * 2;
@@ -566,7 +522,7 @@ export class ProgressLadder {
       const al = C.show * this.show * C.under;
       if (tur) blitObj(c, tur, x, y - 14 + bob, 3, al * (shop.hidden ? 0.5 : 1), tw, th);
       c.globalAlpha = al;
-      pixelText(c, shop.hidden ? 'dug in' : dist, x, y + 4 + bob, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });
+      text3d(c, shop.hidden ? 'dug in' : dist, x, y + 4 + bob, { face: shop.hidden ? T3D.dim : T3D.gold, align: 'center', depth: 1 });
       c.globalAlpha = 1;
       return;
     }
@@ -599,7 +555,7 @@ export class ProgressLadder {
     if (this.d.hud.frameUp) this.d.hud.compass = { x, y, ang: C.ang, alpha: al, tag: { x: ix, y: iy } };
     if (tur) blitObj(c, tur, ix, iy - 22, 2, al * (shop.hidden ? 0.5 : 0.95), tw, th);
     c.globalAlpha = al;
-    pixelText(c, shop.hidden ? 'dug in' : dist, ix, iy - 9, { size: 16, color: shop.hidden ? '#c9a97c' : '#ffd36b', align: 'center', outline: '#1a0e06' });
+    text3d(c, shop.hidden ? 'dug in' : dist, ix, iy - 9, { face: shop.hidden ? T3D.dim : T3D.gold, align: 'center', depth: 1 });
     c.globalAlpha = 1;
   }
 
@@ -653,7 +609,7 @@ export class ProgressLadder {
     const vis = this.show * clamp01(e * 1.5) * (1 - this.tipHold);
     c.globalAlpha = vis;
     const sw = Math.round(sway);
-    blitObj(c, uiMark('lotus'), x + 8, yy + 11 + sw + Math.sin(T.t * 2) * 1.1, 1, vis);
+    drawMark(c, 'lozenge', x + 7, yy + 11 + sw + Math.sin(T.t * 2) * 1.1, 8, this.K, vis);
     text3dReveal(c, line, x + 18, yy + 5 + sw, TYPE.title, T.t / 0.4);
     c.globalAlpha = 1;
     c.restore();
@@ -679,11 +635,9 @@ export class ProgressLadder {
       p.vy = p.vy * (1 - dt * 3) + 30 * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      c.globalAlpha = (1 - p.t / p.life) * this.show;
-      c.fillStyle = p.c;
-      c.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+      const f = 1 - p.t / p.life;
+      sparkle(c, p.x, p.y, 1.2 + f * 1.6, p.c, f * this.show);
     }
-    c.globalAlpha = 1;
   }
 
   dispose() {

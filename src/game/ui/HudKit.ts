@@ -365,18 +365,33 @@ interface Pt extends PxOpts {
 const PXV = /* glsl */ `
 attribute float size;
 attribute vec4 tint;
-uniform float uSnap, uPR;
+uniform float uPR;
 varying vec4 vC;
 void main(){
   vC = tint;
-  vec3 p = position;
-  p.xy = floor(p.xy / uSnap + 0.5) * uSnap;
+  // (no snapping to the HUD grid: the motes drift smoothly, drawn soft at screen resolution)
   gl_PointSize = size * uPR;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
-const PXF = /* glsl */ `varying vec4 vC; void main(){ if (vC.a < 0.02) discard; gl_FragColor = vC; }`;
+// soft, realistic motes: dust is a soft-edged speck with a slightly lit upper side; glow is a hot core in a halo
+const PXF = /* glsl */ `varying vec4 vC; uniform float uAdd;
+void main(){
+  vec2 q = gl_PointCoord - 0.5;
+  float r = length(q) * 2.0;
+  if (r > 1.0 || vC.a < 0.02) discard;
+  float a;
+  vec3 col = vC.rgb;
+  if (uAdd > 0.5) {
+    a = exp(-r * r * 5.5) + 0.55 * exp(-r * r * 26.0);
+    col = mix(col, vec3(1.0), 0.35 * exp(-r * r * 30.0));
+  } else {
+    a = 1.0 - smoothstep(0.42, 1.0, r);
+    col *= 0.86 + 0.22 * clamp(0.5 - q.y - q.x * 0.4, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(col, vC.a * a);
+}`;
 
-/** square HUD-pixel particles in the HUD overlay scene */
+/** soft motes and glints in the HUD overlay scene (sizes in HUD px; drawn soft at screen resolution) */
 export class PixelFx {
   points: THREE.Points;
   private list: Pt[] = [];
@@ -393,7 +408,7 @@ export class PixelFx {
     this.geo.setAttribute('tint', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('size', new THREE.BufferAttribute(this.siz, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uSnap: { value: 2 }, uPR: { value: 1 } },
+      uniforms: { uSnap: { value: 2 }, uPR: { value: 1 }, uAdd: { value: additive ? 1 : 0 } },
       vertexShader: PXV,
       fragmentShader: PXF,
       transparent: true,
@@ -461,7 +476,8 @@ export class PixelFx {
       this.col[n * 4 + 1] = c.g;
       this.col[n * 4 + 2] = c.b;
       this.col[n * 4 + 3] = a;
-      this.siz[n] = Math.max(1, Math.round(sz)) * s;
+      // (the soft falloff needs a wider sprite than the old hard square to carry the same weight)
+      this.siz[n] = Math.max(1, sz) * s * 2.3;
       n++;
     }
     this.geo.setDrawRange(0, n);

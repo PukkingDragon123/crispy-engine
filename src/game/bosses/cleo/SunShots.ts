@@ -4,8 +4,8 @@
 //  - Bullets hug the terrain at chest height once they leave her hands, so a
 //    curtain reads as a clean wall of light over the dunes; mandala rings orbit
 //    while they expand; every shot has a dark rim so it reads on bright sand.
-//  - All 2D here is pixel-art particle work (hand-authored sprites in a private
-//    atlas), drawn by two instanced batches: cutout shots and additive light.
+//  - The shots and motes are fine procedural light-shape textures (a private atlas
+//    of gradient fields), drawn by two instanced batches: cutout shots and additive light.
 //  - The swarm is real 3D: instanced voxel scarabs with two baked wing frames.
 import * as THREE from 'three';
 import type { Ctx } from '../../Ctx';
@@ -15,22 +15,105 @@ import type { Hit } from '../../combat/Damage';
 import { makeVoxelMaterial, type VoxelMaterial } from '../../../engine/render/VoxelMaterial';
 import { rnd } from '../../../engine/math/rand';
 
-// ============================================================================ pixel atlas
-type Art = { rows: string[]; pal: Record<string, string> };
-const SUN_PAL = { r: '#4a1006', O: '#d8481a', y: '#ffa82a', Y: '#ffe07a', W: '#fffbea' };
-const ART: Record<string, Art> = {
-  sun: { rows: ['...rrr...', '.rrOOOrr.', '.rOyyyOr.', 'rOyYYYyOr', 'rOyYWYyOr', 'rOyYYYyOr', '.rOyyyOr.', '.rrOOOrr.', '...rrr...'], pal: SUN_PAL },
-  sunS: { rows: ['.rrr.', 'rOyOr', 'ryWyr', 'rOyOr', '.rrr.'], pal: SUN_PAL },
-  ray: { rows: ['..W..', '.YWY.', '.yWy.', 'rOYOr', 'rOYOr', 'rOyOr', '.OyO.', '.rOr.', '..r..', '..r..'], pal: SUN_PAL },
-  diamond: { rows: ['...k...', '..kWk..', '.kWYyk.', 'kWYyyOk', 'kWyyyOk', '.kyyOk.', '..kOk..', '...k...'], pal: { k: '#3a1a06', W: '#fffbea', Y: '#fff0a0', y: '#ffc850', O: '#c86a1a' } },
-  petal: { rows: ['..cc...', '.cCCc..', 'cCPPCc.', 'cCPPCCc', '.cCCCc.', '..ccc..'], pal: { c: '#5a0c18', C: '#b8203a', P: '#f0607a' } },
-  petalB: { rows: ['.cc..', 'cCCc.', 'cPCCc', '.cCCc', '..cc.'], pal: { c: '#6a1020', C: '#d0304a', P: '#ff90a0' } },
-  petalE: { rows: ['c', 'C', 'C', 'P', 'C', 'c'], pal: { c: '#5a0c18', C: '#b8203a', P: '#f0607a' } },
-  glyph: { rows: ['...w...', '.w.w.w.', '..www..', 'wwwWwww', '..www..', '.w.w.w.', '...w...'], pal: { w: '#ffd890', W: '#ffffff' } },
-  mote: { rows: ['.w.', 'wWw', '.w.'], pal: { w: '#d8d8d8', W: '#ffffff' } },
-  ember: { rows: ['wW', 'Ww'], pal: { w: '#d0d0d0', W: '#ffffff' } },
-  star: { rows: ['..w..', '..W..', 'wWWWw', '..W..', '..w..'], pal: { w: '#c8c8c8', W: '#ffffff' } },
+// ============================================================================ the shot atlas
+// Every shot and mote is a procedural light-shape texture computed per texel at a fine resolution (gradient
+// fields, no painted pictures), with a dark rim so it reads on bright sand: sun orbs (a white-hot core through
+// gold to a burnt rim), ray darts (a tapered spindle, hot spine), mirage diamonds (a faceted lozenge), rose
+// petals (a cupped teardrop, edge-on as a sliver), glints and soft motes for the additive layer.
+type RGB = [number, number, number];
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const SUNC = ['#fffbea', '#ffe07a', '#ffa82a', '#d8481a', '#4a1006'].map(hex);
+const PET = ['#ff90a0', '#f0607a', '#b8203a', '#5a0c18'].map(hex);
+const DIA = ['#fffbea', '#fff0a0', '#ffc850', '#c86a1a', '#3a1a06'].map(hex);
+const ss = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 };
+const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/** a colour down a ramp (0 = first stop .. 1 = last), blended between stops */
+const ramp = (R: RGB[], t: number): RGB => {
+  const x = Math.min(R.length - 1.001, Math.max(0, t * (R.length - 1)));
+  const i = Math.floor(x);
+  return mix(R[i], R[i + 1], x - i);
+};
+type Shade = (u: number, v: number) => [number, number, number, number];
+/** sun orb: core to rim, with `core` the share of the white-hot middle */
+const orb = (core: number): Shade => (u, v) => {
+  const r = Math.hypot(u, v);
+  const t = ss(0, 1, Math.max(0, r - core) / (0.9 - core));
+  const c = ramp(SUNC, t * 0.86 + (r > 0.82 ? 0.14 * ss(0.82, 0.9, r) : 0));
+  const lit = 1 + 0.18 * ss(0.6, 0, Math.hypot(u + 0.3, v + 0.3));
+  return [c[0] * lit, c[1] * lit, c[2] * lit, ss(0.97, 0.91, r)];
+};
+const SHAPES: Record<string, { w: number; h: number; f: Shade }> = {
+  sun: { w: 64, h: 64, f: orb(0.18) },
+  sunS: { w: 48, h: 48, f: orb(0.1) },
+  ray: {
+    w: 32, h: 64,
+    f: (u, v) => {
+      const t = (v + 1) / 2; // 0 at the tip (top), 1 at the tail
+      const hw = 0.92 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.15)), 0.75) * (1 - t * 0.35);
+      const e = Math.abs(u) / Math.max(0.02, hw);
+      const c = ramp(SUNC, Math.min(1, e * 0.75 + t * 0.25 + (e > 0.8 ? 0.35 * ss(0.8, 1, e) : 0)));
+      return [c[0], c[1], c[2], ss(1.02, 0.9, e) * ss(0, 0.04, t)];
+    },
+  },
+  diamond: {
+    w: 56, h: 64,
+    f: (u, v) => {
+      const d = Math.abs(u) / 0.94 + Math.abs(v) / 0.98;
+      // four facets lit from the upper left, a bright table in the middle
+      const face = u + v < 0 ? (u < v ? 0.05 : 0.25) : u > v ? 0.6 : 0.45;
+      const tab = ss(0.42, 0.3, d);
+      const c = ramp(DIA, Math.min(1, face * (1 - tab) + (d > 0.84 ? ss(0.84, 0.96, d) : 0)));
+      return [c[0], c[1], c[2], ss(1.0, 0.94, d)];
+    },
+  },
+  petal: { w: 64, h: 56, f: (u, v) => petal(u, v, 0) },
+  petalB: { w: 56, h: 56, f: (u, v) => petal(u, v, 0.15) },
+  petalE: {
+    w: 12, h: 64,
+    f: (u, v) => {
+      const hw = 0.9 * Math.sin(Math.PI * Math.min(1, (v + 1) / 2));
+      const e = Math.abs(u) / Math.max(0.05, hw);
+      const c = ramp(PET, 0.33 + e * 0.6);
+      return [c[0], c[1], c[2], ss(1.05, 0.85, e)];
+    },
+  },
+  glyph: { w: 64, h: 64, f: (u, v) => glint(u, v, 8, 0xffd890) },
+  mote: { w: 32, h: 32, f: (u, v) => soft(u, v, 4.5) },
+  ember: { w: 32, h: 32, f: (u, v) => soft(u, v, 7) },
+  star: { w: 64, h: 64, f: (u, v) => glint(u, v, 4, 0xffffff) },
+  halo: { w: 64, h: 64, f: (u, v) => {
+    const d = Math.min(1, Math.hypot(u, v));
+    const a = Math.pow(1 - d, 1.8);
+    return [1, 1, 1, a];
+  } },
+};
+function petal(u: number, v: number, cup: number): [number, number, number, number] {
+  // a teardrop: round at the bottom, drawn to a soft point at the top, turned a little
+  const a = 0.5, cs = Math.cos(a), sn = Math.sin(a);
+  const x = u * cs - v * sn, y = u * sn + v * cs;
+  const t = (y + 1) / 2;
+  const hw = 0.86 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.08 + t * 0.92)), 0.6) * (0.55 + 0.45 * t);
+  const e = Math.abs(x) / Math.max(0.03, hw);
+  const vein = Math.exp(-x * x * 160) * 0.12 * t;
+  const shade = Math.min(1, 0.15 + e * 0.55 + (1 - t) * 0.25 + cup - vein + (e > 0.82 ? 0.4 * ss(0.82, 1, e) : 0));
+  const c = ramp(PET, shade);
+  return [c[0], c[1], c[2], ss(1.0, 0.9, e) * ss(0.0, 0.05, t) * ss(1.0, 0.94, t)];
+}
+function glint(u: number, v: number, n: number, col: number): [number, number, number, number] {
+  const r = Math.hypot(u, v), a = Math.atan2(v, u);
+  const arm = Math.pow(Math.abs(Math.cos((a * n) / 2)), 24 / n * 4);
+  const i = Math.min(1, Math.exp(-r * r * 22) * 1.1 + arm * Math.exp(-r * 3.4) * ss(1, 0.6, r));
+  const c = mix([((col >> 16) & 255) / 255, ((col >> 8) & 255) / 255, (col & 255) / 255], [1, 1, 1], Math.exp(-r * r * 30));
+  return [c[0], c[1], c[2], i];
+}
+function soft(u: number, v: number, k: number): [number, number, number, number] {
+  const r2 = u * u + v * v;
+  const i = Math.min(1, Math.exp(-r2 * k) * 1.05);
+  return [1, 1, 1, i * ss(1, 0.85, Math.sqrt(r2))];
+}
 interface Frame {
   u0: number;
   v0: number;
@@ -39,54 +122,39 @@ interface Frame {
   w: number;
   h: number;
 }
-let ATLAS: { tex: THREE.CanvasTexture; frames: Record<string, Frame> } | null = null;
+let ATLAS: { tex: THREE.DataTexture; frames: Record<string, Frame> } | null = null;
 function atlas() {
   if (ATLAS) return ATLAS;
-  const S = 64;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const g = cv.getContext('2d')!;
+  const S = 256;
+  const data = new Uint8Array(S * S * 4);
   const frames: Record<string, Frame> = {};
-  let x = 1, y = 1, rowH = 0;
-  const place = (name: string, w: number, h: number, draw: (ox: number, oy: number) => void) => {
-    if (x + w + 1 > S) {
-      x = 1;
-      y += rowH + 1;
+  let x = 2, y = 2, rowH = 0;
+  for (const [name, sh] of Object.entries(SHAPES)) {
+    if (x + sh.w + 2 > S) {
+      x = 2;
+      y += rowH + 4;
       rowH = 0;
     }
-    draw(x, y);
-    frames[name] = { u0: (x + 0.02) / S, v0: 1 - (y + h - 0.02) / S, u1: (x + w - 0.02) / S, v1: 1 - (y + 0.02) / S, w, h };
-    x += w + 1;
-    rowH = Math.max(rowH, h);
-  };
-  for (const [name, a] of Object.entries(ART)) {
-    const h = a.rows.length, w = Math.max(...a.rows.map((r) => r.length));
-    place(name, w, h, (ox, oy) => {
-      for (let j = 0; j < h; j++)
-        for (let i = 0; i < a.rows[j].length; i++) {
-          const ch = a.rows[j][i];
-          if (ch === '.' || !a.pal[ch]) continue;
-          g.fillStyle = a.pal[ch];
-          g.fillRect(ox + i, oy + j, 1, 1);
-        }
-    });
-  }
-  // a soft radial light for the additive layer (light, not a picture)
-  place('halo', 16, 16, (ox, oy) => {
-    for (let j = 0; j < 16; j++)
-      for (let i = 0; i < 16; i++) {
-        const d = Math.hypot(i - 7.5, j - 7.5) / 8;
-        if (d > 1) continue;
-        const a = Math.pow(1 - d, 1.8);
-        g.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
-        g.fillRect(ox + i, oy + j, 1, 1);
+    for (let j = 0; j < sh.h; j++)
+      for (let i = 0; i < sh.w; i++) {
+        const [r, g, b, a] = sh.f(((i + 0.5) / sh.w) * 2 - 1, ((j + 0.5) / sh.h) * 2 - 1);
+        // rows run bottom-up in the texture: flip so the shape's top is up
+        const o = ((S - 1 - (y + j)) * S + x + i) * 4;
+        data[o] = Math.round(Math.min(1, Math.max(0, r)) * 255);
+        data[o + 1] = Math.round(Math.min(1, Math.max(0, g)) * 255);
+        data[o + 2] = Math.round(Math.min(1, Math.max(0, b)) * 255);
+        data[o + 3] = Math.round(Math.min(1, Math.max(0, a)) * 255);
       }
-  });
-  const tex = new THREE.CanvasTexture(cv);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+    frames[name] = { u0: (x + 0.5) / S, v0: 1 - (y + sh.h - 0.5) / S, u1: (x + sh.w - 0.5) / S, v1: 1 - (y + 0.5) / S, w: sh.w, h: sh.h };
+    x += sh.w + 4;
+    rowH = Math.max(rowH, sh.h);
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
   ATLAS = { tex, frames };
   return ATLAS;
 }

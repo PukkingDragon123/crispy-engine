@@ -178,6 +178,26 @@ export function softAtlas() {
   reg('grain', 400, 256, 16, 16);
   reg('drop', 416, 256, 16, 16);
   reg('chunk', 400, 272, 16, 16);
+  // ---- swing smears (64 px, 3 frames): a motion-blurred crescent, hot along its leading edge,
+  //      thinning and breaking up toward the tail
+  for (let f = 0; f < 3; f++)
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 64; x++) {
+        const dx = (x + 0.5) / 64 - 0.5, dy = (y + 0.5) / 64 - 0.6875;
+        const d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+        const a0 = -Math.PI + 0.3, a1 = -0.3 - f * 0.25;
+        const t = (a - a0) / (a1 - a0);
+        if (t < -0.08 || t > 1.04) continue;
+        const thick = (1.6 + Math.sin(Math.max(0.05, -a)) * 3.2) / 32;
+        const e = (d - 0.406) / thick;
+        const n = fbm(a * 5 + f * 2.3, d * 22, 1300 + f, 3);
+        const body = Math.exp(-e * e * 2.2) * sstep(-0.08, 0.18, t) * sstep(1.04, 0.86, t);
+        const streak = 0.72 + 0.28 * Math.sin(d * 190 + n * 4) * sstep(0.2, 0.9, 1 - t);
+        const i = Math.min(1, body * streak * (0.75 + 0.5 * n));
+        const hot = Math.exp(-((e + 0.25) ** 2) * 9) * sstep(0.35, 0.95, t);
+        put(256 + f * 64 + x, 320 + y, i, i * (0.92 + hot * 0.08), i * (0.8 + hot * 0.2), i);
+      }
+  for (let f = 0; f < 3; f++) reg('smear' + f, 256 + f * 64, 320, 64, 64);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -190,7 +210,7 @@ export function softAtlas() {
 /**
  * Old pixel sprite name -> soft frame. `layer` 2 smoke, 3 glow, 4 solid grain; `tint`
  * replaces the colour the pixel sprite carried itself (blood, ichor, pebbles, chips).
- * Names not listed keep their pixel sprite (digits, glyphs, bones, linen, crystals).
+ * Names not listed keep their atlas sprite (screen digits and the few cine sprites).
  */
 export function softFor(name: string, additive: boolean): { frame: string; layer: SoftLayer; tint?: number } | null {
   if (/^(puff|cloud)\d$/.test(name) || name === 'smoke') return additive ? { frame: 'glow', layer: 3 } : { frame: 'smoke' + (name.charCodeAt(name.length - 1) % 4), layer: 2 };
@@ -213,5 +233,15 @@ export function softFor(name: string, additive: boolean): { frame: string; layer
   if (name === 'splat') return { frame: 'mist', layer: 2, tint: 0xa8180f };
   if (name === 'venomSplat') return { frame: 'glow', layer: 3, tint: 0x9dff3a };
   if (name === 'mist') return { frame: 'mist', layer: 2 };
+  // the old little pixel pictures (holy glyphs, notes, moons, stars) become soft lit glints, never blocky icons
+  if (/^(glyph\d?|ankh|eye|scarab|star|fx_star|fx_heart|halo|note|fx_note|moon\d)$/.test(name)) return { frame: 'glint', layer: 3 };
+  if (name === 'glow' || name === 'ember') return { frame: 'glow', layer: 3 };
+  if (name === 'dot') return additive ? { frame: 'glow', layer: 3 } : { frame: 'grain', layer: 4 };
+  if (/^smoke\d$/.test(name)) return additive ? { frame: 'glow', layer: 3 } : { frame: name, layer: 2 };
+  if (name === 'crystal') return { frame: 'chunk', layer: 4, tint: 0xeef6ff };
+  if (name === 'rock' || name === 'chip') return { frame: 'chunk', layer: 4 };
+  if (/^smear\d$/.test(name)) return { frame: name, layer: 3 };
+  if (name === 'feather' || /^fly\d$/.test(name)) return { frame: 'chunk', layer: 4 };
+  if (/^coinspin\d$/.test(name)) return { frame: 'glint', layer: 3, tint: 0xffd27a };
   return null;
 }

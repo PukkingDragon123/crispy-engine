@@ -1,5 +1,5 @@
 // The attack-warning language every enemy and boss speaks:
-//   • a "!" in Alagard, extruded into chunky voxel type with a baked ink rim,
+//   • a sculpted "!" (a tapered blade over a cut lozenge) in fine voxels with a bevel and an ink rim,
 //     that pops over the attacker (spins in, bobs, blinks faster as the blow
 //     comes, bursts into pixel sparks when it lands)
 //       tell  (gold "!")   an ordinary swing / pounce / shot is coming
@@ -7,8 +7,7 @@
 //       grab  (red "!!")   a grab / snatch / unblockable — a QTE DODGE may follow
 //   • ground markers in pixel dots: rings that can track their target and
 //     lock, lanes for charges and sweeps, wedges for cleaves
-// Typography is the only thing drawn in 2D here (the Alagard glyph raster);
-// the glyph itself is a lit voxel mesh in the world.
+// Nothing here is drawn in 2D: the mark is a lit voxel mesh in the world.
 import * as THREE from 'three';
 import type { Ctx } from '../Ctx';
 import { VoxelModel, VF } from '../../engine/voxel/VoxelModel';
@@ -79,47 +78,58 @@ export interface MarkHandle {
 
 // ------------------------------------------------------------------ the glyphs
 const INK = 0x1a0e06;
-/** Alagard's "!" at 16 px if the font is not ready yet (same pixels the font draws) */
-const FALLBACK_BANG = ['.##.', '.##.', '.##.', '.##.', '.##.', '.##.', '..#.', '....', '.##.', '.##.'];
+/** rows of the sculpted mark (fine voxels: the letter reads as a carved piece, not a blown-up glyph) */
+const GH = 44;
 
-function glyphMask(text: string): { w: number; h: number; on: (x: number, y: number) => boolean } | null {
-  if (typeof document === 'undefined') return null;
-  const ok = !!document.fonts?.check?.("16px 'Alagard'");
-  if (!ok) {
-    if (!/^!+$/.test(text)) return null;
-    const rows: string[] = FALLBACK_BANG.map((r) => r.repeat(text.length));
-    return { w: rows[0].length, h: rows.length, on: (x, y) => rows[y]?.[x] === '#' };
-  }
-  const cv = document.createElement('canvas');
-  cv.width = 64;
-  cv.height = 24;
-  const c = cv.getContext('2d', { willReadFrequently: true })!;
-  c.font = "16px 'Alagard'";
-  c.textBaseline = 'top';
-  c.fillStyle = '#fff';
-  c.fillText(text, 4, 2);
-  const d = c.getImageData(0, 0, 64, 24).data;
-  let x0 = 64, x1 = -1, y0 = 24, y1 = -1;
-  for (let y = 0; y < 24; y++)
-    for (let x = 0; x < 64; x++)
-      if (d[(y * 64 + x) * 4 + 3] >= 110) {
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x);
-        y0 = Math.min(y0, y);
-        y1 = Math.max(y1, y);
+/**
+ * The warning mark, sculpted rather than rastered: a tapered blade (wide, slightly
+ * flared shoulders at the top, drawing down to a narrow point, a faint lean) over a
+ * cut lozenge. "!!" is two of them, the second a hair shorter and leaning the other way.
+ */
+function markMask(count: number) {
+  const bladeW = 13, gap = 5;
+  const W = count * bladeW + (count - 1) * gap + 4;
+  const on: boolean[] = new Array(W * GH).fill(false);
+  for (let n = 0; n < count; n++) {
+    const cx = 2 + n * (bladeW + gap) + bladeW / 2;
+    const lean = n === 0 ? 0.06 : -0.05;
+    const top = n === 0 ? 0 : 2;
+    for (let y = 0; y < GH; y++)
+      for (let x = 0; x < W; x++) {
+        const fx = x + 0.5, fy = y + 0.5;
+        // the blade: rows top..29, half-width eases from 6.2 (shoulders) to 1.3 (the point)
+        if (fy >= top && fy <= 30) {
+          const t = (fy - top) / (30 - top);
+          const shoulder = t < 0.12 ? 0.82 + 0.18 * Math.sin((t / 0.12) * Math.PI * 0.5) : 1;
+          const hw = (6.2 - 4.9 * Math.pow(t, 1.25)) * shoulder;
+          const mid = cx + (fy - 15) * lean;
+          if (Math.abs(fx - mid) <= hw) on[y * W + x] = true;
+        }
+        // the lozenge below: a cut diamond, a touch taller than wide
+        const dy = fy - 38.2, dx = fx - (cx + (38 - 15) * lean);
+        if (Math.abs(dx) / 5.4 + Math.abs(dy) / 5.6 <= 1) on[y * W + x] = true;
       }
-  if (x1 < 0) return null;
-  return { w: x1 - x0 + 1, h: y1 - y0 + 1, on: (x, y) => x >= 0 && y >= 0 && x <= x1 - x0 && y <= y1 - y0 && d[((y + y0) * 64 + (x + x0)) * 4 + 3] >= 110 };
+  }
+  const get = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < GH && on[y * W + x];
+  // distance in from the edge (0 at the rim, up to 3) for the bevel
+  const depth = new Array(W * GH).fill(0);
+  for (let y = 0; y < GH; y++)
+    for (let x = 0; x < W; x++) {
+      if (!get(x, y)) continue;
+      let d = 0;
+      while (d < 3 && get(x - d - 1, y) && get(x + d + 1, y) && get(x, y - d - 1) && get(x, y + d + 1)) d++;
+      depth[y * W + x] = d;
+    }
+  return { w: W, h: GH, on: get, d: (x: number, y: number) => depth[y * W + x] };
 }
 
 /**
- * Extrude a glyph mask into voxel type: a bright emissive face, a darker bevel
- * row along the lower-right edges (light from the upper left), a two-deep
- * body and an ink rim one voxel wider all round, set back behind the letter.
+ * Carve the mark into voxels: a bevelled face (raised along its spine, lit from the
+ * upper left, the lower-right bevel in shade), a solid body and an ink rim set back
+ * behind it, two voxels wide, with a drop shadow down-right for depth from the front.
  */
 function glyphModels(text: string) {
-  const g = glyphMask(text);
-  if (!g) return null;
+  const g = markMask(Math.max(1, Math.min(2, text.length)));
   const core = new VoxelModel('warn_core');
   const rim = new VoxelModel('warn_rim');
   const H = g.h;
@@ -127,25 +137,26 @@ function glyphModels(text: string) {
     for (let x = 0; x < g.w; x++) {
       if (!g.on(x, y)) continue;
       const Y = H - 1 - y;
-      // bevel: the pixel's lower / right neighbour is empty → shaded edge
-      const edge = !g.on(x + 1, y) || !g.on(x, y + 1);
-      const top = !g.on(x, y - 1) || !g.on(x - 1, y);
-      core.set(x, Y, 2, edge ? 0xd8c8a8 : top ? 0xffffff : 0xfff4e0, VF.EMISSIVE);
-      core.set(x, Y, 1, 0xb8a888, VF.SOLID);
+      const d = g.d(x, y);
+      const lowR = !g.on(x + 1, y) || !g.on(x, y + 1) || !g.on(x + 1, y + 1);
+      const upL = !g.on(x - 1, y) || !g.on(x, y - 1) || !g.on(x - 1, y - 1);
+      const face = d >= 2 ? (d >= 3 ? 0xffffff : 0xfff8ea) : lowR ? 0xcdb894 : upL ? 0xffffff : 0xf3e6cc;
+      const zf = 3 + Math.min(d, 3);
+      core.set(x, Y, zf, face, VF.EMISSIVE);
+      for (let z = 2; z < zf; z++) core.set(x, Y, z, lowR ? 0x9c8664 : 0xb8a888, VF.SOLID);
     }
-  for (let y = -1; y <= g.h; y++)
-    for (let x = -1; x <= g.w; x++) {
+  for (let y = -2; y <= g.h + 1; y++)
+    for (let x = -2; x <= g.w + 1; x++) {
       if (g.on(x, y)) continue;
       let near = false;
-      for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1; b++) if (g.on(x + a, y + b)) near = true;
+      for (let a = -2; a <= 2 && !near; a++) for (let b = -2; b <= 2; b++) if (Math.abs(a) + Math.abs(b) <= 3 && g.on(x + a, y + b)) near = true;
       if (!near) continue;
       const Y = H - 1 - y;
-      rim.set(x, Y, 1, INK);
-      rim.set(x, Y, 0, INK);
+      for (let z = 0; z <= 3; z++) rim.set(x, Y, z, INK);
     }
-  // a one-pixel drop shadow down-right gives the type its depth from the front
   for (let y = 0; y < g.h; y++)
-    for (let x = 0; x < g.w; x++) if (g.on(x, y) && !g.on(x + 1, y + 1)) rim.set(x + 1, H - 2 - y, 0, INK);
+    for (let x = 0; x < g.w; x++)
+      if (g.on(x, y)) for (let o = 1; o <= 3; o++) if (!g.on(x + o, y + o)) rim.set(x + o, H - 1 - y - o, 0, INK);
   return { core, rim, w: g.w, h: g.h };
 }
 
@@ -157,9 +168,9 @@ const _e = new THREE.Euler();
 export class Warnings {
   private bangs: Bang[] = [];
   private marks: Mark[] = [];
-  private geos = new Map<string, { core: THREE.BufferGeometry; rim: THREE.BufferGeometry; h: number; font: boolean }>();
+  private geos = new Map<string, { core: THREE.BufferGeometry; rim: THREE.BufferGeometry; h: number }>();
   /** world height of one glyph voxel at scale 1 */
-  private vs = 0.06;
+  private vs = 0.0145;
 
   constructor(private ctx: Ctx, n = 22) {
     for (let i = 0; i < n; i++) {
@@ -186,19 +197,14 @@ export class Warnings {
   }
 
   private glyph(text: string) {
-    const font = typeof document !== 'undefined' && !!document.fonts?.check?.("16px 'Alagard'");
     const hit = this.geos.get(text);
-    if (hit && (hit.font || !font)) return hit;
+    if (hit) return hit;
     const m = glyphModels(text);
-    if (!m) return hit ?? null;
-    hit?.core.dispose();
-    hit?.rim.dispose();
-    const piv: [number, number, number] = [m.w / 2, 0, 1.5];
+    const piv: [number, number, number] = [m.w / 2, 0, 3];
     const out = {
       core: buildVoxelGeometry(m.core, { voxelSize: this.vs, pivot: piv }),
       rim: buildVoxelGeometry(m.rim, { voxelSize: this.vs, pivot: piv }),
       h: m.h * this.vs,
-      font,
     };
     this.geos.set(text, out);
     return out;

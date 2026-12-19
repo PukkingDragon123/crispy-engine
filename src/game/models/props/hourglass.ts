@@ -325,6 +325,37 @@ export function hourglassFrame(): VoxelModel {
 }
 
 /** a floating glyph tablet: the carved shape, two cells deep, raised edge cells on the front */
+/**
+ * A glyph carved finely: the coarse mask resampled `n` times finer through a smoothed occupancy field, so its
+ * strokes come out as clean, bevelled, slightly swelling cuts instead of blocky steps (the floating glyphs of the
+ * loading screen; size it with voxelSize / n).
+ */
+export function glyphModelFine(g: string[], n = 4): VoxelModel {
+  const m = new VoxelModel('glyph_fine');
+  const h = g.length, w = g[0].length;
+  const on = (c: number, r: number) => (r >= 0 && r < h && c >= 0 && c < w && g[r][c] === '#' ? 1 : 0);
+  // a smoothed occupancy at a fine point (cell units): bilinear over the coarse cells, plus a soft 3x3 blur
+  const occ = (x: number, y: number) => {
+    const cx = x - 0.5, cy = y - 0.5;
+    const c0 = Math.floor(cx), r0 = Math.floor(cy), fx = cx - c0, fy = cy - r0;
+    const bil = on(c0, r0) * (1 - fx) * (1 - fy) + on(c0 + 1, r0) * fx * (1 - fy) + on(c0, r0 + 1) * (1 - fx) * fy + on(c0 + 1, r0 + 1) * fx * fy;
+    return bil;
+  };
+  const W = w * n, H = h * n;
+  const val = (i: number, j: number) => occ((i + 0.5) / n, (j + 0.5) / n);
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const v = val(i, j);
+      if (v < 0.42) continue;
+      const x = i - Math.floor(W / 2), y = H - 1 - j - Math.floor(H / 2);
+      // the stroke's spine burns brightest; its edges fall to the darker jade
+      const edge = v < 0.62 || val(i - 1, j) < 0.42 || val(i + 1, j) < 0.42 || val(i, j - 1) < 0.42 || val(i, j + 1) < 0.42;
+      m.set(x, y, 0, edge ? JADE.mid : JADE.glow, edge ? EMIS : GLOWF);
+      m.set(x, y, -1, JADE.mid, EMIS);
+    }
+  return m;
+}
+
 export function glyphModel(g: string[]): VoxelModel {
   const m = new VoxelModel('glyph');
   const h = g.length, w = g[0].length;

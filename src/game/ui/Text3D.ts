@@ -12,7 +12,6 @@
 // The palette (T3D) is the bright UI set: warm creams, bright brass and jade, blood and sky.
 import * as THREE from 'three';
 import { pixelTextWidth } from './HudSprites';
-import { sprite, type PixelSprite } from './PixelUI';
 
 /** the bright UI type colours */
 export const T3D = {
@@ -236,37 +235,3 @@ export function text3dReveal(c: CanvasRenderingContext2D, str: string, x: number
   return fw;
 }
 
-// ------------------------------------------------------------------ authored UI marks (palette sprites)
-// Small hand-authored pixel motifs that give the floating type its Egyptian voice:
-// a brass lotus with jade sepals (titles), a brass-and-jade scarab gem (toast ticks).
-const LOTUS: PixelSprite = {
-  w: 11,
-  h: 8,
-  rows: [
-    '.....k.....',
-    '....kjk....',
-    '..k.kijk.k.',
-    '.kIkihjhkIk',
-    '.kHIhhghIHk',
-    '..kHIggIHk.',
-    '...kGHHGk..',
-    '....kkkk...',
-  ],
-};
-const GEM: PixelSprite = {
-  w: 7,
-  h: 7,
-  rows: [
-    '...k...',
-    '..kjk..',
-    '.kiIik.',
-    'kjIJHhk',
-    '.khGhk.',
-    '..kgk..',
-    '...k...',
-  ],
-};
-/** a UI mark as a cached canvas */
-export function uiMark(name: 'lotus' | 'gem') {
-  return sprite(name === 'lotus' ? LOTUS : GEM);
-}
