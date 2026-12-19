@@ -316,6 +316,9 @@ export class AdminMode {
     this.tagKey = key;
     const cv = this.tagCv;
     cv.style.display = hide ? 'none' : 'block';
+    // (a dev chip: invisible over the run's HUD until the panel is open or the pointer finds it)
+    cv.style.opacity = this.open || this.tagHover ? '1' : '0';
+    cv.style.transition = 'opacity 0.15s';
     cv.style.width = TAG.w * s + 'px';
     cv.style.height = TAG.h * s + 'px';
     cv.style.right = 10 * s + 'px';

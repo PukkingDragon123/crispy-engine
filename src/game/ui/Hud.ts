@@ -13,7 +13,9 @@ import type { PaperQuest } from './MissionPaper';
 import type { WeaponHud } from '../player/Weapons';
 import type { BulletRowAnchor } from './HudBullets';
 import { BossBar, type BossBarState } from './BossBar';
-import { bossBarLayout, railReady, railExtent, type BossBarAnchor, type RailAnchor } from './BossBar3D';
+import { bossBarLayout, type BossBarAnchor } from './BossBar3D';
+import { frameLayout, type FrameLayout, type FrameState } from './HudSet3D';
+import { rollText } from './HudRoll';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { WATCH_DROP, type OutlawAnchors } from './OutlawHud';
 import { isTouchDevice } from './TouchControls';
@@ -23,18 +25,13 @@ import { HUD_ART as ART } from './HudArt';
 import { text3d, text3dReveal, uiMark, T3D, TYPE } from './Text3D';
 import { blitObj } from './HudSprites';
 import { DayPlaque } from './DayPlaque';
-import { soulSocket, vesselWidth, type VesselAnchor } from './HudVessels';
+import { type VesselAnchor } from './HudVessels';
 import { sprite } from './PixelUI';
 import { drawPanel, inkKey, panel, uiScale } from './InkPanel';
 import { KitBake, drawKit } from './kit/KitBake';
 import { UiLayout, hitRect, type LRect } from './UiLayout';
 import { drawArt, itemKey } from './ItemArt';
 import type { ItemId } from '../player/Items';
-
-/** the soul vessel's and the venom vessel's glass length (HUD px) */
-const SOUL_LEN = 124;
-const VENOM_LEN = 98;
-
 
 /** one quest note on the mission paper stack */
 export type HudQuest = PaperQuest;
@@ -125,13 +122,10 @@ export interface HudSlot {
 /** where the 3D HUD layer (Hud3D) should place its models, in HUD pixels */
 export interface HudAnchors {
   cyl: { x: number; y: number; R: number; rot: number; angVel: number; open: number; recoil: number; shown: number; n: number; venom: number; phase: string; active: boolean; hidden?: boolean };
-  coin: { x: number; y: number; pop: number };
   items: { x: number; y: number; size: number; count: number }[];
   ult: { x: number; y: number; frac: number; ready: boolean };
-  heart: { x: number; y: number; frac: number; z?: number };
-  /** the soul (health) and venom (stamina) vessels (ui/HudVessels, 3D layer) */
+  /** the soul reliquary's liquid (health, ui/HudVessels, 3D layer); stamina is Serket's tail (ui/HudSet3D) */
   soul: VesselAnchor | null;
-  venom: VesselAnchor | null;
   slide: number;
   /** the big 3D rounds standing on the tarot pile (HudBullets) */
   bullets: BulletRowAnchor | null;
@@ -143,8 +137,9 @@ export interface HudAnchors {
   paper: { right: number; y: number; k: number; compact: boolean; speed: number; heat?: number };
   /** the boss's live 3D bar (ui/BossBar3D): null when there is none (or its pieces are still loading) */
   boss?: BossBarAnchor | null;
-  /** the live 3D bounty rail top left (ui/BossBar3D BountyRail3D): null while its pieces load */
-  rail?: RailAnchor | null;
+  /** the HUD set's frame (ui/HudSet3D): where every piece sits, and what it reacts to this frame */
+  frame: FrameLayout | null;
+  frameSt: FrameState | null;
 }
 
 interface Toast {
@@ -249,12 +244,11 @@ export class Hud {
   private itemLast: string[] = [];
   anchors: HudAnchors = {
     cyl: { x: 0, y: 0, R: 19, rot: 0, angVel: 0, open: 0, recoil: 0, shown: 6, n: 6, venom: 0, phase: '', active: false },
-    coin: { x: 0, y: 0, pop: 0 },
     items: [],
     ult: { x: 0, y: 0, frac: 0, ready: false },
-    heart: { x: 0, y: 0, frac: 1 },
     soul: null,
-    venom: null,
+    frame: null,
+    frameSt: null,
     slide: 0,
     bullets: null,
     outlaw: null,
@@ -278,14 +272,10 @@ export class Hud {
   /** the boss's themed health bar */
   private bossBar = new BossBar();
   private bossBottom = 0;
-  /** the vessels' zoom (their pixel grid against the HUD's) */
-  vz = 1;
-  /**
-   * the left column of counters under the bounty rail (HUD px): the medallions' centre x, the first row's centre
-   * y, the row pitch, the medallion's size and the plaques' least width. Row 0 is the purse (drawn here), rows
-   * 1..3 the trail ledger's counters (ui/ProgressLadder), so they read as one matched set.
-   */
-  leftCol: { cx: number; y0: number; pitch: number; d: number; plq: number } | null = null;
+  /** the trail ledger's slot pops (rows 1..3, ui/ProgressLadder): the frame's slots spring and glint with them */
+  ledgerPop = [0, 0, 0, 0];
+  /** which of the pylon's hanging wells hold a picture (ui/OmenBadge) */
+  wellFill: [boolean, boolean] = [false, false];
   /** bottom of the top-centre cluster (wave plaque / boss bar / hourglass), HUD px: side notes keep below it */
   topClear = 0;
   private promptKey = '';
@@ -385,6 +375,8 @@ export class Hud {
     this.stamEmpty++;
   }
   private stamEmpty = 0;
+  /** the vitals this frame (the frame's tail and reliquary react to them) */
+  private vit = { hp: 1, stam: 1 };
   onShot() {
     this.cylVel = 14;
     this.recoil = 1;
@@ -401,7 +393,9 @@ export class Hud {
     const s = this.project(world);
     if (!s.visible) return;
     const x = s.x / this.scale, y = s.y / this.scale;
-    const tx = kind === 'coin' ? 46 : 98, ty = kind === 'coin' ? 33 : 15;
+    const F = this.anchors.frame;
+    const tx = F ? (kind === 'coin' ? F.slots[0].well.x : F.bounty.x + F.bounty.w - 12) : kind === 'coin' ? 46 : 98;
+    const ty = F ? (kind === 'coin' ? F.slots[0].y : F.bounty.y + 6) : kind === 'coin' ? 33 : 15;
     this.parts.push({ kind, x, y, sx: x, sy: y, tx, ty, vx: (Math.random() - 0.5) * 60, vy: -40 - Math.random() * 40, t: 0, life: 0.55 + Math.random() * 0.2 });
   }
   /** (removed in dispose: the listener would keep the whole finished run alive) */
@@ -665,6 +659,8 @@ export class Hud {
     const cx = Math.round(W / 2);
     // the 3D pieces shrink a little on small screens (phones), never below 60%
     const k = (this.uiK = Math.max(0.6, Math.min(1, W / 560, H / 300)));
+    // the HUD set's frame (ui/HudSet3D): the left pylon rail, the vitals plinth and the top-right pylon
+    const FL = (this.anchors.frame = this.use3D ? frameLayout(W, H, k, slide) : null);
 
     // ---------------------------------------------------------- crosshair
     {
@@ -721,77 +717,48 @@ export class Hud {
       const fadeTo = (cur: number, idle: number) => cur + ((idle > 2 ? 0.32 : 1) - cur) * Math.min(1, dt * (idle > 2 ? 1.5 : 12));
       this.hpFade = fadeTo(this.hpFade, this.hpIdle);
       this.stFade = fadeTo(this.stFade, this.stIdle);
-      if (this.use3D) {
-        // the SOUL VESSEL with the heart on its medallion and the VENOM VESSEL under it (ui/HudVessels, drawn by Hud3D),
-        // drawn on a chunkier grid where the screen has room (whole screen px per vessel pixel, the HudFlat rule),
-        // each laid on a walnut kit plaque with gilt volutes so the pair reads as one framed reliquary
-        const z = (this.vz = Math.max(1, Math.round(1.4 * this.scale)) / this.scale);
-        const sLen = z > 1.05 ? 92 : SOUL_LEN, vLen = z > 1.05 ? 74 : VENOM_LEN;
-        x = 8 - slide * 220;
-        const vcy = Math.round(H - 6 - 7 * z), cy = Math.round(vcy - 18 * z);
-        y = cy - 8;
-        this.anchors.soul = { x, cy, len: sLen, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: this.hpFade, z };
-        const vx = x + 14 * z;
-        this.anchors.venom = { x: vx, cy: vcy, len: vLen, frac: stam, speed: s.speed, empty: this.stamEmpty, fade: this.stFade, z };
-        const sk = soulSocket(x, cy);
-        // (the heart rig's pivot sits up and left of its middle: this centres it on the medallion)
-        this.anchors.heart = { x: x + (sk.x - x) * z + 5 * z, y: sk.y + 5 * z, frac, z };
-        // the reading beside the stopper: an ankh, the soul left, the soul it can hold
-        const tx = Math.round(x + vesselWidth('soul', sLen) * z + 3);
-        const pulse = low && Math.sin(this.t * 9) > 0;
-        const hpS = `${Math.ceil(s.hp)}`;
-        const hw = Math.ceil(measure(c, hpS, 16));
-        const mx = `/${Math.round(s.maxHp)}`;
-        // the whole reliquary in one carved walnut case lined with dark oiled leather: the heart's medallion, both
-        // vessels on their gilt-beaded plaques and the reading, sized to the fullest figure so it never jumps
-        const fullW = Math.ceil(measure(c, `${Math.round(s.maxHp)}${mx}`, 16));
-        const fx = Math.max(1, Math.round(x - 5)), fy = Math.round(cy - 12 * z - 6);
-        const fw = Math.ceil((tx + 10 + fullW + 7 - fx) / 4) * 4, fh = Math.round(H - 1 - fy);
-        UiLayout.zone('vitals', [{ x: fx * this.scale, y: (fy - 34) * this.scale, w: fw * this.scale, h: (fh + 34) * this.scale }]);
+      if (this.use3D && this.anchors.frame) {
+        // THE VITALS (ui/HudSet3D): the soul reliquary lies on the plinth the left column stands on; its glass and
+        // swimming soul are the soul vessel's shader (ui/HudVessels), stoppered by the falcon-head canopic lid.
+        // Stamina is Serket's tail along the plinth's face (its venom windows, HudSet3D). The soul's figure is cut
+        // into the stepped onyx plate at the far end and rolls over as it changes.
+        const F = this.anchors.frame;
+        const g = F.glass;
+        x = F.vx;
+        y = g.cy - 8;
+        this.anchors.soul = { x: g.x0, cy: g.cy, len: 100, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: 1, z: F.k };
+        this.vit = { hp: frac, stam };
+        const S = this.scale;
+        UiLayout.zone('vitals', [{ x: F.vitals.x * S, y: F.vitals.y * S, w: F.vitals.w * S, h: F.vitals.h * S }]);
         {
-          const sw = vesselWidth('soul', sLen) * z, vw = vesselWidth('venom', vLen) * z;
-          const ph = Math.round((2 * 7 + 9) * z), vh = Math.round((2 * 5 + 8) * z);
-          const al = Math.max(this.hpFade, this.stFade);
-          const fr = KitBake.frame('wood', fw, fh, this.res, { rail: Math.max(4, Math.round(4 * z)), dark: true });
-          if (fr) drawKit(c, fr, fx, fy, Math.min(1, 0.35 + al * 0.65));
-          const pa = KitBake.strip('plq', Math.round(sw - 10 * z), ph, this.res);
-          const pb = KitBake.strip('plq', Math.round(vw + 6 * z), vh, this.res);
-          if (pb) drawKit(c, pb, vx - 4 * z, vcy - vh / 2, al);
-          if (pa) drawKit(c, pa, x + 14 * z, cy - ph / 2, al);
-        }
-        {
-          const hA = this.hpFade, hpCol = pulse ? UI.blood.h : this.hpFlash > 0.5 ? '#ffffff' : '#ffe9b0';
-          this.lt(() => {
-            blitObj(c, sprite(ART.glyph_ankh), tx + sx, cy - 5 + sy + (pulse ? -1 : 0), 1, hA);
-            c.globalAlpha = hA;
-            pixelText(c, hpS, tx + 10 + sx, cy - 8 + sy, { size: 16, color: hpCol, outline: '#1a0e06' });
-            pixelText(c, mx, tx + 10 + hw + sx, cy - 8 + sy, { size: 16, color: '#c9a97c', outline: '#1a0e06' });
-            c.globalAlpha = 1;
-          });
+          const hp = F.hp;
+          const pulse = low && Math.sin(this.t * 9) > 0;
+          const hpCol = pulse ? '#ff7a6a' : this.hpFlash > 0.5 ? '#ffffff' : '#c8f4ff';
+          const hpS = `${Math.ceil(s.hp)}`;
+          this.lt(() => rollText(c, 'hud:hp', hpS, hp.x + hp.w / 2 + sx, hp.y - 2 + sy, hp, { color: hpCol, hot: '#ffffff', outline: '#06040c', align: 'center' }, dt));
         }
         // the speed reading only speaks up on the move (a calm HUD: no "0 m/s" sitting there at rest)
         this.speedA += ((s.speed > 4 ? 1 : 0) - this.speedA) * Math.min(1, dt * 4);
         if (this.speedA > 0.03) {
-          const spA = this.speedA, spS = `${Math.round(s.speed)} m/s`, spX = Math.round(vx + vesselWidth('venom', vLen) * z + 8);
+          const spA = this.speedA, spS = `${Math.round(s.speed)} m/s`, spX = Math.round(F.hp.x + F.hp.w), spY = Math.round(F.hp.y - 17);
           this.lt(() => {
             c.globalAlpha = spA;
-            text(c, spS, spX, vcy - 8, s.speed > 20 ? UI.venom.l : UI.textDim, 16, 'left');
+            text(c, spS, spX, spY, s.speed > 20 ? UI.venom.l : UI.textDim, 16, 'right');
             c.globalAlpha = 1;
           });
         }
-        itemX = x + 30;
-        itemY = Math.round(fy - 28);
-        stx = fx + fw + 6;
-        sty = cy - 10;
+        itemX = Math.round(g.x0);
+        itemY = Math.round(F.vitals.y - 26);
+        stx = Math.round(F.vitals.x + F.vitals.w + 6);
+        sty = Math.round(F.vb - 26);
       } else {
         x = 8 - slide * 200;
         y = H - 28;
-        this.anchors.soul = this.anchors.venom = null;
+        this.anchors.soul = null;
         const bw = 156, bh = 16;
         this.blit(barFrame(bw, bh), x + 18 + sx, y + sy);
         drawBarFill(c, x + 18 + sx, y + sy, bw, bh, frac, this.hpFlash > 0.5 ? { o: '#fff', d: '#fff', m: '#ffe0d0', l: '#fff', h: '#fff' } : low && Math.sin(this.t * 9) > 0 ? { ...UI.blood, m: '#ff5a3a' } : UI.blood, this.hpTrail);
         if (s.shield > 0) drawBarFill(c, x + 18 + sx, y - 6 + sy, bw, 9, Math.min(1, s.shield / s.maxHp), UI.sky);
-        this.anchors.heart = { x: x - 12, y: y + 4, frac };
         this.spr('skullIcon', x - 2 + sx, y - 1 + sy + (low ? Math.round(Math.sin(this.t * 9)) : 0));
         this.tl(c, `${Math.ceil(s.hp)}`, x + 26 + sx, y + 1 + sy, UI.text, 16);
         this.tl(c, `/${Math.round(s.maxHp)}`, x + 26 + measure(c, `${Math.ceil(s.hp)}`) + sx, y + 1 + sy, UI.textDim, 16);
@@ -821,15 +788,15 @@ export class Hud {
       for (const st of s.status) {
         if (st.stacks <= 0) continue;
         const info = STATUS_INFO[st.id];
-        // a kit medallion (rope rim, studs, enamel well) holds each status
-        const md = KitBake.medal('medallion', 18, this.res);
+        // a little gilt stone cartouche well holds each status (no round pieces in the HUD)
+        const md = KitBake.frame('stone', 18, 18, this.res, { rail: 3, gilt: true, dark: true });
         if (md) drawKit(c, md, stx, sty);
         else drawPanel(c, panel('slot', 18, 18, this.res, { seed: 2 }), stx, sty);
         this.spr(info.icon, stx + 5, sty + 5);
         this.tl(c, String(Math.round(st.stacks)), stx + 15, sty + 8, info.css, 16);
         stx += 30;
       }
-      // the pockets: a brass-rimmed leather well each, the item's own illustration in it (ui/ItemArt)
+      // the pockets: a gilt stone well each, the item's own illustration in it (ui/ItemArt)
       let ix = itemX;
       const PS = 26;
       const iy = itemY - 4;
@@ -845,7 +812,7 @@ export class Hud {
           this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: 0 });
           continue;
         }
-        const md = KitBake.medal('medallion', PS, this.res);
+        const md = KitBake.frame('stone', PS, PS, this.res, { rail: 4, gilt: true, dark: true });
         if (md) drawKit(c, md, ix, iy);
         else drawPanel(c, panel('slot', PS, PS, this.res, { seed: ii + 3 }), ix, iy);
         this.anchors.items.push({ x: ix + PS / 2, y: iy + PS / 2, size: PS, count: it.count });
@@ -867,19 +834,24 @@ export class Hud {
         this.lastRank = s.rank;
       }
       this.rankPop = Math.max(0, this.rankPop - dt * 2.5);
-      if (this.use3D) {
-        // the tin star and the nailed tally board (3D layer) — this side only lays them out
+      const F = this.anchors.frame;
+      if (this.use3D && F) {
+        // THE WINGED HEADER (ui/HudSet3D): the rank cut into the rank block's lapis panel, the running bounty on the
+        // onyx bar (the molten inlay under it climbs to the next rank). The old tin star and tally stand down.
         const bt = Math.round(s.bountyTotal ?? 0);
-        this.outlawBase.star = { x: x + 16 * k, y: y + 16 * k, rank: s.rank };
-        this.outlawBase.tally = { x: x + (37 + BOARD_HALF) * k, y: y + 15 * k, amount: bt, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)) };
-        // the live rail: the star medallion over the column's centre line, the plank running right; the running
-        // bounty sits under the plank's far end
-        const live = railReady();
-        // (the star medallion stands proud of the plank: it reads at a glance)
-        const RD = Math.round(36 * k), rcx = x + 25 * k, rcy = y + 18 * k, RL = Math.round(110 * k);
-        this.anchors.rail = live ? { x: rcx, y: rcy, d: RD, len: RL, rank: s.rank, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)) } : null;
-        this.outlawBase.railLive = live;
-        if (live) this.outlawBase.tally.amtAt = { x: rcx + RL, y: rcy + Math.round(RD * 0.3) + 1 };
+        this.outlawBase.star = { x: F.rank.x, y: F.rank.y, rank: s.rank };
+        this.outlawBase.tally = { x: F.bounty.x, y: F.bounty.y, amount: bt, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)) };
+        this.outlawBase.frameLive = true;
+        if (bt > this.bountyShown + 0.5) this.bountyPop = 1;
+        this.bountyShown = bt;
+        this.bountyPop = Math.max(0, this.bountyPop - dt * 3);
+        const rk = F.rank, bo = F.bounty;
+        const rs = String(s.rank), bs = '$' + bt.toLocaleString('en-US');
+        const rp = this.rankPop;
+        this.lt(() => {
+          rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : '#ffd772', hot: '#ffffff', outline: '#070a1c', align: 'center' }, dt);
+          rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'right' }, dt);
+        });
       } else {
         const star = starBadge(15);
         const bounce = Math.round(Math.sin(this.rankPop * Math.PI) * 4);
@@ -899,20 +871,15 @@ export class Hud {
       this.goldShown += (s.gold - this.goldShown) * Math.min(1, dt * 8);
       if (Math.abs(s.gold - this.goldShown) < 0.5) this.goldShown = s.gold;
       this.goldPop = Math.max(0, this.goldPop - dt * 4);
-      if (this.use3D) {
-        // the column's first row: the purse, a kit icon medallion (the coin turns in its well, Hud3D) and a walnut
-        // plaque with the count, matched to the ledger's counters under it
-        const L = (this.leftCol = { cx: x + 25 * k, y0: Math.round(y + 64 * k), pitch: Math.round(37 * k), d: Math.round(32 * k), plq: 30 });
-        this.anchors.coin = { x: L.cx, y: L.y0, pop: this.goldPop };
-        const gs = String(Math.round(this.goldShown));
-        const pl = KitBake.strip('plq', Math.max(L.plq, Math.ceil((measure(c, gs, 16) + 20) / 6) * 6), 15, this.res);
-        if (pl) drawKit(c, pl, L.cx + 6, L.y0 - 7.5);
-        const md = KitBake.medal('medallion', L.d, this.res);
-        if (md) drawKit(c, md, L.cx - L.d / 2, L.y0 - L.d / 2);
-        this.tl(c, gs, L.cx + L.d / 2 + 3, L.y0 - 8 - Math.round(this.goldPop * 2), this.goldPop > 0.2 ? '#fff3d6' : '#ffe9b0', 16);
+      if (this.use3D && F) {
+        // the column's first slot: the purse (its well holds three sculpted gold deben ingots, HudSet3D); the
+        // count rolls over in the slot's onyx strip
+        const sl = F.slots[0];
+        const gs = String(Math.round(s.gold));
+        const gp = this.goldPop;
+        this.lt(() => rollText(c, 'hud:gold', gs, sl.strip.x + sl.strip.w / 2, sl.y - 9, sl.strip, { color: gp > 0.2 ? '#fff3d6' : '#ffd772', hot: '#ffffff', outline: '#0a0604', align: 'center' }, dt));
       } else {
         const gy = y + 30;
-        this.anchors.coin = { x: x + 44, y: gy + 6, pop: this.goldPop };
         this.spr('coinBig', x + 38, gy - Math.round(this.goldPop * 3));
         this.tl(c, String(Math.round(this.goldShown)), x + 54, gy - 1, UI.brass.l, 16);
         if (s.combo > 2) this.tl(c, `${s.combo} KILL STREAK`, x + 2, gy + 16, s.combo > 25 ? UI.blood.h : UI.brass.h, 16);
@@ -920,7 +887,8 @@ export class Hud {
     }
 
     // ---------------------------------------------------------- wave sign / boss banner (top center)
-    this.cornerBottom = 0;
+    // (the top-right pylon and its hanging wells: the mission notes hang below them)
+    this.cornerBottom = FL ? Math.round(FL.wells[0].y + FL.wells[0].s * 1.14) : 0;
     if (!s.boss) this.anchors.boss = null;
     if (this.use3D) {
       this.outlawBase.plaque = null;
@@ -940,14 +908,12 @@ export class Hud {
       // (with the day system on, the day plaque (run/Days.ts, ui/DayPlaque) replaces the leather plaque)
       this.outlawBase.plaque = this.timeHud ? null : { x: cx, y: py, label: s.waveLabel, time: tl < 900 ? `${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, '0')}` : null, drop };
       const glass = this.slots.get('hourglass');
-      // the day plaque's banner has the top centre for its two seconds; then the plaque and the hourglass sit
-      // small in the top-right corner, over the mission notes, and the top of the screen stays open
-      const corner = !!glass && !!this.plaque?.compact;
-      if (glass && corner) {
-        const gk = k * 0.8;
-        glass.k = gk;
-        glass.x = Math.round(W - 8 - (glass.w / 2) * gk) + slide * 200;
-        glass.y = Math.round(6 + (glass.h / 2) * gk);
+      // the soul hourglass stands in the top-right pylon's niche (the day plaque's banner still takes the top
+      // centre for its two seconds, then its figures sit cut into the pylon)
+      if (glass && FL) {
+        glass.k = FL.niche.h / glass.h;
+        glass.x = Math.round(FL.niche.x);
+        glass.y = Math.round(FL.niche.y);
         glass.visible = true;
       } else if (glass) {
         glass.x = cx;
@@ -955,8 +921,7 @@ export class Hud {
         glass.k = k;
         glass.visible = true;
       }
-      this.cornerBottom = corner ? Math.max(glass!.y + Math.round((glass!.h / 2) * glass!.k), this.plaque!.bottom) : 0;
-      this.topClear = corner ? 0 : glass ? glass.y + Math.round((glass.h / 2) * k) : Math.round(py + 44 * k);
+      this.topClear = FL ? 0 : glass ? glass.y + Math.round((glass.h / 2) * k) : Math.round(py + 44 * k);
       this.outlawBase.watch = brk && !glass ? { left: s.intermission!, total: s.intermissionTotal ?? 30, bell: s.bell ?? 0 } : null;
       if (brk && !glass) {
         // beside the watch: how to cut the break short
@@ -1003,30 +968,37 @@ export class Hud {
       // the boss's own themed bar (ui/BossBar): segments that crack, phase gems, hit jolts
       // it keeps clear of the bounty rail top left (its right end: ui/OutlawHud's tally), or drops under it
       // (the rail's real right end, its cap: the bar takes all the room the rail leaves it)
-      const lc = (this.anchors.rail ? railExtent(this.anchors.rail).right : 6 + 163 * k) + 10;
-      const room = 2 * (cx - lc), below = Math.round(19 + 15 * k) - slide * 60;
+      // (it takes all the room between the winged header top left and the pylon top right)
+      const lc = (FL ? FL.head.x + FL.head.w : 6 + 163 * k) + 8, rc = FL ? FL.pylon.x - 8 : W - lc;
+      const room = 2 * Math.min(cx - lc, rc - cx), below = Math.round(19 + 15 * k) - slide * 60;
       // the live 3D bar (ui/BossBar3D, drawn by the 3D layer); the painted one while its pieces load
-      const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below) : null;
+      const live = this.use3D ? bossBarLayout(s.boss, cx, 4 - slide * 60, W, k, room, below, FL ? rc : undefined) : null;
       this.anchors.boss = live;
       // a keep-out for the world's skill-callout tags (enemies/Enemies): they fade rather than slide under the bar
       if (live?.x0 !== undefined && live.x1 !== undefined) UiLayout.zone('bossbar', [{ x: live.x0 * this.scale, y: live.top * this.scale, w: (live.x1 - live.x0) * this.scale, h: (live.bottom - live.top) * this.scale }]);
       if (live) this.bossBottom = live.bottom;
       else this.bossBottom = this.bossBar.paint(c, dt, s.boss, cx, 4 - slide * 60, W, this.res, room, below);
       const glass = this.slots.get('hourglass');
-      if (glass) {
-        // (under the bar's centre: it slides a little right of the screen's when the bounty rail crowds it)
+      if (glass && FL) {
+        glass.k = FL.niche.h / glass.h;
+        glass.x = Math.round(FL.niche.x);
+        glass.y = Math.round(FL.niche.y);
+        glass.visible = true;
+      } else if (glass) {
+        // (under the bar's centre)
         glass.x = live?.cx ?? cx;
         glass.y = Math.round(this.bossBottom + 6 + (glass.h / 2) * k);
         glass.k = k;
         glass.visible = true;
       }
-      this.topClear = glass ? glass.y + Math.round((glass.h / 2) * k) : this.bossBottom;
+      this.topClear = glass && !FL ? glass.y + Math.round((glass.h / 2) * k) : this.bossBottom;
     }
     for (const sl of this.slots.values())
       if (sl.id !== 'hourglass') {
-        // other reservations stack under the purse on the left
-        sl.x = Math.round(8 + sl.w / 2);
-        sl.y = Math.round(6 + 60 * k + sl.h / 2);
+        // other reservations stack under the left column's slots
+        const b = FL?.slots[3].box;
+        sl.x = Math.round((b ? b.x : 8) + sl.w / 2);
+        sl.y = Math.round((b ? b.y + b.h + 6 : 6 + 60 * k) + sl.h / 2);
         sl.k = k;
         sl.visible = true;
       }
@@ -1286,6 +1258,7 @@ export class Hud {
       .map((r) => ({ x: r.x / S, y: r.y / S, w: r.w / S, h: r.h / S }));
     const dpl = this.plaque;
     if (dpl) blockers.push(...dpl.rects());
+    if (FL) blockers.push(FL.pylon, ...FL.wells.map((w) => ({ x: w.x, y: w.y, w: w.s, h: w.s * 1.14 })));
     // (and the boss's bar across the top)
     const bb = this.anchors.boss;
     if (bb?.x0 !== undefined && bb.x1 !== undefined) blockers.push({ x: bb.x0, y: bb.top, w: bb.x1 - bb.x0, h: bb.bottom - bb.top });
@@ -1364,9 +1337,16 @@ export class Hud {
     this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };
     this.outlawBase.k = k;
     this.anchors.outlaw = this.use3D ? this.outlawBase : null;
+    // what the HUD set's frame reacts to this frame (ui/HudSet3D)
+    this.anchors.frameSt = FL
+      ? { rank: s.rank, frac: Math.max(0, Math.min(1, s.bountyFrac || 0)), bounty: Math.round(s.bountyTotal ?? 0), gold: s.gold, figs: [...this.ledgerPop], stamina: this.vit.stam, empty: this.stamEmpty, hp: this.vit.hp, hurt: this.hpFlash, day: String(s.wave), wells: this.wellFill, fade: 1 }
+      : null;
     // what this layer covers this frame, for the other layers and the overlap check (ui/UiLayout, css px)
     if (this.visible && slide < 0.98) {
       if (dpl) dpl.rects().forEach((r, i) => placed.push({ id: 'plaque' + i, g: 'plaque', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S }));
+      if (FL)
+        for (const [id, r] of [['head', FL.head], ['column', FL.column], ['vitals', FL.vitals], ['pylon', FL.pylon]] as const)
+          placed.push({ id, g: 'frame', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S });
       const its = this.anchors.items.filter((it) => it.count > 0);
       if (its.length) {
         const x0 = Math.min(...its.map((it) => it.x - it.size / 2)), x1 = Math.max(...its.map((it) => it.x + it.size / 2));
@@ -1381,9 +1361,6 @@ export class Hud {
     void FONT;
   }
 }
-
-/** half the tally board's width (HUD px) — OutlawHud's BOARD_W / 2 */
-const BOARD_HALF = 44;
 
 function easeOutBack(t: number) {
   const c1 = 1.70158, c3 = c1 + 1;

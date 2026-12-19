@@ -38,6 +38,8 @@ export interface OutlawAnchors {
   tally: { x: number; y: number; amount: number; frac?: number; amtAt?: { x: number; y: number } };
   /** the 3D bounty rail (ui/BossBar3D) is up: the painted star and rail stand down, only the running figure stays */
   railLive?: boolean;
+  /** the HUD set's frame carries the rank and the bounty (ui/HudSet3D): no star, no tally here */
+  frameLive?: boolean;
   /** null while the boss banner owns the top centre */
   plaque: { x: number; y: number; label: string; time: string | null; drop: number } | null;
   /** the break between waves */
@@ -174,7 +176,7 @@ export class OutlawHud {
     const k = A.k;
     const small = k < 0.85;
     // ---------------------------------------------------- tin star (the 3D bounty rail carries it when it is up)
-    if (!A.railLive) {
+    if (!A.railLive && !A.frameLive) {
       const st = A.star;
       if (this.lastRank >= 0 && st.rank !== this.lastRank) {
         this.starSpin = 1;
@@ -202,7 +204,7 @@ export class OutlawHud {
     }
 
     // ---------------------------------------------------- tally board
-    {
+    if (!A.frameLive) {
       const tb = A.tally;
       if (this.shown < 0) this.shown = tb.amount;
       const before = Math.round(this.shown);

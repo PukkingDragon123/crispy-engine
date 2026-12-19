@@ -44,16 +44,17 @@ export class GearHud implements HudPainter {
     const A = hud.anchors;
     if (!hud.visible || A.slide > 0.98) return;
     const K = hud.res;
-    // right of the pockets that show (or where the first would be, or above the heart)
+    // right of the pockets that show (or where the first would be, over the vitals plinth)
     const filled = A.items.filter((it) => it.count > 0);
     const last = filled[filled.length - 1], first = A.items[0];
-    const x0 = last ? last.x + last.size / 2 + 6 : first ? first.x - first.size / 2 : A.heart.x + 30;
-    const yc = last ? last.y : first ? first.y : A.heart.y - 23;
+    const x0 = last ? last.x + last.size / 2 + 6 : first ? first.x - first.size / 2 : (A.frame ? A.frame.glass.x0 : 30);
+    const yc = last ? last.y : first ? first.y : (A.frame ? A.frame.vitals.y - 17 : 40);
     let col = 0;
     this.slots.forEach((sl, i) => {
       if (!sl.id) return;
       const x = x0 + col++ * (PW + 3), y = yc - PH / 2 + Math.sin(this.t * 1.7 + i) * 0.4;
-      const md = KitBake.medal('medallion', PW, K);
+      // a gilt stone well (no round pieces in the HUD)
+      const md = KitBake.frame('stone', PW, PW, K, { rail: 3, gilt: true, dark: true });
       if (md) drawKit(c, md, x, y + (PH - PW) / 2);
       else drawPanel(c, panel('socket', PW, PH, K, { seed: 20 + i, r: 4 }), x, y);
       const k = 1 + Math.sin(Math.min(1, sl.pop) * Math.PI) * 0.35;

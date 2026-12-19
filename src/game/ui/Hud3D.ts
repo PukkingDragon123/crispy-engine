@@ -1,16 +1,17 @@
 // 3D HUD layer: the painted 2D HUD canvas is composited in WebGL and real
 // voxel models sit on top of it in the lower part of the HUD — the revolver
 // cylinder (rounds in chambers, spins per shot with motion ghosts, swings out on
-// reload, spits brass that tumbles off the screen), the beating wrapped heart on the soul vessel's
-// medallion (health and stamina are the soul and venom vessels, HudVessels.ts) and
-// (the consumables are painted illustrations in their pockets, Hud.ts + ItemArt). The upper and
+// reload, spits brass that tumbles off the screen), the HUD SET (HudSet3D.ts: the Blender-built frame of the
+// left pylon rail, the vitals plinth with the soul reliquary and Serket's tail for stamina, and the top-right
+// pylon; its back half is drawn behind the 2D canvas so the type sits on the carving) and the soul liquid
+// (HudVessels.ts) (the consumables are painted illustrations in their pockets, Hud.ts + ItemArt). The upper and
 // framing pieces are painted, inked 2D UI drawn into the canvas at screen resolution
 // (Hud.painters, ui/InkPanel): this class paints the purse coin, the mission notes, the
 // outlaw readouts and the carried-guns belt (ArsenalHud.paint). cutIn() no longer draws anything on
 // screen: it hands every big moment to the in-world cutscene director
 // (cine/Cinema.ts: boss arrivals, area titles, voxel title stamps).
 // Also hosts: the BULLET ROW (big 3D rounds standing on the tarot pile, HudBullets.ts),
-// the heart's living light (HudHeartFx.ts), the long-gun magazines and treasure (3D) and the
+// the long-gun magazines and treasure (3D) and the
 // painted gun belt (ArsenalHud.ts), the 3D tarot cards (TarotBar.ts), the MISSION PAPER notes (2D,
 // MissionPaper.ts) and the outlaw readouts — tin star, tally plank, wave plaque,
 // break stopwatch (2D, OutlawHud.ts) — and the pause board (the Blender UI kit's carved frame,
@@ -20,25 +21,24 @@ import type { Hud, HudPainter } from './Hud';
 import { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { globalUniforms, makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
-import { buildRigGeo, RigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
+import type { RigGeo, RigSpec } from '../../engine/voxel/Rig';
 import { TOON } from '../models/style';
 import { FaceQuads, RigEyes, EyeStyle } from '../fx/FaceFx';
 import { TarotBar } from './TarotBar';
-import { hudCylinder, hudRound, hudHeartRig } from '../models/props/hud';
+import { hudCylinder, hudRound } from '../models/props/hud';
 import { KitPause } from './kit/KitPause';
 import { HudBullets } from './HudBullets';
-import { HeartFx } from './HudHeartFx';
 import { MissionPaper, questFromObjective } from './MissionPaper';
 import { OutlawHud } from './OutlawHud';
 import { Cinema, type BossLike } from '../cine/Cinema';
 import { ArsenalHud } from './ArsenalHud';
 import { MoonCrestHud } from './MoonCrestHud';
 import { SpriteBank, setGlintFx } from './HudSprites';
-import { coarseGeo, coarseRig, flatMat, outline, setOutlinePx, HUD_COARSE } from './HudFlat';
+import { coarseGeo, flatMat, outline, setOutlinePx, HUD_COARSE } from './HudFlat';
 import { PixelFx } from './HudKit';
 import { LiquidVessel } from './HudVessels';
-import { ItemArt } from './ItemArt';
-import { BossBar3D, BountyRail3D } from './BossBar3D';
+import { BossBar3D } from './BossBar3D';
+import { HudSet3D } from './HudSet3D';
 
 export interface CutInOpts {
   /** the subject's rig (a boss cut-in passes the boss rig) */
@@ -53,8 +53,6 @@ export interface CutInOpts {
   at?: THREE.Vector3;
 }
 
-/** the beating heart's height on screen, HUD px */
-const HEART_PX = 38;
 const CR = 14; // cylinder radius in voxels
 const CL = 10; // cylinder length in voxels
 const CH = 8.4; // chamber distance from axis
@@ -165,23 +163,15 @@ export class Hud3D implements HudPainter {
   private roundGeo: THREE.BufferGeometry;
   private venomGeo: THREE.BufferGeometry;
   private spentGeo: THREE.BufferGeometry | null = null;
-  private heart: RigInstance | null = null;
-  private heartMat: VoxelMaterial;
-  private beat = 0;
-  private heartHurt = 0;
-  private lastHp = -1;
   private casings: Casing[] = [];
   private lastPhase = '';
   private lastShown = 6;
   private insertT: number[] = [];
-  // coin (2D pixel art, painted with the HUD)
-  private coinSpin = 0;
   /** light catching metal, glass and gilt on the 2D pieces: pixel twinkles */
   private glints = new PixelFx(240, true, 62);
   private bank = SpriteBank.get();
-  // bullet row, heart light, mission paper, outlaw furniture
+  // bullet row, mission paper, outlaw furniture
   private bullets: HudBullets;
-  private heartFx: HeartFx | null = null;
   private paper: MissionPaper;
   private outlaw: OutlawHud;
   private arsenal: ArsenalHud;
@@ -194,12 +184,12 @@ export class Hud3D implements HudPainter {
   private keyLight: THREE.DirectionalLight;
   /** the tarot ability cards (built lazily once the renderer and the player rig are known) */
   private tarot: TarotBar;
-  /** health and stamina as living liquids (ui/HudVessels): the heart sits on the soul vessel's medallion */
+  /** health as living soul liquid in the reliquary's glass (ui/HudVessels) */
   private soulV: LiquidVessel;
-  private venomV: LiquidVessel;
   /** the boss's live bar across the top (ui/BossBar3D) */
   private bossBar: BossBar3D;
-  private rail: BountyRail3D;
+  /** the HUD set's frame (ui/HudSet3D): its back half renders before the 2D canvas, its front half in `scene` */
+  private set: HudSet3D;
 
   constructor(private hud: Hud) {
     this.tex = this.makeTex();
@@ -238,17 +228,6 @@ export class Hud3D implements HudPainter {
       this.ghosts.push(gg);
       this.hinge.add(gg);
     }
-    // health: a real heart in old linen, beating
-    this.heartMat = flatMat();
-    try {
-      const spec = coarseRig(hudHeartRig(), HUD_COARSE.heart, 0.22);
-      this.heart = new RigInstance(buildRigGeo(spec, 'hud_heart_c' + HUD_COARSE.heart), { material: this.heartMat, castShadow: false });
-      for (const m of Object.values(this.heart.meshes)) outline(m);
-      this.scene.add(this.heart.root);
-      this.heartFx = new HeartFx(this.heart, (spec.meta?.height as number) ?? 0.14, this.scene);
-    } catch (e) {
-      console.warn('[hud] heart failed', e);
-    }
     this.scene.add(this.faces.mesh);
 
     this.bullets = new HudBullets(this.scene);
@@ -258,10 +237,9 @@ export class Hud3D implements HudPainter {
     this.moonCrests = new MoonCrestHud(this.scene);
 
     this.tarot = new TarotBar(this.scene, hud);
-    this.soulV = new LiquidVessel('soul', this.scene);
-    this.venomV = new LiquidVessel('venom', this.scene);
+    this.soulV = new LiquidVessel(this.scene);
     this.bossBar = new BossBar3D(this.scene);
-    this.rail = new BountyRail3D(this.scene);
+    this.set = new HudSet3D(this.scene);
 
   }
 
@@ -364,23 +342,6 @@ export class Hud3D implements HudPainter {
     }
     if (A.outlaw) this.outlaw.paint(c, dt, A.outlaw, s);
     this.arsenal.paint(c, A.arsenal, hud.res);
-    this.paintCoin(c, dt);
-  }
-
-  /** the purse coin: the inked illustration of the real gold coin, turning (a 2D coin turn) */
-  private paintCoin(c: CanvasRenderingContext2D, dt: number) {
-    const co = this.hud.anchors.coin;
-    this.coinSpin += dt * (1.1 + co.pop * 22);
-    // the coin fills its medallion (the column's matched set)
-    const S0 = Math.round((this.hud.leftCol?.d ?? 28) * 0.84), S = S0 + co.pop * 4;
-    const cv = ItemArt.get('model:gold_coin', S0 * this.hud.res);
-    if (!cv) return;
-    const sx = Math.max(0.12, Math.abs(Math.cos(this.coinSpin)));
-    const y = co.y - co.pop * 3;
-    const sm = c.imageSmoothingEnabled;
-    c.imageSmoothingEnabled = true;
-    c.drawImage(cv, co.x - (S * sx) / 2, y - S / 2, S * sx, S);
-    c.imageSmoothingEnabled = sm;
   }
 
   update(dt: number) {
@@ -475,50 +436,10 @@ export class Hud3D implements HudPainter {
       }
     }
 
-    // ------------------------------------------------ heart
-    if (this.heart) {
-      const hh = A.heart;
-      const hr = this.heart;
-      hr.root.visible = visible;
-      const frac = Math.max(0, Math.min(1, hh.frac));
-      if (this.lastHp >= 0 && frac < this.lastHp - 0.003) this.heartHurt = 1;
-      this.lastHp = frac;
-      this.heartHurt = Math.max(0, this.heartHurt - dt * 3);
-      const bpm = 62 + (1 - frac) * 100;
-      this.beat = (this.beat + dt * (bpm / 60)) % 1;
-      const ph = this.beat;
-      const lub = Math.exp(-(((ph - 0.02) / 0.06) ** 2)) + 0.6 * Math.exp(-(((ph - 0.27) / 0.07) ** 2));
-      const height = (hr.geo.spec.meta?.height as number) ?? 0.14;
-      const hz = hh.z ?? 1;
-      const sz = (HEART_PX * hz * s) / height;
-      const sq = 1 + lub * 0.085 - this.heartHurt * 0.12;
-      hr.root.scale.setScalar(sz);
-      const n = hr.nodes;
-      if (n['heart']) n['heart'].scale.set(sq * (1 + this.heartHurt * 0.05), sq, sq);
-      for (const v of ['aorta', 'pulmonary', 'vena']) if (n[v]) n[v].scale.setScalar(1 + lub * 0.12);
-      // wraps loosen from the top down as health drains
-      const axes = (hr.geo.spec.meta?.wrapAxes as [number, number, number][] | undefined) ?? [];
-      for (let i = 0; i < 6; i++) {
-        const w = n['wrap' + (i + 1)];
-        if (!w) continue;
-        const loosen = Math.max(0, Math.min(1, (1 - frac) * 6.5 - (5 - i)));
-        const ax = axes[i] ?? [0, 1, 0];
-        w.quaternion.setFromAxisAngle(new THREE.Vector3(ax[0], ax[1], ax[2]).normalize(), loosen * (0.35 + 0.08 * Math.sin(this.t * 3 + i)));
-      }
-      const shake = this.heartHurt * 4 * s;
-      hr.root.position.set(hh.x * s + (Math.random() - 0.5) * shake, -hh.y * s + (Math.random() - 0.5) * shake, 0);
-      hr.root.rotation.set(0.1, Math.sin(this.t * 0.6) * 0.45, Math.sin(this.t * 0.8) * 0.05);
-      const tint = this.heartMat.userData.tint.value;
-      const low = frac < 0.3 ? 0.5 + 0.5 * Math.sin(this.t * 10) : 0;
-      tint.setRGB(1 + this.heartHurt * 0.4 + low * 0.25, 1 - this.heartHurt * 0.2, 1 - this.heartHurt * 0.2);
-      this.heartFx?.update(dt, Math.min(1, lub), frac, this.heartHurt, this.t, hh.x, hh.y, HEART_PX * 0.45 * hz, s, visible);
-    }
-
-    // ------------------------------------------------ the soul and venom vessels
+    // ------------------------------------------------ the frame, the soul, the boss's bar
+    this.set.update(dt, A.frame, A.frameSt, s, visible);
     this.soulV.update(dt, A.soul, s, visible);
-    this.venomV.update(dt, A.venom, s, visible);
     this.bossBar.update(dt, A.boss ?? null, s, visible);
-    this.rail.update(dt, A.rail ?? null, s, visible && A.slide < 0.98);
 
 
     // ------------------------------------------------ bullet row, outlaw readouts, mission paper
@@ -545,6 +466,11 @@ export class Hud3D implements HudPainter {
     globalUniforms.uRim.value = 0;
     renderer.setRenderTarget(null);
     renderer.clearDepth();
+    // the frame's carving first, then the 2D canvas (type and pictures on the carving), then the live pieces
+    if (this.set.ready) {
+      renderer.render(this.set.back, this.cam);
+      renderer.clearDepth();
+    }
     renderer.render(this.base, this.cam);
     renderer.clearDepth();
     renderer.render(this.scene, this.cam);
@@ -560,11 +486,9 @@ export class Hud3D implements HudPainter {
     if (pi >= 0) this.hud.painters.splice(pi, 1);
     this.tarot.dispose();
     this.soulV.dispose();
-    this.venomV.dispose();
+    this.set.dispose();
     this.bossBar.dispose();
-    this.rail.dispose();
     this.bullets.dispose();
-    this.heartFx?.dispose();
     this.paper.dispose();
     this.outlaw.dispose();
     this.arsenal.dispose();

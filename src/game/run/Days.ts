@@ -164,12 +164,16 @@ export class Days {
     this.nightLoop = r.engine.audio.loop('night_loop', 0);
     const hud = r.hud as typeof r.hud & Slotted & { timeHud?: boolean };
     hud.timeHud = true;
-    // the HUD keeps the hourglass a spot at the top centre (and retires the stopwatch); the plaque hangs to its left
+    // the HUD keeps the hourglass a spot (the top-right pylon's niche with the HUD set up, and retires the
+    // stopwatch); the plaque's figures sit cut into the pylon (its banner rises at the top centre for a moment)
     this.slot = hud.reserveSlot?.('hourglass', 40, 58) ?? null;
     this.plaque = new DayPlaque(() => this.plaqueState(), () => {
       const sl = this.slot;
       if (!sl || !sl.visible) return null;
       return { right: Math.round(sl.x - (sl.w / 2) * sl.k - 8), y: Math.max(4, Math.round(sl.y - (sl.h / 2) * sl.k)) };
+    }, () => {
+      const F = r.hud.anchors.frame;
+      return F ? { day: F.day, tag: F.tag } : null;
     });
     hud.painters.push(this.plaque);
     this.glass = new SoulGlassHud(r.hud3d.scene, r.hud);
@@ -379,8 +383,8 @@ export class Days {
     const theme = !brk ? d.spec?.theme?.name : undefined;
     const banner = brk ? null : theme ? theme.toUpperCase() : `WAVE ${w}`;
     return {
-      visible: d.wave > 0 && !boss && this.r.hud.visible, day: dayOf(w), slot, done, inBreak: brk, tag, urgent, warn, clock: this.clock() % 1,
-      key: brk ? `b${d.nextWave}` : `w${w}`, banner, blocked: this.r.hud.titleCardUp,
+      visible: d.wave > 0 && (!boss || !!this.r.hud.anchors.frame) && this.r.hud.visible, day: dayOf(w), slot, done, inBreak: brk, tag, urgent, warn, clock: this.clock() % 1,
+      key: brk ? `b${d.nextWave}` : `w${w}`, banner, blocked: this.r.hud.titleCardUp || boss,
     };
   }
 

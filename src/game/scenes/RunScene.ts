@@ -641,7 +641,7 @@ export class RunScene implements GameScene {
     const ctx = this.ctx;
     // the rain-frog family's thanks: skills cast twice for the rest of the run, and Mama's wig (kept forever)
     ev.on('frogBlessing', () => (this.skills.echo = true));
-    // the venom vessel runs dry with a flash and a shake (ui/HudVessels)
+    // stamina runs dry: Serket's tail flashes and jolts (ui/HudSet3D)
     ev.on('staminaEmpty', () => this.hud.staminaEmpty());
     ev.on('frogWig', () => {
       const sv = loadSave();

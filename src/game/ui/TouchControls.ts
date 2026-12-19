@@ -285,8 +285,12 @@ export class TouchControls {
     const ar = (A as any).arsenal as { k: number; x: number; y: number; strip: { y: number; slots: { x: number; id: string }[] } | null } | null | undefined;
     if (ar?.strip) for (const sl of ar.strip.slots) if (near(sl.x, ar.strip.y, 15 * ar.k + 3)) return { kind: 'gun', id: sl.id };
     if (near(A.cyl.x, A.cyl.y, A.cyl.R + 10) || (ar && near(ar.x, ar.y, 26 * ar.k))) return { kind: 'cyl' };
-    // the heart (the ultimate is also its XIII tarot card above)
-    if (near(A.heart.x, A.heart.y - 3, 19)) return { kind: 'ult' };
+    // the left pylon rail (its winged header and its slots) opens the ledger
+    const F = A.frame;
+    if (F) {
+      const inR = (r: { x: number; y: number; w: number; h: number }) => hx >= r.x && hx <= r.x + r.w && hy >= r.y && hy <= r.y + r.h;
+      if (inR(F.head) || inR(F.column)) return { kind: 'ledger' };
+    }
     for (let i = 0; i < A.items.length; i++) if (near(A.items[i].x, A.items[i].y, 15)) return { kind: 'item', i };
     // the outlaw readouts: tin star + tally board (the ledger), the wave plaque (pause), the break's stopwatch
     const ol = A.outlaw;

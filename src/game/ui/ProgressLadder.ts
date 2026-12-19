@@ -33,6 +33,7 @@
 // ticks itself after every engine update (engine.onAfterUpdate) and follows the
 // HUD's visibility, so cutscenes, the cave and the Weighing hide it too.
 import * as THREE from 'three';
+import { rollText } from './HudRoll';
 import type { Engine } from '../../engine/Engine';
 import type { Ctx } from '../Ctx';
 import type { Hud } from './Hud';
@@ -459,20 +460,20 @@ export class ProgressLadder {
   }
 
   /**
-   * THE COUNTERS: the left column under the bounty rail, one matched set with the purse the HUD draws on top of
-   * it (hud.leftCol): each a kit icon medallion (rope rim, studs, enamel well) holding a 3D photograph (the next
-   * boss's head, the signpost to the next zone, a blueprint scroll) and a walnut plaque with its figure in big
-   * type beside it. When the tags are out (a break, a change) each figure's plaque gives way to a hanging paper tag
-   * with its line, set clear right of the medallions.
+   * THE COUNTERS: the left pylon rail's slots (ui/HudSet3D, laid out by the HUD: hud.anchors.frame), slots 1..3
+   * under the purse: each a stepped square well holding a 3D photograph (the next boss's head, the signpost to the
+   * next zone, a blueprint scroll) and an onyx strip with its figure in big type, rolling over as it changes. When
+   * the tags are out (a break, a change) each figure gives way to a hanging paper tag with its line, slid out right
+   * of the slot. A change pops the slot (the frame springs and glints it: hud.ledgerPop).
    */
-  private paintLedger(c: CanvasRenderingContext2D, dt: number, x0: number, _top: number, open: boolean, S: ReturnType<ProgressLadder['compute']>, k: number) {
+  private paintLedger(c: CanvasRenderingContext2D, dt: number, _x0: number, _top: number, open: boolean, S: ReturnType<ProgressLadder['compute']>, k: number) {
     void k;
-    const L = (this.d.hud as unknown as { leftCol?: { cx: number; y0: number; pitch: number; d: number; plq: number } }).leftCol;
-    if (!L) return;
+    const hud = this.d.hud;
+    const F = hud.anchors.frame;
+    if (!F) return;
     const K = this.s;
-    const D = L.d, cx = L.cx + x0 - 4;
-    // each picture fills its medallion, standing a little proud of the rope rim
-    const icS = Math.round(D * 0.94);
+    // each picture fills its well, standing a little proud of the gilt rim
+    const icS = Math.round(F.slots[1].well.s * 1.2);
     const icons: (Sprite | null)[] = [
       null,
       this.boss(S.boss.model, icS),
@@ -480,41 +481,34 @@ export class ProgressLadder {
       this.model3d('sign1', icS, () => signpost(1), 0.12, 0.1),
       this.model3d('scroll', icS, () => blueprintScroll('gun'), 0.9, 0.35),
     ];
-    let figR = cx + D / 2;
-    // (the rank lives on the bounty rail's star: rows 1..3 follow the purse)
-    for (let i = 1; i < this.rows.length; i++) {
+    let figR = 0;
+    for (let i = 1; i < this.rows.length && i < F.slots.length; i++) {
       const r = this.rows[i];
-      const cy = Math.round(L.y0 + i * L.pitch);
+      const sl = F.slots[i];
       r.pop = Math.max(0, r.pop - dt * 1.6);
+      hud.ledgerPop[i] = r.pop;
       const want = open ? 1 : 0;
       r.slide += (want - r.slide) * Math.min(1, dt * (want ? 7 - i : 9));
-      const bounce = Math.sin(r.pop * Math.PI) * 3;
-      // the plaque and its figure (fading as the tag comes out)
+      // the figure in the strip (fading as the tag comes out)
       const fig = (1 - r.slide) * this.show;
       if (fig > 0.03 && r.short) {
-        const tw = pixelTextWidth(r.short, 16);
-        const pw = Math.max(L.plq, Math.ceil((tw + 20) / 6) * 6);
-        const pl = KitBake.strip('plq', pw, 15, K);
-        c.globalAlpha = fig;
-        if (pl) drawKit(c, pl, cx + 6, cy - 7.5);
-        pixelText(c, r.short, cx + D / 2 + 3, cy - 8, { size: 16, color: i === 1 && S.fighting ? '#ff8a6a' : '#ffe9b0', outline: '#1a0e06' });
-        c.globalAlpha = 1;
-        figR = Math.max(figR, cx + 6 + pw);
+        const st = sl.strip;
+        const hot = i === 1 && S.fighting;
+        rollText(c, 'ledger:' + i, r.short, st.x + st.w / 2, sl.y - 9, st, { color: hot ? '#ff8a6a' : '#ffe9b0', hot: '#ffffff', outline: '#0a0604', align: 'center', alpha: fig }, dt);
       }
-      if (r.slide > 0.02) this.paintTag(c, r, i, cx + D / 2 + 4, cy, S);
-      // the medallion and its picture
-      const md = KitBake.medal('medallion', D, K);
-      const sz = 1 + 0.18 * Math.sin(r.pop * Math.PI);
-      if (md) drawKit(c, md, cx - D / 2, cy - D / 2 - bounce, this.show);
+      figR = Math.max(figR, sl.box.x + sl.box.w);
+      if (r.slide > 0.02) this.paintTag(c, r, i, sl.box.x + sl.box.w + 2, sl.y, S);
+      // the picture in the well
       const ic = icons[i];
-      if (ic) blitObj(c, ic, cx, cy - bounce, 1, this.show, ic.w * sz, ic.h * sz);
-      if (r.pop > 0.6 && Math.random() < dt * 30) this.spark(cx + (Math.random() - 0.5) * D * 0.7, cy + (Math.random() - 0.5) * D * 0.6);
+      const sz = 1 + 0.18 * Math.sin(r.pop * Math.PI);
+      if (ic) blitObj(c, ic, sl.well.x, sl.y - 1, 1, this.show, ic.w * sz, ic.h * sz);
+      if (r.pop > 0.6 && Math.random() < dt * 30) this.spark(sl.well.x + (Math.random() - 0.5) * 16, sl.y + (Math.random() - 0.5) * 14);
     }
     this.figR = figR;
-    this.colSpan = [L.y0 - L.pitch - D / 2, L.y0 + (this.rows.length - 1) * L.pitch + D / 2];
+    this.colSpan = [F.head.y, F.slots[3].box.y + F.slots[3].box.h];
     // world text (enemy callouts) keeps off the column (css px)
     const s = this.s;
-    UiLayout.zone('ledger', [{ x: 0, y: (L.y0 - D / 2 - 4) * s, w: (figR + 8) * s, h: ((this.rows.length - 1) * L.pitch + D + 8) * s }]);
+    UiLayout.zone('ledger', [{ x: 0, y: F.head.y * s, w: (figR + 8) * s, h: (this.colSpan[1] - F.head.y) * s }]);
   }
 
   /** the row's line on a hanging paper slip (the kit's torn tip strip on its brass tack), clear of the medallions */

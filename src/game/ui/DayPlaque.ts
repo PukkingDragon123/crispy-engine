@@ -1,18 +1,19 @@
-// The day plaque (top centre of the HUD, painted and inked, crisp type, no glow):
+// The day plaque (crisp type, no glow). With the HUD set up (ui/HudSet3D) its figures sit cut into the top-right
+// pylon: "DAY N" and the pips in the pylon's cartouche, the tag in its lapis strip; the banner below still rises at
+// the top centre for a moment on a new wave, break or warning. Without the set:
 //  • a sandstone CARTOUCHE in a brass rim, rounded at both ends with the tie bar at
 //    one end, "DAY N" cut into the stone (dark carved type with a pale lip)
 //  • five carved diamond PIPS, one per wave of the day: gilded once fought, the one
 //    being fought an ember inlay that breathes, the night waves set in indigo
-//  • a linen TAG on two cords under it: the hour and the bodies still standing on
+//  • a torn paper TAG pinned under it: the hour and the bodies still standing on
 //    this wave ("DUSK  14 LEFT"), or the countdown in the break ("NIGHT IN 12")
-//  • KHEPRI: a lapis scarab walks the cartouche's top rim with the time of day, rolling the sun ahead of
-//    it (the moon by night), as the god rolls the sun across the sky
+//  • KHEPRI: the scarab walks the banner's top rim with the time of day, as the god rolls the sun across the sky
 //  • the NIGHT WARNING: the kit's walnut plaque that drops in before the night ("NIGHT FALLS /
 //    THE DEAD HUNT HARDER", lettered blood red) and the witching hour; lettered gold before the dawn.
 // The cartouche is the Blender UI kit's gilt stone frame (its winged sun crowning it, papyrus inset) and the
 // tag the kit's torn paper slip on a brass tack, both baked from the kit (ui/kit/KitBake) at screen resolution
 // (the painted InkPanel ones stand in while the kit loads); Khepri is the real scarab model as an inked
-// illustration (ui/ItemArt); only type, pips and the orb change per frame.
+// illustration (ui/ItemArt); only type and pips change per frame.
 import type { HudPainter } from './Hud';
 import { pixelText, pixelTextWidth } from './HudSprites';
 import { drawPanel, panel } from './InkPanel';
@@ -90,39 +91,11 @@ function pip(c: CanvasRenderingContext2D, cx: number, cy: number, r: number, kin
   c.stroke();
 }
 
-/** the sun Khepri rolls ahead (a painted gold ball with short rays), or the moon by night */
-function orb(c: CanvasRenderingContext2D, cx: number, cy: number, r: number, moon: boolean, t: number) {
-  if (!moon) {
-    c.strokeStyle = 'rgba(242,178,48,0.9)';
-    c.lineWidth = 0.8;
-    c.lineCap = 'round';
-    for (let i = 0; i < 8; i++) {
-      const an = t * 0.8 + (i / 8) * Math.PI * 2;
-      c.beginPath();
-      c.moveTo(cx + Math.cos(an) * (r + 0.9), cy + Math.sin(an) * (r + 0.9));
-      c.lineTo(cx + Math.cos(an) * (r + 2.2), cy + Math.sin(an) * (r + 2.2));
-      c.stroke();
-    }
-  }
-  const g = c.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-  g.addColorStop(0, moon ? '#f4f6fa' : '#fff6c8');
-  g.addColorStop(0.55, moon ? '#c4cee0' : '#f2b230');
-  g.addColorStop(1, moon ? '#7a88a8' : '#c0641a');
-  c.fillStyle = g;
-  c.beginPath();
-  c.arc(cx, cy, r, 0, Math.PI * 2);
-  c.fill();
-  if (moon) {
-    c.fillStyle = 'rgba(30,36,70,0.55)';
-    c.beginPath();
-    c.arc(cx + r * 0.45, cy - r * 0.2, r * 0.85, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.strokeStyle = '#2a160a';
-  c.lineWidth = 0.7;
-  c.beginPath();
-  c.arc(cx, cy, r, 0, Math.PI * 2);
-  c.stroke();
+type Box = { x: number; y: number; w: number; h: number };
+/** the tag's words, shortened step by step until they fit the pylon's strip */
+function fit(tag: string, w: number) {
+  const tries = [tag, tag.replace(/\s+/g, ' '), tag.replace(/\s+/g, ' ').replace('NEXT WAVE', 'WAVE'), tag.replace(/\s+/g, ' ').replace('NEXT WAVE', 'WAVE').replace(' LEFT', '')];
+  return tries.find((t) => pixelTextWidth(t, 16) <= w) ?? tries[tries.length - 1];
 }
 
 export class DayPlaque implements HudPainter {
@@ -133,7 +106,7 @@ export class DayPlaque implements HudPainter {
   private warnRect: { x: number; y: number; w: number; h: number } | null = null;
   /** every piece it covers this frame (HUD px): the cartouche (with Khepri above it), the tag, the warning */
   rects() {
-    if (!this.rect.shown) return [];
+    if (!this.rect.shown || this.onPylon) return [];
     const r = this.rect;
     return [{ x: r.x - 4, y: r.y - 10, w: r.w + 8, h: r.h + 12 }, ...(this.tagRect ? [this.tagRect] : []), ...(this.warnRect ? [this.warnRect] : [])];
   }
@@ -162,8 +135,11 @@ export class DayPlaque implements HudPainter {
     return this.rect.shown ? this.rect.y + this.rect.h + 24 + (this.warnK > 0.02 ? 46 : 0) : 0;
   }
 
-  /** `slot`: where it hangs (HUD px): its top edge `y`, and either its centre `x` or its `right` edge */
-  constructor(private state: () => PlaqueState, private slot?: () => { x?: number; right?: number; y: number } | null) {}
+  /** drawn into the HUD set's pylon this frame (no banner up) */
+  private onPylon = false;
+  /** `slot`: where it hangs (HUD px): its top edge `y`, and either its centre `x` or its `right` edge.
+   *  `pylon`: the HUD set's pylon (its DAY cartouche and its tag strip, HUD px) when the set is up */
+  constructor(private state: () => PlaqueState, private slot?: () => { x?: number; right?: number; y: number } | null, private pylon?: () => { day: Box; tag: Box } | null) {}
 
   paint(c: CanvasRenderingContext2D, dt: number) {
     this.t += dt;
@@ -190,6 +166,28 @@ export class DayPlaque implements HudPainter {
     }
     this.bannerT = Math.max(0, this.bannerT - dt);
     this.compact = this.bannerT <= 0;
+    // the HUD set's pylon carries the day: its figures are cut into the cartouche and the lapis strip
+    const PY = this.pylon?.() ?? null;
+    this.onPylon = !!PY && this.compact;
+    if (PY) {
+      // (the pylon always carries the day; a banner, while it is up, also rises at the top centre)
+      const d = PY.day, tg = PY.tag;
+      this.rect = { x: d.x, y: d.y, w: d.w, h: d.h, shown: true };
+      this.tagRect = this.warnRect = null;
+      this.warnK = 0;
+      pixelText(c, `DAY ${st.day}`, d.x + d.w / 2, d.y + 1, { size: 16, color: '#2a1406', align: 'center', lip: '#fff4d8' });
+      for (let i = 0; i < 5; i++) {
+        const px = Math.round(d.x + d.w / 2 + (i - 2) * 9);
+        pip(c, px, d.y + d.h - 5.5, 3.2, i < st.done ? 'done' : i === st.slot && !st.inBreak ? (Math.sin(this.t * 3.2) > 0 ? 'now' : 'now2') : i >= 3 ? 'night' : 'day');
+      }
+      const words = fit(st.tag, tg.w - 6);
+      const pulse = st.urgent && Math.sin(this.t * 8) > 0;
+      pixelText(c, words, tg.x + tg.w / 2, tg.y - 3, { size: 16, color: st.urgent ? (pulse ? '#ffffff' : '#ff8a6a') : '#f4e6c0', align: 'center', outline: '#070a1c' });
+      if (this.compact) {
+        if (st.day !== this.lastDay) this.lastDay = st.day;
+        return;
+      }
+    }
     const small = this.compact || H < 260 || W < 420;
     const fs = small ? 16 : 32;
     const label = `DAY ${st.day}`;
@@ -202,7 +200,8 @@ export class DayPlaque implements HudPainter {
     }
     this.drop = Math.max(0, this.drop - dt * 2.2);
     const bounce = this.drop > 0 ? Math.round(-Math.pow(this.drop, 2) * 50 + Math.sin(this.drop * 9) * this.drop * 4) : 0;
-    const at = this.slot?.() ?? { x: Math.round(W / 2), y: 4 };
+    // (with the HUD set up the banner always rises at the top centre)
+    const at = (PY ? null : this.slot?.()) ?? { x: Math.round(W / 2), y: 4 };
     const tx0 = at.right !== undefined ? at.right - w : (at.x ?? W / 2) - w / 2;
     if (!this.pos.init) Object.assign(this.pos, { x: tx0, y: at.y, init: true });
     this.pos.x += (tx0 - this.pos.x) * Math.min(1, dt * 9);
@@ -210,14 +209,13 @@ export class DayPlaque implements HudPainter {
     const x = Math.round(this.pos.x), y = Math.round(this.pos.y) + bounce;
     this.rect = { x, y, w, h, shown: true };
     cartouche(c, x, y, w, h, K);
-    // Khepri on the rim (the real scarab, inked), rolling the sun (the moon by night) along with the hours
+    // Khepri on the rim (the real scarab, inked), walking with the hours
     {
       const r = h / 2;
       const k = Math.max(0, Math.min(1, (st.clock ?? (st.slot + 0.5) / 5) % 1));
       const bx = x + r - 6 + k * (w - 2 * r - 4);
       const step = Math.sin(this.t * 9);
       drawArt(c, 'model:scarab', bx - 1, y - 11 - Math.abs(step) * 0.6, 14, 14, K);
-      orb(c, bx + 15, y - 2.5, 3, st.slot >= 3, this.t);
     }
     // the day, carved into the stone
     pixelText(c, label, x + w / 2 - 1, y + (small ? 3 : 4), { size: fs, color: '#2a1406', align: 'center', lip: '#fff4d8' });
@@ -229,23 +227,14 @@ export class DayPlaque implements HudPainter {
       const night = i >= 3;
       pip(c, px, py, 3.4, i < st.done ? 'done' : i === st.slot && !st.inBreak ? (Math.sin(this.t * 3.2) > 0 ? 'now' : 'now2') : night ? 'night' : 'day');
     }
-    // the tag on its cords (as a banner it announces the wave; in the corner it keeps the count)
+    // the tag pinned under it (as a banner it announces the wave; in the corner it keeps the count)
     const tfs = 16;
     const tagText = !this.compact && this.bannerTag ? this.bannerTag : st.tag;
     const ttw = Math.ceil(pixelTextWidth(tagText, tfs));
     // (rounded to whole steps so a changing count reuses its slip's bake)
     const tgw = q(ttw + 20, 6), tgh = 17;
     // (never under the hourglass beside it: a wide tag slides left and hangs from the plaque's right end)
-    const tx = Math.round(Math.min(x + w / 2 - tgw / 2, at.right !== undefined ? at.right + 4 - tgw : Infinity)), ty = y + h + 4 + Math.round(Math.sin(this.t * 1.3) * 0.6);
-    // two waxed cords from the plaque to the linen tag
-    c.strokeStyle = '#3a2414';
-    c.lineWidth = 0.8;
-    for (const cx of [Math.max(tx + 6, x + 6), Math.min(tx + tgw - 7, x + w - 7)]) {
-      c.beginPath();
-      c.moveTo(cx, y + h - 3);
-      c.quadraticCurveTo(cx + 0.6, (y + h + ty) / 2, cx, ty + 2);
-      c.stroke();
-    }
+    const tx = Math.round(Math.min(x + w / 2 - tgw / 2, at.right !== undefined ? at.right + 4 - tgw : Infinity)), ty = y + h + 1 + Math.round(Math.sin(this.t * 1.3) * 0.6);
     const slip = KitBake.strip('tip', tgw, tgh, K, { tack: true });
     if (slip) drawKit(c, slip, tx, ty);
     else drawPanel(c, panel('linen', tgw, tgh, K, { seed: 5 }), tx, ty);

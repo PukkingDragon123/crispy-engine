@@ -1,11 +1,11 @@
 // OMEN BADGE: the ride's omen and the road it rides today stay on the HUD as two small inked pictures
-// beside the purse, instead of banners and notes:
+// in the two square wells hanging under the top-right pylon (ui/HudSet3D; beside the purse without it):
 // - the omen is a mini tarot: a parchment card with a ruled border whose window holds the omen card's own
 //   picture (the vignette the player picked, CardStudio's photo) cropped to its motif and laid on the UI
 //   pixel grid by ItemArt.pixelize; with no photo at hand (a daily or a forced omen) the window shows the
 //   trump's sculpted emblem (ItemArt 'arcanaSym');
 // - the road is its thing on the sand (the model at the fork), photographed and inked (ItemArt 'bare') on a
-//   tooled leather token.
+//   tooled leather token (in the pylon's second well when the HUD set is up).
 // A new one drops in with a bounce and its name beside it, once and small, for a moment; the name never
 // lands on the day plaque or any other panel (ui/UiLayout): right of the pictures, else under them, else
 // not at all. When an omen pays out (Justice, Judgement) its card hops.
@@ -114,6 +114,22 @@ export class OmenBadge implements HudPainter {
     if (this.teach === null && this.slots.length) this.teach = !this.input?.touchDevice && Hints.visit('omenPeek', 3);
   }
 
+  /** a picture in one of the pylon's hanging wells (S x S at x, y, HUD px) */
+  private drawWell(c: CanvasRenderingContext2D, s: Slot, photo: HTMLCanvasElement | null | undefined, x: number, y: number, S: number) {
+    const hud = this.hud;
+    if (s.kind === 'route') return void drawArt(c, 'bare:' + s.id, x, y, S, S, hud.res);
+    const P = pixelK();
+    const G = Math.round((S * hud.res) / P);
+    if (photo && G >= 6) {
+      const cv = this.motif(photo, G);
+      const D = (G * P) / hud.res;
+      const sm = c.imageSmoothingEnabled;
+      c.imageSmoothingEnabled = false;
+      c.drawImage(cv, Math.round((x + (S - D) / 2) * hud.res) / hud.res, Math.round((y + (S - D) / 2) * hud.res) / hud.res, D, D);
+      c.imageSmoothingEnabled = sm;
+    } else drawArt(c, 'arcanaSym:' + s.id, x, y, S, S, hud.res);
+  }
+
   /** the omen photo's motif on the pixel grid, G x G (a centred square a little above the middle) */
   private motif(photo: HTMLCanvasElement, G: number) {
     if (this.cropOf !== photo) {
@@ -174,18 +190,34 @@ export class OmenBadge implements HudPainter {
     }
     const k = Math.min(1.25, Math.max(0.8, hud.uiK || 1));
     const S = hud.scale;
-    // on the purse's row, right of its count, hanging from just under the bounty board (clear of the ladder below)
-    const gold = String(Math.round(hud.last?.gold ?? 0));
-    // (right of the purse's plaque: the medallion's half, the plaque's lead and the count)
-    const x0 = Math.round(A.coin.x + 36 + pixelTextWidth(gold, 16) - A.slide * 160), y0 = Math.round(A.coin.y - 11 * k);
+    const F = A.frame;
+    hud.wellFill = [this.slots.some((q) => q.kind === 'omen'), this.slots.some((q) => q.kind === 'route')];
     const boxes: (URect & { s: Slot })[] = [];
-    let x = x0;
-    for (const s of this.slots) {
-      const w = Math.round((s.kind === 'omen' ? CARD_W : PROP) * k), h = Math.round((s.kind === 'omen' ? CARD_H : PROP) * k);
-      boxes.push({ x, y: y0, w, h, s });
-      x += w + Math.round(GAP * k);
+    let x0: number, y0: number, right: number, bottom: number;
+    if (F) {
+      // in the pylon's hanging wells: the omen in the first, the road in the second
+      for (const s of this.slots) {
+        const w = F.wells[s.kind === 'omen' ? 0 : 1];
+        const kk = w.s / 30;
+        boxes.push({ x: w.x + 5 * kk, y: w.y + 9 * kk, w: 20 * kk, h: 20 * kk, s });
+      }
+      x0 = Math.min(...boxes.map((b) => b.x));
+      y0 = Math.min(...boxes.map((b) => b.y));
+      right = Math.max(...boxes.map((b) => b.x + b.w));
+      bottom = Math.max(...boxes.map((b) => b.y + b.h));
+    } else {
+      // (no HUD set: beside the purse's row, hanging from just under the bounty board)
+      x0 = Math.round(10 - A.slide * 160);
+      y0 = Math.round(60 * k);
+      let x = x0;
+      for (const s of this.slots) {
+        const w = Math.round((s.kind === 'omen' ? CARD_W : PROP) * k), h = Math.round((s.kind === 'omen' ? CARD_H : PROP) * k);
+        boxes.push({ x, y: y0, w, h, s });
+        x += w + Math.round(GAP * k);
+      }
+      right = x - Math.round(GAP * k);
+      bottom = Math.max(...boxes.map((b) => b.y + b.h));
     }
-    const right = x - Math.round(GAP * k), bottom = Math.max(...boxes.map((b) => b.y + b.h));
     // a title card passing over the top steps them back, so it reads
     this.under += ((hud.titleCardUp ? 0.3 : 1) - this.under) * Math.min(1, dt * 8);
     c.globalAlpha = this.under;
@@ -197,7 +229,8 @@ export class OmenBadge implements HudPainter {
       s.shown = false;
       const bounce = Math.round(-Math.sin(s.pop * Math.PI) * 6 * Math.min(1, s.pop * 3));
       const bob = Math.round(Math.sin(this.t * 1.6 + i * 1.9) * 0.6);
-      if (s.kind === 'omen') this.drawCard(c, s, st.photo, b.x, b.y + bounce + bob, k);
+      if (F) this.drawWell(c, s, st.photo, b.x, b.y + bounce, b.w);
+      else if (s.kind === 'omen') this.drawCard(c, s, st.photo, b.x, b.y + bounce + bob, k);
       else {
         // the road's thing on a tooled leather token, so pale bone and stone read
         // (the kit's roped medallion, its enamel well under the thing)
@@ -224,10 +257,15 @@ export class OmenBadge implements HudPainter {
       const label = fresh.name.toUpperCase();
       const key = this.teach ? inkKey('O', hud.res) : null;
       const tw = Math.round(pixelTextWidth(label, 16)) + (key ? key.w + 8 : 0);
-      const spots: URect[] = [
-        { x: right + 6, y: y0 + Math.round((CARD_H * k) / 2) - 9, w: tw, h: 18 },
-        { x: x0, y: bottom + 3, w: tw, h: 18 },
-      ];
+      const spots: URect[] = F
+        ? [
+            { x: x0 - 8 - tw, y: y0 + 1, w: tw, h: 18 },
+            { x: right - tw, y: bottom + 8, w: tw, h: 18 },
+          ]
+        : [
+            { x: right + 6, y: y0 + Math.round((CARD_H * k) / 2) - 9, w: tw, h: 18 },
+            { x: x0, y: bottom + 3, w: tw, h: 18 },
+          ];
       // (it keeps the spot it landed in while that stays clear: no hopping as the plaque moves)
       const at = fresh.spot !== undefined && clear(spots[fresh.spot]) ? spots[fresh.spot] : spots.find(clear);
       fresh.spot = at ? spots.indexOf(at) : undefined;
@@ -257,7 +295,7 @@ export class OmenBadge implements HudPainter {
       const signW = 10;
       const pw = Math.round(Math.max(...rows.map((r) => pixelTextWidth(r.text, 16) + (r.head ? 0 : signW + 2))) + pad * 2);
       const ph = rows.length * LH + pad * 2 - 2 + (this.slots.length - 1) * 4;
-      const px = x0, py = bottom + 4 + Math.round((1 - this.peekA) * -4);
+      const px = Math.max(4, Math.min(x0, c.canvas.width / hud.res - pw - 8)), py = bottom + (F ? 10 : 4) + Math.round((1 - this.peekA) * -4);
       c.globalAlpha = this.peekA;
       const fr = KitBake.frame('wood', pw + 8, ph + 8, hud.res, { rail: 4 });
       if (fr) drawKit(c, fr, px - 4, py - 4);

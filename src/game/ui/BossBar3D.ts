@@ -225,7 +225,7 @@ export interface BossBarAnchor {
  * wide at the top centre; it keeps clear of the bounty rail on the left (room: twice the distance from cx to the
  * rail's right end), sliding a little right of centre when it must, and drops under the rail when there is no room
  */
-export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number, k: number, room: number, below: number): BossBarAnchor | null {
+export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number, k: number, room: number, below: number, xMax?: number): BossBarAnchor | null {
   const kit = BarKit.loaded;
   if (!kit || !UiKit.peek()) {
     void BarKit.load();
@@ -237,7 +237,8 @@ export function bossBarLayout(st: BossBarState, cx: number, y: number, W: number
   const sc = BAR_PX * k;
   const E0 = kit.end(fam, 'l'), E1 = kit.end(fam, 'r');
   const margin = 8;
-  let lo = cx - room / 2, hi = W - margin;
+  // (`xMax`: the bar's right limit, the HUD set's top-right pylon; the screen's edge without it)
+  let lo = cx - room / 2, hi = xMax ?? W - margin;
   if (hi - lo < 230) {
     y = below;
     lo = margin;
@@ -1560,62 +1561,6 @@ export class BossBar3D {
     this.bar?.dispose();
     for (const b of this.going) b.dispose();
     this.going = [];
-    this.bar = null;
-  }
-}
-
-// ======================================================================= the bounty rail
-/** where the HUD's bounty rail sits (HUD px): the star medallion's centre, the plank's length, the rank and the
- * share of the way to the next rank */
-export interface RailAnchor {
-  x: number;
-  y: number;
-  /** HUD px across the star medallion */
-  d: number;
-  /** HUD px from the medallion's centre to the cap */
-  len: number;
-  rank: number;
-  frac: number;
-}
-
-/** the rail's pieces are in */
-export const railReady = () => !!BarKit.loaded && !!UiKit.peek();
-
-/** the bounty rail's extent (HUD px): its star medallion's left and top edges and its cap's right end */
-export function railExtent(a: RailAnchor) {
-  const kit = BarKit.loaded;
-  if (!kit) return { left: a.x - a.d / 2, top: a.y - a.d / 2, right: a.x + a.len + 18 };
-  const sc = a.d / (2 * kit.meta.MR);
-  const md = kit.bounds('bb_star_medal');
-  return { left: a.x + md[0] * RAIL_MEDK * sc, top: a.y - md[3] * RAIL_MEDK * sc, right: a.x + a.len + kit.bounds('bb_star_cap')[2] * sc };
-}
-
-/**
- * THE BOUNTY RAIL (top left of the HUD): the boss bar's machinery on the 'star' pieces (boss_bars.glb): a
- * carved gilt plank with rope rails and lapis and carnelian cells, a pressed tin star with ball tips pinned on
- * its medallion over two crossed revolver barrels, the rank in gilt on the star's sunk boss, and molten reward
- * gold in the glass that climbs to the next rank (sparks off the front as money comes in; a rank-up empties
- * it in a flash and a shower off the star). Forges in once when the HUD first shows.
- */
-export class BountyRail3D {
-  private bar: BarInstance | null = null;
-  constructor(private scene: THREE.Scene) {
-    void BarKit.load();
-  }
-  update(dt: number, a: RailAnchor | null, s: number, visible: boolean) {
-    const kit = BarKit.loaded;
-    if (!kit || !a || !UiKit.peek()) {
-      if (this.bar) this.bar.root.visible = false;
-      return;
-    }
-    const sc = a.d / (2 * kit.meta.MR);
-    const st: BossBarState = { name: String(a.rank), frac: Math.max(0, Math.min(1, a.frac)) };
-    const anc: BossBarAnchor = { st, fam: 'star', mini: false, rail: true, mx: a.x, my: a.y, sc, len: Math.max(0.3, a.len / sc), top: a.y - a.d / 2, bottom: a.y + a.d / 2 };
-    if (!this.bar) this.bar = new BarInstance(kit, anc, this.scene);
-    this.bar.update(dt, anc, s, visible);
-  }
-  dispose() {
-    this.bar?.dispose();
     this.bar = null;
   }
 }
