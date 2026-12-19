@@ -44,6 +44,11 @@ The pieces (kit metres, x right, y up, the face toward +z; one node each):
                                         ink outlines
   logo                                  the "dustUP" logo: gilt and enamel letters on a walnut silhouette board
                                         on an iron backing
+  ld_track, ld_band_lit, ld_sand        the loading screen's cartouche track (lapis sign register and channel, gilt
+                                        rope, lotus capitals, stepped obelisk tips, the tie-bar knot), its register
+                                        with the signs blazing, and the glowing sand heaped in its channel
+  cart_l, cart_m_0..1                   a slim lapis cartouche tab for the run HUD's notes: gilt ropes, banded collars,
+                                        stepped obelisk tips (3-slice)
   kit_meta                              an empty whose extras hold the kit's dimensions (JSON)
 Textures are crisp, limited-palette pixel art at 256 texels a metre (ink lines, hatching in the hollows,
 worn highlights), nearest-filtered, one atlas plus a metal / roughness map and an emissive map (the ember
@@ -1157,6 +1162,13 @@ def paint_all():
     put('logo_enamel', *pt_logo(int(lw[2] * 150), int(lw[1] * 150), 122, 'enamel'))
     put('logo_wood', *pt_logo(int((lw[0] + lw[2] + 0.5) * 120), int((lw[1] + 0.4) * 120), 123, 'wood'))
     put('logo_iron', *pt_metal(48, 124, 'iron'), kind='tile')
+    # the loading track: the sign register (dull, and blazing), the channel floor, the soul sand
+    put('ld_band', *pt_ld_band(0)[:2])
+    rgb, cls, gl = pt_ld_band(1)
+    put('ld_band_lit', rgb, cls, glow=gl)
+    put('ld_chan', *pt_ld_chan())
+    rgb, cls, gl = pt_ld_sand()
+    put('ld_sand', rgb, cls, glow=gl)
     # the insets (their own tiling textures)
     S = int(FILL_TILE * D)
     FILLS['parch'] = (pt_fill_parch(S, 131), S)
@@ -2141,6 +2153,209 @@ def scarab_token():
         back_scarab(wings=False, shen=False)
 
 
+
+# =============================================================================== the loading track
+# One long cartouche the loading screen lays under the hourglass: a gilt plate cut to an elongated octagon inside a
+# gilt rope, its raised rim round two sunk wells. The upper well is a lapis register of sixteen sunk cells, one
+# hieroglyph inlaid in each; the lower well is the night-lapis channel Khepri rolls the sun along. Lotus capitals
+# bound the two ends, each carrying a stepped obelisk-tip finial; three gilt tie bars close the right end (the
+# cartouche's knot: the finish). ld_band_lit is the same register with its signs blazing soul-gold (emissive), and
+# ld_sand the glowing gold sand heaped in the channel; the loading screen reveals both by the progress.
+LD = dict(x0=-0.8, x1=0.8, b0=0.012, b1=0.084, c0=-0.084, c1=-0.002, R=0.108, E=0.88, cells=16)
+LD_NAMES = ['ankh', 'falcon', 'scarab', 'ibis', 'djed', 'jackal', 'star', 'owl', 'bee', 'lion', 'was', 'vulture', 'duck', 'nefer', 'chick', 'water']
+
+
+def _ld_dims():
+    L = int(round((LD['x1'] - LD['x0']) * D))
+    return L, int(round((LD['b1'] - LD['b0']) * D)), int(round((LD['c1'] - LD['c0']) * D))
+
+
+def _dil(m):
+    o = m.copy()
+    o[1:] |= m[:-1]
+    o[:-1] |= m[1:]
+    o[:, 1:] |= m[:, :-1]
+    o[:, :-1] |= m[:, 1:]
+    return o
+
+
+def pt_ld_band(lit):
+    """the register: lapis cells, a sign inlaid in each (dull bronze, or blazing gilt when lit); v up"""
+    L, H, _ = _ld_dims()
+    N = LD['cells']
+    tx, ty = grid(L, H)
+    n = fbm(tx, ty, 8, 151, 3, W=L)
+    t = 2 + (n > 0.6).astype(int) - (n < 0.36).astype(int) + lit
+    t += (hsh(tx, ty, 152) < 0.012).astype(int) * 2
+    rgb = pal(LAPIS, t)
+    cls = np.full((H, L), ENAMEL)
+    glow = np.zeros((H, L, 3), np.uint8)
+    cw = L / N
+    # each cell sunk: a shadow under its top and left walls, a lit lip along its bottom and right
+    cx = tx - np.floor(tx / cw) * cw
+    top, bot = ty == H - 1, ty == 0
+    rgb[(cx < 1) | top] = LAPIS[0]
+    rgb[((ty == H - 2) & (cx >= 1)) | ((cx >= 1) & (cx < 2) & (ty < H - 1))] = LAPIS[1]
+    rgb[(bot | (cx > cw - 1.5)) & ~((cx < 1) | top)] = LAPIS[4 + lit]
+    gh = H - 5
+    for i in range(N):
+        F, Lm = B.glyph(LD_NAMES[i % len(LD_NAMES)], h=gh, w=int(cw) - 8)
+        F, Lm = F[::-1], Lm[::-1]  # rows v up
+        h_, w_ = F.shape
+        x = int(round(i * cw + (cw - w_) / 2 + 0.5))
+        y = (H - h_) // 2
+        sub = (slice(y, y + h_), slice(x, x + w_))
+        zr, zc = np.zeros((1, w_), bool), np.zeros((h_, 1), bool)
+        upper = F & ~np.vstack([F[1:], zr])  # the sign's top rim (v up: the row above is empty)
+        lower = F & ~np.vstack([zr, F[:-1]])
+        left = F & ~np.hstack([zc, F[:, :-1]])
+        right = F & ~np.hstack([F[:, 1:], zc])
+        reg, rc, rg = rgb[sub], cls[sub], glow[sub]
+        if lit:
+            halo = _dil(_dil(F)) & ~F
+            reg[halo] = LAPIS[5]
+            rg[halo] = (70, 44, 8)
+            reg[F] = GILT[4]
+            reg[upper | left] = GILT[6]
+            reg[(lower | right) & ~(upper | left)] = GILT[3]
+            reg[Lm & ~upper & ~left] = GILT[2]
+            rc[F] = GILTC
+            rg[F] = (255, 186, 70)
+            rg[upper | left] = (255, 226, 140)
+            rg[Lm & ~upper & ~left] = (150, 90, 20)
+        else:
+            sh = _dil(F) & ~F
+            reg[sh & np.vstack([F[1:], zr]) | (sh & np.hstack([F[:, 1:], zc]))] = LAPIS[0]
+            reg[F] = GILT[1]
+            reg[(lower | right)] = GILT[2]
+            reg[Lm & ~lower & ~right] = INK
+            rc[F] = GILTC
+        rgb[sub], cls[sub], glow[sub] = reg, rc, rg
+    return rgb, cls, glow
+
+
+def pt_ld_chan():
+    """the channel floor: deep night lapis, a faint carved water-ripple frieze, shade under its top wall"""
+    L, _, H = _ld_dims()
+    tx, ty = grid(L, H)
+    n = fbm(tx, ty, 8, 161, 3, W=L)
+    t = 1 + (n > 0.62).astype(int) - (n < 0.34).astype(int)
+    zig = ((tx + np.abs((ty % 8) - 4) * 2) % 12) == 0
+    t += (zig & (ty > 2) & (ty < H - 4)).astype(int)
+    rgb = pal(LAPIS, t)
+    rgb[ty >= H - 3] = ONYX[1]
+    rgb[ty == H - 1] = INK
+    rgb[ty == 0] = LAPIS[3]
+    rgb[(hsh(tx, ty, 162) < 0.01) & (ty < H - 3)] = GILT[2]
+    return rgb, np.full((H, L), ENAMEL)
+
+
+def pt_ld_sand():
+    """the soul sand heaped in the channel: fine gold grains, lit along its crest, sparkles that burn (emissive)"""
+    L, _, H = _ld_dims()
+    tx, ty = grid(L, H)
+    n = fbm(tx, ty, 4, 171, 3, W=L)
+    t = 3 + (n > 0.6).astype(int) - (n < 0.38).astype(int)
+    t += (ty > H * 0.55).astype(int) + (ty > H * 0.8).astype(int) - (ty < 3).astype(int)
+    w = (fbm(tx, ty, 6, 173, 2, W=L) * 7).astype(int)
+    t -= ((((tx + w) % 13) == 0) & (ty < H - 3)).astype(int)
+    sp = hsh(tx, ty, 172) < 0.012
+    t[sp] = 6
+    rgb = pal(GILT, t)
+    glow = np.zeros((H, L, 3), np.uint8)
+    k = np.clip(t, 2, 6) - 2
+    glow[...] = np.array([[40, 22, 4], [80, 46, 8], [130, 80, 16], [190, 128, 34], [255, 210, 120]], np.uint8)[k]
+    return rgb, np.full((H, L), PAPER), glow
+
+
+def ld_track():
+    x0, x1, b0, b1, c0, c1, R, E, N = (LD[k] for k in ('x0', 'x1', 'b0', 'b1', 'c0', 'c1', 'R', 'E', 'cells'))
+    g = K('gilt')
+    ch = 0.05
+    outer = [(-E + ch, R), (E - ch, R), (E, R - ch), (E, -R + ch), (E - ch, -R), (-E + ch, -R), (-E, -R + ch), (-E, R - ch)]
+    with obj('ld_track', extras=dict(role='track')):
+        slab(outer, 0.0, 0.012, g, bev=0.003)
+        # the raised rim round the two wells: the long strips, the divider, the end blocks (cut to the octagon)
+        zr = 0.03
+        for ya, yb in ((b1, R), (-R, c0), (c1, b0)):
+            slab([(x0, ya), (x1, ya), (x1, yb), (x0, yb)], 0.012, zr, g, bev=0.002)
+        for sg in (-1, 1):
+            blk = [(sg * x1, R), (sg * (E - ch), R), (sg * E, R - ch), (sg * E, -R + ch), (sg * (E - ch), -R), (sg * x1, -R)]
+            slab(blk, 0.012, zr + 0.004, g, bev=0.003)
+            # an enamel plate set in each end block: lapis at the start, carnelian at the knot
+            ins = [(sg * (x1 + 0.012), R - 0.022), (sg * (E - ch * 0.75), R - 0.022), (sg * (E - 0.024), R - ch * 0.9), (sg * (E - 0.024), -R + ch * 0.9),
+                   (sg * (E - ch * 0.75), -R + 0.022), (sg * (x1 + 0.012), -R + 0.022)]
+            slab(ins, zr + 0.002, zr + 0.007, K('lapis' if sg < 0 else 'carn'), K('gilt'), bev=0.0015)
+        # the wells: the sign register and the channel floor
+        slab([(x0, b0), (x1, b0), (x1, b1), (x0, b1)], 0.012, 0.018, K('ld_band'), bev=0.0005, uvo=(x0, b0))
+        slab([(x0, c0), (x1, c0), (x1, c1), (x0, c1)], 0.012, 0.014, K('ld_chan'), bev=0.0005, uvo=(x0, c0))
+        # the cells' gilt walls, a small lozenge gem in every fourth
+        L = x1 - x0
+        for i in range(1, N):
+            x = x0 + i * L / N
+            slab([(x - 0.0035, b0), (x + 0.0035, b0), (x + 0.0035, b1), (x - 0.0035, b1)], 0.012, 0.027, g, bev=0.0015)
+        # gilt beads along the channel's two lips
+        for y, sgn in ((c1, -1), (c0, 1)):
+            rail([(x0, y), (x1, y)] if sgn < 0 else [(x1, y), (x0, y)], [(0.0, 0.0), (0.0, 0.004), (0.0025, 0.0075), (0.005, 0.0045), (0.006, 0.0)], g,
+                 inward='cw', z0=zr - 0.002)
+        # the gilt rope round the cartouche
+        rail(outer, [(0.0, 0.0), (0.0, 0.024), (0.003, 0.031), (0.0085, 0.033), (0.0135, 0.028), (0.0155, 0.02)], K('gilt_rope'), inward='cw', closed=True,
+             z0=0.012)
+        # the knot: three tie bars across the right end, over the rope
+        for k, x in enumerate((x1 + 0.006, x1 + 0.022, x1 + 0.038)):
+            slab([(x - 0.0045, -R - 0.014), (x + 0.0045, -R - 0.014), (x + 0.0045, R + 0.014), (x - 0.0045, R + 0.014)], 0.03, 0.05, K('gilt' if k != 1 else 'gilt_rope'),
+                 g, bev=0.002)
+        # the ends: a banded collar, a lotus capital fanning outward, a stepped obelisk tip beyond it
+        for sg in (-1, 1):
+            for k, (xa, mat) in enumerate(((E - 0.006, 'gilt'), (E + 0.004, 'lapis'), (E + 0.014, 'carn'), (E + 0.024, 'gilt'))):
+                h = 0.062 - k * 0.006
+                slab([(sg * xa, -h), (sg * (xa + 0.01), -h), (sg * (xa + 0.01), h), (sg * xa, h)], 0.008, 0.04, K(mat), g, bev=0.0015)
+            with at((sg * (E + 0.034), 0.0, 0.024), roll=-sg * math.pi / 2):
+                lotus(1.05)
+            xs = E + 0.034 + 0.066
+            for k, (dx, h, z1) in enumerate(((0.022, 0.034, 0.044), (0.016, 0.025, 0.05), (0.012, 0.017, 0.055))):
+                slab([(sg * xs, -h), (sg * (xs + dx), -h), (sg * (xs + dx), h), (sg * xs, h)], 0.006, z1, g, bev=0.002)
+                xs += dx
+            tip = [(sg * xs, -0.017), (sg * (xs + 0.05), 0.0), (sg * xs, 0.017)]
+            slab(tip, 0.006, 0.058, g, bev=0.003)
+            slab([(sg * (xs + 0.006), -0.0095), (sg * (xs + 0.034), 0.0), (sg * (xs + 0.006), 0.0095)], 0.058, 0.061, K('carn'), bev=0.001)
+    with obj('ld_band_lit', extras=dict(role='overlay')):
+        slab([(x0, b0), (x1, b0), (x1, b1), (x0, b1)], 0.012, 0.0185, K('ld_band_lit'), bev=0.0005, uvo=(x0, b0))
+    with obj('ld_sand', extras=dict(role='overlay')):
+        def fn(U, Vv):
+            x = x0 + U * (x1 - x0)
+            y = c0 + 0.004 + Vv * (c1 - c0 - 0.008)
+            z = 0.0145 + 0.0095 * np.sin(np.pi * Vv) ** 0.6 + 0.0016 * np.sin(x * 70 + Vv * 2.0) * np.sin(np.pi * Vv)
+            return np.stack([x, y, z], -1)
+
+        B.sheet(200, 6, fn, K('ld_sand'), uvfn=lambda U, Vv, P: (P[..., 0] - x0, P[..., 1] - c0))
+
+
+
+CART = dict(H=0.12, S=0.2, end=0.1)
+
+
+def cartouche_tab():
+    """a slim lapis cartouche tab for the run HUD's notes (3-slice: cart_l, cart_m_0..1): a lapis field between gilt
+    ropes; each end a banded collar (gilt, carnelian, lapis) and a stepped obelisk tip with a carnelian pyramidion"""
+    H, S, E = CART['H'], CART['S'], CART['end']
+    rope = [(0.0, 0.0), (0.0, 0.012), (0.003, 0.019), (0.0085, 0.021), (0.0135, 0.017), (0.0155, 0.01), (0.0155, 0.0)]
+    for k in range(2):
+        with obj(f'cart_m_{k}', extras=dict(role='mid')):
+            slab([(0.0, -0.012), (S, -0.012), (S, -H + 0.012), (0.0, -H + 0.012)], 0.0, 0.01, K('lapis', off=(k * 0.09, 0.0)), K('gilt'), bev=0.0015)
+            rail([(0.0, 0.0), (S, 0.0)], rope, K('gilt_rope', off=(k * 0.05, 0.0)), inward='cw')
+            rail([(S, -H), (0.0, -H)], rope, K('gilt_rope', off=(k * 0.05, 0.0)), inward='cw')
+    with obj('cart_l', extras=dict(role='cap')):
+        cy = -H / 2
+        for x0, x1, h, mat, z1 in ((-0.012, 0.0, H / 2, 'gilt', 0.026), (-0.022, -0.012, H / 2 - 0.006, 'carn', 0.024), (-0.032, -0.022, H / 2 - 0.012, 'lapis', 0.024),
+                                   (-0.04, -0.032, H / 2 - 0.016, 'gilt', 0.026)):
+            slab([(x0, cy - h), (x1, cy - h), (x1, cy + h), (x0, cy + h)], 0.0, z1, K(mat), K('gilt'), bev=0.0018)
+        for x0, x1, h, z1 in ((-0.054, -0.04, 0.032, 0.024), (-0.064, -0.054, 0.024, 0.026)):
+            slab([(x0, cy - h), (x1, cy - h), (x1, cy + h), (x0, cy + h)], 0.0, z1, K('gilt'), bev=0.002)
+        slab([(-0.064, cy - 0.022), (-E, cy), (-0.064, cy + 0.022)], 0.0, 0.028, K('gilt'), bev=0.0025)
+        slab([(-0.067, cy - 0.011), (-E + 0.012, cy), (-0.067, cy + 0.011)], 0.026, 0.03, K('carn'), bev=0.001)
+
+
 def ring_rope():
     """the QTE's closing frame: a gilt lasso, two strands braided round a chamfered square 0.1 m in half-width, four
     studded clasps on the cut corners"""
@@ -2263,7 +2478,7 @@ def kit_meta():
                   burn=[0.6, 0.4, 0.24]),
         stone=dict(FRAME_S, edges=3, fill='ps_fill', tile=FILL_TILE, sides=True, crest=[CREST['w'], CREST['h']], burn=[0.7, 0.52, 0.32]),
         btn=dict(BTN, mids=2, states=['idle', 'hover', 'press'], bed=list(BED)), rib=dict(RIB, mids=2), plq=dict(PLQ, mids=2), sld=dict(SLD, mids=2),
-        tip=dict(TIP, mids=2), div=dict(DIV, mids=2),
+        tip=dict(TIP, mids=2), div=dict(DIV, mids=2), cart=dict(CART, mids=2),
         tarot=dict(CARD, window=[-xw, -yw, xw, yw], arch=[xw, ys, ya],
                    name=[0.0, NAME['cy'], NAME['w'] - 0.08, NAME['h'] - 0.04, NAME['z'] + 0.0015],
                    num=[0.0, cy, 0.046, 0.026, 0.022 + 0.75 * 0.023 + 0.0008]),
@@ -2280,6 +2495,8 @@ def build_kit():
     keycaps()
     card_back()
     scarab_token()
+    ld_track()
+    cartouche_tab()
     ring_rope()
     stamp_face()
     frame_wood()

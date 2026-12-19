@@ -26,7 +26,7 @@ export interface KitPanel {
   inner: { x: number; y: number; w: number; h: number };
 }
 
-type Rect = [number, number, number, number];
+export type Rect = [number, number, number, number];
 interface Built {
   obj: THREE.Object3D;
   /** the nominal rect (kit metres) that maps onto the panel's w x h */
@@ -262,7 +262,7 @@ export const q = (v: number, step = 4) => Math.max(step, Math.ceil(v / step) * s
 
 // ------------------------------------------------------------------ the pieces
 /** a strip's kit numbers: height, end length (each end reaches this far past the length) */
-const STRIP_END: Record<string, number> = { plq: 0.09, rib: 0.2, tip: 0.05, sld: 0.035 };
+const STRIP_END: Record<string, number> = { plq: 0.09, rib: 0.2, tip: 0.05, sld: 0.035, cart: 0.1 };
 
 export const KitBake = {
   /**
@@ -327,9 +327,10 @@ export const KitBake = {
 
   /**
    * A 3-slice strip w x h UI px (its ends included): `plq` a walnut plaque with gilt beads and volutes, `rib` the
-   * red silk ribbon with its swallowtails (`tint` dyes the silk), `tip` a torn paper slip (`tack`: its brass tack).
+   * red silk ribbon with its swallowtails (`tint` dyes the silk), `tip` a torn paper slip (`tack`: its brass tack),
+   * `cart` the run HUD notes' slim lapis cartouche tab (gilt ropes, obelisk tips).
    */
-  strip(kind: 'plq' | 'rib' | 'tip', w: number, h: number, k: number, o: { tint?: number; tack?: boolean } = {}) {
+  strip(kind: 'plq' | 'rib' | 'tip' | 'cart', w: number, h: number, k: number, o: { tint?: number; tack?: boolean } = {}) {
     w = Math.round(w);
     h = Math.round(h);
     return bake(`s:${kind}:${o.tint ?? ''}:${o.tack ? 1 : 0}`, w, h, k, (K) => {
@@ -381,21 +382,24 @@ export const KitBake = {
 
   /**
    * Any one kit piece photographed whole (the loading track's scarab, the QTE's rope ring, an empty page's
-   * ornament): its bounds fit into w x h UI px (centred, true to its aspect), turned by `roll` in its plane.
+   * ornament): its bounds fit into w x h UI px (centred, true to its aspect), turned by `roll` in its plane;
+   * `rect` (kit metres) frames it explicitly instead, so overlays bake in register with the piece under them.
    * Null while the kit loads, when the kit has no such piece, or when this frame's bakes are spent.
    */
-  piece(name: string, w: number, h: number, k: number, o: { roll?: number; ink?: boolean; shadow?: boolean } = {}) {
+  piece(name: string, w: number, h: number, k: number, o: { roll?: number; ink?: boolean; shadow?: boolean; rect?: Rect } = {}) {
     const K0 = kit();
     if (!K0 || K0.fallback || !K0.has(name)) return null;
     w = Math.round(w);
     h = Math.round(h);
     const roll = o.roll ?? 0;
-    return bake(`p:${name}:${roll.toFixed(3)}:${o.ink ?? 1}:${o.shadow ?? 1}`, w, h, k, (K) => {
+    return bake(`p:${name}:${roll.toFixed(3)}:${o.ink ?? 1}:${o.shadow ?? 1}:${o.rect ?? ''}`, w, h, k, (K) => {
       const g = new THREE.Group();
       const pc = K.piece(name);
       pc.rotation.z = roll;
       g.add(pc);
       g.updateMatrixWorld(true);
+      // rect: frame several pieces alike (an overlay and the piece it lies on), in kit metres
+      if (o.rect) return { obj: g, rect: o.rect };
       const b = new THREE.Box3().setFromObject(g);
       const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2;
       let hw = (b.max.x - b.min.x) / 2, hh = (b.max.y - b.min.y) / 2;

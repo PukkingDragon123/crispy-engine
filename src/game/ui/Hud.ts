@@ -671,21 +671,22 @@ export class Hud {
       if (s.combo > this.lastCombo) this.streakPop = 1;
       this.lastCombo = s.combo;
       this.streakPop = Math.max(0, this.streakPop - dt * 5);
-      // statuses: a gilt stone cartouche well each (no round pieces in the HUD), holding the status's own
-      // sculpted piece, inked by the item illustrator (ui/StatusArt); the stack count is cut in beside it
+      // statuses: a gilt stone cartouche well each (no round pieces in the HUD), its inset night lapis so the
+      // status's own sculpted piece (inked by the item illustrator, ui/StatusArt) reads bright and large on its
+      // medium pixel grid; the stack count is cut into the well's lower right corner, in the status's colour
       registerStatusArt();
-      const SW = 22;
+      const SW = 28;
       for (const st of s.status) {
         if (st.stacks <= 0) continue;
         const info = STATUS_INFO[st.id];
-        const md = KitBake.frame('stone', SW, SW, this.res, { rail: 3, gilt: true, dark: true });
-        if (md) drawKit(c, md, stx, sty - 4);
+        const md = KitBake.frame('stone', SW, SW, this.res, { rail: 4, gilt: true, stain: [0.2, 0.26, 0.6] });
+        if (md) drawKit(c, md, stx, sty - 8);
         const bob = Math.sin(this.t * 2.1 + stx * 0.07) * 0.5;
-        drawArt(c, statusKey(st.id), stx + 1, sty - 3 + bob, SW - 2, SW - 2, this.res);
+        drawArt(c, statusKey(st.id), stx + 2, sty - 7 + bob, SW - 4, SW - 4, this.res);
         const n = String(Math.round(st.stacks));
-        const nx = stx + SW + 1, ny = sty + 4;
+        const nx = stx + SW - 6, ny = sty + 9;
         this.lt(() => text3d(c, n, nx, ny, { face: info.css, align: 'left', depth: 1 }));
-        stx += SW + 8 + (n.length - 1) * 8;
+        stx += SW + 6 + n.length * 7;
       }
       // the pockets: a gilt stone well each, the item's own illustration in it (ui/ItemArt)
       let ix = itemX;

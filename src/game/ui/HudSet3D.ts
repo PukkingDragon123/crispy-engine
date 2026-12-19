@@ -5,7 +5,8 @@
 //    its rank on a sunk lapis panel; the onyx bounty bar with an obelisk tip and a shen tie bar; the molten-gold
 //    inlay below it filling toward the next rank; a falcon's wing hanging under it), and under it THE COUNTERS: a
 //    compact two-by-two cluster of stepped cartouche cells (gold, the next boss, the next zone, blueprints), each
-//    with a square stepped well and an onyx figure strip. The purse's well holds three sculpted gold deben ingots.
+//    with a square stepped well and an onyx figure strip. The purse's well holds a pyramid of three sculpted gold
+//    deben ingots. Behind the revolver cylinder (Hud3D) stands its seat: a hexagonal sun-seal with six obelisk rays.
 //  • THE VITALS, bottom left, one unit on a stepped plinth: THE HEART (health), a sculpted anatomical heart in an
 //    ink hull, soul light pulsing in its veins with every beat (faster when low; it cracks and leaks soul when nearly
 //    gone), its aorta arching over into the mouth of the soul reliquary (its glass and the soul liquid are
@@ -393,7 +394,7 @@ export interface FrameState {
   fade: number;
 }
 
-const BACK = { rank: 0, bar: 1, fill: 2, wing: 3, slot0: 6, ingot: 10, plinth: 11, hp: 12, pylon: 13, well0: 14, cradle0: 16 };
+const BACK = { rank: 0, bar: 1, fill: 2, wing: 3, slot0: 6, ingot: 10, plinth: 11, hp: 12, pylon: 13, well0: 14, cradle0: 16, cyl: 18 };
 const FRONT = { heart: 0, endcap: 1, seg0: 2, sting: 9, drop: 10, arrow: 11, tag: 12, aorta: 13 };
 
 /** the shop pointer (ui/ProgressLadder): where the winged arrow stands and turns, and its distance tag (HUD px) */
@@ -433,6 +434,9 @@ export class HudSet3D {
   private cmpAng = 0;
   private cmpLast: CompassAnchor | null = null;
   private wellK = [new Spring(0), new Spring(0)];
+  private cylK = new Spring(0);
+  /** the revolver cylinder (Hud3D): its centre and radius (HUD px); its seal sits behind it */
+  cyl: { x: number; y: number; R: number; on: boolean } | null = null;
   private hoverAt: { x: number; y: number } | null = null;
   private press: { x: number; y: number; t: number } | null = null;
   /** the piece the pointer is over (Hud reads it for the slot tags) */
@@ -473,6 +477,7 @@ export class HudSet3D {
       { name: 'hs_well', part: BACK.well0 + 1 },
       { name: 'hs_cradle', part: BACK.cradle0 },
       { name: 'hs_cradle', part: BACK.cradle0 + 1 },
+      { name: 'hs_cylmount', part: BACK.cyl },
     ];
     // (the heart's muscle and its ink hull: role 6, its veins of soul light: role 5)
     const front: Place[] = [
@@ -620,7 +625,15 @@ export class HudSet3D {
     for (let i = 0; i < 4; i++) set(BACK.slot0 + i, L.slots[i].x, L.slots[i].y, [0, 0], 0, 1, 1, 2 * k);
     {
       const w = L.slots[0].well;
-      set(BACK.ingot, w.x, w.y + 1.5 * k, [0, -1], 0, 1.35, 1.35);
+      set(BACK.ingot, w.x, w.y - 0.4 * k, [0, -1], 0, 1.7, 1.7);
+    }
+    {
+      // the revolver cylinder's sun-seal sits behind it (built for a 19 px cylinder); it stays put while the
+      // cylinder swings out to reload, and folds away with it
+      const c = this.cyl;
+      const sc = this.cylK.step(c && c.on ? 1 : 0, dt, 200, 14);
+      const f = Math.max(0.0001, sc * ((c?.R ?? 19) / 19 / k));
+      set(BACK.cyl, c?.x ?? 0, c?.y ?? 0, [0, 0], Math.sin(t * 0.6) * 0.02, f, f);
     }
     set(BACK.plinth, L.vx, L.vb, [0, 0]);
     set(BACK.hp, L.hpAt.x, L.hpAt.y, [29, 10], 0, HPK, HPK);

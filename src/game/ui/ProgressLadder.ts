@@ -393,7 +393,9 @@ export class ProgressLadder {
     const top = Math.max(72, Math.round(this.h * 0.2));
     this.paintLedger(c, dt, x0, top, open, S, k);
     // right of the badges and their figures, below the day plaque, its tag and the hourglass (never over them)
-    this.paintTip(c, dt, Math.max(x0 + 52, this.figR + 8), Math.max(top + 10, hud.topCentreBottom() + 8));
+    // (and clear of the counters' cluster under the header, whose figures the strap does not know about)
+    const col = hud.anchors.frame?.column;
+    this.paintTip(c, dt, Math.max(x0 + 52, this.figR + 8, col ? Math.round(col.x + col.w + 8) : 0), Math.max(top + 10, hud.topCentreBottom() + 8));
     this.paintCompass(c, dt, shop, brk);
     this.paintSparks(c, dt);
   }
@@ -598,23 +600,27 @@ export class ProgressLadder {
     const e = 1 - Math.pow(1 - inK, 3) - outK * outK;
     const x = Math.round(x0 - (W + 30) * (1 - e));
     const yy = y;
-    this.tipRect = { x: x0, y: yy - 6, w: W + 24, h: H };
+    this.tipRect = { x: x0, y: yy - 6, w: W + 34, h: H + 8 };
     const sway = Math.sin(T.t * 2.4) * Math.max(0, 1 - T.t * 0.6) * 2;
     // it slides out from behind the ledger's figures
     c.save();
     c.beginPath();
     c.rect(x0 - 6, yy - 12, this.w, H + 30);
     c.clip();
-    // floating 3D type, no paper (user note): a brass title with a lotus off its shoulder, the lines spelled in
+    // 3D type, no paper (user note), set on the kit's slim lapis cartouche tab (gilt ropes, obelisk tips: the
+    // loading track's family) so the note has a home; the line is spelled in along it
     const vis = this.show * clamp01(e * 1.5) * (1 - this.tipHold);
     c.globalAlpha = vis;
     const sw = Math.round(sway);
-    drawMark(c, 'lozenge', x + 7, yy + 11 + sw + Math.sin(T.t * 2) * 1.1, 8, this.K, vis);
-    text3dReveal(c, line, x + 18, yy + 5 + sw, TYPE.title, T.t / 0.4);
+    const TH = 24, end = Math.round((TH * 0.1) / 0.12);
+    const tab = KitBake.strip('cart', W - 6 + 2 * end, TH, this.K);
+    if (tab) drawKit(c, tab, x + 16 - end, yy + sw, vis);
+    else drawMark(c, 'lozenge', x + 7, yy + 11 + sw, 8, this.K, vis);
+    text3dReveal(c, line, x + 22, yy + 5 + sw, TYPE.title, T.t / 0.4);
     c.globalAlpha = 1;
     c.restore();
     const S = this.s;
-    if (vis > 0.05) UiLayout.set('ladder', [{ id: 'tip', x: x0 * S, y: (yy - 6) * S, w: (W + 24) * S, h: H * S, soft: true }]);
+    if (vis > 0.05) UiLayout.set('ladder', [{ id: 'tip', x: x0 * S, y: (yy - 6) * S, w: (W + 34) * S, h: (H + 8) * S, soft: true }]);
   }
 
   // ---------------------------------------------------------------- pixel sparks

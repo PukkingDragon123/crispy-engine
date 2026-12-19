@@ -25,7 +25,7 @@ export const UI_KIT_URL = 'models/ui/ui_kit.glb';
 
 export type FrameKind = 'wood' | 'stone';
 export type BtnState = 'idle' | 'hover' | 'press';
-export type StripKind = 'rib' | 'plq' | 'sld' | 'tip';
+export type StripKind = 'rib' | 'plq' | 'sld' | 'tip' | 'cart';
 export type InkStyle = 'gilt' | 'ink' | 'cream' | 'blood' | 'ember' | 'river' | 'jade' | 'bone';
 
 interface FrameMeta {
@@ -56,6 +56,8 @@ export interface KitMeta {
   plq: StripMeta;
   sld: StripMeta & { rodY: number; rodZ: number };
   tip: StripMeta;
+  /** the run HUD notes' lapis cartouche tab (ui_kit.py CART) */
+  cart: StripMeta;
   div: { S: number; mids: number };
   /** window: the art rectangle inside the border (x0, y0, x1, y1; the nameplate and the arch's spandrels lie over it);
    *  arch: half width, spring height, apex height; name / num: x, y, w, h, z of the label slots */
@@ -79,6 +81,7 @@ const DEFAULT_META: KitMeta = {
   plq: { H: 0.14, S: 0.2, mids: 2 },
   sld: { H: 0.07, S: 0.2, mids: 2, rodY: -0.035, rodZ: 0.018 },
   tip: { H: 0.14, S: 0.2, mids: 2 },
+  cart: { H: 0.12, S: 0.2, mids: 2 },
   div: { S: 0.25, mids: 2 },
   tarot: {
     W: 0.62,
