@@ -91,13 +91,18 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   ink from the palette, a third of the size, and soft round-free dust motes instead of square pixels. |
   **[FIXED]** a title card on the UI kit (cine/BossCard.ts): the winged sun drops and spreads over a lapis cartouche
   that punches in with the name in gilt Alagard (letters strike in turn), the song epithet on a red kit ribbon, a
-  glint sweep, soft dust and gilt/carnelian spark streaks; about 1.75 s, no camera takeover (the player keeps
+  glint sweep, soft dust and gilt/carnelian spark streaks; about 1.25 s, no camera takeover (the player keeps
   control), drawn after the HUD through `Engine.onOverlay`. The voxel name, billows and pixel confetti are gone.
+  Second pass: it sits in the upper middle under the boss bar's keep-out zone with a gap (`UiLayout.zonesOf`),
+  narrower than the gap between the counters and the pylon; the bar's lettering stands whole while the forge sweeps
+  (BossBar3D `whole`), so the name is never cut short.
 - P1 | Floating 3D speech (boss lines, Thoth, Serket) | the words carry a soft white bloom halo; "much less glow" |
   keep FloatText3D under the bloom threshold (emissive near 0, or a no-bloom layer), ink outline only. |
-  **[FIXED]** FloatText3D lives on `TEXT_LAYER` (30), drawn by a pass after bloom and before tone mapping
-  (render/Post.ts `TextLayerPass`): no bloom, motion blur or outline pass; crisp faces with a hard ink outline, a hard
-  drop shadow and a subtle top highlight, no canvas blur.
+  **[FIXED]** FloatText3D lives on `TEXT_LAYER` (30), drawn straight to the screen after the whole stack at full
+  resolution (render/Post.ts `TextLayer`): no bloom, blur, fog, fringe or grain. Second pass (it read soft): the type
+  is set on a pixel grid sized to its size on screen (Alagard at 16 * m px, coverage thresholded to hard pixels, a
+  1 UI px square ink line, a hard shadow, a one font-pixel top light and foot shade), sampled with sharp texels;
+  off-screen lines keep their whole width inside the frame (WorldSpeech).
 - P1 | Boss waves | the director keeps spawning while the boss's arrival cinematic plays (wave 25: 5 foes at the
   cut, 19 when control came back) | hold `spawnAcc` while `Cinema.busy()` or the boss is in its intro. |
   **[FIXED]** spawns hold while the boss is in its intro, a cinema camera runs or input is off, then 3 s of calm;

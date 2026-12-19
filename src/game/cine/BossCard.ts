@@ -7,19 +7,28 @@
 //   - the song-title epithet unrolls on the red kit ribbon (rib strip) in cream letters
 //   - soft dust breathes off the stone and a few gilt sparks fly from the cartouche's tips (soft and glow
 //     particle layers, never square confetti)
-//   - it folds up and away: on screen about 1.75 s
+//   - it folds up and away: on screen about 1.25 s
+// It sits in the upper middle of the view, under the boss bar (its keep-out zone) with room to spare, narrower than
+// the gap between the counters and the dawn pylon, and clear of the hunter's head.
 import * as THREE from 'three';
 import { UiKit, UiStage, KitText, KitStrip, patchGlint, type GlintU } from '../ui/kit/UiKit';
 import { Particles } from '../fx/Particles';
 import { RAMP } from '../ui/kit/Palette';
+import { UiLayout } from '../ui/UiLayout';
 
 /** the cartouche lands */
 const SLAM = 0.08;
 /** it starts to fold away, and is gone */
-const OUT = 1.42;
-const END = OUT + 0.32;
-/** the card's centre, as a fraction of the screen height from the top (in the sky, clear of the boss bar) */
-const AT = 0.27;
+const OUT = 1.0;
+const END = OUT + 0.25;
+/** the card's top (the winged sun's tips): at least this far down the screen, and this far under the boss bar */
+const TOP_MIN = 0.18;
+const BAR_GAP = 0.04;
+/** the card's reach above the cartouche's centre (card metres: the sun's crown); the ribbon's tails hang 0.225 below */
+const REACH_UP = 0.2;
+/** its biggest scale, and its widest half (a share of the half screen: the counters and the pylon keep clear) */
+const K_MAX = 0.76;
+const HALF_W = 0.4;
 /** the winged sun: its size against the kit's, and where its centre sits (on the cartouche's top rope) */
 const CREST_K = 1.3;
 const CREST_Y = 0.122;
@@ -62,6 +71,8 @@ export class BossCard {
   private t = 0;
   private fxLeft = 0;
   private shake = 0;
+  /** the card's top, css px (eased, so a boss bar settling in never makes it jump) */
+  private top = -1;
   /** sounds (the cinema plays them) */
   onSfx: ((id: string, volume: number, pitch: number) => void) | null = null;
 
@@ -118,22 +129,30 @@ export class BossCard {
       return out;
     };
     const half = Math.max(nm.width / 2 + 0.05 + 0.1, epi ? epi.width / 2 + 0.07 + 0.2 : 0, 0.3);
-    this.card = { root, crest, block, name: nm, nameBits: bits(nm, SLAM + 0.02, 0.018), rib, epi, epiBits: epi ? bits(epi, 0.36, 0.01) : [], glint, half, k: 1, sfx: new Set() };
+    this.card = { root, crest, block, name: nm, nameBits: bits(nm, SLAM + 0.02, 0.018), rib, epi, epiBits: epi ? bits(epi, 0.28, 0.01) : [], glint, half, k: 1, sfx: new Set() };
     this.stage.root.add(root);
     this.t = 0;
     this.shake = 0;
+    this.top = -1;
     this.pose(0);
   }
 
   /** place the card on screen for the stage's size (kit metres in a 30 degree lens from 3 m) */
-  private fit() {
+  private fit(dt: number) {
     const c = this.card;
     if (!c) return;
+    const H = this.stage.h;
     const halfH = 3 * Math.tan((15 * Math.PI) / 180);
-    const halfW = halfH * (this.stage.w / this.stage.h);
-    c.k = Math.min(1.05, (halfW * 0.9) / c.half);
+    const halfW = halfH * (this.stage.w / H);
+    c.k = Math.min(K_MAX, (halfW * HALF_W) / c.half);
     c.root.scale.setScalar(c.k);
-    c.root.position.set(0, (1 - 2 * AT) * halfH, 0);
+    // under the boss bar (its epithet included) with a gap, never higher than TOP_MIN
+    let top = H * TOP_MIN;
+    for (const r of UiLayout.zonesOf('bossbar')) top = Math.max(top, r.y + r.h + H * BAR_GAP);
+    this.top = this.top < 0 ? top : this.top + (top - this.top) * Math.min(1, dt * 10);
+    const pxM = H / (2 * halfH);
+    const cy = this.top + REACH_UP * c.k * pxM;
+    c.root.position.set(0, halfH - (cy / pxM), 0);
   }
 
   /** world position (stage space) of a point in card metres */
@@ -173,8 +192,8 @@ export class BossCard {
     }
     // the ribbon unrolls from the middle, then its words pop up
     if (c.rib) {
-      const kr = easeOut((t - 0.2) / 0.22);
-      c.rib.visible = t >= 0.2;
+      const kr = easeOut((t - 0.16) / 0.18);
+      c.rib.visible = t >= 0.16;
       c.rib.scale.set(Math.max(0.02, 0.05 + 0.95 * kr), Math.max(0.02, 1 - o), 1);
       c.rib.position.y = -0.142 + o * 0.09;
     }
@@ -185,7 +204,7 @@ export class BossCard {
     }
     // a glint runs across the gilt once everything has landed; the letters warm under it
     if (c.glint) {
-      const g = (t - 0.5) / 0.55;
+      const g = (t - 0.4) / 0.45;
       c.glint.uGlint.value.set(-c.half - 0.2 + g * (2 * c.half + 0.4), 0.09, g > 0 && g < 1 ? 1.5 : 0, 0.18);
       c.name.highlight(g > 0 && g < 1 ? 0.6 * Math.sin(g * Math.PI) : 0);
       c.root.updateMatrixWorld(true);
@@ -201,7 +220,7 @@ export class BossCard {
       this.t += dt;
       const t = this.t;
       if (this.stage.w <= 1) this.stage.resize(window.innerWidth, window.innerHeight);
-      this.fit();
+      this.fit(dt);
       if (t0 < 0.02) this.once('wings', () => this.onSfx?.('whoosh', 0.45, 1.25));
       if (t >= SLAM) {
         this.once('slam', () => {
@@ -211,7 +230,7 @@ export class BossCard {
           this.burst();
         });
       }
-      if (t >= 0.5) this.once('glint', () => this.onSfx?.('divine_chime', 0.35, 1.1));
+      if (t >= 0.4) this.once('glint', () => this.onSfx?.('divine_chime', 0.35, 1.1));
       if (t >= OUT) this.once('out', () => this.onSfx?.('whoosh', 0.3, 1.5));
       // a hard little jolt on the slam
       this.shake = Math.max(0, this.shake - dt * 7);

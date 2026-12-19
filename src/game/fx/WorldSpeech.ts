@@ -98,8 +98,14 @@ function place(l: Line) {
       ny = -ny;
     }
     const k = Math.max(Math.abs(nx) / Math.max(0.01, box[1]), Math.abs(ny) / Math.max(0.01, box[3]), 1);
-    nx = THREE.MathUtils.clamp(nx / k, box[0], box[1]);
-    ny = THREE.MathUtils.clamp(ny / k, box[2], box[3]);
+    // the whole line stays a little inside the screen (its centre is held in by half its size on screen)
+    const pc = cam as THREE.PerspectiveCamera;
+    const th = Math.tan(THREE.MathUtils.degToRad(pc.fov ?? 50) / 2) * depth;
+    const fit = o.fit !== false ? THREE.MathUtils.clamp(depth / 5.5, 0.2, 3) : 1;
+    const hx = Math.min(0.6, (l.ft.width * fit * 0.5) / (th * (pc.aspect ?? 1)) + 0.03);
+    const hy = Math.min(0.5, (l.ft.height * fit * 0.5) / th + 0.03);
+    nx = THREE.MathUtils.clamp(nx / k, Math.max(box[0], -1 + hx), Math.min(box[1], 1 - hx));
+    ny = THREE.MathUtils.clamp(ny / k, Math.max(box[2], -1 + hy), Math.min(box[3], 1 - hy));
     return inFront(cam, nx, ny, depth, l.ft.anchor);
   }
   // no speaker in the world yet: the lower left of the free area

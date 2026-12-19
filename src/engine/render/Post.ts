@@ -1,4 +1,4 @@
-// Post-processing stack: MSAA HDR render -> bloom -> tonemap/sRGB -> cinematic grade.
+// Post-processing stack: MSAA HDR render -> bloom -> tonemap/sRGB -> cinematic grade -> the 3D words on top.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -343,23 +343,20 @@ const _sv = new THREE.Vector3();
 const _fw = new THREE.Vector3();
 const _sp = new THREE.Vector3();
 
-/** the layer the 3D words live on (fx/FloatText3D): drawn after the bloom, so type never carries a halo (STYLE.md) */
+/** the layer the 3D words live on (fx/FloatText3D): drawn after the whole stack, so type never carries a halo (STYLE.md) */
 export const TEXT_LAYER = 30;
 /** objects living on TEXT_LAYER right now (the pass sleeps while there are none) */
 export const textLayer = { live: 0 };
 
 /**
- * The words pass: renders only TEXT_LAYER over the bloomed image, before tone mapping, so speech and titles stay
- * crisp (no bloom, no motion smear, no outline pass) yet share the scene's exposure. The words draw without depth.
+ * The words: renders only TEXT_LAYER straight onto the screen once the stack (bloom, tone map, grade) is done, at
+ * the canvas's full resolution (the adaptive render scale never softens them), with no bloom, motion smear, outline,
+ * chromatic fringe or grain on them. The words draw without depth, in their own colours (they are type, not light).
  */
-class TextLayerPass extends Pass {
+class TextLayer {
   scene: THREE.Scene | null = null;
   camera: THREE.Camera | null = null;
-  constructor() {
-    super();
-    this.needsSwap = false;
-  }
-  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
+  render(renderer: THREE.WebGLRenderer) {
     const s = this.scene, cam = this.camera;
     if (!s || !cam || textLayer.live <= 0) return;
     const bg = s.background, auto = s.matrixWorldAutoUpdate, mask = cam.layers.mask, ac = renderer.autoClear;
@@ -367,7 +364,7 @@ class TextLayerPass extends Pass {
     s.matrixWorldAutoUpdate = false; // the scene pass already placed everything this frame
     cam.layers.set(TEXT_LAYER);
     renderer.autoClear = false;
-    renderer.setRenderTarget(this.renderToScreen ? null : read);
+    renderer.setRenderTarget(null);
     try {
       renderer.render(s, cam);
     } finally {
@@ -383,8 +380,8 @@ export class PostStack {
   composer: EffectComposer;
   renderPass: RenderPass;
   bloom: UnrealBloomPass;
-  /** the 3D words, laid over the bloom (TEXT_LAYER) */
-  words: TextLayerPass;
+  /** the 3D words, laid over the finished image (TEXT_LAYER) */
+  words = new TextLayer();
   outline: OutlinePass;
   shafts: SunShaftPass;
   /** scales the sun shafts (a staged moment, like the card picker, holds them down so nothing washes over the cards) */
@@ -428,10 +425,8 @@ export class PostStack {
     // bloom only catches the sun disk and true highlights (no glow haze)
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.07, 0.25, 1.8);
     this.composer.addPass(this.bloom);
-    this.words = new TextLayerPass();
     this.words.scene = scene;
     this.words.camera = camera;
-    this.composer.addPass(this.words);
     this.output = new OutputPass();
     this.composer.addPass(this.output);
     this.grade = new ShaderPass(GradeShader);
@@ -550,5 +545,6 @@ export class PostStack {
     const c = this.composer;
     if (c.readBuffer !== c.renderTarget1) c.swapBuffers();
     c.render(dt);
+    this.words.render(this.renderer);
   }
 }

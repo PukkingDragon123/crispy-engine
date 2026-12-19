@@ -282,7 +282,7 @@ const NRIG = 6;
 /** dye nothing; the body's forge seam, crumble, flash, shockwave and (rig) living parts, on a standard material.
  * rig: the merged casing (its aRig attribute: which living part a vertex rides); name: the hero letters (their
  * metal tint and the heat shimmer) */
-function patchBar(m: THREE.MeshStandardMaterial, U: BarU, o: { rig?: boolean; name?: boolean; glint?: boolean } = {}) {
+function patchBar(m: THREE.MeshStandardMaterial, U: BarU, o: { rig?: boolean; name?: boolean; glint?: boolean; whole?: boolean } = {}) {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r);
@@ -354,7 +354,7 @@ float bbH(vec3 c){ return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 437
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
   float bbFx = vBarP.x - uForge.x;
-  if (uForge.z > 0.5 && bbFx > 0.0) discard;
+  ${o.whole ? '' : 'if (uForge.z > 0.5 && bbFx > 0.0) discard;'}
   float bbForge = uForge.z > 0.5 ? exp(-(bbFx * bbFx) / max(1e-6, uForge.y * uForge.y)) : 0.0;
   float bbEdge = 0.0;
   if (uCrumb.x > 0.0) {
@@ -384,7 +384,7 @@ float bbH(vec3 c){ return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 437
     sh.fragmentShader = fs;
   };
   const key = m.customProgramCacheKey?.() ?? '';
-  m.customProgramCacheKey = () => key + '|bossbar' + (o.rig ? 'r' : '') + (o.name ? 'n' : '') + (o.glint ? 'g' : '');
+  m.customProgramCacheKey = () => key + '|bossbar' + (o.rig ? 'r' : '') + (o.name ? 'n' : '') + (o.glint ? 'g' : '') + (o.whole ? 'w' : '');
   m.needsUpdate = true;
 }
 
@@ -977,7 +977,8 @@ class BarInstance {
           patchGlint(m, this.glintU);
           this.nameMat = m;
         }
-        patchBar(m, this.U, { name: isName, glint: isName });
+        // (the lettering stands whole from the slam: the forge's heat runs through it, it never cuts a name short)
+        patchBar(m, this.U, { name: isName, glint: isName, whole: true });
         swap.set(src, m);
         this.labelMats.push(m);
       }
