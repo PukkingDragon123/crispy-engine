@@ -50,16 +50,18 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   tremble, the halves fly apart spinning, clay chips, gilt sparks and a dry crack (ui/TarotBar.ts).
 - P1 | Heart (bottom left) | still reads as a garnet muscle with pale veins: a meat lump next to the soul vessel |
   remodel as an Egyptian *ib* heart (the jar-shaped heart amulet) in carnelian and gilt with a lotus cap, still
-  beating; keep the aorta into the vessel. | **[FIXED]** `hs_heart` is now an *ib* amulet: banded carnelian heart-vase
-  with broad shoulders tapering to a gilt apex (a heart, not a jar), an engraved gilt band set with cut stones, gilt drops, lug handles, a collared neck and lapis-banded
-  rim; soul light beats through three cut windows (`hs_heartv`); a banded gilt vessel from its flank feeds the
-  reliquary's mouth (no arch over the top, which read as a jug handle);
-  faster beat when low, cracks and soul leak when nearly dead kept (HudSet3D, HudVessels).
+  beating; keep the aorta into the vessel. | **[FIXED]** (second pass: the *ib* vase still read as a red pot)
+  `hs_heart` is now a stylized anatomical heart in banded carnelian: the ventricles tapering to a gilt apex, two
+  rounded atrial lobes, the gilt aortic arch with three branch stubs, the pulmonary trunk and vena cava banded in
+  lapis, a gilt coronary band set with stones and a gilt fillet between the ventricles; soul light beats through
+  lens-shaped windows in the chambers (`hs_heartv`); a banded gilt vessel from its flank feeds the reliquary's
+  mouth; faster beat when low, cracks and soul leak when nearly dead kept (HudSet3D, HudVessels).
 - P1 | Vitals group | heart, soul vessel and Serket's tail read as three loose parts; the tail arcs over the heart
   and ends in the air | root the tail into the vessel's left cap and let the stinger rest over the vessel's end. |
-  **[FIXED]** one unit on one carved base: the tail rises out of a stepped socket on the vessel's end cap as a
-  scorpion's stem and hooks clockwise at the tip, away from the heart (the curl grows toward the sting, so it never
-  closes into a ring); the heart stands on the base and feeds the vessel's mouth.
+  **[FIXED]** one unit on one carved base: the tail rises out of a stepped socket on the vessel's end cap, bends
+  over at once and runs low along above the glass like a scorpion's tail over its back, the sting hooked down over
+  the soul; it stays inside the vitals band (second pass: a tall tail reached into the playfield), and the heart
+  stands on the base and feeds the vessel's mouth.
 - P1 | Bottom-left plinth (`hs_plinth`) | a flat, featureless cream plank runs along the bottom edge under the
   vitals | carve it (stepped base, glyph band, gilt fillet) or cut it. | **[FIXED]** carved: a stepped footing with a
   lapis inlay and cut stones, battered end blocks with a carnelian on lapis, a sunk band of painted hieroglyphs in a

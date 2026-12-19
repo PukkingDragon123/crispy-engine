@@ -8,13 +8,15 @@
 //    with a square stepped well and an onyx figure strip. The purse's well holds a pyramid of three sculpted gold
 //    deben ingots. Behind the revolver cylinder (Hud3D) stands its seat: a hexagonal sun-seal with six obelisk rays.
 //  • THE VITALS, bottom left, one unit on one carved base (a stepped footing, battered end blocks, a sunk band of
-//    hieroglyphs): THE HEART (health), an ib amulet (the Egyptian heart-vase: broad shoulders tapering to a gilt
-//    apex) in banded carnelian and gilt with lug handles and an engraved band, soul light pulsing through the windows
-//    cut in its belly with every beat (faster when low; it cracks and leaks soul when nearly gone), feeding the soul
-//    through a banded gilt vessel into the mouth of the soul reliquary (its glass and the soul liquid are HudVessels' shader quad, an obelisk cap at the far end); a stepped
-//    onyx plate carries the soul's figure. STAMINA is SERKET'S TAIL rising out of a socket on the reliquary's end cap
-//    as a scorpion's stem, hooking away from the heart at the tip: seven bone-chitin segments and the
-//    telson, their venom windows lit poison green from the base toward the stinger, which drips when full.
+//    hieroglyphs): THE HEART (health), a stylized anatomical heart in banded carnelian (the ventricles tapering to
+//    a gilt apex, two atrial lobes, the gilt aortic arch, pulmonary trunk and vena cava banded in lapis, a gilt
+//    coronary band), soul light pulsing through its chambers' windows with every beat (faster when low; it cracks and
+//    leaks soul when nearly gone), feeding the soul through a banded gilt vessel into the mouth of the soul reliquary
+//    (its glass and the soul liquid are HudVessels' shader quad, an obelisk cap at the far end); a stepped onyx plate
+//    carries the soul's figure. STAMINA is SERKET'S TAIL rising out of a socket on the reliquary's end cap and arched
+//    low over the glass like a scorpion's tail over its back, the sting hooked down over the soul: seven bone-chitin
+//    segments and the telson, their venom windows lit poison green from the base toward the stinger, which drips
+//    when full.
 //  • THE DAWN PIECE, top right: a compact stepped lintel with a cornice, the big lapis countdown cartouche and a
 //    stepped niche the soul hourglass stands in; two angular wells hang under it for the omen and the road.
 // Type and pictures are drawn by the 2D layers over the frame (Hud, ProgressLadder, DayPlaque, OmenBadge), at the
@@ -38,13 +40,14 @@ const HPK = 0.85;
 const LIDK = 1.45;
 const HEARTK = 1.3;
 /** the heart's beat pivot (its local px) */
-const HEART_PIV: [number, number] = [-30, -1];
-/** Serket's tail: its segments' size, the root's heading and the curl at each joint (radians, mesh y up: it curls
- *  clockwise, away from the heart). The curl grows toward the sting like a scorpion's metasoma: a rising stem and a
- *  hooked tip, never an even curl that would close into a ring */
-const TAILK = 1.15;
+const HEART_PIV: [number, number] = [-31, -2];
+/** Serket's tail: its segments' size, the root's heading and the curl at each joint (radians, mesh y up:
+ *  anticlockwise). Like a scorpion's tail over its back it rises from the end cap, bends over at once and runs low
+ *  along above the glass, then hooks the sting down over the soul: it stays inside the vitals band (about the
+ *  reliquary's height) and never reaches up into the playfield or closes into a ring */
+const TAILK = 1.0;
 const TAIL_A0 = (100 * Math.PI) / 180;
-const TAIL_CURL = [-5, -8, -12, -18, -28, -42, -52].map((d) => (d * Math.PI) / 180);
+const TAIL_CURL = [40, 26, 12, 2, 4, 22, 48].map((d) => (d * Math.PI) / 180);
 /** the seal binding a sealed tarot card (hud_set.py SEAL_Y): its line below the card's centre (HUD-set px) */
 export const SEAL_Y = -24;
 export interface Rect {
@@ -75,9 +78,6 @@ export interface FrameLayout {
   tail: { x: number; y: number };
   cradles: number[];
   vitals: Rect;
-  /** the part of Serket's tail that rises above the vitals block (its own reservation, so the pockets keep their
-   *  place over the glass) */
-  tailBox: Rect;
   /** the dawn piece's origin (top right), its countdown cartouche, the hourglass niche, the wells */
   px: number;
   py: number;
@@ -127,7 +127,6 @@ export function frameLayout(W: number, H: number, k: number, slide: number): Fra
     tail: { x: gx1 + K(3.2), y: glassCy - K(18.6) },
     cradles: [gx0 + K(24), gx1 - K(24)],
     vitals: { x: vx, y: vb - K(128), w: K(266), h: K(128) },
-    tailBox: { x: gx1 - K(10), y: vb - K(158), w: K(76), h: K(30) },
     px, py,
     tag: { x: px - K(124), y: py + K(17), w: K(74), h: K(21) },
     niche: { x: px - K(24), y: py + K(31), h: K(33) },
@@ -325,14 +324,14 @@ float hsSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clam
         float d = 99.0;
         float c = vPB.z * 3.2;
         #define CRK(a, b, at) if (c > at) d = min(d, hsSeg(p, a, mix(a, b, clamp(c - at, 0.0, 1.0))));
-        CRK(vec2(-24.4, 10.2), vec2(-26.6, 6.6), 0.0)
-        CRK(vec2(-26.6, 6.6), vec2(-24.2, 1.2), 0.5)
-        CRK(vec2(-24.2, 1.2), vec2(-26.0, -3.0), 1.0)
-        CRK(vec2(-26.0, -3.0), vec2(-23.0, -8.6), 1.5)
-        CRK(vec2(-37.4, 7.6), vec2(-35.2, 2.4), 0.9)
-        CRK(vec2(-35.2, 2.4), vec2(-38.6, -2.4), 1.5)
-        CRK(vec2(-38.6, -2.4), vec2(-35.4, -8.0), 2.0)
-        CRK(vec2(-30.6, 13.2), vec2(-31.8, 11.0), 2.3)
+        CRK(vec2(-24.2, 5.0), vec2(-22.8, 0.8), 0.0)
+        CRK(vec2(-22.8, 0.8), vec2(-24.6, -3.6), 0.5)
+        CRK(vec2(-24.6, -3.6), vec2(-25.6, -7.4), 1.0)
+        CRK(vec2(-25.6, -7.4), vec2(-29.0, -12.6), 1.5)
+        CRK(vec2(-42.2, 2.2), vec2(-40.6, -2.2), 0.9)
+        CRK(vec2(-40.6, -2.2), vec2(-42.4, -5.6), 1.5)
+        CRK(vec2(-42.4, -5.6), vec2(-40.2, -9.4), 2.0)
+        CRK(vec2(-33.4, -13.4), vec2(-35.2, -16.0), 2.3)
         float pl = 0.75 + 0.25 * sin(uT * 7.0);
         if (d < 2.0) diffuseColor.rgb *= 0.25;
         if (d < 1.0) totalEmissiveRadiance += mix(vec3(0.3, 0.8, 1.0), vec3(1.0), 1.0 - d) * 1.8 * pl;
@@ -546,7 +545,7 @@ export class HudSet3D {
     for (let i = 0; i < this.shown.cells; i++) if (inR(L.slots[i].box)) return BACK.slot0 + i;
     if (inR(L.head)) return BACK.rank;
     if (this.shown.pylon && inR(L.pylon)) return BACK.pylon;
-    if (inR(L.vitals) || inR(L.tailBox)) return BACK.plinth;
+    if (inR(L.vitals)) return BACK.plinth;
     return -1;
   }
 
@@ -738,8 +737,8 @@ export class HudSet3D {
       fset(FRONT.aorta, L.glass.x0 + jx, L.glass.cy + jy, [0, 0], 0, HEARTK * (1 + 0.012 * b), 0, 0);
     }
     fset(FRONT.endcap, L.glass.x1 + jx, L.glass.cy + jy, [0, 0], 0, LIDK, 0, 0);
-    // SERKET'S TAIL rises out of the socket on the reliquary's end cap and arches away from the heart, the telson
-    // poised over the soul's plate; it breathes and sways, whips when stamina is spent, curls tighter and raises
+    // SERKET'S TAIL rises out of the socket on the reliquary's end cap and arches low over the glass, the telson
+    // hooked down over the soul; it breathes and sways, whips when stamina is spent, curls tighter and raises
     // the sting when full
     this.curl.step(full ? 1 : stam < 0.25 ? -1 : 0, dt, 40, 7);
     let x = L.tail.x, y = -L.tail.y;
@@ -760,7 +759,7 @@ export class HudSet3D {
       FC[FRONT.seg0 + i].set(-999, p.flash, 1, 1);
       if (sting) {
         // the aculeus tip (hs_tsting's local px) in the HUD's mesh space
-        const lx = 13.4 * sc * k, ly = -15.6 * sc * k, c = Math.cos(rot), sn = Math.sin(rot);
+        const lx = 13.4 * sc * k, ly = 15.6 * sc * k, c = Math.cos(rot), sn = Math.sin(rot);
         tip = [x + lx * c - ly * sn, y + yy + lx * sn + ly * c];
       }
       const L0 = TSEG * sc * k * 0.93;

@@ -631,7 +631,7 @@ export class Hud {
         this.anchors.soul = { x: g.x0, cy: g.cy, len: (g.x1 - g.x0) / F.k, frac, trail: this.hpTrail, shield: s.shield > 0 ? Math.min(1, s.shield / s.maxHp) : 0, speed: s.speed, shake: this.hpShake, fade: 1, z: F.k };
         this.vit = { hp: frac, stam };
         const S = this.scale;
-        UiLayout.zone('vitals', [F.vitals, F.tailBox].map((r) => ({ x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S })));
+        UiLayout.zone('vitals', [{ x: F.vitals.x * S, y: F.vitals.y * S, w: F.vitals.w * S, h: F.vitals.h * S }]);
         {
           const hp = F.hp;
           const pulse = low && Math.sin(this.t * 9) > 0;
@@ -1138,7 +1138,7 @@ export class Hud {
     if (this.visible && slide < 0.98) {
       if (dpl) dpl.rects().forEach((r, i) => placed.push({ id: 'plaque' + i, g: 'plaque', x: r.x * S, y: r.y * S, w: r.w * S, h: r.h * S }));
       if (FL)
-        for (const [id, r] of [['head', FL.head], ['column', FL.column], ['vitals', FL.vitals], ['tail', FL.tailBox], ['pylon', FL.pylon]] as const) {
+        for (const [id, r] of [['head', FL.head], ['column', FL.column], ['vitals', FL.vitals], ['pylon', FL.pylon]] as const) {
           if (id === 'pylon' && !this.framePylon) continue;
           // (the column's box shrinks to the cells shown)
           const rr = id === 'column' ? { ...r, h: FL.slots[Math.max(0, Math.min(3, this.frameCells - 1))].box.y + FL.slots[0].box.h - r.y } : r;
