@@ -25,8 +25,8 @@
 //   - the thing you rode up to (chest, NPC, dig spot): touch it (hold to dig);
 //     an enemy close by: claw it; any tap while a jump is charging: FIRE
 //  QTEs: tap / swipe / hold a side, as the Alagard line under the prompt says.
-// A short first-time tutorial (TouchTutor) shows each gesture with Sundown's
-// own spectral hand. Gameplay never sees any of this: everything lands in the
+// A short first-time tutorial (TouchTutor) shows each gesture with the HUD set's
+// winged gilt arrow. Gameplay never sees any of this: everything lands in the
 // normal Input as actions (Input.touchHold / touchTap / stick).
 import * as THREE from 'three';
 import { touchScreen, type Input, type Action } from '../../engine/Input';
@@ -229,7 +229,7 @@ export class TouchControls {
     this.sand = new PixelFx(900, false, 80);
     this.glow = new PixelFx(500, true, 81);
     d.hudScene.add(this.sand.points, this.glow.points);
-    if (!tutorSeen()) this.tutor = new TouchTutor(d.hudScene, d.player.rig.geo, this.glow, this.say(26));
+    if (!tutorSeen()) this.tutor = new TouchTutor(d.hudScene, this.glow, this.say(26));
   }
 
   /** until the scene hands its pieces over, find them on the live scene (RunScene / CaveScene fields) */

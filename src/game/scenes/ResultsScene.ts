@@ -2,8 +2,8 @@
 // diorama of the region you rode through (zones you never reached under dust
 // sheets), your trail pinned in red string, a skull where you fell. Shot to
 // the wall above it, your WANTED poster fills in line by line and gets stamped.
-// The poster's portrait is Sundown photographed from his own 3D rig
-// (IconFactory, sepia print); the paper, the bullet holes and the rubber stamp
+// The poster's portrait is Sundown's own 3D rig in a bold pose, shot with the
+// card-poster finish and pressed in sepia inks (ui/WantedPrint); the paper, the bullet holes and the rubber stamp
 // are shaded on the lit sheet; only the typography is drawn into a canvas.
 import * as THREE from 'three';
 import type { Engine, GameScene } from '../../engine/Engine';
@@ -12,12 +12,12 @@ import type { SubArea } from '../world/RegionGen';
 import { MAT } from '../world/Heightfield';
 import { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
-import { buildRigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
+import type { RigSpec } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { TOON, bevelBox } from '../models/style';
 import { modelEntry } from '../models/lookup';
 import { loadSave } from '../meta/Save';
-import { IconFactory } from '../ui/IconFactory';
+import { heroPhoto, pressPrint } from '../ui/WantedPrint';
 import { PARCHMENT_GLSL } from '../ui/Choice';
 import { Ease } from '../../engine/Tween';
 import { nav } from '../Nav';
@@ -40,10 +40,12 @@ export interface RunResult {
   banked?: number;
   /** the rig the player rode with (for the poster portrait); falls back to the saved look */
   hero?: RigSpec | null;
+  /** the iron he rode with (the portrait holds it up); falls back to the standard revolver */
+  gun?: RigSpec | null;
 }
 
 /** what the WANTED poster needs (the hideout nails one up after a death) */
-export type PosterData = Pick<RunResult, 'run' | 'won' | 'bosses' | 'hero' | 'banked'>;
+export type PosterData = Pick<RunResult, 'run' | 'won' | 'bosses' | 'hero' | 'banked' | 'gun'>;
 
 const N = 88; // diorama columns per side
 const VS = 0.024; // diorama voxel size (m)
@@ -308,45 +310,13 @@ function heroSpec(res: PosterData): RigSpec | null {
   return null;
 }
 
-/** Sundown photographed from his own 3D rig (IconFactory), printed in sepia */
+/** Sundown's hero portrait (ui/WantedPrint heroPhoto: his own rig and iron in a bold pose, the card-poster finish),
+ *  pressed in the poster's sepia inks: crisp ink on bare paper, never a faint wash */
 function capturePortrait(renderer: THREE.WebGLRenderer, res: PosterData): HTMLCanvasElement | null {
   const spec = heroSpec(res);
   if (!spec) return null;
-  const mat = makeVoxelMaterial({ fog: false });
-  const f = new IconFactory(renderer);
-  try {
-    const r = new RigInstance(buildRigGeo(spec, spec.name + ':poster'), { material: mat, castShadow: false });
-    // a waist-up mugshot: the legs stay out of frame
-    for (const p of ['thigh_l', 'thigh_r', 'shin_l', 'shin_r']) r.setPartVisible(p, false);
-    r.setExpression(res.won ? 'smug' : 'determined');
-    const n = r.nodes;
-    if (n['jaw']) n['jaw'].rotation.x = r.exprJaw;
-    n['brow_l']?.rotation.set(0, 0, r.exprBrow[0]);
-    n['brow_r']?.rotation.set(0, 0, r.exprBrow[1]);
-    n['arm_r']?.rotation.set(-0.5, 0, -0.35);
-    n['fore_r']?.rotation.set(-1.3, 0, 0);
-    n['head']?.rotation.set(0.06, 0.22, 0);
-    r.root.updateMatrixWorld(true);
-    const shot = f.capture(r.root, { w: 120, h: 112, ss: 4, yaw: 0.42, pitch: 0.1, fill: 0.96, dy: 0.02, light: 'sunset', levels: 12, ink: '#2a160a', rim: '#ffe2a8' });
-    const c = shot.getContext('2d')!;
-    const id = c.getImageData(0, 0, shot.width, shot.height);
-    const d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
-      const k = Math.min(1, Math.max(0, (l - 0.04) * 1.12));
-      d[i] = Math.min(255, 66 + k * 180);
-      d[i + 1] = Math.min(255, 38 + k * 152);
-      d[i + 2] = Math.min(255, 20 + k * 104);
-    }
-    c.putImageData(id, 0, 0);
-    return shot;
-  } catch (e) {
-    console.warn('[results] portrait capture failed', e);
-    return null;
-  } finally {
-    f.dispose();
-    mat.dispose();
-  }
+  const photo = heroPhoto(renderer, spec, res.gun ?? null, res.won);
+  return photo ? pressPrint(photo) : null;
 }
 
 /**
@@ -368,10 +338,9 @@ export function paintPoster(res: PosterData, lines: number, portrait: HTMLCanvas
   c.font = '32px Alagard';
   c.fillText(res.won ? '- LEGEND -' : '- DEAD OR ALIVE -', W / 2, 146);
   if (portrait) {
+    // the pressed print at 3 ink px an art pixel: hard pixels, full ink
     const pw = portrait.width * 3, ph = portrait.height * 3;
-    c.globalAlpha = 0.94;
-    c.drawImage(portrait, Math.round(W / 2 - pw / 2), 188, pw, ph);
-    c.globalAlpha = 1;
+    c.drawImage(portrait, Math.round(W / 2 - pw / 2), 190, pw, ph);
   }
   c.fillStyle = INK;
   c.font = '64px Alagard';
@@ -577,6 +546,8 @@ export class ResultsScene implements GameScene {
   private t = 0;
   private ui: HTMLDivElement;
   private offKey: (() => void) | null = null;
+  /** a click or a key while the poster writes itself in finishes it at once (the boards show straight away) */
+  private hurry = false;
   private diorama = new THREE.Group();
 
   private alive = true;
@@ -632,6 +603,8 @@ export class ResultsScene implements GameScene {
     this.camera.position.set(0.6, 0.9, 2.2);
     this.camera.lookAt(0, 0.1, 0.1);
     (window as any).__music?.setMood(this.res.won ? 'victory' : 'tension');
+    // no letterbox on this screen (a switch made during a cinematic must not carry its bars over the poster)
+    eng.letterbox(false, 0.01);
     // UI: the hideout's own boards (ui/PixelDom: iron-cornered wood, keycaps, 3D type), swung in on their nails
     this.ui.style.cssText = 'position:absolute;left:2vw;right:2vw;bottom:5vh;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:8;visibility:hidden;pointer-events:none';
     const row = document.createElement('div');
@@ -650,21 +623,27 @@ export class ResultsScene implements GameScene {
       row.prepend(b);
     }
     this.ui.append(row);
-    // keys: R rides again, H heads home (once the poster is filled)
+    // keys: R rides again, H heads home (once the poster is filled; before that any key finishes the poster)
     const onKey = (e: KeyboardEvent) => {
-      if (this.ui.style.visibility !== 'visible' || e.repeat) return;
+      if (this.ui.style.visibility !== 'visible') return void (this.hurry = true);
+      if (e.repeat) return;
       if (e.code === 'Enter' && document.activeElement?.tagName === 'BUTTON') return; // the focused board takes it
       if (e.code === 'KeyR' || e.code === 'Enter') again.click();
       else if (e.code === 'KeyH' && home.style.visibility !== 'hidden') home.click();
     };
+    const onDown = () => (this.hurry = true);
     window.addEventListener('keydown', onKey);
-    this.offKey = () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown);
+    this.offKey = () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown);
+    };
     eng.overlay.appendChild(this.ui);
     eng.input.setWantLock(false);
     // poster fills in line by line
     void (async () => {
-      await eng.tweens.wait(2.2, true);
-      await this.poster.fill();
+      for (let w = 0; w < 2.2 && !this.hurry; w += 0.1) await eng.tweens.wait(0.1, true);
+      await this.poster.fill(() => this.hurry);
       // the boards swing in (restarting their swing now that they show)
       for (const el of this.ui.querySelectorAll<HTMLElement>('.pxd-btn,.pxd-pop')) {
         const cls = el.classList.contains('pxd-btn') ? 'pxd-in' : 'pxd-pop';
@@ -748,7 +727,7 @@ export class ResultsScene implements GameScene {
       m.add(md);
       // big, readable figures: as large as the medallion's well allows, then shrunk only to fit it
       const num = kit.text(val, { size: 0.15, style: 'gilt', outline: true });
-      const fit = Math.min(1, 0.27 / Math.max(0.01, num.width));
+      const fit = Math.min(1, 0.24 / Math.max(0.01, num.width));
       num.group.scale.set(fit, fit, 1);
       num.group.position.z = 0.06;
       // the label on its own little ribbon under the medallion

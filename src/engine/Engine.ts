@@ -263,6 +263,8 @@ export class Engine {
       reportError('scene exit', e);
     }
     this.tweens.clear();
+    // a cinematic's letterbox belongs to its scene: the next one starts without bars
+    this.letterbox(false, 0.01);
     this.releaseDrawn(s.scene);
     this.current = s;
     this.post.setSceneCamera(s.scene, s.camera);

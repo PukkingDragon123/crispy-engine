@@ -117,16 +117,27 @@ const LOOKS: Record<string, Look> = {
     cine: { teal: 0.35, rays: { strength: 0.75, color: 0xa8c8ff, threshold: 0.9 } },
     env: 0.3,
   },
-  // poison dusk: an amber key on the figures, the venom green only in the sky's glow, the glass and the rim
+  // poison dusk: an ember sun going down under a violet night, an amber key on the figures; the venom green lives
+  // only in the glass, the rounds and the rim (never in the sky)
   venom: {
-    sky: { zenith: 0x03050c, mid: 0x0c1428, horizon: 0x3a6a3a, ground: 0x14140e, sunDir: [0.25, 0.06, -1], sunColor: 0xd8ff9a, sunSize: 0.04, sunGlow: 0.2, sunGain: 0.8, clouds: 0.3, cloudLit: 0x3a4a5a, cloudShade: 0x06080e, stars: 0.5, seed: 8, gain: 0.82 },
-    key: { dir: [-0.55, 0.5, 0.7], color: 0xffc890, intensity: 2.6 },
-    hemi: { sky: 0x1a3a4a, ground: 0x1a140e, intensity: 0.5 },
+    sky: { zenith: 0x05040f, mid: 0x1e1438, horizon: 0xc0562a, ground: 0x1a120e, sunDir: [0.22, 0.07, -1], sunColor: 0xffa458, sunSize: 0.055, sunGlow: 0.26, sunGain: 1.1, clouds: 0.32, cloudLit: 0xb0603a, cloudShade: 0x0e0a1c, cloudScale: 1.1, stars: 0.5, seed: 8, gain: 0.82 },
+    key: { dir: [-0.55, 0.5, 0.7], color: 0xffc890, intensity: 2.7 },
+    hemi: { sky: 0x2a2858, ground: 0x1a140e, intensity: 0.5 },
     rim: { dir: [0.3, 0.35, -1], color: 0x9dff3a, intensity: 3.4 },
-    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xffa050, intensity: 1.2 },
-    grade: { sat: 1.08, contrast: 1.22, vignette: 0.62, shadowTint: 0xb0d8e0, highTint: 0xffe8cc },
-    cine: { teal: 0.5, rays: { strength: 0.9, color: 0xb8ff7a } },
+    kicker: { dir: [-0.8, 0.15, -0.5], color: 0xffa050, intensity: 1.3 },
+    grade: { sat: 1.14, contrast: 1.24, vignette: 0.62, shadowTint: 0xbcc4ff, highTint: 0xffe8cc },
+    cine: { teal: 0.45, rays: { strength: 1.0, color: 0xffb070 } },
     env: 0.12,
+  },
+  // the scarab king's coronation: a huge low sun burning gold behind the crown, a violet sky, warm sand, cool shade
+  crown: {
+    sky: { zenith: 0x0a0620, mid: 0x3a1e50, horizon: 0xf08030, ground: 0x5a3420, sunDir: [0.06, 0.3, -1], sunColor: 0xffd27a, sunSize: 0.075, sunGlow: 0.16, sunGain: 1.05, clouds: 0.26, cloudLit: 0xe0904a, cloudShade: 0x2a1438, cloudScale: 1.2, seed: 19, gain: 0.74 },
+    key: { dir: [-0.55, 0.45, 0.8], color: 0xffcf96, intensity: 2.7 },
+    hemi: { sky: 0x5a4a9a, ground: 0x4a2a1a, intensity: 0.55 },
+    rim: { dir: [0.1, 0.3, -1], color: 0xffb040, intensity: 4.2 },
+    kicker: { dir: [-0.85, 0.15, -0.5], color: 0x7a86ff, intensity: 1.3 },
+    grade: { exposure: 0.9, sat: 1.2, contrast: 1.3, vignette: 0.64, shadowTint: 0xb4b8ff, highTint: 0xffecd0 },
+    cine: { teal: 0.55, rays: { strength: 1.1, threshold: 1.3 }, haze: { density: 0.0015 } },
   },
   // the goddess's night: deep teal shade, the figures lit warm gold, jade only in the rim and the crystals
   jade: {
@@ -172,11 +183,11 @@ const LOOKS: Record<string, Look> = {
     cine: { teal: 0.5, rays: { strength: 0.8, threshold: 1.4 } },
     env: 0.1,
   },
-  // god-light: white-gold sun over a deep blue zenith
+  // god-light: white-gold sun over a deep blue zenith (held deep in the middle sky so it never washes pale)
   divine: {
-    sky: { zenith: 0x1a4a9a, mid: 0x8ab0d8, horizon: 0xffe8b0, ground: 0xd0b080, sunDir: [0, 0.3, -1], sunColor: 0xfff4d0, sunSize: 0, sunGlow: 0.45, sunGain: 1.3, clouds: 0.36, cloudLit: 0xfff8e8, cloudShade: 0x6a80b0, seed: 4, gain: 0.78 },
+    sky: { zenith: 0x0e3486, mid: 0x4a82cc, horizon: 0xffd890, ground: 0xc89a68, sunDir: [0, 0.3, -1], sunColor: 0xfff0c0, sunSize: 0, sunGlow: 0.4, sunGain: 1.25, clouds: 0.36, cloudLit: 0xfff4e0, cloudShade: 0x5a70a8, seed: 4, gain: 0.76 },
     key: { dir: [-0.5, 0.6, 0.8], color: 0xfff0d0, intensity: 3.1 },
-    hemi: { sky: 0x5a7ab0, ground: 0x8a6a40, intensity: 0.7 },
+    hemi: { sky: 0x4a6aa8, ground: 0x7a5a38, intensity: 0.6 },
     rim: { dir: [0.25, 0.4, -1], color: 0xffe0a0, intensity: 3.8 },
     kicker: { dir: [-0.8, 0.2, -0.5], color: 0x7aa8ff, intensity: 1.2 },
     grade: { sat: 1.12, contrast: 1.2, vignette: 0.55, shadowTint: 0xc0d0ff, highTint: 0xfff2dc },
@@ -215,7 +226,7 @@ const LOOKS: Record<string, Look> = {
   },
   // the sandstorm: a dark bruised sky, the hot sun burning through, cool shade
   dust: {
-    sky: { zenith: 0x1e1a2e, mid: 0x6a4a3a, horizon: 0xe8a860, ground: 0x9a6a40, sunDir: [0.2, 0.25, -1], sunColor: 0xfff0c0, sunSize: 0.05, sunGlow: 0.42, sunGain: 1.2, clouds: 0.35, cloudLit: 0xe0a070, cloudShade: 0x2a2232, seed: 14, gain: 0.78 },
+    sky: { zenith: 0x16122a, mid: 0x5a3a3e, horizon: 0xdc9450, ground: 0x9a6a40, sunDir: [0.2, 0.25, -1], sunColor: 0xfff0c0, sunSize: 0.05, sunGlow: 0.42, sunGain: 1.2, clouds: 0.35, cloudLit: 0xe0a070, cloudShade: 0x2a2232, seed: 14, gain: 0.78 },
     key: { dir: [-0.5, 0.55, 0.7], color: 0xffdcb0, intensity: 2.8 },
     hemi: { sky: 0x4a5a8a, ground: 0x5a3a20, intensity: 0.6 },
     rim: { dir: [0.25, 0.35, -1], color: 0xffd090, intensity: 3.8 },
@@ -377,6 +388,8 @@ interface Poster {
   sky?: Partial<SkyLook>;
   /** how far the sun swings off the lens axis (radians, + to the right) */
   sunYaw?: number;
+  /** set the sun disc right behind this point as the lens sees it (a crown or a head cut out against the sun) */
+  sunAt?: V3;
   lamps?: Shot['lamps'];
   cine?: Partial<Cine>;
   grade?: Shot['grade'];
@@ -554,27 +567,35 @@ function blaze(k: Kit, root: THREE.Object3D, x: number, z: number, h: number, se
 // ------------------------------------------------------------------ the posters
 
 const POSTERS: Record<string, PosterFn> = {
-  // SALOON SHOWDOWN: low across the card table; Sundown draws, a gunslinger answers from the door, the chandelier burns
+  // SALOON SHOWDOWN: low from the right of the card table; Sundown draws on the gunslinger reeling at the lens's left
+  // edge (a dark silhouette the lens melts), his iron's flame spitting past him; the chandelier only backlights the room
   *gun(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 2, 0x4a2a1c, 12, 14, 0);
-    ground(k.mesh('back_bar', 0.9), root, 0.2, -2.6, 0);
-    ground(k.mesh('piano', 0.9), root, -2.4, -1.6, 0.5);
-    put(k.mesh('wheel_chandelier', 1.1, k.glowMat(0.5)), root, [0.3, 2.5, -0.6]);
+    ground(k.mesh('back_bar', 0.9), root, -0.9, -3.0, 0.35);
+    ground(k.mesh('piano', 0.9), root, -2.8, -1.4, 0.9);
+    put(k.mesh('wheel_chandelier', 1.1, k.glowMat(0.3)), root, [-0.5, 2.7, -2.2]);
     yield;
-    const h = sundown(k, root, 0.55, -0.35, 'fire', -0.55);
-    creature(k, root, 'gunslinger', 1, -1.4, -2.4, face([-1.4, -2.4], [0.55, -0.35]), recoil);
-    ground(k.mesh('table_cards', 1), root, -0.25, 0.75, 0.3);
-    ground(k.mesh('chair_tipped', 1), root, 1.4, 0.4, 1.1);
-    muzzle(k, root, h, 0.38);
+    const h = sundown(k, root, 0.5, -0.6, 'fire', -0.62);
+    // the claw low and ready at the hip, out from in front of his face
+    if (h) h.pose.aim('arm_l', [0.32, -0.86, 0.36]).aim('fore_l', [0.12, -0.32, 0.94]);
+    ground(k.mesh('table_cards', 1), root, 1.5, -1.6, 0.3);
+    ground(k.mesh('chair_tipped', 1), root, -1.5, -1.2, 1.1);
+    muzzle(k, root, h, 0.26);
     yield;
+    const foe = () => {
+      const r = k.rig('gunslinger', 1);
+      if (!r) return null;
+      recoil(r);
+      return r.root;
+    };
     return {
       root, hero: h?.rig, focus: [], frame: 'cowboy',
-      lens: { yaw: 0.2, pitch: -0.32, fov: 44, fill: 0.9, sx: 0.14, roll: 0.1 },
+      lens: { yaw: 0.55, pitch: -0.2, fov: 40, fill: 0.9, sx: 0.26, roll: 0.08 },
       look: 'saloon',
-      fg: [{ src: 'hanging_lantern', u: 0.95, v: 0.75, d: 1.2, mat: k.glowMat(0.9) }],
-      rays: { at: [0.3, 2.4, -0.6], strength: 1.2, color: 0xffc070, threshold: 0.9 },
-      lamps: [{ pos: [0.3, 2.4, -0.9], color: 0xffb060, intensity: 4.5, distance: 6 }, { pos: [-1.5, 1.8, -2.6], color: 0x9ac0ff, intensity: 4, distance: 4 }],
+      fg: [{ src: foe, u: -0.92, v: -1.05, d: 1.35, ground: true, ry: Math.PI - 0.1 }],
+      rays: { at: [-0.5, 2.6, -2.2], strength: 0.7, color: 0xffc070, threshold: 1.7 },
+      lamps: [{ pos: [-0.5, 2.4, -2.0], color: 0xffb060, intensity: 4.5, distance: 6 }, { pos: [1.8, 1.6, 1.2], color: 0xffd0a0, intensity: 3.2, distance: 4 }, { pos: [-1.6, 1.8, -0.4], color: 0x9ac0ff, intensity: 3, distance: 4 }],
     };
   },
   // SIX-GUN STORM: from the dirt, looking straight up the iron into the storm; venom rounds spiral round him, the bolt answers
@@ -635,10 +656,11 @@ const POSTERS: Record<string, PosterFn> = {
     yield;
     return {
       root, hero: h?.rig, focus: [], frame: 'mcu', with: [p?.root],
-      lens: { yaw: 0.85, pitch: -0.3, fov: 40, fill: 0.88, sx: -0.06, roll: 0.09 },
-      look: 'venom', sunYaw: 0.1,
+      lens: { yaw: 0.85, pitch: -0.32, fov: 40, fill: 0.88, sx: -0.06, roll: 0.09, minH: 0.14 },
+      look: 'venom', sunYaw: 0.18,
       fg: [{ src: () => round(k, 'venom', 0.18), u: 0.95, v: -1, d: 0.7, ground: true, lit: true }],
-      lamps: [{ pos: [0.3, 0.9, 0.9], color: 0x9dff3a, intensity: 2.5, distance: 2.5 }],
+      // the tank's own green glow on the near side, a warm lamp from the lens so the bone and the iron read
+      lamps: [{ pos: [0.3, 0.9, 0.9], color: 0x9dff3a, intensity: 1.6, distance: 2.2 }, { pos: [1.6, 1.4, 1.8], color: 0xffb878, intensity: 3.5, distance: 4.5 }],
     };
   },
   // RICOCHET: past the bottles on the barrel, Sundown takes aim from the far side; the first one bursts
@@ -874,11 +896,13 @@ const POSTERS: Record<string, PosterFn> = {
     yield* sand(k, root, 16);
     const h = sundown(k, root, 0, 0, 'sky', 0);
     const sc = k.rig('scarab', 0.3);
+    // two in three of the swarm hammered gold (they catch the sun), the rest blue-black
+    const gs = k.rig('golden_scarab', 0.38);
     const fl: THREE.Object3D[] = [];
     if (sc) {
-      for (let i = 0; i < 40; i++) {
-        const a = i * 2.39996, y = 0.8 + i * 0.045, r = 0.42 + (y - 0.8) * 0.32;
-        const r2 = flier(k, sc.geo, 0.26 + (i % 3) * 0.06);
+      for (let i = 0; i < 30; i++) {
+        const a = i * 2.39996, y = 0.8 + i * 0.058, r = 0.46 + (y - 0.8) * 0.36;
+        const r2 = flier(k, (i % 3 && gs ? gs : sc).geo, (0.22 + (i % 3) * 0.05) * (i % 3 && gs ? 1.28 : 1));
         fl.push(put(r2.root, root, [Math.cos(a) * r, y, Math.sin(a) * r * 0.8], a + 1.5, -0.4, Math.sin(a) * 0.4)!);
       }
     }
@@ -886,8 +910,10 @@ const POSTERS: Record<string, PosterFn> = {
     return {
       root, hero: h?.rig, focus: [], frame: 'mcu',
       lens: { yaw: 0.1, pitch: -0.36, fov: 44, fill: 0.86, roll: 0.1, sy: -0.02 },
-      look: 'dust', sunYaw: 0.18,
+      look: 'gold', sunYaw: 0.18,
       rays: { strength: 1.3, occluded: 0.15 },
+      // a warm fill from the lens: the swarm's shells keep their colour against the sun
+      lamps: [{ pos: [0.5, 1.6, 2.0], color: 0xffc890, intensity: 7, distance: 5 }],
     };
   },
   // HELLFIRE: he walks out of the fire at the lens, burning scarabs falling around him
@@ -934,24 +960,34 @@ const POSTERS: Record<string, PosterFn> = {
       look: 'day', sunYaw: -0.3,
     };
   },
-  // DUNG CROWN: at the beetle's eye level; the little king on his ball wearing the bone crown, Sundown bowing behind
+  // DUNG CROWN: the coronation at the beetle's eye level. The crowned ball stands against a huge low sun, the bone
+  // crown cut out against the disc; the king's court bows round tribute coins; Sundown kneels behind, hat in the sand
   *dungcrown(k) {
     const root = new THREE.Group();
-    yield* sand(k, root, 19);
-    // the scarab king rolls his crowned ball up the dune; Sundown kneels to it, hat off
-    const ball = ground(k.mesh('dung_ball', 0.9), root, 0.45, 0.1, 0.5);
+    yield* sand(k, root, 19, 0xc8925a, 14, 20, 0.5);
+    const ball = ground(k.mesh('dung_ball', 1.0), root, 0.3, 0.0, 0.5);
     const bb = new THREE.Box3().setFromObject(ball!);
-    put(k.mesh('att_bone_crown', 1.5), root, [bb.getCenter(new THREE.Vector3()).x, bb.max.y - 0.04, 0.1], 0.3, 0.1);
-    const ds = creature(k, root, 'dumb_scarab', 1.1, -0.15, 0.35, 1.9);
-    const h = sundown(k, root, -1.0, -0.7, 'kneel', 0.9, { hat: false });
+    const bc = bb.getCenter(new THREE.Vector3());
+    const crown = put(k.mesh('att_bone_crown', 1.8), root, [bc.x, bb.max.y - 0.05, bc.z], 0.3, 0.12);
+    const ds = creature(k, root, 'dumb_scarab', 1.15, -0.34, 0.34, 1.9);
+    // the court: two small scarabs bowed toward their king, the tribute in the sand at his ball
+    creature(k, root, 'dumb_scarab', 0.6, 0.98, 0.6, -2.3);
+    creature(k, root, 'dumb_scarab', 0.55, -0.95, 0.95, 2.6);
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.39996, r = 0.42 + (i % 3) * 0.1;
+      ground(k.mesh('gold_coin', 0.42), root, 0.3 + Math.cos(a) * r, 0.5 + Math.sin(a) * r * 0.35, a, 0.01);
+    }
+    const h = sundown(k, root, -1.15, -1.05, 'kneel', 0.75, { hat: false });
+    const hi = h?.rig.geo.index['hat'];
+    if (h && hi !== undefined) ground(new THREE.Mesh(h.rig.geo.parts[hi].geo, k.mat), root, -0.55, -0.55, 0.9, 0.04)?.rotation.set(0.12, 0.9, 2.8);
     yield;
+    const cb = boxOf([crown ?? ball!]);
     return {
-      root, hero: h?.rig, sharp: ball, focus: [ball, ds?.root].filter(Boolean) as THREE.Object3D[],
-      lens: { yaw: 0.55, pitch: -0.16, fov: 34, fill: 0.86, sx: 0.2, sy: -0.06, roll: -0.06 },
-      look: 'divine', sunYaw: 0.35,
+      root, hero: h?.rig, sharp: crown ?? ball, focus: [ball, crown, ds?.root].filter(Boolean) as THREE.Object3D[],
+      lens: { yaw: 0.32, pitch: -0.1, fov: 36, fill: 0.84, sx: 0.12, sy: -0.1, roll: -0.05, minH: 0.12 },
+      look: 'crown', sunAt: [(cb.min.x + cb.max.x) / 2, cb.max.y + 0.02, (cb.min.z + cb.max.z) / 2],
       fg: [{ src: 'skull_cow', u: 1.0, v: -1, d: 1.0, ground: true, s: 0.22, ry: 2.4 }],
-      rays: { strength: 0.9 },
-      cine: { haze: { density: 0.006 } },
+      lamps: [{ pos: [1.2, 0.7, 1.6], color: 0xffc890, intensity: 2.6, distance: 3.2 }],
     };
   },
   // SUNROLLER: a long lens; the beetle and its ball on the crest against a huge setting sun, Sundown watching
@@ -976,20 +1012,21 @@ const POSTERS: Record<string, PosterFn> = {
     const root = new THREE.Group();
     yield* sand(k, root, 21);
     const h = sundown(k, root, 0.3, -0.4, 'shield', 0.1);
-    const sc = k.rig('scarab', 0.42);
+    const sc = k.rig('golden_scarab', 0.54) ?? k.rig('scarab', 0.42);
     const ring: THREE.Object3D[] = [];
     if (sc)
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2 + 0.4;
-        const r = flier(k, sc.geo, 0.4);
+        const r = flier(k, sc.geo, 0.5);
         const at: V3 = [0.3 + Math.cos(a) * 0.55, 1.25 + Math.sin(a) * 0.4, 0.25];
         ring.push(put(r.root, root, at, Math.PI + 0.3 * Math.cos(a), -1.2, Math.cos(a) * 0.4)!);
       }
     yield;
     return {
       root, hero: h?.rig, focus: [], frame: 'mcu', with: ring,
-      lens: { yaw: 0.02, pitch: -0.06, fov: 34, fill: 0.92 },
-      look: 'day', sunYaw: 0.05,
+      lens: { yaw: 0.02, pitch: -0.16, fov: 34, fill: 0.92, roll: -0.06 },
+      look: 'gold', sunYaw: 0.25,
+      lamps: [{ pos: [0.9, 1.6, 1.8], color: 0xffd0a0, intensity: 6, distance: 4.5 }],
     };
   },
   // DESERT HEART: the oasis at golden hour; the hat tipped against the low sun, the camel drinking at the trough behind
@@ -1037,8 +1074,8 @@ const POSTERS: Record<string, PosterFn> = {
     yield;
     return {
       root, hero: h?.rig, focus: [], frame: 'full',
-      lens: { yaw: -0.3, pitch: -0.85, fov: 58, fill: 0.86, roll: 0.18, minH: 0.12 },
-      look: 'dust',
+      lens: { yaw: -0.3, pitch: -0.55, fov: 46, fill: 0.95, roll: 0.16, minH: 0.12 },
+      look: 'dust', sunYaw: 0.2,
     };
   },
   // LUCKY COIN: the flip by moonlight; the coin hangs over his claw, the only warm light, the chest spilling behind
@@ -1179,7 +1216,7 @@ const POSTERS: Record<string, PosterFn> = {
   *deadman(k) {
     const root = new THREE.Group();
     yield* sand(k, root, 32, 0x3a2a3a, 12, 14, 0);
-    const tb = ground(k.mesh('table_bare', 1.1), root, 0, 0, 0);
+    ground(k.mesh('table_bare', 1.1), root, 0, 0, 0);
     const top = hAt(root)(0, 0) + 0.9;
     put(k.mesh('rite_candle', 1.3, k.glowMat(1.2)), root, [-0.2, top, 0.05]);
     put(k.mesh(diceModel(true), 0.45), root, [0.1, top + 0.06, 0.2], -0.6, 0, -Math.PI / 2);
@@ -1193,12 +1230,12 @@ const POSTERS: Record<string, PosterFn> = {
       return r.root;
     };
     return {
-      root, hero: h?.rig, focus: [], frame: 'mcu', with: [tb],
-      lens: { yaw: -0.25, pitch: -0.08, fov: 34, fill: 0.9, sx: 0.24, roll: -0.05 },
+      root, hero: h?.rig, focus: [], frame: 'mcu',
+      lens: { yaw: -0.25, pitch: -0.12, fov: 32, fill: 0.9, sx: 0.22, roll: -0.05 },
       look: 'lamp',
       fg: [{ src: sk, u: -0.8, v: -1, d: 1.2, ground: true, ry: 0.4 }],
       rays: { at: [-0.2, top + 0.35, 0.05], strength: 1.0, color: 0xffc070, threshold: 1.0 },
-      lamps: [{ pos: [-0.2, 1.5, 0.05], color: 0xffb060, intensity: 7, distance: 4 }, { pos: [1.2, 1.6, -1.6], color: 0x6a8aff, intensity: 4, distance: 4 }],
+      lamps: [{ pos: [-0.2, 1.5, 0.05], color: 0xffb060, intensity: 7.5, distance: 4.5 }, { pos: [1.2, 1.6, -1.6], color: 0x6a8aff, intensity: 5, distance: 4.5 }],
     };
   },
   // RUSSIAN ROULETTE: tight on the skull, the open cylinder at the cheek, one red lamp
@@ -1316,7 +1353,7 @@ function posterShot(k: Kit, p: Poster, aspect = ASPECT, display: 'screen' | 'sce
   const L = LOOKS[p.look] ?? LOOKS.day;
   const yaw = Math.atan2(cam.pos[0] - cam.look[0], cam.pos[2] - cam.look[2]);
   const sy = { ...L.sky, ...(p.sky ?? {}) };
-  sy.sunDir = rotY(sy.sunDir, yaw + (p.sunYaw ?? 0));
+  sy.sunDir = p.sunAt ? [p.sunAt[0] - cam.pos[0], p.sunAt[1] - cam.pos[1], p.sunAt[2] - cam.pos[2]] : rotY(sy.sunDir, yaw + (p.sunYaw ?? 0));
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   let sharp: V3 = [c.x, c.y, c.z];
   if (p.sharp instanceof THREE.Object3D) {
@@ -1342,7 +1379,7 @@ function posterShot(k: Kit, p: Poster, aspect = ASPECT, display: 'screen' | 'sce
     lamps: p.lamps,
     grade: { ...L.grade, ...(p.grade ?? {}) },
     env: L.env,
-    cine: cine({ ...L.cine, ...(p.cine ?? {}), rays, haze: { ...(p.cine?.haze ?? {}) }, dof: { focus: sharp, ...(L.cine.dof ?? {}), ...(p.cine?.dof ?? {}) } }),
+    cine: cine({ ...L.cine, ...(p.cine ?? {}), rays, haze: { ...(L.cine.haze ?? {}), ...(p.cine?.haze ?? {}) }, dof: { focus: sharp, ...(L.cine.dof ?? {}), ...(p.cine?.dof ?? {}) } }),
     display,
   };
 }

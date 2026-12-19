@@ -1232,6 +1232,7 @@ export class RunScene implements GameScene {
       heightAt: heightSampler(sa),
       banked: awardRun(this.run, this.codexKills, this.replay?.bankMul ?? 1),
       hero: this.player.rig.geo.spec,
+      gun: this.player.gun?.geo.spec ?? null,
     };
     this.progression?.runOver(won);
     // a true death: the killing blow in slow motion, the sky wheels through the days, he wakes at home

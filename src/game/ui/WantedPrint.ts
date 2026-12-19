@@ -8,10 +8,14 @@
 // - The lettering is Alagard set at its own pixel sizes and snapped to hard pixels.
 // The paper itself (stains, foxing, torn edges) is the poster's shader, pixelated
 // on the same grid.
+// - heroPhoto() is the results poster's portrait: the same rig in a bold pose, shot with the card-poster
+//   finish (hero lens, rim, ink and hatching on the pixel grid), then pressed with the same inks.
 import * as THREE from 'three';
-import { RigInstance, type RigGeo } from '../../engine/voxel/Rig';
+import { RigInstance, type RigGeo, type RigSpec } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { CardStudio, type Shot } from './CardStudio';
+import { Kit, boxOf, cine, posterCam } from './TarotCards';
+import { modelEntry } from '../models/lookup';
 
 /** the print grid (art pixels); same aspect as the old 720 × 1040 sheet */
 export const PRINT_W = 162, PRINT_H = 234;
@@ -69,6 +73,66 @@ export function mysteryPhoto(renderer: THREE.WebGLRenderer, geo: RigGeo): HTMLCa
   } finally {
     studio.dispose();
     mat.dispose();
+  }
+}
+
+/** the results poster's portrait grid (art pixels; printed at 3x on the 720 px ink sheet) */
+export const HERO_W = 120, HERO_H = 106;
+
+/**
+ * Sundown's hero portrait for the WANTED poster: his own rig and iron, chest up, the revolver raised upright by his
+ * cheek and the claw thrown up open at his other shoulder, the head turned to the lens with the run's look on his face.
+ * A low three-quarter lens, a hot rim and a warm key against a bright dusk (the press turns the sky to bare paper),
+ * then the card-poster finish: ink lines, hatching in the shade, the medium pixel grid.
+ */
+export function heroPhoto(renderer: THREE.WebGLRenderer, spec: RigSpec, gun: RigSpec | null, won: boolean): HTMLCanvasElement | null {
+  const studio = new CardStudio(renderer);
+  const iron = gun ?? ((modelEntry('revolver_standard')?.() as RigSpec | undefined) ?? null);
+  const kit = new Kit(spec, spec.name + ':poster', iron);
+  try {
+    const h = kit.hero(!!iron);
+    if (!h) return null;
+    const { rig, pose } = h;
+    rig.setExpression(won ? 'smug' : 'determined');
+    const n = rig.nodes;
+    if (n.jaw) n.jaw.rotation.x = rig.exprJaw;
+    n.brow_l?.rotation.set(0, 0, rig.exprBrow[0]);
+    n.brow_r?.rotation.set(0, 0, rig.exprBrow[1]);
+    pose.rot('torso', -0.06, 0.16, 0.02).rot('head', 0.02, 0.26, -0.05);
+    // the iron upright by his cheek, the claw up and open at the other shoulder
+    pose.aim('arm_r', [-0.4, -0.72, 0.42]).aim('fore_r', [-0.06, 0.96, 0.26]);
+    pose.aim('arm_l', [0.78, 0.02, 0.42]).aim('fore_l', [0.32, 0.86, 0.36]);
+    pose.rot('chelaf_l', 0, 0, 0.7);
+    const root = new THREE.Group();
+    root.add(rig.root);
+    root.updateMatrixWorld(true);
+    // chest up: the top 52% of him, the raised iron and claw included
+    const box = boxOf([rig.root]);
+    box.min.y = box.max.y - (box.max.y - box.min.y) * 0.52;
+    const cam = posterCam(box, { yaw: 0.36, pitch: -0.14, fov: 30, fill: 1.04, roll: 0.05, sy: -0.02 }, HERO_W / HERO_H);
+    const c = box.getCenter(new THREE.Vector3());
+    const head = n.head ? boxOf([n.head]).getCenter(new THREE.Vector3()) : c;
+    const shot: Shot = {
+      root,
+      cam,
+      sky: { zenith: 0x5a4a6a, mid: 0xc89a7a, horizon: 0xffe2b0, ground: 0x8a6a4a, sunDir: [-0.35, 0.18, -1], sunColor: 0xfff0d0, sunSize: 0, sunGlow: 0.5, sunGain: 1.1, clouds: 0.25, cloudLit: 0xfff0dc, cloudShade: 0xb08a7a, seed: 3, gain: 0.95 },
+      key: { dir: [-0.55, 0.6, 0.85], color: 0xfff0dc, intensity: 3.2, center: [c.x, c.y, c.z], radius: 1.6 },
+      hemi: { sky: 0x6a6a9a, ground: 0x4a3020, intensity: 0.45 },
+      rim: { dir: [0.5, 0.35, -1], color: 0xffd8a0, intensity: 3.4 },
+      kicker: { dir: [-0.9, 0.1, -0.4], color: 0xc0d0ff, intensity: 1.2 },
+      grade: { exposure: 0.95, sat: 1.0, contrast: 1.3, vignette: 0.4 },
+      ink: { thick: 1.0, strength: 0.95 },
+      env: 0.15,
+      cine: cine({ teal: 0.3, hatch: 0.7, grain: 0.01, colors: 32, fringe: 0, dof: { focus: [head.x, head.y, head.z], blur: 0.5, max: 1.5 }, haze: { density: 0 } }),
+      display: 'screen',
+    };
+    return studio.shoot(shot, HERO_W, HERO_H, 3);
+  } catch (e) {
+    console.warn('[wanted] hero portrait failed', e);
+    return null;
+  } finally {
+    kit.dispose();
+    studio.dispose();
   }
 }
 

@@ -582,8 +582,9 @@ export class Enemies implements EnemyApi {
    * Between waves: everything still standing slinks off (husks sink back into the
    * sand, flyers climb away, the rest run for the dunes) — no bounty for leavers.
    */
-  calm() {
-    for (const e of this.list) this.sendOff(e);
+  /** every bounty on the field slinks off; `rout`: they break and run at once (their boss just fell) */
+  calm(rout = false) {
+    for (const e of this.list) this.sendOff(e, rout);
     if (this.snatching) this.releaseSnatch(this.snatching, true, 1, false);
     if (this.wrapping) this.releaseWrap(this.wrapping, false);
   }
@@ -602,10 +603,10 @@ export class Enemies implements EnemyApi {
     return n;
   }
 
-  /** one bounty stops fighting and slinks off */
-  private sendOff(e: Enemy) {
+  /** one bounty stops fighting and slinks off (`rout`: most of the way gone already, under a second or two) */
+  private sendOff(e: Enemy, rout = false) {
     if (!e.alive || e.retreat > 0) return;
-    e.retreat = 0.001 + rnd.next() * 0.6;
+    e.retreat = (rout ? 1.7 : 0.001) + rnd.next() * 0.6;
     if (e.state === 'windup' || e.state === 'strike') {
       e.state = 'move';
       e.stateT = 0;

@@ -458,12 +458,12 @@ function* tower(k: Kit): Generator<void, Shot, void> {
 
 function* sun(k: Kit): Generator<void, Shot, void> {
   const root = new THREE.Group();
-  const bed = yield* ground(k, root, 12, 12, 8, 0, 1, 0);
+  const bed = yield* ground(k, root, 14, 14, 8, 0xd8a050, 1, 0);
   const g0 = bed.heightAt(0, 0.3);
-  // the great sun with its face, rays alternating straight and wavy
-  const sunMat = k.glowMat(0.5);
-  sunMat.userData.tint.value.setRGB(0.74, 0.7, 0.62);
-  place(k.mesh(TP.sunFace(), 0.78, sunMat), root, [0, 4.25, -6.5]);
+  // the great sun with its face, rays alternating straight and wavy: huge, blazing gold, filling the sky over him
+  const sunMat = k.glowMat(0.26);
+  sunMat.userData.tint.value.setRGB(0.56, 0.92, 0.0);
+  place(k.mesh(TP.sunFace(), 1.6, sunMat), root, [0, SUN_AT[1], SUN_AT[2]]);
   yield;
   // sunflowers looking over the mudbrick wall
   place(k.mesh(TP.mudWall(6.2, 1.15, 2)), root, [0, bed.heightAt(0, -1.9) - 0.06, -1.9]);
@@ -498,21 +498,28 @@ function* sun(k: Kit): Generator<void, Shot, void> {
     place(ds.root, root, [-0.78, bed.heightAt(-0.78, 1.0) - 0.02, 1.0], 1.35);
     place(k.mesh('dung_ball', 0.38), root, [-0.3, bed.heightAt(-0.3, 1.1) - 0.03, 1.1], 0.8);
   }
-  // from the sand at his boots: the dung-sun he holds up eclipses the great sun behind him
-  const c = cam([0.05, 2.2, -0.6], 0.08, -0.32, 4.6, 46, -0.05);
+  // from the sand at his boots, looking up: the dung-sun he lifts rides just under the great sun's chin, the god's
+  // face blazing over him and its light pouring down round his silhouette
+  const c = cam([0.05, 2.75, -0.8], 0.06, -0.42, 4.9, 50, -0.05);
   framing(k, root, c, 66 / 88, [{ src: () => k.mesh(TP.sunflower(9, 1.1)), u: -1.0, v: -1, d: 1.3, ground: true, s: 0.42 }, { src: () => k.mesh(TP.sunflower(12, 0.9)), u: 1.02, v: -1, d: 1.1, ground: true, s: 0.4 }], bed.heightAt);
+  const sd: V3 = [SUN_AT[0] - c.pos[0], SUN_AT[1] - c.pos[1], SUN_AT[2] - c.pos[2]];
   return {
     root,
     cam: c,
-    sky: { zenith: 0x1764c8, mid: 0x4f9ce6, horizon: 0x9ccaea, ground: 0xc8a070, sunDir: [0, 0.5, -1], sunColor: 0xfff0b0, sunSize: 0, sunGlow: 0.3, sunGain: 1.0, clouds: 0.18, cloudLit: 0xfff4e0, cloudShade: 0x6a8ac0, cloudScale: 1.4, seed: 6, gain: 0.85 },
-    key: { dir: [-0.45, 0.8, 0.8], color: 0xfff6e2, intensity: 2.8, center: [0, 1.2, -0.6], radius: 4.5 },
-    hemi: { sky: 0x6a9ae0, ground: 0x9a7048, intensity: 0.6 },
-    rim: { dir: [0, 0.5, -1], color: 0xffd060, intensity: 3.4 },
-    kicker: { dir: [-0.85, 0.15, -0.5], color: 0x8ac0ff, intensity: 1.0 },
-    grade: { sat: 1.16, contrast: 1.2, shadowTint: 0xc0ccff, highTint: 0xfff0d0, vignette: 0.56 },
-    cine: cine({ teal: 0.5, rays: { at: [0, 4.25, -6.5], strength: 0.8, threshold: 1.4 }, haze: { density: 0.0035 } }),
+    // a deep blue zenith burning down to a gold horizon; the sky's own glow sits right behind the god's face
+    sky: { zenith: 0x082470, mid: 0x2e6cc8, horizon: 0xffc468, ground: 0xc8904a, sunDir: sd, sunColor: 0xffc860, sunSize: 0, sunGlow: 0.3, sunGain: 1.1, clouds: 0.22, cloudLit: 0xffe0b0, cloudShade: 0x4a62a8, cloudScale: 1.4, seed: 6, gain: 0.8 },
+    key: { dir: [-0.45, 0.6, 0.8], color: 0xffeccc, intensity: 2.4, center: [0, 1.2, -0.6], radius: 4.5 },
+    hemi: { sky: 0x4a78c8, ground: 0x8a5a30, intensity: 0.38 },
+    rim: { dir: [0, 0.6, -1], color: 0xffc040, intensity: 4.2 },
+    kicker: { dir: [-0.85, 0.15, -0.5], color: 0x7aa8ff, intensity: 1.1 },
+    lamps: [{ pos: [0, 3.2, -1.6], color: 0xffb040, intensity: 6, distance: 4.5 }],
+    grade: { sat: 1.3, contrast: 1.22, shadowTint: 0xb4c0ff, highTint: 0xfff4c8, vignette: 0.62 },
+    cine: cine({ teal: 0.3, rays: { at: SUN_AT, strength: 0.6, threshold: 2.2, length: 0.8 }, haze: { scatter: 0.2 }, dof: { blur: 0.7 } }),
+    env: 0,
   };
 }
+/** where the great sun hangs in THE SUN's diorama */
+const SUN_AT: V3 = [0, 7.6, -5.6];
 
 function* strength(k: Kit): Generator<void, Shot, void> {
   const root = new THREE.Group();

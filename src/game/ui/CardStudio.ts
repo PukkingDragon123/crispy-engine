@@ -1079,7 +1079,7 @@ export class CardStudio {
 // IndexedDB so the next session reads it back instead of sculpting and shooting the scene again.
 
 /** bump when any card scene or the finish changes, so stale prints are thrown away */
-export const PRINT_VERSION = 'cine-2';
+export const PRINT_VERSION = 'cine-3';
 const MEM = new Map<string, HTMLCanvasElement>();
 const LOADING = new Map<string, Promise<HTMLCanvasElement | null>>();
 let dbOpen: Promise<IDBDatabase | null> | null = null;

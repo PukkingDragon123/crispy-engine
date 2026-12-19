@@ -19,10 +19,11 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 3. Boss arrival stamp: finer gilt-and-ink letters, no full-screen square pixel confetti. **[FIXED]**
 4. 3D words: no bloom on FloatText3D (bosses, Thoth, Serket); the bazaar keeper's speech readable. **[FIXED]**
 5. Boss waves: no spawns while the boss's arrival cinematic plays. **[FIXED]**
-6. Cave: HUD wells and pylon empty, the objective cut off (**[FIXED]**), the vault still in 1 m blocks.
+6. Cave: HUD wells and pylon empty, the objective cut off (**[FIXED]**), the vault still in 1 m blocks (**[FIXED]**).
 7. Thoth's Hall and the hideout: hall UI on gilt stone (STYLE.md), and time-sliced bakes (1.6 to 3.6 s frames).
-8. Results: a sharp WANTED portrait and the poster clear of the letterbox; the bazaar's garbled middle sign
-   (**[FIXED]**).
+   **[FIXED]**
+8. Results: a sharp WANTED portrait and the poster clear of the letterbox (**[FIXED]**); the bazaar's garbled middle
+   sign (**[FIXED]**).
 
 ## Boot / Menu
 
@@ -36,6 +37,10 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   rounds sit on screen at 640x360 touch.
 - OK | Tutorial (Serket's domain) | every lesson (HUD marks, ride, carve, jump, charged jump, flip, aim, reload, The
   Sun, the ultimate) ran through to the soul scorpion with no errors and no overlaps.
+- P1 | Touch tutorial guide (640x360 touch) | the pale "hold here to ride" hand was a big, blobby low-res ghost of
+  the claw lying over the heart, the soul vessel and the stamina tail | **[FIXED]** the guide is the HUD set's winged
+  gilt arrow (`hs_arrow`, Blender), small and crisp, its tip kept above the vitals and the tarot pile, pressing and
+  lifting with gilt sparks; the caption rides over its tail (ui/TouchTutor).
 - P2 | Loading screen | not caught on screen in this pass (the menu was ready about 2 s after the page load event) |
   re-shoot `?debug=loading&p=0.4` and judge the new Blender track there.
 
@@ -133,7 +138,13 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
   it | **[FIXED]** no timer in the cave, and the zone line is skipped when it repeats the plaque (CaveScene.ts, Hud.ts).
 - P1 | Vault and walls | the walls still read as stacked 1 m blocks, the floor as a flat cream plane with
   concentric arcs | carve the floor (flagstones, drifts, cracks with the cave tiles) and break the wall steps with
-  chamfers and talus.
+  chamfers and talus. | **[FIXED]** the rock wears world-space bedding (world/CaveBeds.ts: dipping, pinching beds
+  with partings, hard caps and undercut soft beds) that runs across the block seams, the wall treads snap to the
+  beds with varied risers, one gentle ramp per face and softer AO; ledge lips jut from the risers, talus heaps sit
+  at the wall feet and fallen stones on the floor (models/cave/set.ts talus, ledgeLip); the floor has worn
+  flagstone remnants on the paths, lee drifts behind the columns, damp packed hollows, silt-crust cracks and
+  puddles on the beach, and its sand risers no longer draw contour rings. Cave generation 2.0 s to 0.75 s
+  (SwiftShader here: whole build 7.4 to 8.8 s before, 5.3 to 6.2 s after).
 - P1 | Objective note (right) | "Follow the light and t..." is cut with an ellipsis at 1280x720 | wrap to two lines
   or shorten the line ("Follow the light"). | **[FIXED]** the objective wraps to a second line and the note grows to
   fit it (ui/MissionPaper.ts), never an ellipsis.
@@ -188,22 +199,36 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 
 - OK | Rank-up: the bullet cam intro, the deal, a claim with 1 and the resolve all completed; no overlaps.
 - P1 | Card arts (open from C1) | dungcrown pale, venom sky greenish, the sun, the gun card's lamp glare: not re-shot in
-  this pass | re-shoot those four in CardStudio and judge them side by side.
+  this pass | re-shoot those four in CardStudio and judge them side by side. | **[FIXED]** all four re-staged as
+  poster shots (SkillArt / TarotCards): DUNG CROWN is the scarab king under a bone crown with the setting sun right
+  behind it (new `crown` look, `sunAt` on posters), Sundown kneeling hatless with a tribute of coins; VENOM's sky is
+  an ember-and-violet dusk (no green; the venom stays in the rim and the drip); THE SUN is the god's face filling the
+  sky over Sundown lifting the dung-sun, sunflowers over a mudbrick wall, gold not salmon; the GUN card loses the
+  lamp glare (a chandelier and a front lamp instead), Sundown fires big on the right past a recoiling gunslinger.
+  A contact sheet of all 43 arts also re-staged the weak ones (swarm and scarab as golden scarabs, tumbleweed from
+  low, dead man's hand tighter, the ra and dust skies deeper). Print cache bumped to `cine-3` (CardStudio).
 
 ## Results
 
 - P1 | WANTED poster portrait | the hero photo is a faint, blurry sepia smudge; Sundown does not read | shoot the
-  portrait with the card-poster pipeline (hero camera, rim light, ink pass) and print it with more contrast.
+  portrait with the card-poster pipeline (hero camera, rim light, ink pass) and print it with more contrast. |
+  **[FIXED]** `heroPhoto` (ui/WantedPrint) shoots the real rig with the run's own gun through the poster pipeline:
+  a low hero camera, iron up by the cheek and the claw raised open, rim and kicker light, a thick ink pass, then
+  pressed in full-strength ink at 3x (no faint wash).
 - P1 | Poster framing at 1280x720 | the poster's top (the WANTED title) runs under the top letterbox bar | pull the
-  camera back or drop the board a little; no letterbox on this screen.
+  camera back or drop the board a little; no letterbox on this screen. | **[FIXED]** the results screen lowers the
+  bars on enter; the whole poster reads at 1280x720.
 - P2 | Letterbox across scene switches | a switch made during a cinematic carried the bars into the results screen
   (Engine.setScene never lowers them; seen with a switch made by hand during a boss arrival) | lower the bars in
-  `switchTo` before the new scene's `enter`.
-- P2 | Stat seals | the kills figure (347) is clipped by its octagonal frame | size the figures to the well.
+  `switchTo` before the new scene's `enter`. | **[FIXED]** Engine.switchTo lowers them; scenes that want bars raise
+  their own.
+- P2 | Stat seals | the kills figure (347) is clipped by its octagonal frame | size the figures to the well. |
+  **[FIXED]** figures fit 0.24 m of the well, a margin inside the frame.
 - P2 | Back wall | the plank wall behind the poster reads as big blurry blocks and a stray small yellow cube sits on
   the table edge | finer plank texture; find and remove the cube (or make it the cigarette tin it probably is).
 - P2 | RIDE AGAIN / HIDEOUT boards | appear only once the poster has filled line by line (several seconds) | show the
-  boards at once, or let a click finish the fill.
+  boards at once, or let a click finish the fill. | **[FIXED]** any click or key finishes the poster and the boards
+  swing in at once.
 
 ## Audio
 
@@ -227,7 +252,8 @@ Measured headless (SwiftShader, so only relative numbers mean anything):
 - OK | Wave sizes | wave 1 sends 18, night wave 9 sends 44; at most 6 to 9 alive at once early on.
 - (see Combat) adds pile up during the boss intro.
 - P2 | Boss-wave stragglers | 19 adds stay on the field into the break after the boss falls (they slink off by
-  design) | let them flee at once when their boss dies.
+  design) | let them flee at once when their boss dies. | **[FIXED]** a boss wave's end routs its adds
+  (`enemies.calm(true)`): they break and are gone within about two seconds.
 
 ## Not re-checked this pass
 

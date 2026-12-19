@@ -222,7 +222,7 @@ export class WaveDirector {
   }
 
   // ------------------------------------------------------------------ the break
-  private beginBreak(next: number) {
+  private beginBreak(next: number, fled = false) {
     this.phase = 'break';
     this.nextWave = next;
     const len = Math.max(8, INTERMISSION * RUN_MODS.breakLen);
@@ -232,8 +232,8 @@ export class WaveDirector {
     this.rung = false;
     this.bell = 0;
     this.tick = Math.ceil(len);
-    // the field clears: the stragglers slink off into the dunes
-    this.enemies.calm();
+    // the field clears: the stragglers slink off into the dunes (a fallen boss's adds break and run at once)
+    this.enemies.calm(fled);
     this.ctx.events.emit('intermission', { next, total: len });
   }
 
@@ -426,9 +426,10 @@ export class WaveDirector {
 
   private endWave() {
     if (!this.spec) return;
+    const bossFell = this.phase === 'boss';
     this.phase = 'clear';
     // the intermission opens at once (RunScene's start(n + 1) arms it; travel / the run's end never do)
-    this.beginBreak(this.spec.n + 1);
+    this.beginBreak(this.spec.n + 1, bossFell);
     this.onWaveEnd?.(this.spec);
   }
 
