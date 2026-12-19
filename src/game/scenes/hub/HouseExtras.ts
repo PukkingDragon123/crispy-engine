@@ -9,7 +9,7 @@
 // them in Alagard), the hero's pose, and Esc to step back to the carousel.
 import * as THREE from 'three';
 import { damp } from '../../../engine/math/rand';
-import { BuildKit, HubHost, HubStation, HeroBubble, HUD_CSS, hubStats, saveHubStats, ease, clamp01, newFrame, resetJobs } from './HubKit';
+import { BuildKit, HubHost, HubStation, HeroBubble, HUD_CSS, hubStats, saveHubStats, ease, clamp01, newFrame, resetJobs, holdJobs } from './HubKit';
 import { HouseDecor } from './HouseDecor';
 import { Wardrobe3D } from './Wardrobe3D';
 import { Bench3D } from './Bench3D';
@@ -133,6 +133,7 @@ export class HouseExtras {
   }
   /** a station's E */
   use(st: HubStation): boolean {
+    holdJobs(2.5);
     const m: Mode | null =
       st.id === 'wardrobe' ? this.wardrobe.enter()
       : st.id === 'bench' ? this.bench.enter()

@@ -20,7 +20,7 @@ import { Fx } from '../../fx/Fx';
 import { Debris } from '../../fx/Debris';
 import { loadSave } from '../../meta/Save';
 import { damp } from '../../../engine/math/rand';
-import { BuildKit, HubHost, HubStation, HeroBubble, HUD_CSS, hubStats, saveHubStats, safe, geoOf, meshOf, reach, joint, sstep, clamp01 } from './HubKit';
+import { BuildKit, HubHost, HubStation, HeroBubble, HUD_CSS, hubStats, saveHubStats, safe, geoOf, meshOf, reach, joint, sstep, clamp01, jobSlot } from './HubKit';
 import type { Mode, Pick, View } from './HouseExtras';
 
 const IN = HX.CABIN_IN;
@@ -28,6 +28,8 @@ const FENCE = new THREE.Vector3(9.7, 0, 1.45);
 const STAND = new THREE.Vector2(6.35, 1.62);
 const GROUND = -0.02;
 const ROUND = 30;
+/** the rig cache key of the save's six-shooter */
+const gunKey = (g: { barrel: unknown; cylinder: unknown; grip: unknown; sight: unknown }) => `gun:${g.barrel}:${g.cylinder}:${g.grip}:${g.sight}`;
 
 interface Target {
   kind: 'bottle' | 'can';
@@ -213,7 +215,7 @@ export class ShootingRange implements Mode {
     const d = loadSave();
     const spec = safe(() => (CH as any).revolverRig(d.gun) as RigSpec);
     if (spec?.parts && this.h.hero) {
-      this.gun = new RigInstance(buildRigGeo(spec, `gun:${d.gun.barrel}:${d.gun.cylinder}:${d.gun.grip}:${d.gun.sight}`), { material: makeVoxelMaterial(), castShadow: true });
+      this.gun = new RigInstance(buildRigGeo(spec, gunKey(d.gun)), { material: makeVoxelMaterial(), castShadow: true });
       this.gunHold = new THREE.Group();
       this.gunHold.rotation.x = Math.PI / 2;
       this.gunHold.add(this.gun.root);
@@ -400,9 +402,18 @@ export class ShootingRange implements Mode {
     this.popT = 0.9;
   }
   private popT = 0;
+  /** the gun whose rig is built ahead */
+  private gunWarm = '';
 
   // ======================================================================= per frame
   tick(t: number, rdt: number) {
+    // the six-shooter's rig is built while the hideout is quiet (one job step), so drawing it at the range is instant
+    if (this.gunWarm !== gunKey(loadSave().gun) && jobSlot()) {
+      const g = loadSave().gun;
+      this.gunWarm = gunKey(g);
+      const spec = safe(() => (CH as any).revolverRig(g) as RigSpec);
+      if (spec?.parts) safe(() => buildRigGeo(spec, gunKey(g)));
+    }
     // the back door swings wide whenever he is out here or on his way
     const out = this.h.here.id === 'range' || this.h.pos.x > 4.2;
     this.doorK = damp(this.doorK, out ? 1 : 0, 2.5, rdt);

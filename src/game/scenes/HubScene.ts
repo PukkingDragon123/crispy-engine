@@ -57,6 +57,8 @@ import { touchText } from '../ui/TouchControls';
 import type { HubHost } from './hub/HubKit';
 import { PinchPerch, PINCH_PERCH_SCALE } from '../player/PinchPerch';
 import { ToadWake, WAKE_LEAD } from './hub/ToadWake';
+import { KitPause } from '../ui/kit/KitPause';
+import { warmShaders, postTarget } from '../../engine/render/WarmShaders';
 
 /** how he gets home: normally he walks in from the street; after a death he wakes up on the couch */
 export interface HubArrival {
@@ -395,6 +397,8 @@ export class HubScene implements GameScene {
   camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
   /** read by main.ts: __ready waits for the build */
   ready = false;
+  /** the hideout's shaders, compiled ahead of the stations (false once done) */
+  private warm: Generator<void, void, void> | false | null = null;
   private particles = new Particles();
   private ray = new THREE.Raycaster();
   /** the carousel stations, left to right (debug: __hub.stations, __hub.use(st), __hub.step(±1), __hub.go(i)) */
@@ -1122,7 +1126,7 @@ export class HubScene implements GameScene {
     this.prompt.onmousedown = (e) => e.stopPropagation();
     this.prompt.onclick = () => this.act();
     this.hint.style.cssText = "position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:7;pointer-events:none;font-family:'Alagard';font-size:15px;color:#fff3d6;opacity:0;transition:opacity 1.5s;text-shadow:0 2px 0 #2a1408,0 0 8px #000;white-space:nowrap";
-    this.hint.textContent = this.touch ? 'Tap the arrows or swipe to look around · tap the prompt to use it · two fingers: menu' : 'A / D or the arrows: look around   ·   E: use   ·   Esc: menu';
+    this.hint.textContent = this.touch ? 'Tap the arrows or swipe to look around · tap the prompt to use it · two fingers: menu' : 'A / D or the arrows: look around   ·   E: use   ·   Esc: pause';
     this.bubble.style.display = 'none'; // (speech is 3D now: fx/WorldSpeech)
     eng.overlay.append(this.bubble);
     this.hui = new HubUI(eng.overlay);
@@ -1975,11 +1979,31 @@ export class HubScene implements GameScene {
       this.drawHUD(rdt, '');
       return;
     }
+    // the pause board holds the hideout still (Esc or its first plank folds it)
+    const pz = KitPause.get();
+    if (pz.shown) {
+      if (inp.wasPressed('Escape')) pz.show(false);
+      this.drawHUD(rdt, '');
+      return;
+    }
+    // the hideout's shaders compile a slice a frame while it is quiet (a station's pieces then come into view
+    // without a stall)
+    if (this.warm !== false && this.t > 5 && !this.extras?.busy && !this.panel) {
+      this.warm ??= warmShaders(eng.renderer, this.scene, this.camera, postTarget(eng.post), 60);
+      if (this.warm.next().done) this.warm = false;
+    }
     if (inp.wasPressed('Escape')) {
       if (this.extras?.escape()) {
         /* the extras stepped back */
       } else if (this.panel) this.closePanel();
-      else this.onMenu();
+      else {
+        // the top level: the pause board (one Esc too many never throws you out to the menu)
+        eng.audio.play('paper_flutter', { volume: 0.6 });
+        pz.show(true, [
+          { label: 'BACK TO THE HIDEOUT', fn: () => pz.show(false) },
+          { label: 'MAIN MENU', fn: () => (pz.show(false), this.onMenu()) },
+        ]);
+      }
     }
     const g = this.locomote(rdt);
     this.animateHero(g, t, rdt);
@@ -2062,7 +2086,7 @@ export class HubScene implements GameScene {
     const n = this.stations.length;
     const nb = (d: number) => this.stations[(((this.idx + d) % n) + n) % n];
     const verb = ex?.verbFor(st) ?? (st.id === 'gramophone' ? (this.music ? 'Hush the record' : 'Play a record') : st.verb);
-    const hint = busy ? touchText(ex?.uiHint ?? '') : this.touch ? 'Tap an arrow or swipe: look around   ·   tap the plate: use it   ·   two fingers: menu' : 'A / D: look around   ·   E: use   ·   Esc: menu';
+    const hint = busy ? touchText(ex?.uiHint ?? '') : this.touch ? 'Tap an arrow or swipe: look around   ·   tap the plate: use it   ·   two fingers: menu' : 'A / D: look around   ·   E: use   ·   Esc: pause';
     const tip = busy ? (ex?.uiTip ?? null) : tipText ? { text: tipText, x: inp.mouseX, y: inp.mouseY } : null;
     ui.frame(rdt, {
       hidden: !!this.book || !!this.panel,

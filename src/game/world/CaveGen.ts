@@ -30,9 +30,10 @@ import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import type { VoxelModel } from '../../engine/voxel/VoxelModel';
 import { modelEntry } from '../models/lookup';
 import { caveColumn } from '../models/cave/props';
-import { tombDoor, fallenColumn, rootCurtain, shrineNiche, shrineOfferings, mineSet, mineLantern, mineRails, poolRim, strataStack, rubblePile, type SetModel } from '../models/cave/set';
+import { tombDoor, fallenColumn, rootCurtain, shrineNiche, shrineOfferings, mineSet, mineLantern, mineRails, poolRim, strataStack, rubblePile, talus, ledgeLip, type SetModel } from '../models/cave/set';
 import { buildSkinGeometry, type SkinHint } from './BlockSkin';
 import { pixelAtlas, PIXEL_GLSL } from './PixelTex';
+import { caveBedSnap } from './CaveBeds';
 
 // ============================================================================ layout
 export const CAVE_SIZE = 176;
@@ -102,13 +103,15 @@ export function caveSunDir() {
 }
 
 export interface CaveSetPiece {
-  kind: 'tomb' | 'column' | 'shrine' | 'pool' | 'mine' | 'rails' | 'roots' | 'strata' | 'rubble';
+  kind: 'tomb' | 'column' | 'shrine' | 'pool' | 'mine' | 'rails' | 'roots' | 'strata' | 'rubble' | 'talus' | 'lip';
   x: number;
   z: number;
   y: number;
   /** yaw: the model's +Z (its front) faces (sin rot, cos rot) */
   rot: number;
   v?: number;
+  /** uniform scale (default 1) */
+  s?: number;
 }
 /** a key light: one per area (a lamp, a lantern, a crystal), placed with its set piece */
 export interface CaveKey {
@@ -191,8 +194,12 @@ export function generateCave(seed = 1): CaveLayout {
     let a = Math.atan2(v, u);
     if (a < 0) a += Math.PI * 2;
     const pa = r.pa!, pr = r.pr!, N = pa.length;
-    let k = N - 1;
-    for (let i = 0; i < N; i++) if (pa[i] <= a) k = i;
+    // the facet the ray falls in: the last vertex at or before its angle (the vertices run evenly round, so
+    // start from the even guess)
+    let k = Math.min(N - 1, Math.floor((a / (Math.PI * 2)) * N));
+    while (k < N - 1 && pa[k + 1] <= a) k++;
+    while (k >= 0 && pa[k] > a) k--;
+    if (k < 0) k = N - 1;
     const k2 = (k + 1) % N;
     const ax = Math.cos(pa[k]) * pr[k], az = Math.sin(pa[k]) * pr[k];
     const bx = Math.cos(pa[k2]) * pr[k2], bz = Math.sin(pa[k2]) * pr[k2];
@@ -206,9 +213,15 @@ export function generateCave(seed = 1): CaveLayout {
     const h = Math.max(k - Math.abs(a - b), 0) / k;
     return Math.max(a, b) + h * h * k * 0.25;
   };
+  /** each room's farthest reach from its centre: a room whose best case lies 6 m under the running value adds nothing */
+  const reach = rooms.map((r) => (r.box ? Math.hypot(r.rx, r.rz) + 1 : Math.max(...r.pr!)));
   const sdf = (x: number, z: number) => {
     let s = -1e3;
-    for (const r of rooms) s = smaxK(s, roomSd(r, x, z), 6);
+    for (let i = 0; i < rooms.length; i++) {
+      const r = rooms[i];
+      if (reach[i] - Math.hypot(x - r.x, z - r.z) < s - 6) continue;
+      s = smaxK(s, roomSd(r, x, z), 6);
+    }
     return s;
   };
   const lakeD = (x: number, z: number) => {
@@ -330,18 +343,28 @@ export function generateCave(seed = 1): CaveLayout {
   }
 
   // ------------------------------------------------------------ floor
-  const RISERS = Array.from({ length: 18 }, (_, k) => 1.7 + 1.5 * h01(k * 7 + 3));
-  /** the walls: horizontal beds dipping gently east, each tread wandering in and out along the wall */
+  const RISERS = Array.from({ length: 18 }, (_, k) => 1.5 + 1.7 * h01(k * 7 + 3));
+  /**
+   * The walls: weathered beds. Risers and treads both wander along the wall (a bed stands as a tall cliff
+   * where its treads pinch out, weathers back into a broad ledge elsewhere), and every ledge is cut along a
+   * bedding plane (world/CaveBeds), so the terrain shader's partings run along the ledge lips. Deep in the
+   * rock (past every tread, under the vault, never seen) the stack stops being worked out.
+   */
   const strata = (x: number, z: number, d: number) => {
+    if (d > 26) return { y: 46, k: 17 };
     let y = 0.5 + (x - C) * 0.02 + (z - C) * 0.01, acc = 0, k = 0;
     for (; k < 17; k++) {
-      y += RISERS[k];
-      const tread = 0.9 + 1.7 * (0.5 + 0.5 * noise.n2(x * 0.045 + k * 3.7 + so, z * 0.045 - k * 2.3));
+      y += RISERS[k] * (0.65 + 0.35 * (1 + noise.n2(x * 0.031 - k * 1.7 + so, z * 0.031 + k * 2.1)));
+      const tw = 0.5 + 0.5 * noise.n2(x * 0.045 + k * 3.7 + so, z * 0.045 - k * 2.3);
+      const tread = 0.35 + 3.4 * tw * tw;
       if (d < acc + tread) break;
       acc += tread;
     }
-    return { y: Math.min(y, 70), k };
+    return { y: Math.min(caveBedSnap(x, y, z), 70), k };
   };
+  const boxOf = (pts: [number, number][], pad: number) => [Math.min(...pts.map((p) => p[0])) - pad, Math.min(...pts.map((p) => p[1])) - pad, Math.max(...pts.map((p) => p[0])) + pad, Math.max(...pts.map((p) => p[1])) + pad];
+  const pathBox = paths.map((p) => boxOf(p.pts, p.w + 2.1));
+  const ledgeBox = boxOf([...LEDGE, ledgeEnd], 3.5);
   const field = new Heightfield(S, RES);
   field.waterLevel = CAVE_WATER;
   const n = field.n;
@@ -354,12 +377,13 @@ export function generateCave(seed = 1): CaveLayout {
       const swell = 2.2 * Math.exp(-((((z - (C - 14)) + Math.sin(x * 0.05) * 8) / 7) ** 2)) * smoothstep(8, 30, s);
       const swell2 = 1.6 * Math.exp(-((((x - (C + 22)) + Math.sin(z * 0.07) * 6) / 6) ** 2)) * smoothstep(8, 30, s) * smoothstep(C + 20, C - 10, z);
       let h = dn + swell + swell2;
-      let m: number = MAT.SAND;
+      // loose sand on the swells, damp packed sand lying in the hollows between them
+      let m: number = dn < -0.18 && noise.n2(x * 0.11 - so, z * 0.11 + 2) > -0.35 ? MAT.SAND_DARK : MAT.SAND;
       if (s < 0) {
         const st = strata(x, z, -s);
         h = st.y;
-        // dark and pale beds alternate
-        m = st.k % 2 ? MAT.DARK_ROCK : MAT.ROCK;
+        // one rock: the beds are painted in world space (world/Terrain CAVE_ROCK), across the treads
+        m = MAT.ROCK;
         if (roomSd(drift, x, z) > -3.5 && Math.abs(x - drift.x) < drift.rx + 2) {
           // the drift is hewn: raw, pick-scarred rock straight up to its roof, no terraces
           h = 0.15 - s * 3.2 + 0.45 * noise.n2(x * 0.9 + so, z * 0.9) + 0.25 * noise.n2(x * 2.1, z * 2.1 - so);
@@ -374,9 +398,20 @@ export function generateCave(seed = 1): CaveLayout {
           h += 0.3 * q;
         }
       }
-      // the worn path: trodden flat and packed, old flagstones showing through on the processional way
+      // sand drifted into a tail in the lee of each column (the draught from the chute runs north-east)
+      for (const c of columns) {
+        const dx = x - c.x, dz = z - c.z;
+        const along = dx * 0.6 + dz * 0.8, across = -dx * 0.8 + dz * 0.6, Lt = c.r + 15;
+        if (along <= 0 || along >= Lt) continue;
+        const wd = c.r * 0.9 + 1.6 * (1 - along / Lt);
+        if (Math.abs(across) < wd) h += 1.15 * Math.pow(Math.sin((Math.PI * along) / Lt), 1.3) * (1 - (across / wd) ** 2);
+      }
+      // the worn path: trodden flat and packed, old flagstones showing through on the processional way (and
+      // worn remnants of them along the side ways)
       if (s > 0.8) {
-        for (const p of paths) {
+        for (const [pi, p] of paths.entries()) {
+          const bb = pathBox[pi];
+          if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue;
           const pd = polyD(p.pts, x, z);
           if (pd.d > p.w + 2) continue;
           const k = smoothstep(p.w + 2, p.w * 0.5, pd.d);
@@ -384,11 +419,12 @@ export function generateCave(seed = 1): CaveLayout {
           if (pd.d < p.w) {
             m = MAT.SAND_DARK;
             if (p.paved && pd.d < p.w - 0.5 && noise.fbm2(x * 0.09 + so, z * 0.09, 2) > 0.02) m = MAT.TILE;
+            else if (!p.paved && pd.d < p.w - 0.4 && noise.fbm2(x * 0.12 - so, z * 0.12 + 5, 2) > 0.24) m = MAT.TILE;
           }
         }
       }
       // the ledge: a raised bed of rock along the west walls, a ramp up at its start, a landing at the shrine
-      if (s > -0.6) {
+      if (s > -0.6 && x > ledgeBox[0] && x < ledgeBox[2] && z > ledgeBox[1] && z < ledgeBox[3]) {
         const ld = polyD(LEDGE, x, z);
         const land = Math.hypot(x - ledgeEnd[0], z - ledgeEnd[1]);
         if (ld.d < 2.7 || land < 3.4) {
@@ -403,7 +439,7 @@ export function generateCave(seed = 1): CaveLayout {
       }
       // the lake basin: a damp sand beach on its near shore, a rock shelf dropping sheer into the water
       // round the far side (the pit's edge)
-      const ld = lakeD(x, z);
+      const ld = Math.abs(x - lake.x) < 38 && Math.abs(z - lake.z) < 38 ? lakeD(x, z) : 9;
       if (ld < 1.45) {
         const bed = -0.35 - 4.4 * Math.max(0, 1 - ld * ld) + noise.n2(x * 0.2, z * 0.2) * 0.2;
         const a = Math.atan2(z - lake.z, x - lake.x);
@@ -412,6 +448,16 @@ export function generateCave(seed = 1): CaveLayout {
         const sandy = lerp(bed, h, smoothstep(0.92, 1.45, ld));
         h = lerp(shelf, sandy, beach);
         if (ld < 1.22) m = h < CAVE_WATER ? MAT.MUD : beach > 0.5 ? MAT.SAND_DARK : MAT.DARK_ROCK;
+        // puddles on the damp beach: shallow hollows the lake seeps into, a wet mud ring round each (inside the
+        // lake's water plane, so they hold the same water)
+        if (beach > 0.5 && ld > 1.0 && ld < 1.42 && Math.hypot(x - lake.x, z - lake.z) < 30) {
+          const pn = noise.n2(x * 0.3 + so * 2, z * 0.3 - so) * 0.7 + noise.n2(x * 0.85, z * 0.85 + 3) * 0.3;
+          if (pn > 0.24) {
+            const dep = smoothstep(0.3, 0.5, pn);
+            h = Math.min(h, lerp(CAVE_WATER + 0.05, CAVE_WATER - 0.62, dep));
+            m = MAT.SAND_DARK;
+          }
+        }
       }
       // the mound of sand poured down the chute (the wake-up spot)
       const ds = Math.hypot(x - chute.x, z - chute.z);
@@ -502,14 +548,21 @@ export function generateCave(seed = 1): CaveLayout {
     if (bosses.some((o) => Math.hypot(o.x - x, o.z - z) < 5)) continue;
     bosses.push({ x, z, r: brng.range(2.2, 3.4), d: brng.range(0.6, 1.4) });
   }
+  /** the panel the last ceilingRaw call stood under (-1: none), and each panel's own dome height */
+  let lastPanel = -1;
+  const panelDome = new Map<number, number>();
   const ceilingRaw = (x: number, z: number) => {
+    lastPanel = -1;
     const y0 = domeAt(x, z);
     // the low alcoves, the drift and the wall junctions keep their dome; the high vault breaks up
     const A = clamp((y0 - 6.5) / 8, 0, 1);
     if (A <= 0) return y0;
     const p = panel(x, z);
+    lastPanel = p.id;
     const a = h01(p.id + 0.11) * 6.283;
-    let lvl = domeAt(p.sx, p.sz) + (h01(p.id + 0.47) - 0.5) * 2.4 + ((x - p.sx) * Math.cos(a) + (z - p.sz) * Math.sin(a)) * 0.07;
+    let pd = panelDome.get(p.id);
+    if (pd === undefined) panelDome.set(p.id, (pd = domeAt(p.sx, p.sz)));
+    let lvl = pd + (h01(p.id + 0.47) - 0.5) * 2.4 + ((x - p.sx) * Math.cos(a) + (z - p.sz) * Math.sin(a)) * 0.07;
     lvl = clamp(lvl, y0 - 3, y0 + 2.5);
     // a pendant lip where one bed's broken edge hangs over the next
     if (p.e < 1.4 && h01(Math.min(p.id, p.id2) * 1.7 + Math.max(p.id, p.id2) * 0.3) < 0.6) {
@@ -518,13 +571,14 @@ export function generateCave(seed = 1): CaveLayout {
     }
     let y = lerp(y0, lvl, A);
     for (const b of bosses) {
+      if (Math.abs(x - b.x) > b.r || Math.abs(z - b.z) > b.r) continue;
       const d = Math.hypot(x - b.x, z - b.z);
       if (d < b.r) y -= b.d * A * (1 - (d / b.r) ** 2) ** 2;
     }
     return y;
   };
   const ceilingAt = (x: number, z: number) => {
-    for (const k of cracks) if (inCrack(x, z, k) < 1) return 90;
+    for (const k of cracks) if (Math.abs(x - k.x) < k.hl + k.hw * 1.3 + 0.5 && Math.abs(z - k.z) < k.hl + k.hw * 1.3 + 0.5 && inCrack(x, z, k) < 1) return 90;
     if (Math.hypot(x - chute.x, z - chute.z) < chute.r) return chute.top;
     return ceilingRaw(x, z);
   };
@@ -532,10 +586,12 @@ export function generateCave(seed = 1): CaveLayout {
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = i * RES, z = j * RES;
+      lastPanel = -1;
       const y = ceilingAt(x, z);
       ceil.base[i + j * n] = -y;
       // each panel its own bed of stone, dark or pale
-      ceil.baseMat[i + j * n] = y > 8 && h01(panel(x, z).id + 0.83) < 0.45 ? MAT.DARK_ROCK : MAT.ROCK;
+      const pid = y > 8 ? (lastPanel >= 0 ? lastPanel : panel(x, z).id) : -1;
+      ceil.baseMat[i + j * n] = pid >= 0 && h01(pid + 0.83) < 0.45 ? MAT.DARK_ROCK : MAT.ROCK;
     }
   ceil.finalize();
 
@@ -711,6 +767,66 @@ export function generateCave(seed = 1): CaveLayout {
   for (let k = 0; k < 3; k++) {
     const a = -1.9 + k * 0.9;
     crabBeds.push({ x: lake.x + Math.cos(a) * lake.r * 1.35, z: lake.z + Math.sin(a) * lake.r * 1.35, r: 6 });
+  }
+  // ------------------------------------------------------------ talus and lips (after every other spot, so they keep clear)
+  // lips of hard bed weathered out over the riser under them: overhangs along the big halls' walls, laid at the
+  // first riser three metres or more over the wall's foot, flush with the tread above it
+  for (const [ri, r] of rooms.entries()) {
+    if (r.box || ri === 3 || ri === 4) continue;
+    const N = Math.round((Math.PI * (r.rx + r.rz)) / 8.5);
+    for (let k = 0; k < N; k++) {
+      const a = ((k + 0.5 + (h01(ri * 70 + k) - 0.5) * 0.5) / N) * Math.PI * 2;
+      const w = toWall(r.x, r.z, Math.cos(a + r.rot), Math.sin(a + r.rot), 0.4);
+      if (sdf(w.x, w.z) > 1.2 || !clearOf(w.x, w.z, 3, [...keep, ...strataAt]) || inCrack(w.x, w.z, cracks[2], 3) < 1 || lakeD(w.x, w.z) < 1.25) continue;
+      const [nx, nz] = inward(w.x, w.z);
+      const foot = floorAt(w.x, w.z);
+      let prev = foot, got: { x: number; z: number; y: number } | null = null;
+      for (let t = 0.25; t < 9; t += 0.25) {
+        const qx = w.x - nx * t, qz = w.z - nz * t, hq = floorAt(qx, qz);
+        if (hq - prev > 0.9 && hq - foot > 3) {
+          got = { x: qx, z: qz, y: hq };
+          break;
+        }
+        prev = hq;
+      }
+      if (!got || got.y > ceilingRaw(got.x, got.z) - 2.5) continue;
+      set.push({ kind: 'lip', x: got.x, z: got.z, y: got.y + 0.03, rot: yawTo(nx, nz) + (h01(k * 5 + ri) - 0.5) * 0.25, v: (k + ri) % 3 });
+    }
+  }
+  // talus: stones and spalls fallen off the walls, heaped along every wall foot between the set pieces, and the
+  // odd stone out on the open floor (their own random stream: the spots above stay where they were)
+  const trng = new RNG(seed * 53 + 11);
+  const talusAt: { x: number; z: number; r?: number }[] = [];
+  const busy = [...keep, ...strataAt, ...crystals.map((c) => ({ x: c.x, z: c.z, r: c.r })), ...stalagmites.map((c) => ({ x: c.x, z: c.z, r: (c.r ?? 1) * 0.8 })), ...mushrooms];
+  for (const [ri, r] of rooms.entries()) {
+    if (r.box) continue;
+    const N = Math.round((Math.PI * (r.rx + r.rz)) / 3.4);
+    for (let k = 0; k < N; k++) {
+      if (h01(ri * 17 + k * 3) < 0.22) continue;
+      const a = ((k + h01(ri * 130 + k) * 0.8) / N) * Math.PI * 2;
+      const w = toWall(r.x, r.z, Math.cos(a + r.rot), Math.sin(a + r.rot), 0.3);
+      if (sdf(w.x, w.z) > 1.0) continue;
+      const [nx, nz] = inward(w.x, w.z);
+      const out = 0.4 + h01(k * 7 + ri) * 1.5;
+      const x = w.x + nx * out, z = w.z + nz * out;
+      if (!clearOf(x, z, 1.5, [...busy, ...talusAt]) || lakeD(x, z) < 1.1 || onPath(x, z, 0.6) || inCrack(x, z, cracks[2], 2) < 1) continue;
+      set.push({ kind: 'talus', x, z, y: floorAt(x, z) - 0.05, rot: h01(k + ri * 9) * 6.28, v: h01(k * 11 + ri * 3) < 0.55 ? 0 : 1, s: 0.8 + h01(k * 13 + ri) * 0.5 });
+      talusAt.push({ x, z, r: 1 });
+    }
+  }
+  for (let tries = 0, got = 0; got < 44 && tries < 700; tries++) {
+    const x = C + trng.range(-72, 72), z = C + trng.range(-78, 78);
+    const s = sdf(x, z);
+    if (s < 4 || lakeD(x, z) < 1.12 || onPath(x, z, 0.8) || Math.hypot(x - pool.x, z - pool.z) < pool.r * 1.5) continue;
+    if (!clearOf(x, z, 2.2, [...busy, ...talusAt])) continue;
+    // a lone stone, now and then a couple more nearby
+    const n = trng.chance(0.3) ? 2 : 1;
+    for (let q = 0; q < n; q++) {
+      const qx = x + (q ? trng.range(-1.4, 1.4) : 0), qz = z + (q ? trng.range(-1.4, 1.4) : 0);
+      set.push({ kind: 'talus', x: qx, z: qz, y: floorAt(qx, qz) - 0.04, rot: trng.next() * 6.28, v: 2, s: trng.range(0.7, 1.35) });
+      talusAt.push({ x: qx, z: qz, r: 0.6 });
+    }
+    got++;
   }
   return {
     seed, size: S, cx: C, cz: C, field, ceil, ceilingAt, sdf, lake, start, chute,
@@ -1154,15 +1270,21 @@ export class CaveWorld {
       strata2: { sm: () => strataStack(2), skin: 'rock' },
       rubble0: { sm: () => rubblePile(0), skin: 'rock' },
       rubble1: { sm: () => rubblePile(1), skin: 'rock' },
+      talus0: { sm: () => talus(0) },
+      talus1: { sm: () => talus(1) },
+      talus2: { sm: () => talus(2) },
+      lip0: { sm: () => ledgeLip(0), skin: 'rock' },
+      lip1: { sm: () => ledgeLip(1), skin: 'rock' },
+      lip2: { sm: () => ledgeLip(2), skin: 'rock' },
     };
     const groups = new Map<string, CaveSetPiece[]>();
     for (const p of L.set) {
-      const k = p.kind === 'mine' || p.kind === 'roots' || p.kind === 'strata' || p.kind === 'rubble' ? p.kind + (p.v ?? 0) : p.kind;
+      const k = p.kind === 'mine' || p.kind === 'roots' || p.kind === 'strata' || p.kind === 'rubble' || p.kind === 'talus' || p.kind === 'lip' ? p.kind + (p.v ?? 0) : p.kind;
       let g = groups.get(k);
       if (!g) groups.set(k, (g = []));
       g.push(p);
     }
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), sc = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     const place = (sm: SetModel, skin: SkinHint | undefined, list: CaveSetPiece[], off: [number, number, number] = [0, 0, 0], shadow = true) => {
       const geo = skin
         ? buildSkinGeometry(sm.model, { voxelSize: sm.voxelSize, pivot: [0, 0, 0], hint: skin, layerOf: sm.layerOf })
@@ -1174,12 +1296,13 @@ export class CaveWorld {
         mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(list[0].x, list[0].y, list[0].z);
         mesh.rotation.y = list[0].rot;
+        mesh.scale.setScalar(list[0].s ?? 1);
       } else {
         const im = new THREE.InstancedMesh(geo, mat, list.length);
         ensureInstFx(im);
         list.forEach((p, i) => {
           q.setFromAxisAngle(Y, p.rot);
-          m4.compose(pos.set(p.x, p.y, p.z), q, one);
+          m4.compose(pos.set(p.x, p.y, p.z), q, p.s ? sc.setScalar(p.s) : one);
           im.setMatrixAt(i, m4);
         });
         im.instanceMatrix.needsUpdate = true;

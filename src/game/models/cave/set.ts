@@ -19,8 +19,11 @@
 //  - poolRim: a rimstone dam round a still pool, a scalloped crest, terraced micro-dams down its apron;
 //  - strataStack: wall-foot buttresses of stacked bedding slabs (soft layers undercut, chipped edges,
 //    sand on the treads) in tall pillar, wide bench and leaning variants;
-//  - rubblePile: a spill of angular blocks and spalls off the walls, sand drifted into it.
-// Origins: tombDoor / shrine* / mineSet / fallenColumn / strataStack / rubblePile / poolRim sit on the
+//  - rubblePile: a spill of angular blocks and spalls off the walls, sand drifted into it;
+//  - talus: a heap of chipped scree at a wall foot (or, variant 2, a lone fallen stone) bedded in sand;
+//  - ledgeLip: a bedding ledge's broken front edge, jutting out of the wall over a riser (top at y = 0,
+//    the wall behind, -Z).
+// Origins: tombDoor / shrine* / mineSet / fallenColumn / strataStack / rubblePile / poolRim / talus sit on the
 // ground (y = 0); tombDoor and shrineNiche face +Z with the wall behind (-Z); poolRim is centred on the
 // pool; rootCurtain and mineLantern hang from their origin (-Y). All are built with pivot [0, 0, 0], so
 // a model's metre coordinates are its local space.
@@ -865,5 +868,81 @@ export function rubblePile(variant: number): SetModel {
       return tone(k ? ROCK_A : ROCK_B, n, 0.05);
     });
     return { model: s.m, voxelSize: vs, layerOf: layers([[ROCK_A, PX.ROCK + 1], [ROCK_B, PX.ROCK + 1], [DUST, PX.SAND + 1]]) };
+  });
+}
+
+// ================================================================== talus and ledge lips
+const SCREE = R5(0xa8988a, 0x8c7c6c, 0x6e6052, 0x52483e, 0x342e28); // grey shale spalls among the sandstone
+/**
+ * Talus: what falls off a wall and lies at its foot or out on the floor: angular stones and thin spalls
+ * (7 to 45 cm), chipped, grit in their lee. variant 0 a wall-foot heap (~1.6 m across), 1 a fan of spalls
+ * (~2 m), 2 a lone stone with a chip or two beside it (~0.7 m). Fine voxels, painted (no skin).
+ */
+export function talus(variant: number): SetModel {
+  const v = variant % 3;
+  return once('talus' + v, () => {
+    const vs = 1 / 12;
+    const s = new Sc(new VoxelModel(`cave_talus_${v}`), vs);
+    const seed = v * 29 + 13;
+    const n = [8, 11, 3][v];
+    const R = [0.8, 1.05, 0.3][v];
+    const stones: F[] = [];
+    for (let k = 0; k < n; k++) {
+      const a = hash3(k, seed, 1) * Math.PI * 2, d = v === 2 && k === 0 ? 0 : Math.pow(hash3(k, seed, 2), 0.8) * R;
+      const sz = v === 2 && k === 0 ? 0.22 : (0.07 + Math.pow(hash3(k, seed, 3), 1.6) * 0.2) * (1.15 - d / (R * 1.6));
+      // most of a fan's pieces are thin spalls lying flat-ish
+      const hy = v === 1 && k % 3 !== 0 ? sz * 0.3 : sz * (0.5 + hash3(k, seed, 4) * 0.25);
+      const c: V = [Math.cos(a) * d, hy * 0.85, Math.sin(a) * d];
+      const tilt: [number, number] = [(hash3(k, seed, 9) - 0.5) * 0.6, (hash3(k, seed, 10) - 0.5) * 0.5];
+      stones.push(chipped(slabF(c, hy, sz * (1 + hash3(k, seed, 5) * 0.6), sz * (0.7 + hash3(k, seed, 6) * 0.5), hash3(k, seed, 7) * 3, 2.4 + hash3(k, seed, 8) * 2.4, 0.025, tilt), 0.22, vs, 0.7));
+    }
+    const sand = ellF([R * 0.15, -0.08, R * 0.2], [R * 0.95 + 0.15, v === 0 ? 0.22 : 0.13, R * 0.75 + 0.12]);
+    const all: F = (x, y, z) => {
+      let d = sand(x, y, z);
+      for (const b of stones) d = Math.min(d, b(x, y, z));
+      return Math.max(d, -y);
+    };
+    const E = R + 0.6;
+    rast(s, [[-E, 0, -E], [E, 0.7, E]], all, (x, y, z, nn) => {
+      if (sand(x, y, z) < vs * 0.5 && stones.every((b) => b(x, y, z) > 0)) return tone(DUST, nn, 0.12);
+      if (nn[1] > 0.5 && all(x, y + vs * 1.5, z) > 0 && noise.n2(x * 6 + seed, z * 6) > 0.3) return tone(DUST, nn, 0);
+      const k = Math.floor(hash3(Math.floor(x * 5 + 0.5), Math.floor(z * 5 + 0.5), seed) * 3);
+      return tone(k === 0 ? ROCK_A : k === 1 ? ROCK_B : SCREE, nn, 0.05);
+    });
+    return { model: s.m, voxelSize: vs };
+  });
+}
+/**
+ * A lip of hard bed weathered out over the softer rock under it: an overhang along a wall's riser. Its top
+ * is y = 0 (laid flush with the tread above the riser), its back buried in that tread (z down to -1.5) and
+ * its front standing out over the face below (+Z, 0.6 to 1.4 m), broken into blocks that stand out unevenly,
+ * the edge chipped, the underside in shade, grit on top. variant 0..2: about 3.2 / 4.4 / 2.6 m long.
+ */
+export function ledgeLip(variant: number): SetModel {
+  const v = variant % 3;
+  return once('lip' + v, () => {
+    const vs = 1 / 8;
+    const s = new Sc(new VoxelModel(`cave_lip_${v}`), vs);
+    const seed = v * 37 + 5;
+    const L = [3.2, 4.4, 2.6][v], T = [0.45, 0.55, 0.38][v], out = [1.1, 1.3, 0.9][v];
+    const nP = [3, 4, 2][v];
+    const parts: F[] = [];
+    for (let k = 0; k < nP; k++) {
+      const cx = -L / 2 + ((k + 0.5) * L) / nP + (hash3(k, seed, 1) - 0.5) * 0.3;
+      const o = out * (0.62 + 0.5 * hash3(k, seed, 2));
+      const th = T * (0.85 + 0.3 * hash3(k, seed, 3));
+      parts.push(chipped(slabF([cx, -th / 2, (o - 1.5) / 2], th / 2, (L / nP) * 0.62 + 0.18, (1.5 + o) / 2, (hash3(k, seed, 4) - 0.5) * 0.2, 2.8 + hash3(k, seed, 5) * 2, 0.07, [(hash3(k, seed, 6) - 0.5) * 0.05, -0.03]), 0.45, vs, 0.75));
+    }
+    const all: F = (x, y, z) => {
+      let d = Infinity;
+      for (const p of parts) d = Math.min(d, p(x, y, z));
+      return d;
+    };
+    rast(s, [[-L / 2 - 0.9, -T * 1.6, -1.8], [L / 2 + 0.9, 0.3, out * 1.25 + 0.4]], all, (x, y, z, nn) => {
+      if (nn[1] > 0.6 && all(x, y + vs * 1.5, z) > 0) return noise.n2(x * 2.2 + seed, z * 2.2) > -0.25 ? tone(DUST, nn, -0.05) : tone(ROCK_A, nn, 0.1);
+      if (nn[1] < -0.5) return ROCK_A.dk; // the shadowed underside
+      return rockPaint(ROCK_A, vs, seed)(x, y, z, nn);
+    });
+    return { model: s.m, voxelSize: vs, layerOf: layers([[ROCK_A, PX.ROCK + 1], [DUST, PX.SAND + 1]]) };
   });
 }

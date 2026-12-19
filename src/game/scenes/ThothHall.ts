@@ -45,6 +45,8 @@ import { HallUI, HallUIState, PanelData, ErrandSlip } from './thoth/HallUI';
 import { TALK, say, aboutEntry, helloLore } from './thoth/ThothTalk';
 import { SoulBook } from './thoth/SoulBook';
 import { soulData, type LiveRide } from './thoth/SoulData';
+import { KitBake } from '../ui/kit/KitBake';
+import { warmShaders, postTarget } from '../../engine/render/WarmShaders';
 
 export interface ThothHallOpts {
   hero: RigSpec | null;
@@ -668,8 +670,11 @@ export class ThothHall {
     const first = !this.built;
     eng.audio.play('book_open', { volume: 0.6, pitch: 0.85 });
     // the first visit builds the hall behind the loading screen; a kept hall only needs the fade
-    if (first) await eng.fadeOut(0.35, '#000', { loading: "Opening Thoth's Hall" });
-    else await eng.fadeOut(0.2, '#000');
+    if (first) {
+      await eng.fadeOut(0.35, '#000', { loading: "Opening Thoth's Hall" });
+      // the loading screen takes its own frame before the build takes the next
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    } else await eng.fadeOut(0.2, '#000');
     try {
       // Thoth's own Ledger page, and any page the save has earned since (meta/Lore)
       Codex.hallVisit();
@@ -720,8 +725,37 @@ export class ThothHall {
       this.talk(this.waitingThoth ? say(TALK.coming) : (helloLore() ?? say(this.o.from === 'menu' ? TALK.helloMenu : TALK.hello)), 7);
     }
     (window as any).__hall = this;
-    if (first) this.buildSome(60);
+    if (first) {
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      if (this.state !== 'open') return;
+      this.buildSome(60);
+      // the first visit: the hall's shaders compile and its gilt plates bake behind the loading screen (KitBake
+      // spreads the bakes a few frames), so the doors open on a hall that already runs smooth
+      await this.warm();
+      if (this.state !== 'open') return;
+    }
     void eng.fadeIn(first ? 0.6 : 0.35);
+  }
+
+  /**
+   * Behind the loading veil: compile the hall's shaders a few pieces a frame (each program finished there and then,
+   * so no single frame takes them all and the first lit frame has none left), then let it run (baking its UI, a few
+   * plates a frame) until nothing waits.
+   */
+  private async warm() {
+    const t0 = performance.now();
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+    const pass = async (until: number) => {
+      const job = warmShaders(this.engine.renderer, this.scene, this.camera, postTarget(this.engine.post));
+      while (!job.next().done && performance.now() - t0 < until) await frame();
+    };
+    await pass(9000);
+    for (let i = 0; i < 40 && performance.now() - t0 < 12000; i++) {
+      await frame();
+      if (i >= 3 && !KitBake.busy()) break;
+    }
+    // and whatever came in meanwhile (the first jars' figures, Thoth's words)
+    await pass(14000);
   }
 
   close() {

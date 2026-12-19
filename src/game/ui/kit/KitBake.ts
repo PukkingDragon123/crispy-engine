@@ -42,8 +42,14 @@ const stampPrints = new Map<string, KitPanel>();
 const MAX = 360;
 /** bakes per frame (each one reads its pixels back) */
 const BUDGET = 4;
+/** and the pixels read back per frame: a big panel takes a frame to itself, so a screen of new pieces bakes over a
+ *  few frames instead of stalling one (the first bake of a frame always goes ahead) */
+const PX_BUDGET = 1.1e6;
 let budgetFrame = -1;
 let spent = 0;
+let spentPx = 0;
+/** the last frame a bake had to wait for a later one */
+let deferred = -9;
 
 const eng = () => (window as unknown as { __engine?: { renderer?: THREE.WebGLRenderer; frame?: number } }).__engine;
 
@@ -183,9 +189,17 @@ export function bake(key: string, w: number, h: number, k: number, build: (kit: 
   if (f !== budgetFrame) {
     budgetFrame = f;
     spent = 0;
+    spentPx = 0;
   }
-  if (spent >= BUDGET) return null;
+  // (its read-back estimated before it is built: the nominal size, a margin, the supersampling)
+  const ss0 = k < 1.6 ? 3 : 2;
+  const px = (w + 8) * (h + 8) * k * k * ss0 * ss0;
+  if (spent >= BUDGET || (spent > 0 && spentPx + px > PX_BUDGET)) {
+    deferred = f;
+    return null;
+  }
   spent++;
+  spentPx += px;
   let b: Built;
   try {
     b = build(K);
@@ -225,6 +239,21 @@ export function bake(key: string, w: number, h: number, k: number, build: (kit: 
   cache.set(ck, p);
   if (cache.size > MAX) cache.delete(cache.keys().next().value!);
   return p;
+}
+
+/** enamel a papyrus inset night lapis: each texel takes the palette's lapis at its own lightness (grain kept) */
+function patchLapis(m: THREE.MeshStandardMaterial) {
+  const u = { uLapis: { value: new THREE.Color(PAL.lapis.m) } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLapis;').replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+  diffuseColor.rgb = uLapis * (0.42 + 1.25 * dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));`
+    );
+  };
+  m.customProgramCacheKey = () => 'kit-lapis';
+  m.needsUpdate = true;
 }
 
 /** draw a bake with the panel's top-left at (x, y) in the context's logical (UI px) units */
@@ -269,12 +298,13 @@ export const KitBake = {
    * A 9-slice frame at w x h UI px: carved walnut with a parchment inset (a brass title plate when `title`),
    * or Egyptian gilt stone with a papyrus inset and a winged sun. `rail`: the frame's rail width in UI px.
    * `dark`: the inset stained to dark oiled leather (a case for glowing pieces laid over it); `stain`: the inset
-   * dyed by an rgb multiplier instead (Thoth's night lapis, under light words).
+   * dyed by an rgb multiplier instead; `lapis`: the inset enamelled night lapis (the palette's lapis, the papyrus
+   * grain and its burnt edge kept), for light words on the gods' plates.
    */
-  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean; dark?: boolean; stain?: [number, number, number] } = {}) {
+  frame(kind: FrameKind, w: number, h: number, k: number, o: { title?: string; rail?: number; gilt?: boolean; dark?: boolean; stain?: [number, number, number]; lapis?: boolean } = {}) {
     w = Math.round(w);
     h = Math.round(h);
-    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}:${o.dark ? 1 : 0}:${o.stain ?? ''}`, w, h, k, (K) => {
+    return bake(`f:${kind}:${o.title ?? ''}:${o.rail ?? ''}:${o.gilt ? 1 : 0}:${o.dark ? 1 : 0}:${o.stain ?? ''}:${o.lapis ? 1 : 0}`, w, h, k, (K) => {
       const M = K.meta[kind];
       const rail = o.rail ?? (kind === 'wood' ? 6 : 7);
       // a small panel shrinks the frame until its corners fit
@@ -303,7 +333,24 @@ export const KitBake = {
           m.material = n;
         });
       }
-      if (o.dark || o.stain) {
+      if (o.lapis) {
+        const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+        f.group.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh || !m.userData.fill) return;
+          const src = m.material as THREE.MeshStandardMaterial;
+          let n = cl.get(src);
+          if (!n) {
+            n = src.clone();
+            n.roughness = 0.5;
+            n.metalness = 0.05;
+            patchLapis(n);
+            cl.set(src, n);
+            mats.push(n);
+          }
+          m.material = n;
+        });
+      } else if (o.dark || o.stain) {
         const st = o.stain ?? [0.22, 0.15, 0.11];
         const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
         f.group.traverse((c) => {
@@ -637,6 +684,70 @@ export const KitBake = {
       const m = K.inset(kind, w / ppu, h / ppu);
       return { obj: m, rect: [-w / ppu / 2, -h / ppu / 2, w / ppu / 2, h / ppu / 2], dispose: () => m.geometry.dispose() };
     }, { ink: true });
+  },
+
+  /**
+   * A lapis cartouche button h UI px tall (the gods' and the Duat's places: the kit's cart tab, gilt ropes and
+   * stepped obelisk tips), its label in 3D gilt type laid on the lapis; `w` fixes its length (else it fits the
+   * label). Hover lights the letters, warms the lapis and sweeps the glint (`glint` 0..1); press sinks the
+   * letters; `dim` darkens a secondary or locked one.
+   */
+  cartButton(label: string, h: number, k: number, st: BtnState, o: { w?: number; style?: InkStyle; glint?: number; dim?: number } = {}) {
+    h = Math.round(h);
+    const K = kit();
+    if (!K || K.fallback || !K.has('cart_l')) return null;
+    const M = K.meta.cart;
+    const ppu = h / M.H;
+    const end = STRIP_END.cart;
+    const cap = M.H * 0.4;
+    const style = o.style ?? 'gilt';
+    const tw = measure(`x:${label}`, () => {
+      const probe = K.text(label, { size: 1, style });
+      const v = probe.width;
+      probe.dispose();
+      return v;
+    });
+    const L = o.w ? Math.max(M.S * 0.5, o.w / ppu - 2 * end) : Math.max(M.S * 0.5, tw * cap + M.H * 0.55);
+    const w = Math.round((L + 2 * end) * ppu);
+    const gl = o.glint === undefined ? -1 : Math.round(o.glint * 8);
+    return bake(`cb:${label}:${st}:${style}:${gl}:${o.dim ?? ''}:${o.w ?? ''}`, w, h, k, (K2) => {
+      const g = new THREE.Group();
+      const s = K2.strip('cart', L);
+      g.add(s.group);
+      const U = { uGlintM: { value: new THREE.Matrix4() }, uGlint: { value: new THREE.Vector4(-99, 0.06, 0, 0.3) }, uGlintCol: { value: new THREE.Color(1.0, 0.86, 0.55) } };
+      const lift = (o.dim ?? 1) * (st === 'hover' ? 1.14 : st === 'press' ? 0.86 : 1);
+      const mats: THREE.Material[] = [];
+      const cl = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+      g.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh) return;
+        const src = m.material as THREE.MeshStandardMaterial;
+        let n = cl.get(src);
+        if (!n) {
+          n = src.clone();
+          n.color.multiplyScalar(lift);
+          patchGlint(n, U);
+          cl.set(src, n);
+          mats.push(n);
+        }
+        m.material = n;
+      });
+      if (st === 'hover' && gl >= 0) {
+        const sw = gl / 8;
+        U.uGlint.value.set(-L / 2 - 0.15 + sw * (L + 0.3), 0.06, Math.sin(sw * Math.PI) * 1.5, 0.3);
+      }
+      const t = K2.text(label, { size: cap, style, own: true, outline: true });
+      t.highlight(st === 'idle' ? 0 : 1);
+      t.group.position.set(0, st === 'press' ? -0.002 : 0, st === 'press' ? 0.008 : 0.012);
+      g.add(t.group);
+      const W = L + 2 * end;
+      return { obj: g, rect: [-W / 2, -M.H / 2, W / 2, M.H / 2], dispose: () => (t.dispose(), freeAll(g, mats)) };
+    });
+  },
+
+  /** a bake waited for a later frame just now (a screen still filling in: hold its loading veil a moment) */
+  busy() {
+    return deferred >= (eng()?.frame ?? 0) - 1;
   },
 
   /** drop every bake (a new kit, a UI scale change) */

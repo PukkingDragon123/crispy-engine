@@ -179,9 +179,15 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 
 - P1 | Opening a station (bench, garage, mirror, range, trophies, book) | each open had one frame of 1.8 to 3.6 s
   against about 0.6 to 1 s for an ordinary frame on the same machine: the station's bakes run in one go | time-slice
-  the bakes (a few per frame behind the camera glide) or bake them while the hideout loads.
+  the bakes (a few per frame behind the camera glide) or bake them while the hideout loads. | **[FIXED]** KitBake
+  budgets its read-backs per frame (one big panel a frame, ui/kit/KitBake.ts), the hideout compiles its shaders a
+  slice a frame while idle (engine/render/WarmShaders.ts), the range's six-shooter rig is built ahead as a job, and
+  the background jobs hold off while a station opens (HubKit holdJobs). Max frame over the window's median, here:
+  bench +1050 to +320 ms, range +920 to none (its open call 361 to 175 ms), trophies +460 to none, garage and
+  mirror no single-frame spike (the mirror view is simply heavier to draw).
 - P2 | Esc at the hideout's top level | goes straight back to the menu with a loading screen, no confirmation; one Esc
   too many after closing the gun rack throws you out | open the pause board there (with BACK TO MENU on it).
+  **[FIXED]** Esc opens the kit pause board (BACK TO THE HIDEOUT, MAIN MENU); the hint reads "Esc: pause".
 - P2 | Draws | 342 draw calls and 1.85 M triangles at the bench view | merge the static set dressing per room.
 - OK | Every station opened and closed (bench, garage, mirror, range, trophies, book, gramophone, cards, hearth),
   no errors, no overlaps.
@@ -190,10 +196,17 @@ minutes of wall time. The "shop stalls headless" report from earlier passes is t
 
 - P1 | Hall UI frames | the top-right buttons, Thoth's errand board and the Studies plaque are walnut and parchment;
   STYLE.md says Thoth's Hall wears gilt stone, lapis and papyrus | rebake those pieces with `frame('stone')`, gilt.
+  **[FIXED]** the buttons are lapis cartouches with gilt type (KitBake.cartButton: hover lights and sweeps the glint,
+  press sinks the letters), the errand slip is gilt stone with its heading on a lapis cartouche and a gilt scarab
+  for its pin, the title plaque's inset is enamelled lapis (frame `lapis`), the key straps are lapis cartouches,
+  and the round medallions (study ready, the page rule) are gilt scarabs.
 - P2 | Moon window | the huge glowing moon ring behind Thoth dominates the nave and blooms over his words | pull its
   emissive down, crop it with the lintel, keep his words off it.
 - P2 | Open stall | opening the hall from the menu had one frame of about 1.6 s (menu frames about 0.6 s on the same
-  machine) | time-slice the hall build and the soul page bakes.
+  machine) | time-slice the hall build and the soul page bakes. | **[FIXED]** behind the loading screen the build,
+  the shader compile (a slice a frame, two passes) and the UI bakes each take their own frames before the fade in;
+  from the hideout's book the worst frame went 7.8 s to 3.1 s here (ordinary frames 1.6 to 2 s under SwiftShader).
+  Left: the loading screen's own first bake and the batched rig LOD program on the first lit frame.
 
 ## Cards
 

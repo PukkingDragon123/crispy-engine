@@ -34,6 +34,7 @@ import { drawPanel, inkKey, panel, uiK, uiScale } from '../../ui/InkPanel';
 import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
 import { Astrolabe } from './Astrolabe';
 import { PAL, css } from '../../ui/kit/Palette';
+import { UiKit } from '../../ui/kit/UiKit';
 
 export interface PanelData {
   key: string;
@@ -104,9 +105,7 @@ type Rect = { id: string; x: number; y: number; w: number; h: number };
 const G = { o: '#3a2406', d: '#7c5214', m: '#b88426', l: '#e2b24a', h: '#fff0a6' };
 const INK = css(PAL.sepia), RED = css(PAL.redInk), SEPIA = css(PAL.sepiaSoft), DIM = '#8a7050';
 
-/** the night-lapis stain Thoth's plates wear (the kit's papyrus inset dyed deep blue under light words) */
-const LAPIS: [number, number, number] = [0.15, 0.22, 0.6];
-/** the lapis paint on Thoth's planks */
+/** the lapis paint on Thoth's planks (the shelf pager's arrows) */
 const LAPIS_PAINT = 0x7f9ee8;
 
 /** the back of a sheet: the kit's plain papyrus (burnt at its edge), the ink of the other side faintly showing
@@ -468,9 +467,13 @@ export class HallUI {
     drawKit(c, p, 0, 0, Math.min(1, alpha));
     c.restore();
   }
-  /** Thoth's plate: the kit's gilt Egyptian stone frame round a papyrus inset dyed night lapis */
+  /** Thoth's plate: the kit's gilt Egyptian stone frame round an inset enamelled night lapis */
   private plate(w: number, h: number, x: number, y: number, alpha = 1, sc = 1) {
-    this.kit(KitBake.frame('stone', w, h, this.K, { gilt: true, stain: LAPIS, rail: Math.max(3, Math.min(6, Math.round(h / 5))) }), x, y, alpha, sc);
+    this.kit(KitBake.frame('stone', w, h, this.K, { gilt: true, lapis: true, rail: Math.max(3, Math.min(6, Math.round(h / 5))) }), x, y, alpha, sc);
+  }
+  /** the kit's gilt scarab token, d UI px across (a study ready, the errand's pin: no round medallions here) */
+  private scarab(d: number) {
+    return KitBake.piece('scarab_tok', d, d, this.K);
   }
   private blit(img: HTMLCanvasElement, x: number, y: number, alpha = 1, scale = this.S) {
     if (alpha <= 0.01) return;
@@ -517,29 +520,35 @@ export class HallUI {
   private rect(id: string, x: number, y: number, w: number, h: number) {
     this.rects.push({ id, x, y, w, h });
   }
-  /** a button: the kit's carved plank in Thoth's lapis paint, its label in 3D gilt type, sized to it (idle, hover
-   *  with its ember edges and glint, a call to action that breathes); returns its width (css px) */
+  /** a button: the kit's lapis cartouche (gilt ropes, obelisk tips), its label in 3D gilt type laid on the lapis,
+   *  sized to it (idle; hover lifts it, lights the letters and sweeps the glint; a call to action that breathes);
+   *  returns its width (css px) */
   private button(id: string, label: string, x: number, y: number, o: { state?: number; dim?: boolean; size?: number; align?: 'left' | 'right' | 'center' } = {}) {
     const S = this.S;
     const size = o.size ?? (this.narrow ? 16 : 26);
     const hot = this.hover === id;
     const st = o.state ?? (hot ? 1 : 0);
     const hPx = Math.ceil((size + 10) / S);
-    const img = KitBake.button(label.toUpperCase(), hPx, this.K, hot && this.ptrDown ? 'press' : st ? 'hover' : 'idle', {
+    // the hover's glint runs once across as it lights; a call to action's keeps sweeping
+    if (hot && this.hotId !== id) (this.hotId = id), (this.hotT = this.t);
+    else if (!hot && this.hotId === id) this.hotId = '';
+    const sweep = st === 2 ? (this.t * 0.6) % 1 : hot && this.t - this.hotT < 0.5 ? (this.t - this.hotT) / 0.5 : undefined;
+    const img = KitBake.cartButton(label.toUpperCase(), hPx, this.K, hot && this.ptrDown ? 'press' : st ? 'hover' : 'idle', {
       style: o.dim ? 'cream' : 'gilt',
-      tint: LAPIS_PAINT,
-      dim: o.dim ? 0.62 : undefined,
-      glint: st === 2 ? (this.t * 0.6) % 1 : undefined,
+      dim: o.dim ? 0.72 : undefined,
+      glint: sweep,
     });
     const wPx = img ? img.w : Math.ceil((this.tw(label, size) + 30) / S);
     let bx = x;
     if (o.align === 'right') bx = x - wPx * S;
     else if (o.align === 'center') bx = x - (wPx * S) / 2;
-    const pulse = st === 2 ? Math.sin(this.t * 5) * 1.5 : 0;
+    const pulse = st === 2 ? Math.sin(this.t * 5) * 1.5 : hot && !this.ptrDown ? S : 0;
     this.kit(img, bx, y - pulse);
     this.rect(id, bx, y, wPx * S, hPx * S);
     return wPx * S;
   }
+  private hotId = '';
+  private hotT = 0;
   /** the pointer is held (a hovered plank shows pressed) */
   private get ptrDown() {
     return !!this.gest;
@@ -648,9 +657,9 @@ export class HallUI {
       const cardMid = y + (hPx * S) / 2;
       this.ink(w.name, x + (each * S) / 2, cardMid - size + 1, act ? RED : INK, size, 'center');
       this.ink(`${w.found} / ${w.total}`, x + (each * S) / 2, cardMid + 1, SEPIA, size - 2, 'center');
-      // something new in it: a red NEW stamped on its corner; a study ready: the kit's gilt medallion
+      // something new in it: a red NEW stamped on its corner; a study ready: the kit's gilt scarab
       if (w.fresh > 0) this.ink('NEW', x + 6, y - 7, RED, 13, 'left', false);
-      if (w.ready > 0) this.kit(KitBake.medal('medallion', 13, this.K), x + each * S - 9 * S, y - 5 * S);
+      if (w.ready > 0) this.kit(this.scarab(13), x + each * S - 9 * S, y - 5 * S);
       this.rect('wing:' + i, x, y, each * S, hPx * S);
       x += each * S + gap;
     });
@@ -679,12 +688,12 @@ export class HallUI {
   private drawMarkers(s: HallUIState) {
     for (const m of s.markers) {
       const bob = Math.sin(this.t * 3 + m.x * 0.01) * 3;
-      if (m.kind === 'ready') this.kit(KitBake.medal('medallion', 13, this.K), m.x - 6.5 * this.S, m.y - 14 * this.S + bob);
+      if (m.kind === 'ready') this.kit(this.scarab(13), m.x - 6.5 * this.S, m.y - 14 * this.S + bob);
       else this.ink('NEW', m.x, m.y - 22 + bob, '#ffd36b', 14, 'center', true);
     }
   }
 
-  /** the controls on a lapis strap with gold rope edges, every key on a little papyrus chip
+  /** the controls on the kit's lapis cartouche with its gilt rope edges, every key on a little papyrus chip
    *  (the hideout's strap grammar in Thoth's colours: "A / D  choose · Esc  back") */
   private drawHint(s: HallUIState) {
     if (s.touch || !s.hint) return;
@@ -706,7 +715,7 @@ export class HallUI {
     const tot = total();
     const bw = Math.ceil((tot + 40) / S), bh = 17;
     const y0 = this.H - bh * S - 6;
-    this.kit(KitBake.strip('plq', bw, bh, this.K), Math.round(this.W / 2 - (bw * S) / 2), y0, 0.96);
+    this.kit(KitBake.strip('cart', bw + 8, bh, this.K), Math.round(this.W / 2 - ((bw + 8) * S) / 2), y0, 0.96);
     let x = Math.round(this.W / 2 - tot / 2);
     const ty = y0 + Math.round((bh * S - fs) / 2);
     for (const g of segs) {
@@ -722,7 +731,7 @@ export class HallUI {
     }
   }
 
-  /** at the lectern: three inked key caps on a leather strap, a word each (turn, inspect, leave) */
+  /** at the lectern: three inked key caps on a lapis cartouche, a word each (turn, inspect, leave) */
   private drawBookHint(s: HallUIState) {
     if (s.touch) return;
     const S = uiScale(), k = uiK(S), c = this.c;
@@ -741,8 +750,8 @@ export class HallUI {
     const x0 = 8, y0 = Math.round(this.H / S - h - 6);
     c.save();
     c.scale(S, S);
-    const pl = KitBake.strip('plq', w + 24, h, k);
-    if (pl) drawKit(c, pl, x0 - 12, y0);
+    const pl = KitBake.strip('cart', w + 40, h, k);
+    if (pl) drawKit(c, pl, x0 - 20, y0);
     else drawPanel(c, panel('leather', w, h, k, { seed: 7 }), x0, y0);
     let x = x0 + pad;
     const words: [string, number][] = [];
@@ -850,11 +859,11 @@ export class HallUI {
     const rule = () => {
       const yy = y + 2;
       ops.push((c) => {
-        // a printed gold rule, the kit's gilt medallion struck on its middle
+        // a printed gold rule, the kit's gilt scarab set on its middle (a stand-in kit has none: the rule alone)
         px(c, pad + 10, yy, inner - 20, 2, G.m);
-        const md = KitBake.medal('medallion', 9, this.K);
+        const md = this.scarab(9);
         if (md) this.kit(md, W / 2 - (md.w * S) / 2, yy + 1 - (md.h * S) / 2);
-        else miss = true;
+        else if (!UiKit.peek()?.fallback) miss = true;
       });
       y += 12;
     };
@@ -1261,7 +1270,17 @@ export class HallUI {
       ops.push((y0) => this.ink(s, align === 'center' ? x + W / 2 : x + pad, y0 + yy, col, sz, align));
       y += sz + gap;
     };
-    line("THOTH'S ERRAND", 18, '#1f2f66', 6, 'center');
+    // its heading in gilt letters on a lapis cartouche across the top
+    const hy = y + 2;
+    ops.push((y0) => {
+      const tt = KitBake.text("THOTH'S ERRAND", 7, this.K, 'gilt');
+      const ch = 16, cw = Math.ceil((tt ? tt.w : this.tw("THOTH'S ERRAND", 16) / S) + 44);
+      const cx = x + W / 2 - (cw * S) / 2, cy = y0 + hy - 6;
+      this.kit(KitBake.strip('cart', cw, ch, this.K), cx, cy);
+      if (tt) this.kit(tt, x + W / 2 - (tt.w * S) / 2, cy + ((ch - tt.h) / 2) * S);
+      else this.ink("THOTH'S ERRAND", x + W / 2, cy + 6, '#ffd36b', 16, 'center', true);
+    });
+    y += 30;
     if (!e || e.state === 'none') {
       for (const l of this.wrap('No errands right now. Thoth is thinking of one. He thinks very slowly.', W - pad * 2, size)) line(l, size, SEPIA);
     } else {
@@ -1289,10 +1308,10 @@ export class HallUI {
       for (const l of this.wrap('Packed for your next ride: ' + satchel, W - pad * 2, size - 1)) line(l, size - 1, '#2a6a3a');
     }
     const h = y + 10;
-    // the slip: the kit's carved stone frame round its papyrus, a gilt medallion for its pin
-    this.kit(KitBake.frame('stone', Math.ceil(W / S), Math.ceil(h / S), this.K, { rail: 5 }), x, top);
-    const pin = KitBake.medal('medallion', 11, this.K);
-    if (pin) this.kit(pin, x + W / 2 - (pin.w * S) / 2, top - (pin.h * S) / 2);
+    // the slip: the kit's gilt Egyptian stone frame round its papyrus, hung on a gilt scarab
+    this.kit(KitBake.frame('stone', Math.ceil(W / S), Math.ceil(h / S), this.K, { rail: 5, gilt: true }), x, top);
+    const pin = this.scarab(12);
+    if (pin) this.kit(pin, x + W / 2 - (pin.w * S) / 2, top - (pin.h * S) * 0.62);
     for (const op of ops) op(top);
   }
 

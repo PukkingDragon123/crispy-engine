@@ -429,13 +429,20 @@ export class PriceLock {
 // seconds of the visit (the walk in stays smooth).
 let slots = 0;
 let age = 0;
+let hold = 0;
 export function newFrame(rdt: number) {
   age += rdt;
-  slots = age > 4 ? 1 : 0;
+  hold = Math.max(0, hold - rdt);
+  slots = age > 4 && hold <= 0 ? 1 : 0;
 }
 export function resetJobs() {
   age = 0;
   slots = 0;
+  hold = 0;
+}
+/** a station is opening: the background jobs wait a moment, so the glide in stays smooth */
+export function holdJobs(sec: number) {
+  hold = Math.max(hold, sec);
 }
 /** may this job take its step now? */
 export function jobSlot() {

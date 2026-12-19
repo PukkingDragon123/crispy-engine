@@ -12,6 +12,7 @@ import type { HeightTex } from './Env';
 import { SandWaves, SAND_GLSL, SAND_MAX } from './SandWaves';
 import { pixelAtlas, PIXEL_GLSL, PX } from './PixelTex';
 import { BURN, BURN_GLSL } from './NileBurn';
+import { CAVE_BED_GLSL } from './CaveBeds';
 
 const CHUNK = 32;
 /** GPU heightfield texel (m) */
@@ -58,6 +59,66 @@ const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
 blackTex.needsUpdate = true;
 
 const NO_SAND = new SandWaves();
+
+/**
+ * The cave's rock (walls, ledges, vault): the beds of world/CaveBeds painted in world space on the texel grid,
+ * so a bed runs on across block seams, round corners and from one ledge to the next (the generator cuts the
+ * ledges along the same bedding planes). Cream limestone, buff and ochre sandstone, an iron-red band, grey
+ * shale and umber; on the faces each bed's lowest texel row is its parting, a hard bed's top row catches the
+ * light and a soft bed weathers back into shade under a hard one; sand and grit lie on the treads.
+ */
+const CAVE_ROCK = /* glsl */ `{
+  float fineK = 1.0 - smoothstep(0.05, 0.12, fpG);
+  vec3 qb = (floor(vWP * 16.0) + 0.5) / 16.0;
+  if (top) qb.y = vWP.y - 0.04 * sign(vWN.y);
+  float u = caveBedU(qb);
+  float bid = floor(u), bf = fract(u);
+  float bh = th(vec2(bid * 1.37 + 4.1, 17.0));
+  vec3 bc = bh < 0.17 ? vec3(1.13, 1.07, 0.97) : bh < 0.36 ? vec3(1.02, 0.96, 0.88) : bh < 0.52 ? vec3(1.07, 0.9, 0.74)
+    : bh < 0.64 ? vec3(0.98, 0.76, 0.62) : bh < 0.82 ? vec3(0.84, 0.8, 0.78) : vec3(0.78, 0.66, 0.56);
+  bool hardB = bh < 0.52;
+  if (!top) {
+    float uDn = caveBedU(qb - vec3(0.0, 0.0625, 0.0)), uUp = caveBedU(qb + vec3(0.0, 0.0625, 0.0));
+    float bhUp = th(vec2((bid + 1.0) * 1.37 + 4.1, 17.0));
+    if (floor(uDn) < bid) bc *= mix(1.0, 0.5, fineK);
+    else if (floor(uUp) > bid && hardB) bc *= mix(1.0, 1.15, fineK);
+    else if (!hardB && bhUp < 0.52) bc *= mix(1.0, 0.78, smoothstep(0.7, 1.0, bf));
+    // laminae in the thick beds, broken off here and there; a hard bed's face pocked
+    if (fract(bf * 6.0) < 0.13 && vn(qb.xz * 2.2 + bid) > 0.55) bc *= mix(1.0, 0.9, fineK);
+    if (hardB && th(floor(qb.xz * 8.0) + floor(qb.y * 8.0) * 7.31) > 0.96) bc *= mix(1.0, 0.86, fineK);
+  } else if (vWN.y > 0.6) {
+    float dust = vn(qb.xz * 0.55 + bid * 3.1) * 0.75 + vn(qb.xz * 2.3) * 0.25;
+    if (dust > 0.5) bc = mix(bc, vec3(1.1, 1.0, 0.84), dust > 0.58 ? 0.78 : 0.42);
+  }
+  diffuseColor.rgb *= bc;
+}`;
+
+/**
+ * The cave floor's sand (no dune field down here): silt crusts dried into polygons in the hollows, cracked at
+ * their joints (cells about nine texels across), the plate rims curled up into the light.
+ */
+const CAVE_CRUST = /* glsl */ `{
+  vec2 qc = floor(vWP.xz * 16.0);
+  float crust = vn(qc * 0.0035 + vec2(7.1, 2.3)) * 0.7 + vn(qc * 0.011 - 4.0) * 0.3 + trough * 0.25 - crest * 0.2;
+  float ck = smoothstep(0.5, 0.58, crust) * (1.0 - smoothstep(0.04, 0.09, fpG)) * (1.0 - onPeb);
+  if (ck > 0.0) {
+    vec2 cc = (qc + 0.5) / 9.0;
+    vec2 ci = floor(cc);
+    float f1 = 9.0, f2 = 9.0;
+    vec2 dd = vec2(0.0);
+    for (int j = -1; j <= 1; j++)
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = ci + vec2(float(i), float(j));
+        vec2 r = cc - (g + 0.15 + 0.7 * vec2(th(g + 3.3), th(g + 8.9)));
+        float d = dot(r, r);
+        if (d < f1) { f2 = f1; f1 = d; dd = r; } else if (d < f2) f2 = d;
+      }
+    float e = (sqrt(f2) - sqrt(f1)) * 9.0;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.94, 0.93, 0.96), ck * 0.85);
+    if (e < 0.85) jit -= 0.2 * ck;
+    else if (e < 1.9 && dot(dd, normalize(uSunDirW.xz + vec2(1e-4))) > 0.0) jit += 0.07 * ck;
+  }
+}`;
 
 /** shared vertex-stage injection: living-sand displacement (+ tilted top normals) */
 function sandVertex(sh: THREE.WebGLProgramParametersWithUniforms, sand: SandWaves, normals: boolean) {
@@ -163,6 +224,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
         varying vec3 vWN;
         ${PIXEL_GLSL}
         ${BURN_GLSL}
+        ${cave ? CAVE_BED_GLSL : ''}
         float burnGlow = 0.0;
         vec3 sandBump = vec3(0.0);
         // far field: the heightfield casts the dune shadows the shadow map cannot reach
@@ -235,13 +297,15 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               // slope and wrap round each face instead of running dead straight
               vec2 qr = (floor(vWP.xz * 16.0) + 0.5) / 16.0;
               vec2 pw = vec2(dot(qr, wd), dot(qr, vec2(-wd.y, wd.x)));
-              float hR = uHFInfo.w > 0.5 ? hfAt(qr) : 0.0;
+              float hR = uHFInfo.w > 0.5 && ${cave ? 'false' : 'true'} ? hfAt(qr) : 0.0;
               float ph = pw.x * 2.667 + hR * 3.2 + sin(pw.y * 0.31 + th(floor(vWP.xz * 0.05)) * 6.0) * 1.3 - uTime * 0.11;
               float rf = fract(ph);
               float dh = rf < 0.67 ? 1.0 / 0.67 : -1.0 / 0.33;
               // everywhere but the slipfaces (flats included), a little weaker in drifting patches; drawn crisp while
               // a ripple (37.5 cm, six texels) spans several pixels, then faded out before it could shimmer
               float rAmt = (1.0 - lee) * (0.7 + 0.3 * vn(qr * 0.45 + 2.3));
+              // (underground there is no wind field: ripples only where sand has drifted in, under the chute, in the lee of the walls)
+              ${cave ? 'rAmt *= smoothstep(0.56, 0.7, vn(qr * 0.035 + vec2(3.7, 9.1)) * 0.8 + crest * 0.3);' : ''}
               float fade = (1.0 - smoothstep(0.08, 0.22, fpG)) * rAmt;
               float fadeT = (1.0 - smoothstep(0.06, 0.15, fpG)) * rAmt;
               vec2 g = wd * dh * 0.1 * fade;
@@ -269,7 +333,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               // mega-ripples: long sand waves that keep the far dunes detailed
               float ph2 = pw.x * 0.36 + sin(pw.y * 0.045 + th(floor(vWP.xz * 0.012)) * 6.0) * 2.2 - uTime * 0.02;
               float rf2 = fract(ph2);
-              float far = smoothstep(220.0, 26.0, camD) * smoothstep(4.0, 18.0, camD) * (1.0 - lee * 0.85);
+              float far = smoothstep(220.0, 26.0, camD) * smoothstep(4.0, 18.0, camD) * (1.0 - lee * 0.85)${cave ? ' * 0.0' : ''};
               float dh2 = rf2 < 0.78 ? 1.0 / 0.78 : -1.0 / 0.22;
               vec2 g2 = wd * dh2 * 0.36 * 0.22 * far;
               sandBump += vec3(-g2.x, 0.0, -g2.y);
@@ -290,7 +354,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               if (pebK > 0.0) {
                 vec2 t32 = floor(vWP.xz * 32.0);
                 vec2 cid = floor(t32 / 16.0);
-                float dens = (0.09 + 0.3 * trough) * (0.35 + 1.3 * vn(cid * 0.17 + 4.1)) * (1.0 - 0.75 * crest) * (1.0 - lee);
+                float dens = (0.09 + 0.3 * trough) * (0.35 + 1.3 * vn(cid * 0.17 + 4.1)) * (1.0 - 0.75 * crest) * (1.0 - lee)${cave ? ' * 2.4' : ''};
                 if (th(cid * 1.31 + 17.3) < dens) {
                   float r = 1.4 + th(cid + 3.9) * 2.2;
                   vec2 o = t32 + 0.5 - (cid * 16.0 + 5.0 + vec2(th(cid + 1.1), th(cid + 2.7)) * 6.0);
@@ -305,6 +369,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
                   } else if (d < r + 1.3 && ls < -0.25 * r) diffuseColor.rgb *= 1.0 - 0.2 * pebK;
                 }
               }
+              ${cave === 1 ? CAVE_CRUST : ''}
               // grain at 32 px / m: dark grit settles in the troughs, pale quartz on the wind-swept crests
               float gK = (1.0 - smoothstep(0.016, 0.036, fpG)) * (1.0 - onPeb);
               float gr = th(floor(vWP.xz * 32.0));
@@ -329,7 +394,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
               jit += (fract(vWP.y * 4.0) < 0.25 ? -0.04 : 0.0);
             }
           } else if (m == 3.0 || m == 4.0) {
-            ${cave ? '' : `float band = fract(vWP.y * 0.9 + th(floor(vWP.xz * 0.2)) * 0.3);
+            ${cave ? CAVE_ROCK : `float band = fract(vWP.y * 0.9 + th(floor(vWP.xz * 0.2)) * 0.3);
             jit += band < 0.08 ? -0.12 : (band > 0.92 ? 0.06 : 0.0);
             if (!top) { float cr = th(floor(vec2(tp.x * 2.0, vWP.y * 0.5))); jit += cr > 0.93 ? -0.15 : 0.0; }`}
           } else if (m == 5.0 && pxK < 0.99${cave ? ' && false' : ''}) {
@@ -357,12 +422,14 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
             // the face's true orientation (sand sides carry the dune normal for lighting)
             vec3 gn = normalize(cross(pxDX, pxDY));
             bool gTop = abs(gn.y) > 0.6;
+            ${cave ? '// a cave floor\'s sand risers (a few cm) wear the sand above them: no contour rings round the swells' : ''}
+            ${cave ? 'if (m <= 2.0 && !gTop) { gn = vec3(0.0, 1.0, 0.0); gTop = true; }' : ''}
             vec2 puv = pxUV(vWP, gn), pgx = pxUV(pxDX, gn), pgy = pxUV(pxDY, gn);
             float layer = ${PX.MUD}.0, amt = 1.0;
             // sand tops keep the tile's mottling soft so the sunlit ripples lead
             if (m == 0.0 || m == 2.0) { layer = gTop ? ${PX.SAND}.0 : ${PX.SAND_SIDE}.0; amt = gTop ? 0.62 : 0.9; }
             else if (m == 1.0) { layer = gTop ? ${PX.PACKED}.0 : ${PX.SAND_SIDE}.0; amt = 0.85; }
-            else if (m == 3.0 || m == 4.0) layer = gTop ? ${cave ? PX.CAVE_TOP : PX.ROCK_TOP}.0 : ${cave ? PX.CAVE_SIDE : PX.ROCK_SIDE}.0;
+            else if (m == 3.0 || m == 4.0) { layer = gTop ? ${cave ? PX.CAVE_TOP : PX.ROCK_TOP}.0 : ${cave ? PX.CAVE_SIDE : PX.ROCK_SIDE}.0;${cave ? ' amt = gTop ? 0.8 : 0.55;' : ''} }
             else if (m == 5.0) layer = gTop ? ${cave ? PX.CAVE_FLAG : PX.TILE_TOP}.0 : ${cave ? PX.CAVE_SIDE : PX.TILE_SIDE}.0;
             else if (m == 6.0) layer = gTop ? ${PX.DIRT_TOP}.0 : ${PX.DIRT_SIDE}.0;
             else if (m == 7.0) layer = gTop ? ${PX.GRASS_TOP}.0 : ${PX.GRASS_SIDE}.0;
@@ -479,7 +546,7 @@ export function makeTerrainMaterial(wind: { x: number; z: number }, sand: SandWa
       );
     celify(sh);
   };
-  m.customProgramCacheKey = () => 'terrain-v10sand' + (cave ? '-cave' + cave : '');
+  m.customProgramCacheKey = () => 'terrain-v10sand' + (cave ? '-cave3-' + cave : '');
   (m as any).userData = { uWind, uMarks, uMarkArea, uMarkClock, uHF, uHFInfo, uShC };
   return m;
 }
@@ -524,7 +591,7 @@ export class Terrain {
   private hfDirty: number[] | null = null;
   private hfLast = 0;
 
-  constructor(public field: Heightfield, wind: { x: number; z: number }, sand?: SandWaves, cave: 0 | 1 | 2 = 0) {
+  constructor(public field: Heightfield, wind: { x: number; z: number }, sand?: SandWaves, private cave: 0 | 1 | 2 = 0) {
     this.material = makeTerrainMaterial(wind, sand, cave);
     this.depthMaterial = makeTerrainDepthMaterial(sand ?? NO_SAND);
     this.nC = Math.ceil(field.size / CHUNK);
@@ -665,7 +732,7 @@ export class Terrain {
           this.apply(c, c.lod, kept, c.gen);
           continue;
         }
-        this.job = { c, lod: c.lod, gen: c.gen, it: buildChunkGeometry(this.field, c.cx * CHUNK, c.cz * CHUNK, c.lod) };
+        this.job = { c, lod: c.lod, gen: c.gen, it: buildChunkGeometry(this.field, c.cx * CHUNK, c.cz * CHUNK, c.lod, this.cave) };
       }
       const job = this.job;
       let r = job.it.next();
@@ -900,7 +967,7 @@ export class Backdrop {
 }
 
 // ---------------------------------------------------------------------------
-function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number): Generator<void, THREE.BufferGeometry, void> {
+function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number, cave = 0): Generator<void, THREE.BufferGeometry, void> {
   const cs = LOD_CELL[lod];
   const step = LOD_STEP[lod];
   const N = Math.round(CHUNK / cs);
@@ -1007,6 +1074,7 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
   };
   const quadCols = new Array(12).fill(0);
   const AO = [0.62, 0.78, 0.9, 1.0];
+  const AO_CAVE = [0.72, 0.84, 0.93, 1.0];
   // side faces of neighbouring columns with the same step (same bottom / top / colour) merge
   // into runs up to MAXRUN long: along x for the +-z faces, along z for the +-x faces
   type SideRun = { a0: number; a1: number; line: number; yb: number; yt: number; hex: number; m: number; sm: boolean; h: number };
@@ -1032,8 +1100,10 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
       ax = ox + r.a1 * cs; az = z; bx = ox + r.a0 * cs; bz = z;
       aci = r.a1; acj = r.line; bci = r.a0; bcj = r.line;
     }
-    const shadeB = r.sm ? 0.9 : 0.8 * 0.82;
-    const shadeT = r.sm ? 0.98 : 0.97;
+    // (the cave's rock keeps one gentle ramp per face: its beds carry the shading across the block seams)
+    const cr = cave && (r.m === MAT.ROCK || r.m === MAT.DARK_ROCK);
+    const shadeB = r.sm ? (cave ? 0.97 : 0.9) : cr ? 0.84 : 0.8 * 0.82;
+    const shadeT = r.sm ? 0.98 : cr ? 0.93 : 0.97;
     toLin(r.hex, shadeB, quadCols, 0);
     toLin(r.hex, shadeB, quadCols, 3);
     toLin(r.hex, shadeT, quadCols, 6);
@@ -1090,12 +1160,15 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
       const cj = hash2(Math.floor(wx * 0.5), Math.floor(wz * 0.5));
       let topHex = patch + (cj - 0.5) * 0.18 > 0.5 ? pal[0] : pal[1];
       let bright = 1;
-      if (m === MAT.ROCK || m === MAT.DARK_ROCK) {
+      if ((m === MAT.ROCK || m === MAT.DARK_ROCK) && cave) topHex = pal[0];
+      else if (m === MAT.ROCK || m === MAT.DARK_ROCK) {
         topHex = STRATA[Math.floor(h * 0.9 + noise.n2(wx * 0.05, wz * 0.05) * 1.5 + 64) % STRATA.length];
         bright *= 1.04;
       }
-      // AO from 8 neighbours (higher neighbour -> occlusion)
-      const hn = (di: number, dj: number) => H[k + di + dj * W] > h + 0.01 ? 1 : 0;
+      // AO from 8 neighbours (higher neighbour -> occlusion); a cave floor's sand ignores the column steps (they
+      // drew contour rings round every swell), only a real rise shades it
+      const aoT = cave && soft(m) && !B[k] ? 0.3 : 0.01;
+      const hn = (di: number, dj: number) => H[k + di + dj * W] > h + aoT ? 1 : 0;
       const n_ = hn(0, -1),
         s_ = hn(0, 1),
         w_ = hn(-1, 0),
@@ -1117,7 +1190,8 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
       tB[c] = bright;
       tAO[c] = a00 | (a10 << 2) | (a11 << 4) | (a01 << 6);
       // sides toward lower neighbours (and border skirts)
-      const sideHex = m === MAT.ROCK || m === MAT.DARK_ROCK ? -1 : pal[2];
+      // (the cave's rock is one stone: its beds are painted in world space by the shader, so a riser is one run)
+      const sideHex = (m === MAT.ROCK || m === MAT.DARK_ROCK) && !cave ? -1 : pal[2];
       const border = (di: number, dj: number) => i + di < 0 || i + di >= N || j + dj < 0 || j + dj >= N;
       const sides: [number, number][] = [
         [1, 0],
@@ -1158,8 +1232,9 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
           const yt = bottom + ((h - bottom) * (s + 1)) / segs;
           let hex = sideHex;
           if (hex === -1) hex = STRATA[Math.floor(yb * 0.9 + noise.n2(wx * 0.03 + di, wz * 0.03 + dj) * 1.2 + 64) % STRATA.length];
-          const shadeB = sm && !isBorder ? 0.9 : 0.8 * (s === 0 ? 0.82 : 1);
-          const shadeT = sm && !isBorder ? 0.98 : s === segs - 1 ? 0.97 : 0.88;
+          const cr = cave && (m === MAT.ROCK || m === MAT.DARK_ROCK);
+          const shadeB = sm && !isBorder ? (cave ? 0.97 : 0.9) : cr ? 0.84 : 0.8 * (s === 0 ? 0.82 : 1);
+          const shadeT = sm && !isBorder ? 0.98 : cr ? 0.93 : s === segs - 1 ? 0.97 : 0.88;
           let ax: number, az: number, bx: number, bz: number, nx = di, nz = dj;
           // corner indices of a / b
           let aci: number, acj: number, bci: number, bcj: number;
@@ -1241,10 +1316,11 @@ function* buildChunkGeometry(f: Heightfield, ox: number, oz: number, lod: number
       const h = H[kc], m = M[kc], hex = tHex[c], br = tB[c];
       const x0 = ox + i * cs, x1 = ox + (i + w) * cs, z0 = oz + j * cs, z1 = oz + (j + hgt) * cs;
       // vertices: (x0,z0) (x0,z1) (x1,z1) (x1,z0)  -> CCW from above
-      toLin(hex, br * AO[a00], quadCols, 0);
-      toLin(hex, br * AO[a01], quadCols, 3);
-      toLin(hex, br * AO[a11], quadCols, 6);
-      toLin(hex, br * AO[a10], quadCols, 9);
+      const aoR = cave && (m === MAT.ROCK || m === MAT.DARK_ROCK) ? AO_CAVE : AO;
+      toLin(hex, br * aoR[a00], quadCols, 0);
+      toLin(hex, br * aoR[a01], quadCols, 3);
+      toLin(hex, br * aoR[a11], quadCols, 6);
+      toLin(hex, br * aoR[a10], quadCols, 9);
       let vn: number[] | null = null;
       if (soft(m) && !B[kc]) {
         cn(i, j, qn, 0);
