@@ -33,6 +33,7 @@ import { BossCard } from './BossCard';
 import { UiKit } from '../ui/kit/UiKit';
 import { CineCam } from './CineCam';
 import { VoxelWord, styleForColor, warmLetters } from './VoxelLetters';
+import { UiLayout } from '../ui/UiLayout';
 
 export interface HudLike {
   visible: boolean;
@@ -88,6 +89,8 @@ interface Beat {
   hold: number;
   follow: boolean;
   out: 'crumble' | 'sink';
+  /** made under a letterbox (it stands in that shot); one made in play leaves when another cinematic takes over */
+  lb: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -362,7 +365,7 @@ export class Cinema {
       lh = Math.min(THREE.MathUtils.clamp(dist * 0.16, 0.25, 1.8), (dist * 0.85) / Math.max(4, longest * 0.68));
     }
     const word = new VoxelWord(text, { height: lh, style, fog: false, castShadow: big });
-    const beat: Beat = { word, t: 0, hold: o.hold ?? (big ? 2.6 : 1.5), follow: o.follow ?? (!o.at && !cine && !big), out: big ? 'sink' : 'crumble' };
+    const beat: Beat = { word, t: 0, hold: o.hold ?? (big ? 2.6 : 1.5), follow: o.follow ?? (!o.at && !cine && !big), out: big ? 'sink' : 'crumble', lb: barsDown() };
     const cam = this.ctx.camera;
     if (beat.follow) this.placeBeat(beat);
     else if (o.at) word.group.position.copy(o.at);
@@ -494,18 +497,28 @@ export class Cinema {
     // the effects stage keeps its own clock (the choice stage pauses the world on purpose)
     const frozen = (eng.paused && !cineFlags.choice) || !!(window as any).__cineHold;
     this.kit.update(frozen ? 0 : rdt * fxRate, dt);
+    // someone else's cinematic took the screen (the walking shop's visit, a boss's fall): a title stood in play goes
+    const bars = barsDown() && !s;
+    const zone: { x: number; y: number; w: number; h: number }[] = [];
     for (let i = this.beats.length - 1; i >= 0; i--) {
       const b = this.beats[i];
       const bdt = (window as any).__cineHold ? 0 : rdt;
       b.t += bdt;
       if (b.follow && !b.word.leaving) this.placeBeat(b);
-      if (b.t > b.hold && !b.word.leaving) b.word.leave(b.out);
+      if ((b.t > b.hold || (bars && !b.lb)) && !b.word.leaving) b.word.leave(b.out);
+      // its box on screen, while it stands: the HUD's notes wait for it and world markers fade off it (ui/Hud)
+      if (!b.word.leaving) {
+        const r = this.screenBox(b.word.group);
+        if (r) zone.push(r);
+      }
       b.word.update(bdt);
       if (b.word.done) {
         b.word.dispose();
         this.beats.splice(i, 1);
       }
     }
+    if (zone.length) UiLayout.zone('areatitle', zone);
+    else UiLayout.zone('areatitle', []);
     if (this.card?.active) this.card.update(eng.paused || (window as any).__cineHold ? 0 : rdt);
     this.ccam.apply(rdt);
     for (const f of this.late) f(rdt);
@@ -513,6 +526,29 @@ export class Cinema {
       s.late(eng.paused || (window as any).__cineHold ? 0 : rdt);
       if (s.t >= s.dur) this.finish();
     }
+  }
+
+  /** an object's box on screen (css px), or null when it is behind the lens */
+  private screenBox(o: THREE.Object3D) {
+    const box = _box.setFromObject(o);
+    if (box.isEmpty()) return null;
+    const cam = this.ctx.camera;
+    const W = window.innerWidth, H = window.innerHeight;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < 8; i++) {
+      _v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
+      if (_v.z > 1) return null;
+      const x = ((_v.x + 1) / 2) * W, y = ((1 - _v.y) / 2) * H;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    x0 = Math.max(0, x0);
+    y0 = Math.max(0, y0);
+    x1 = Math.min(W, x1);
+    y1 = Math.min(H, y1);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
   }
 
   dispose() {
@@ -538,6 +574,13 @@ export class Cinema {
       if (j >= 0) over.splice(j, 1);
     }, 0);
   }
+}
+
+const _box = new THREE.Box3();
+/** the engine's cinematic letterbox is down (or on its way down) */
+function barsDown() {
+  const h = (window as unknown as { __engine?: { barTop?: HTMLElement } }).__engine?.barTop?.style.height;
+  return !!h && parseFloat(h) > 0.5;
 }
 
 /** break a long title into two balanced lines at a space */

@@ -377,8 +377,11 @@ export class Hud {
   /** the action: the middle third of the screen across, from under the top band to over the bottom HUD (HUD px).
    *  Only the critical prompt sits here; markers and notes fade back or keep out. */
   inAction(x: number, y: number) {
+    if (this.titleZone.some((r) => x > r.x - 8 && x < r.x + r.w + 8 && y > r.y - 12 && y < r.y + r.h + 12)) return true;
     return x > this.w / 3 && x < (this.w * 2) / 3 && y > this.h * 0.24 && y < this.h * 0.84;
   }
+  /** a cinematic title standing on screen this frame (cine/Cinema, HUD px): notes wait for it, markers fade off it */
+  private titleZone: { x: number; y: number; w: number; h: number }[] = [];
   /** stamina ran dry (the 'staminaEmpty' event): the venom vessel flashes and shakes */
   staminaEmpty() {
     this.stamEmpty++;
@@ -561,11 +564,20 @@ export class Hud {
     c.setTransform(this.res, 0, 0, this.res, 0, 0);
     c.clearRect(0, 0, W, H);
     this.late.length = 0;
-    this.hint.style.display = s.locked || !this.visible || this.suppressHint ? 'none' : 'block';
-    this.enter += ((this.visible ? 1 : 0) - this.enter) * Math.min(1, dt * 6);
-    if (this.enter < 0.01) return;
+    // a cinematic's letterbox tucks the whole HUD away (its bars would cut the vitals and the top row); it slides
+    // back as the bars leave
+    const show = this.visible && !letterboxUp();
+    this.hint.style.display = s.locked || !show || this.suppressHint ? 'none' : 'block';
+    this.enter += ((show ? 1 : 0) - this.enter) * Math.min(1, dt * (show ? 6 : 9));
+    if (this.enter < 0.01) {
+      // (fully away: the 3D layers read the slide and stand down)
+      this.anchors.slide = 1;
+      UiLayout.clear('hud');
+      return;
+    }
     const e = this.enter;
     const slide = (1 - e) * (1 - e);
+    this.titleZone = UiLayout.zonesOf('areatitle').map((r) => ({ x: r.x / this.scale, y: r.y / this.scale, w: r.w / this.scale, h: r.h / this.scale }));
     this.anchors.slide = slide;
     const cx = Math.round(W / 2);
     // the 3D pieces shrink a little on small screens (phones), never below 60%
@@ -746,10 +758,14 @@ export class Hud {
         this.bountyShown = bt;
         this.bountyPop = Math.max(0, this.bountyPop - dt * 3);
         const rk = F.rank, bo = F.bounty;
-        const rs = String(s.rank), bs = '$' + bt.toLocaleString('en-US');
+        // (the bounty is not gold: no '$' on it, and its name on the bar where there is room, so the purse's
+        // ingot cell stays the only gold on screen)
+        const rs = String(s.rank), bs = bt.toLocaleString('en-US');
+        const named = bo.w - pixelTextWidth(bs, 16) - 10 > pixelTextWidth('BOUNTY', 16);
         const rp = this.rankPop;
         if (this.frameUp) this.lt(() => {
           rollText(c, 'hud:rank', rs, rk.x + rk.w / 2, rk.y + rk.h / 2 - 10, rk, { color: rp > 0.3 ? '#ffffff' : TYPE_COL.gilt, hot: '#ffffff', outline: css(PAL.ink), align: 'center' }, dt);
+          if (named) text3d(c, 'BOUNTY', bo.x + 5, bo.y - 3, { ...TYPE.note, align: 'left' });
           rollText(c, 'hud:bounty', bs, bo.x + bo.w - 2, bo.y - 3, { x: bo.x, y: bo.y, w: bo.w, h: bo.h }, { color: TYPE_COL.goldHi, hot: '#ffffff', outline: css(PAL.ink), align: 'right' }, dt);
         });
       }
@@ -1030,7 +1046,9 @@ export class Hud {
       q.wait = (q.wait ?? 0) + dt;
       if (q.low && q.wait > 6) this.queue.splice(i, 1);
     }
-    while (this.toasts.filter((x) => !x.big).length < 2 && this.queue.length) {
+    // (an area title on screen goes first: the notes wait for it; a small screen takes one note at a time)
+    const room = this.titleZone.length ? 0 : window.innerHeight < 480 ? 1 : 2;
+    while (this.toasts.filter((x) => !x.big).length < room && this.queue.length) {
       let qi = this.queue.findIndex((x) => !x.low);
       if (qi < 0) qi = 0;
       const nx = this.queue.splice(qi, 1)[0];
@@ -1044,7 +1062,7 @@ export class Hud {
       nx.t = 0;
       this.toasts.push(nx);
     }
-    if (!this.titleCardUp && this.bigQ.length && !this.plaque?.bannerUp) this.toasts.push({ ...this.bigQ.shift()!, t: 0 });
+    if (!this.titleCardUp && this.bigQ.length && !this.plaque?.bannerUp && !this.titleZone.length) this.toasts.push({ ...this.bigQ.shift()!, t: 0 });
     const colW = Math.max(120, Math.min(196, Math.round(W / 3) - 18));
     let ty = Math.round(Math.max(H * 0.2, this.use3D ? this.paperBottom + 6 : 0));
     // what the notes keep clear of (ui/UiLayout): the day plaque and any panel being read on another layer
@@ -1059,6 +1077,7 @@ export class Hud {
     // (and the boss's bar across the top)
     const bb = this.anchors.boss;
     if (bb?.x0 !== undefined && bb.x1 !== undefined) blockers.push({ x: bb.x0, y: bb.top, w: bb.x1 - bb.x0, h: bb.bottom - bb.top });
+    blockers.push(...this.titleZone);
     const glassSlot = this.slots.get('hourglass');
     if (glassSlot?.k) blockers.push({ x: glassSlot.x - (glassSlot.w / 2) * glassSlot.k, y: glassSlot.y - (glassSlot.h / 2) * glassSlot.k, w: glassSlot.w * glassSlot.k, h: glassSlot.h * glassSlot.k });
     const placed: LRect[] = [];
@@ -1125,7 +1144,16 @@ export class Hud {
       drawMark(c, 'lozenge', xr - tw - 9, ty + 7 + Math.sin(this.t * 3 + i * 1.3) * 0.8, 6 + (wink - 1) * 2, this.res);
       // the hint under it: short lines in the corner column, at most three (the whole note is kept in the ledger)
       const subs = subs0;
-      subs.forEach((ln, j) => text3d(c, ln, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' }));
+      subs.forEach((ln, j) => {
+        // ("[H] shake the glass": a key in brackets is set as its keycap before the words; touch keeps the words)
+        const km = /^\[(\w+)\]\s*/.exec(ln);
+        const words = km ? ln.slice(km[0].length) : ln;
+        const lw = text3d(c, words, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' });
+        if (km && !this.touch) {
+          const kc = inkKey(km[1], this.res);
+          drawPanel(c, kc, xr - 6 - lw - 4 - kc.w, ty + 16 + j * 13);
+        }
+      });
       c.globalAlpha = 1;
       colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
       ty += 20 + subs.length * 13 + 4; // (the next toast's box starts clear of this one's)
@@ -1163,6 +1191,11 @@ export class Hud {
   }
 }
 
+/** the engine's cinematic letterbox is down (or on its way down) */
+function letterboxUp() {
+  const h = (window as unknown as { __engine?: { barTop?: HTMLElement } }).__engine?.barTop?.style.height;
+  return !!h && parseFloat(h) > 0.5;
+}
 function easeOutBack(t: number) {
   const c1 = 1.70158, c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);

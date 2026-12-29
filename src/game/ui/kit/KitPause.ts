@@ -6,7 +6,9 @@
 //    marker when on) for the on/off settings, a gilt divider between the columns, and a BACK plank
 // The board drops in on one calm spring and slides away when done. It has its own small renderer and canvas
 // (so it draws the same over a paused run, the cave or the menu), its own loop while open, and raycasts the
-// pointer onto the pieces' proxies. Used by Hud3D.showPause (the run and the cave) and the menu's SETTINGS.
+// pointer onto the pieces' proxies. Keys work too: arrows or WASD walk a highlight down the board, Enter (or
+// Space) presses it, left/right move a focused lever or turn a focused cylinder (Esc is left to the scene).
+// Used by Hud3D.showPause (the run and the cave), the hideout and the menu's SETTINGS.
 import * as THREE from 'three';
 import type { Engine } from '../../../engine/Engine';
 import { UiKit, UiStage, KitButton, KitFrame, KitSlider, KitToggle, KitText, type InkStyle } from './UiKit';
@@ -34,6 +36,10 @@ interface Btn {
 interface Sld {
   key: SlKey;
   s: KitSlider;
+  name: KitText;
+  nameStr: string;
+  y: number;
+  st: InkStyle;
   proxy: THREE.Mesh;
   x: number;
   len: number;
@@ -49,6 +55,7 @@ interface Tgl {
   name: string;
   x: number;
   y: number;
+  st: InkStyle;
   on: () => boolean;
   fn: () => void;
 }
@@ -85,12 +92,16 @@ export class KitPause {
   private down = false;
   private drag: Sld | null = null;
   private hot: THREE.Object3D | null = null;
+  /** keyboard focus: an index into the board's rows (-1 none); `kbd` while the keys lead (a mouse move hands back) */
+  private focus = -1;
+  private kbd = false;
   /** the drop-in (0 above the screen .. 1 settled), on the clock so a slow frame never stalls it */
   private k = 0;
   private t0 = 0;
   private leaving = false;
   private raf = 0;
   private last = 0;
+  private scene: unknown = null;
 
   private constructor() {
     this.root.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;background:rgba(12,7,3,0);transition:background .3s;touch-action:none';
@@ -133,6 +144,7 @@ export class KitPause {
       if (!hit && this.mode === 'menu' && !this.onBoard()) this.actions[0]?.fn();
     });
     this.cv.addEventListener('pointermove', (e) => {
+      if (e.movementX || e.movementY || Math.abs(e.clientX - this.mx) + Math.abs(e.clientY - this.my) > 2) this.kbd = false;
       at(e);
       if (this.drag) this.slide(this.drag);
     });
@@ -167,6 +179,7 @@ export class KitPause {
         if (ev === 'contextmenu') e.preventDefault();
       });
     window.addEventListener('resize', () => this.shown && this.fit());
+    window.addEventListener('keydown', (e) => this.key(e));
     (window as unknown as { __kitPause?: KitPause }).__kitPause = this;
   }
 
@@ -178,6 +191,52 @@ export class KitPause {
       this.eng?.audio.play(name, { volume, pitch });
     } catch {
       /* no audio */
+    }
+  }
+
+  /** the board's rows in key order: the planks (pause), or the levers, the cylinders, then BACK (settings) */
+  private rows(): THREE.Object3D[] {
+    return [...this.slds.map((s) => s.proxy), ...this.tgls.map((t) => t.proxy), ...this.btns.map((b) => b.b.proxy)];
+  }
+
+  private key(e: KeyboardEvent) {
+    if (!this.shown || this.leaving || e.ctrlKey || e.metaKey || e.altKey) return;
+    const c = e.code;
+    const up = c === 'ArrowUp' || c === 'KeyW', dn = c === 'ArrowDown' || c === 'KeyS';
+    const lf = c === 'ArrowLeft' || c === 'KeyA', rt = c === 'ArrowRight' || c === 'KeyD';
+    const ok = c === 'Enter' || c === 'NumpadEnter' || c === 'Space';
+    if (!(up || dn || lf || rt || ok)) return;
+    e.preventDefault();
+    const rows = this.rows();
+    if (!rows.length || (ok && e.repeat)) return;
+    if (this.focus < 0 || this.focus >= rows.length || !this.kbd) {
+      // the first key lights the row under the pointer (or the top one); a move key stops there
+      const h = this.hot ? rows.indexOf(this.hot) : -1;
+      const was = this.kbd && this.focus >= 0 && this.focus < rows.length;
+      this.kbd = true;
+      if (!was) this.focus = h >= 0 ? h : 0;
+      if (!was && (up || dn)) return this.sfx('ui_hover', 0.3, 1.2);
+    }
+    const row = rows[this.focus];
+    if (up || dn) {
+      this.focus = (this.focus + (dn ? 1 : -1) + rows.length) % rows.length;
+      this.sfx('ui_hover', 0.3, 1.2);
+      return;
+    }
+    const s = this.slds.find((q) => q.proxy === row);
+    const t = this.tgls.find((q) => q.proxy === row);
+    const b = this.btns.find((q) => q.b.proxy === row);
+    if (s && (lf || rt)) {
+      const step = s.key === 'sens' ? 0.1 / (s.max - s.min) : 0.05;
+      this.setF(s, s.s.value + (rt ? step : -step));
+      this.sfx('ui_click', 0.2, 1.4);
+    } else if (t && (lf || rt || ok)) {
+      t.fn();
+      this.sfx('ui_click', 0.45, 1.1);
+      this.syncToggles();
+    } else if (b && ok) {
+      this.sfx('ui_click', 0.6, 1);
+      b.fn();
     }
   }
 
@@ -208,7 +267,11 @@ export class KitPause {
     if (!this.shown) {
       this.k = 0;
       this.t0 = performance.now();
+      this.kbd = false;
+      this.focus = -1;
     }
+    // (a run's board belongs to its scene: a scene change under it folds it away)
+    this.scene = this.eng?.current ?? null;
     this.shown = true;
     this.root.style.display = 'block';
     requestAnimationFrame(() => (this.root.style.background = 'rgba(12,7,3,0.5)'));
@@ -232,6 +295,7 @@ export class KitPause {
   // ------------------------------------------------------------------ building
   private clear() {
     for (const t of this.tgls) t.label.dispose();
+    for (const s of this.slds) s.name.dispose();
     for (const o of this.owned) o.dispose();
     this.owned = [];
     for (const c of [...this.board.children]) this.board.remove(c);
@@ -270,6 +334,7 @@ export class KitPause {
 
   private text(kit: UiKit, s: string, x: number, y: number, size: number, style: InkStyle, align: 'left' | 'center' | 'right' = 'left') {
     const t = kit.text(s, { size, style, align, outline: false });
+    t.group.traverse((o) => (o.frustumCulled = false));
     t.group.position.set(x, y, 0.016);
     this.board.add(t.group);
     return t;
@@ -277,6 +342,9 @@ export class KitPause {
 
   private go(page: 'pause' | 'settings') {
     const kit = UiKit.peek();
+    // the keys keep their place: back on the pause page they land on SETTINGS, a new page starts at its top
+    // (the same page rebuilt, a plank relabelled, keeps its row)
+    this.focus = !this.kbd ? -1 : page === this.page && this.owned.length ? this.focus : page === 'pause' && this.page === 'settings' ? 1 : 0;
     this.page = page;
     this.clear();
     if (!kit) {
@@ -306,7 +374,7 @@ export class KitPause {
         const y = ROW0 - i * ROW;
         // a touch device aims with the thumb, so its speed slider reads AIM SPEED
         const name = d.key === 'sens' && this.eng?.input.touchDevice ? 'AIM SPEED' : d.label;
-        this.owned.push(this.text(kit, name, -0.86, y, 0.04, 'ink'));
+        const nameT = this.text(kit, name, -0.86, y, 0.04, 'ink');
         // the rail ends short of the value column so the figures sit clear of its end cap
         const len = 0.31, x = -0.235;
         const s = new KitSlider(kit, len);
@@ -320,7 +388,7 @@ export class KitPause {
         this.owned.push(proxy.geometry);
         const val = this.text(kit, d.show(st[d.key]), 0.02, y, 0.036, 'ink');
         this.owned.push(val);
-        this.slds.push({ key: d.key, s, proxy, x, len, min: d.min, max: d.max, val, show: d.show });
+        this.slds.push({ key: d.key, s, name: nameT, nameStr: name, y, st: 'ink', proxy, x, len, min: d.min, max: d.max, val, show: d.show });
       });
       // the gilt rule between the columns
       const div = kit.divider('gilt', 0.78);
@@ -362,7 +430,7 @@ export class KitPause {
         proxy.position.set(x + 0.25, y, 0.06);
         this.board.add(proxy);
         this.owned.push(proxy.geometry);
-        this.tgls.push({ t, proxy, label, name: rw.name, x, y, on: rw.on, fn: rw.fn });
+        this.tgls.push({ t, proxy, label, name: rw.name, x, y, st: rw.on() ? 'jade' : 'ink', on: rw.on, fn: rw.fn });
       });
       const back = this.mode === 'menu' ? this.actions[0] : { label: 'BACK', fn: () => this.go('pause') };
       if (back) this.plank(kit, back.label, -this.BH / 2 + 0.2, back.fn, 'gilt', this.plankW(kit, [back.label], 0.56));
@@ -374,23 +442,38 @@ export class KitPause {
     this.fit();
   }
 
-  /** the toggles follow their settings (a label lights jade when on) */
+  /** the toggles follow their settings (a label lights jade when on), and the row under the keys' highlight
+   *  writes its name in ember */
   private syncToggles() {
     const kit = UiKit.peek();
     if (!kit) return;
+    const lit = this.kbd ? this.rows()[this.focus] : null;
     for (const g of this.tgls) {
       const on = g.on();
-      if (on === g.t.on) continue;
-      g.t.set(on);
-      this.board.remove(g.label.group);
+      if (on !== g.t.on) g.t.set(on);
+      const st: InkStyle = lit === g.proxy ? 'ember' : on ? 'jade' : 'ink';
+      if (st === g.st) continue;
+      g.st = st;
       g.label.dispose();
-      g.label = this.text(kit, g.name, g.x + 0.11, g.y, 0.04, on ? 'jade' : 'ink');
+      g.label = this.text(kit, g.name, g.x + 0.11, g.y, 0.04, st);
+    }
+    for (const s of this.slds) {
+      const st: InkStyle = lit === s.proxy ? 'ember' : 'ink';
+      if (st === s.st) continue;
+      s.st = st;
+      s.name.dispose();
+      s.name = this.text(kit, s.nameStr, -0.86, s.y, 0.04, st);
     }
   }
 
   private slide(s: Sld) {
     const p = this.board.worldToLocal(new THREE.Vector3(this.mx, -this.my, 0));
-    const f = Math.min(1, Math.max(0, (p.x - (s.x - s.len / 2)) / s.len));
+    this.setF(s, (p.x - (s.x - s.len / 2)) / s.len);
+  }
+
+  /** a lever to a fraction of its rail: the setting follows, rounded to its figure */
+  private setF(s: Sld, f: number) {
+    f = Math.min(1, Math.max(0, f));
     s.s.set(f);
     let v = s.min + f * (s.max - s.min);
     if (s.key === 'sens') v = Math.round(v * 10) / 10;
@@ -435,6 +518,7 @@ export class KitPause {
   }
 
   private tick(dt: number) {
+    if (!this.leaving && this.mode === 'run' && this.scene && this.eng && this.eng.current !== this.scene) this.show(false);
     const t = (performance.now() - this.t0) / 1000;
     if (this.leaving) {
       // it lifts away
@@ -451,7 +535,7 @@ export class KitPause {
     // it drops in from above, a slight lean that settles
     this.stage.place(this.board, vw / 2, vh / 2 - (1 - this.k) * vh * 0.9, 1);
     this.board.rotation.z = (1 - Math.min(1, this.k)) * 0.06;
-    this.hot = this.leaving ? null : this.pick();
+    this.hot = this.leaving ? null : this.kbd ? (this.rows()[this.focus] ?? null) : this.pick();
     this.cv.style.cursor = this.hot ? 'pointer' : 'default';
     for (const b of this.btns) {
       const h = this.hot === b.b.proxy;

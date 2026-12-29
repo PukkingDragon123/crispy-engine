@@ -630,8 +630,9 @@ export class ShopUI {
     }
     this.goldBump = Math.max(0, this.goldBump - dt * 3);
     const W = q4(Math.ceil(pixelTextWidth(String(g), 16)) + 36);
-    // (the PURSE label hangs under the panel: the box takes it in)
-    return { x: 8 - (1 - this.goldShown) * (W + 10), y: 8, W, H: 37 };
+    // a chamfered chip set inside the letterbox's top bar (the coin itself says what it holds: no label)
+    const H = 20, bar = Math.round(this.h * 0.11);
+    return { x: 8 - (1 - this.goldShown) * (W + 10), y: Math.max(4, Math.round((bar - H) / 2)), W, H };
   }
   private lastGold: number | undefined;
   private drawPurse() {
@@ -640,17 +641,14 @@ export class ShopUI {
     const c = this.c;
     const label = String(this.gold ?? this.lastGold ?? 0);
     const { x, y, W } = B, H = 20;
-    // the kit's walnut plaque and reeded coin rim (Blender kit bakes; the painted parchment until they load)
+    // the kit's chamfered walnut plaque (a Blender kit bake; the painted parchment until it loads), no round rim
     const pl = KitBake.strip('plq', W + 14, H, this.K);
-    const rim = pl && KitBake.medal('coin', 22, this.K);
     if (pl) drawKit(c, pl, x - 4, y);
     else drawPanel(c, panel('parch', W, H, this.K, { seed: 4 }), x, y);
-    if (rim) drawKit(c, rim, x + 2, y - 1);
     const bob = -this.goldBump * 3;
     const S = 16 + this.goldBump * 3;
     drawArt(c, 'model:gold_coin', x + 13 - S / 2, y + 10 - S / 2 + bob, S, S, this.K);
     pixelText(c, label, x + 25, y + 1, pl ? { size: 16, color: '#ffe6a0', outline: '#1e0e06' } : { size: 16, color: '#7a5214', lip: '#f6e8c4' });
-    pixelText(c, 'PURSE', x + W / 2, y + H + 1, { size: 16, color: '#fff3d6', align: 'center', outline: '#2a1408' });
   }
 
   // ---------------------------------------------------------------- the porch choices

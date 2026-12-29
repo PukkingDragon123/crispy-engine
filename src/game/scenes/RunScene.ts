@@ -1186,18 +1186,32 @@ export class RunScene implements GameScene {
     e.input.setWantLock(!p);
     e.audio.setMuffle(p ? 0.6 : 0);
     e.audio.play(p ? 'paper_flutter' : 'ui_close', { volume: 0.7 });
-    this.hud3d.showPause(p, [
+    this.giveUpArmed = false;
+    this.hud3d.showPause(p, this.pauseActions());
+  }
+  /** GIVE UP asks twice: the first press turns its plank into the confirm */
+  private giveUpArmed = false;
+  private pauseActions() {
+    return [
       { label: 'RESUME', fn: () => this.setPaused(false) },
-      { label: 'GIVE UP THE HUNT', fn: () => {
-        this.setPaused(false);
-        this.endRun(false);
-      } },
+      {
+        label: this.giveUpArmed ? 'YES, GIVE UP' : 'GIVE UP THE HUNT',
+        fn: () => {
+          if (!this.giveUpArmed) {
+            this.giveUpArmed = true;
+            this.engine.audio.play('ui_error', { volume: 0.4, pitch: 0.8 });
+            this.hud3d.showPause(true, this.pauseActions());
+            return;
+          }
+          this.setPaused(false);
+          this.endRun(false);
+        },
+      },
       { label: 'MAIN MENU', fn: () => {
         this.setPaused(false);
-        const eng = this.engine;
         nav.menu();
       } },
-    ]);
+    ];
   }
 
   private endRun(won: boolean) {

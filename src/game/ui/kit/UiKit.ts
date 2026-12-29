@@ -1281,6 +1281,8 @@ export class UiStage {
   /** the first hit among `targets` under a screen point (pixels) */
   pick(xPx: number, yPx: number, targets: THREE.Object3D[]) {
     this.ray.setFromCamera(new THREE.Vector2((xPx / this.w) * 2 - 1, -(yPx / this.h) * 2 + 1), this.camera);
+    // an ortho ray starts mid-depth (z 0); start it at the near plane so pieces raised toward the camera are hit too
+    if (this.camera instanceof THREE.OrthographicCamera) this.ray.ray.origin.z = this.camera.position.z - this.camera.near;
     return this.ray.intersectObjects(targets, false)[0]?.object ?? null;
   }
   render(r: THREE.WebGLRenderer) {

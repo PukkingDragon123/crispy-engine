@@ -578,6 +578,13 @@ export class HudSet3D {
     const k = L.k;
     const prev = this.last ?? st;
     this.shown = { cells: Math.max(1, Math.min(4, st.cells ?? 4)), pylon: st.pylon ?? true };
+    if (!this.last) {
+      // (the first frame stands as the scene lays it out: a cell or pylon it keeps folded never shows folding,
+      // which left two empty cell stubs up in the cave while slow first frames ran the fold)
+      this.cellK.forEach((sp, i) => ((sp.x = i < this.shown.cells ? 1 : 0), (sp.v = 0)));
+      this.pylonK.x = this.shown.pylon ? 1 : 0;
+      this.pylonK.v = 0;
+    }
     const A = this.bU.uA.value, Bv = this.bU.uB.value, C = this.bU.uC.value;
     const t = this.t;
     // ------------------------------------------------ reactions

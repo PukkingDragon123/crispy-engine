@@ -2,7 +2,7 @@
 // Alagard on whole pixels (coverage thresholded, so it stays crisp at any HUD scale), set as
 // a solid block of type: a lit bevel on the top edge of every stroke, a face that darkens
 // toward its foot, a short extrusion stepping down-right in the face's own shaded tone, a
-// thin dark rim round the whole silhouette, and a soft drop shadow under it so the words
+// thin dark rim round the whole silhouette, and a hard drop shadow down-right so the words
 // float over the desert with no plate behind them. Cached per string and style.
 //
 //   text3d(c, 'QUEST TAKEN', x, y, { face: T3D.brass })          // HUD canvas, HUD px
@@ -156,22 +156,24 @@ export function text3dCanvas(str: string, o: Text3DOpts): Text3DSprite {
   out.width = W;
   out.height = H;
   const oc = out.getContext('2d')!;
-  // the soft drop shadow: the silhouette blurred and dropped under the letters
+  // the drop shadow (docs/STYLE.md): a hard copy of the silhouette set down-right in #0c0604, no blur
   if (sh > 0) {
     const sc = document.createElement('canvas');
     sc.width = W;
     sc.height = H;
     const sg = sc.getContext('2d')!;
     const si = sg.createImageData(W, H);
-    for (let i = 0; i < W * H; i++) if (d[i * 4 + 3]) si.data[i * 4 + 3] = 255;
+    const A = Math.round(255 * Math.min(1, 0.85 * sh + 0.25));
+    for (let i = 0; i < W * H; i++)
+      if (d[i * 4 + 3]) {
+        si.data[i * 4] = 12;
+        si.data[i * 4 + 1] = 6;
+        si.data[i * 4 + 2] = 4;
+        si.data[i * 4 + 3] = A;
+      }
     sg.putImageData(si, 0, 0);
-    oc.save();
-    oc.shadowColor = `rgba(16,8,4,${0.75 * sh})`;
-    oc.shadowBlur = 3 + size / 16;
-    oc.shadowOffsetX = 1 + W * 4;
-    oc.shadowOffsetY = 2;
-    oc.drawImage(sc, -W * 4, 0);
-    oc.restore();
+    const dx = Math.max(1, Math.round(size / 14));
+    oc.drawImage(sc, dx, dx + 1);
   }
   g.putImageData(img, 0, 0);
   oc.drawImage(mc, 0, 0);

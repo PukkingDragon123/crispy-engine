@@ -193,7 +193,7 @@ export class WaveDirector {
     if (!now && n <= this.wave && (this.phase === 'intro' || this.phase === 'combat' || this.phase === 'boss')) return;
     if (this.phase === 'break' && !now) {
       this.nextWave = n;
-      if (!this.armed && !this.rung && this.breakLeft > 3) this.ctx.toast('INTERMISSION', '#e0b373', `${Math.ceil(this.breakLeft)} s of calm. Relocate, shop, heal. Hold H to shake the hourglass.`);
+      if (!this.armed && !this.rung && this.breakLeft > 3) this.ctx.toast('INTERMISSION', '#e0b373', '[H] shake the glass');
       this.armed = true;
       return;
     }

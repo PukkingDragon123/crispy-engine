@@ -1131,7 +1131,13 @@ class BarInstance {
     if (this.out >= 0) return;
     this.out = 0;
     this.died = !this.lastA.st.src?.escaped;
-    if (this.died) uiSfx('counter_clang', 0.4, 0.55);
+    if (this.died) {
+      uiSfx('counter_clang', 0.4, 0.55);
+      // the epithet goes with the boss: only the name cracks and crumbles
+      this.lastA = { ...this.lastA, st: { ...this.lastA.st, title: '' } };
+      this.stampT = 9;
+      this.buildLabel(this.lastA);
+    }
   }
 
   update(dt: number, a: BossBarAnchor | null, s: number, visible: boolean) {
@@ -1270,6 +1276,8 @@ class BarInstance {
     // ------------------------------------------ the end: crumble or lift away
     let lift = 0, sag = 0, die = 0;
     if (this.out >= 0) {
+      // (a fall nobody came back to see, after a long cutscene or the hunter's own death: it just goes)
+      if (away && !hold) this.done = true;
       if (!(hold && this.out > 0.3)) this.out += dt;
       if (this.died) {
         die = ease(this.out / 0.45);
@@ -1326,7 +1334,8 @@ class BarInstance {
     const squash = this.intro > 0.28 && this.intro < 0.5 ? 1 - Math.sin(((this.intro - 0.28) / 0.22) * Math.PI) * 0.08 : 1;
     this.root.scale.set(SC, SC * squash, SC);
     this.root.rotation.set(-0.12 + Math.sin(this.t * 0.7) * 0.012, Math.sin(this.t * 0.5) * 0.015, -sag - this.shake * 0.005 * Math.sin(this.t * 40));
-    this.root.visible = visible || this.out >= 0;
+    // (a fall held while the HUD is away stays out of sight: it cracks and crumbles once the HUD is back)
+    this.root.visible = this.out >= 0 ? !hold : visible;
     this.root.updateMatrixWorld(true);
     this.U.uBarInv.value.copy(this.root.matrixWorld).invert();
     if (this.nameMat && this.label) this.glintU.uGlintM.value.copy(this.label.matrixWorld).invert();

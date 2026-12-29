@@ -205,6 +205,8 @@ interface CardObj {
   flip: number; // 1 = face down (dealing), eases to 0 when the art lands
   hasArt: boolean;
   lastCd: number;
+  /** the clocks have been read once (a "used" needs a change from a known value) */
+  primed: boolean;
   lastCharges: number;
   ready: number;
   wasReady: boolean;
@@ -442,7 +444,7 @@ export class TarotBar {
     for (const o of [frame, art, back]) o.frustumCulled = false;
     this.scene.add(group);
     const locked = !isSkillLearned(def.key);
-    return { def, group, tilt, frame, frameMat, glint, sweep: -1, art, artMat, pop: 0, flip: 1, hasArt: false, lastCd: 0, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint0: Math.random(), trickle: 0, locked, unlock: 0, lockK: locked ? 1 : 0, brk: -1, brkM: new THREE.Matrix4() };
+    return { def, group, tilt, frame, frameMat, glint, sweep: -1, art, artMat, pop: 0, flip: 1, hasArt: false, lastCd: 0, primed: false, lastCharges: -1, ready: 0, wasReady: true, flash: 0, seed: i * 1.7, sx: 0, sy: 0, sk: 1, glint0: Math.random(), trickle: 0, locked, unlock: 0, lockK: locked ? 1 : 0, brk: -1, brkM: new THREE.Matrix4() };
   }
 
   /** the seal's halves (HUD set pieces), loaded once the pile is dealt */
@@ -538,7 +540,10 @@ export class TarotBar {
       const cdNow = ult ? (uc ? (ucReady ? 0 : Math.max(0.06, uc.cd)) : st.ult >= 1 ? 0 : 99) : sk?.cd ?? 0;
       // used? cooldown jumped up, a charge was spent, or the ultimate fired
       const charges = sk?.charges ?? -1;
-      const used = ult ? (uc ? cdNow > c.lastCd + 0.4 : this.lastUlt >= 1 && st.ult < 0.5) : cdNow > c.lastCd + 0.4 || (charges >= 0 && c.lastCharges >= 0 && charges < c.lastCharges);
+      // (the first look only learns where the clocks stand: a card dealt on its cooldown, the ultimate above all,
+      // never spins as if just used, so it stays face to the camera until something changes)
+      const used = c.primed && (ult ? (uc ? cdNow > c.lastCd + 0.4 : this.lastUlt >= 1 && st.ult < 0.5) : cdNow > c.lastCd + 0.4 || (charges >= 0 && c.lastCharges >= 0 && charges < c.lastCharges));
+      c.primed = true;
       c.lastCd = cdNow;
       c.lastCharges = charges;
       // sealed until learned; learning it turns the card over with a flourish
