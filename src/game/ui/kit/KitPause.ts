@@ -264,11 +264,13 @@ export class KitPause {
     this.drag = null;
     this.down = false;
     if (!this.root.isConnected) document.body.appendChild(this.root);
+    const fresh = !this.shown;
     if (!this.shown) {
       this.k = 0;
       this.t0 = performance.now();
-      this.kbd = false;
-      this.focus = -1;
+      // (a run's board opens with RESUME lit, so the first Down already moves to the next plank)
+      this.kbd = mode === 'run';
+      this.focus = this.kbd ? 0 : -1;
     }
     // (a run's board belongs to its scene: a scene change under it folds it away)
     this.scene = this.eng?.current ?? null;
@@ -276,6 +278,7 @@ export class KitPause {
     this.root.style.display = 'block';
     requestAnimationFrame(() => (this.root.style.background = 'rgba(12,7,3,0.5)'));
     this.go(mode === 'menu' ? 'settings' : 'pause');
+    if (fresh && this.kbd) this.focus = 0;
     if (!this.raf) {
       this.last = performance.now();
       const loop = () => {

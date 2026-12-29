@@ -6,6 +6,7 @@
 //  • bone-and-blood health with damage trail, shake + flash; boost tail bar
 //  • sheriff-star rank badge, coins fly from the world into the gold purse
 //  • wave sign swings on chains; boss wanted-banner; ribbon toasts slide in
+import { KitPause } from './kit/KitPause';
 import { STATUS_INFO, StatusId } from '../combat/Status';
 import { UI, FONT, text, measure } from './PixelUI';
 import type { PaperQuest } from './MissionPaper';
@@ -382,6 +383,7 @@ export class Hud {
   }
   /** a cinematic title standing on screen this frame (cine/Cinema, HUD px): notes wait for it, markers fade off it */
   private titleZone: { x: number; y: number; w: number; h: number }[] = [];
+  private titleFade = 0;
   /** stamina ran dry (the 'staminaEmpty' event): the venom vessel flashes and shakes */
   staminaEmpty() {
     this.stamEmpty++;
@@ -566,7 +568,8 @@ export class Hud {
     this.late.length = 0;
     // a cinematic's letterbox tucks the whole HUD away (its bars would cut the vitals and the top row); it slides
     // back as the bars leave
-    const show = this.visible && !letterboxUp();
+    // (the pause board tucks it too: toasts, markers and the glass never poke out beside the board)
+    const show = this.visible && !letterboxUp() && !KitPause.get().shown;
     this.hint.style.display = s.locked || !show || this.suppressHint ? 'none' : 'block';
     this.enter += ((show ? 1 : 0) - this.enter) * Math.min(1, dt * (show ? 6 : 9));
     if (this.enter < 0.01) {
@@ -577,7 +580,12 @@ export class Hud {
     }
     const e = this.enter;
     const slide = (1 - e) * (1 - e);
-    this.titleZone = UiLayout.zonesOf('areatitle').map((r) => ({ x: r.x / this.scale, y: r.y / this.scale, w: r.w / this.scale, h: r.h / this.scale }));
+    const tz = UiLayout.zonesOf('areatitle').map((r) => ({ x: r.x / this.scale, y: r.y / this.scale, w: r.w / this.scale, h: r.h / this.scale }));
+    // (a title stops claiming its box as it starts to fade: the notes wait out its fade too, never print over it)
+    if (tz.length) {
+      this.titleZone = tz;
+      this.titleFade = 1.4;
+    } else if ((this.titleFade -= dt) <= 0) this.titleZone = [];
     this.anchors.slide = slide;
     const cx = Math.round(W / 2);
     // the 3D pieces shrink a little on small screens (phones), never below 60%
@@ -918,6 +926,8 @@ export class Hud {
           .map((t) => ({ t, d: hw ? Math.hypot(t.x - hw.x, t.z - hw.z) : 0 }))
           .sort((a, b) => a.d - b.d)
           .slice(0, 4);
+        // (markers that land on each other are pushed apart on screen: each owns its pin and its digits)
+        const placed: { x: number; y: number }[] = [];
         for (const { t, d } of list) {
           const p = this.project(t);
           let mx = p.x / this.scale, my = p.y / this.scale;
@@ -939,11 +949,23 @@ export class Hud {
           }
           // never on the day plaque and the hourglass
           if (Math.abs(mx - W / 2) < 170) my = Math.max(my, this.topCentreBottom() + 10);
+          for (let pass = 0; pass < 4; pass++) {
+            const hit = placed.find((q) => Math.abs(q.x - mx) < 46 && Math.abs(q.y - my) < 44);
+            if (!hit) break;
+            // slide along the edge it sits on, else step down past the other pin and its digits
+            if (edge && (mx <= L + 1 || mx >= R - 1)) my = my > H / 2 ? hit.y - 44 : hit.y + 44;
+            else if (edge && my <= T + 1) mx = hit.x + (mx < W / 2 ? -46 : 46);
+            else my = hit.y + 44;
+          }
+          placed.push({ x: mx, y: my });
           // over the action the pin shrinks back and keeps its distance to itself
-          const calm = !edge && this.inAction(mx, my);
+          // (and where it would cross the notes' column on the right it shrinks back too, its digits gone)
+          const nc = this.noteCol;
+          const overNotes = !!nc && mx + 34 > nc.left && my - 30 < nc.bottom;
+          const calm = (!edge && this.inAction(mx, my)) || overNotes;
           ar.markers.push({ x: mx, y: my, kind: t.kind, edge, ang, calm });
           if (hw && !calm) {
-            const dm = `${Math.round(d)} m`, tx = mx - (edge ? Math.cos(ang) * 8 : 0), ty = my + 12;
+            const dm = `${Math.round(d)} m`, tx = mx - (edge ? Math.cos(ang) * 8 : 0), ty = my + (edge ? 19 : 17);
             this.lt(() => text3d(c, dm, tx, ty, { face: T3D.gold, align: 'center', depth: 1 }));
           }
         }
@@ -1117,7 +1139,7 @@ export class Hud {
       const title0 = (tt.n ?? 1) > 1 ? `${tt.text} x${tt.n}` : tt.text;
       const subs0 = tt.sub ? wrapLines(tt.sub, colW, 2) : [];
       const bw = Math.max(pixelTextWidth(title0, 16) + 16, ...subs0.map((l) => pixelTextWidth(l, 16) + 8));
-      const bh = 20 + subs0.length * 13;
+      const bh = 24 + subs0.length * 13;
       let wait = false;
       for (let it = 0; it < 8; it++) {
         const box = { x: W - 12 - bw, y: ty - 3, w: bw + 4, h: bh + 3 };
@@ -1138,8 +1160,8 @@ export class Hud {
       // whole words slide in from the right margin; a little scarab gem ticks it off at the left
       const title = title0;
       const tw = text3d(c, title, xr, ty, { ...TYPE.body, face: inkFor(tt.color), align: 'right' });
-      // a brass rule draws itself in under the words, a bud at its tip, a glint running along it once
-      giltRule(c, xr, ty + 15, tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3))), tw, this.res);
+      // a brass rule draws itself in under the words (clear of the letters' feet and the count), a bud at its tip, a glint running along it once
+      giltRule(c, xr, ty + 20, tw * easeOutCubic(Math.min(1, Math.max(0, (tt.t - 0.08) / 0.3))), tw, this.res);
       const wink = tt.t < 0.45 ? 1 + Math.round(Math.sin(tt.t * 40) * 0.5) : 1;
       drawMark(c, 'lozenge', xr - tw - 9, ty + 7 + Math.sin(this.t * 3 + i * 1.3) * 0.8, 6 + (wink - 1) * 2, this.res);
       // the hint under it: short lines in the corner column, at most three (the whole note is kept in the ledger)
@@ -1148,15 +1170,15 @@ export class Hud {
         // ("[H] shake the glass": a key in brackets is set as its keycap before the words; touch keeps the words)
         const km = /^\[(\w+)\]\s*/.exec(ln);
         const words = km ? ln.slice(km[0].length) : ln;
-        const lw = text3d(c, words, xr - 6, ty + 17 + j * 13, { ...TYPE.note, align: 'right' });
+        const lw = text3d(c, words, xr - 6, ty + 23 + j * 13, { ...TYPE.note, align: 'right' });
         if (km && !this.touch) {
           const kc = inkKey(km[1], this.res);
-          drawPanel(c, kc, xr - 6 - lw - 4 - kc.w, ty + 16 + j * 13);
+          drawPanel(c, kc, xr - 6 - lw - 4 - kc.w, ty + 22 + j * 13);
         }
       });
       c.globalAlpha = 1;
       colL = Math.min(colL, xr - tw - 14, ...subs.map((ln) => xr - 6 - pixelTextWidth(ln, 16)));
-      ty += 20 + subs.length * 13 + 4; // (the next toast's box starts clear of this one's)
+      ty += 24 + subs.length * 13 + 4; // (the next toast's box starts clear of this one's)
       colB = ty;
     }
     this.noteCol = { left: Math.min(colL, this.use3D && this.paperBottom > 0 ? W - 214 : W), bottom: Math.max(colB, this.use3D ? this.paperBottom : 0) };

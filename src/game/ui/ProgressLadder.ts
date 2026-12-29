@@ -566,7 +566,10 @@ export class ProgressLadder {
     // a big title card has the band under the plaque: the tip waits, faded out, until it is gone
     // a title card, or a panel being read on another layer (the unlock card): the note waits, faded out
     // and while a fight is on (bodies close): notes never slide across mid-fight
-    const hold = this.d.hud.bigToast || UiLayout.modalUp('ladder') || this.fight;
+    // (a boss up anywhere counts as a fight: a showing tip bows out instead of hanging through it)
+    const boss = !!this.d.hud.last?.boss;
+    const fightOn = this.fight || boss;
+    const hold = this.d.hud.bigToast || UiLayout.modalUp('ladder') || fightOn;
     this.tipHold += ((hold ? 1 : 0) - this.tipHold) * Math.min(1, dt * 10);
     if (!this.tip && this.tipQ.length && this.show > 0.9 && !hold) {
       const id = this.tipQ.shift()!;
@@ -583,8 +586,10 @@ export class ProgressLadder {
     this.tipRect = null;
     UiLayout.set('ladder', []);
     if (!T) return;
-    if (!hold) T.t += dt;
-    const DUR = 5.5;
+    // short, by the ledger: a few seconds, and a fight sends it off at once (it never waits out a fight on screen)
+    const DUR = 4;
+    if (fightOn && T.t < DUR - 0.5) T.t = DUR - 0.5;
+    if (!hold || fightOn) T.t += dt;
     if (T.t > DUR) {
       this.tip = null;
       return;
@@ -609,7 +614,7 @@ export class ProgressLadder {
     c.clip();
     // 3D type, no paper (user note), set on the kit's slim lapis cartouche tab (gilt ropes, obelisk tips: the
     // loading track's family) so the note has a home; the line is spelled in along it
-    const vis = this.show * clamp01(e * 1.5) * (1 - this.tipHold);
+    const vis = this.show * clamp01(e * 1.5) * (fightOn ? 1 : 1 - this.tipHold);
     c.globalAlpha = vis;
     const sw = Math.round(sway);
     const TH = 24, end = Math.round((TH * 0.1) / 0.12);

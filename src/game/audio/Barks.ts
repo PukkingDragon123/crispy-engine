@@ -212,7 +212,7 @@ export class Barks {
     } catch {
       /* no voice: the words still float */
     }
-    say3D(this.ctx.engine, text, () => this.hero.pos, { key: 'pinch-bark', lift: 2.3, side: -0.75, size: 0.115, px: 52, wrap: 26, color: '#dcffe9', glow: '#2fbf7e', hdr: 1.3, voiceDur: sp?.duration, hold: 1.4 + text.length * 0.03, scene: this.ctx.scene, camera: this.ctx.camera });
+    say3D(this.ctx.engine, text, () => this.hero.pos, { key: 'pinch-bark', lift: 2.3, side: -0.75, size: 0.2, px: 60, wrap: 22, color: '#dcffe9', glow: '#2fbf7e', hdr: 1.3, voiceDur: sp?.duration, hold: 1.4 + text.length * 0.03, scene: this.ctx.scene, camera: this.ctx.camera });
   }
 
   // ---------------------------------------------------------------- subtitle
@@ -239,7 +239,7 @@ export class Barks {
   private updateText(rdt: number) {
     const cam = this.ctx.camera;
     const fit = (ft: FloatText3D) => {
-      const k = THREE.MathUtils.clamp(cam.position.distanceTo(ft.anchor) / 5.5, 0.6, 2.4);
+      const k = THREE.MathUtils.clamp(cam.position.distanceTo(ft.anchor) / 5.5, 0.6, 4.5);
       ft.mesh.scale.multiplyScalar(k);
     };
     if (this.sub) {

@@ -57,7 +57,7 @@ import type { Collider } from '../world/Colliders';
 import * as PM from '../models/props';
 import { modelEntry } from '../models/lookup';
 import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
-import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { makeVoxelMaterial, VoxelMaterial, ATMO } from '../../engine/render/VoxelMaterial';
 import { P } from '../../engine/voxel/palette';
 import { ITEMS, ItemId } from '../player/Items';
 import { clamp, damp, noise, rnd } from '../../engine/math/rand';
@@ -99,6 +99,7 @@ export interface MerchantHooks {
   bazaar?: () => import('../run/BazaarStock').BazaarDeps;
 }
 
+const _hzCol = new THREE.Color();
 const ARRIVE_R = 13; // ride inside this to be greeted
 const REARM_R = 17; // ...and out past this (for REARM_T seconds) before it can happen again
 const REARM_T = 4;
@@ -1784,6 +1785,8 @@ interface Visit {
   outAt: number;
   ozGo: boolean;
   skip: boolean;
+  /** stride pace along the path (the walk-in is brisk: a couple of seconds, not a stroll) */
+  pace?: number;
 }
 const _ndc = new THREE.Vector2();
 
@@ -2159,7 +2162,8 @@ export class Shop {
       return this.openFromArrival();
     }
     // ---- the camera: riding rig -> up past the sign -> down to her
-    const T = her instanceof Turtle ? 3.2 : 2.7;
+    // (brisk: the camera finds him in about two seconds; any key settles the rest)
+    const T = her instanceof Turtle ? 2.1 : 1.9;
     const u = smoother(A.t / T) * 2;
     catmull(A.P, u, this.shot.pos);
     catmull(A.L, u, this.shot.look);
@@ -2176,11 +2180,12 @@ export class Shop {
     // ---- her: in the shell until the camera finds her, then eyes first, then out
     if (!A.coaxed && A.t > T - 0.25) {
       A.coaxed = true;
-      her.coax(0.85);
+      her.coax(0.4);
     }
     her.lookAt = this.hunter ? _w.copy(this.hunter).add(_a.set(0, 1.4, 0)) : null;
     her.near = false;
-    her.update(h);
+    // (once coaxed he comes out a little quicker than his idle pace: the visit never waits on the animation)
+    her.update(A.coaxed && A.outAt < 0 ? h * 1.6 : h);
     if (A.coaxed && A.outAt < 0 && her.readyToGreet()) {
       A.outAt = A.t;
       this.greeted = true;
@@ -2190,7 +2195,7 @@ export class Shop {
     }
     this.updateSpeech(h);
     this.warmUp(h, 1);
-    if (A.outAt >= 0 && A.t > A.outAt + 1.8) this.openFromArrival();
+    if (A.outAt >= 0 && A.t > A.outAt + 0.9) this.openFromArrival();
   }
 
   /** the scene hands over to the shop (the wares tumble out, the camera arcs to the shop view) */
@@ -2278,7 +2283,7 @@ export class Shop {
     }
     const cam = this.ctx.camera;
     const dist = her.headPos(_v).distanceTo(cam.position);
-    const ft = new FloatText3D(text, { size: clamp(dist * 0.034, 0.07, 0.17), px: 48, cps: 40, wrap: 28, hdr: 1.0, glow: 'rgba(36,18,8,0.85)' }); // crisp, no bloom halo (user: much less glow)
+    const ft = new FloatText3D(text, { size: clamp(dist * 0.044, 0.09, 0.22), px: 52, cps: 40, wrap: 28, hdr: 1.0, glow: 'rgba(36,18,8,0.85)' }); // crisp, no bloom halo (user: much less glow)
     ft.anchor.copy(_v);
     this.ctx.scene.add(ft.mesh);
     this.speech = ft;
@@ -2407,7 +2412,7 @@ export class Shop {
     const v = this.visit!;
     const inp = this.input;
     v.t += h;
-    if ((v.phase === 'enter' || v.phase === 'exit') && v.t > 0.6 && (inp.wasPressed('Space') || inp.wasPressed('Enter') || inp.wasPressed('Mouse0') || inp.wasPressed('Escape'))) v.skip = true;
+    if ((v.phase === 'enter' || v.phase === 'exit') && v.t > 0.2 && (inp.wasPressed('Space') || inp.wasPressed('Enter') || inp.wasPressed('Mouse0') || inp.wasPressed('Escape'))) v.skip = true;
     switch (v.phase) {
       case 'talk':
         this.updateTalk(v, h);
@@ -2443,7 +2448,9 @@ export class Shop {
     this.handheld(1);
     g.lookAt = this.hunter ? _w.copy(this.hunter).add(_a.set(0, 1.5, 0)) : null;
     // the answers come up once he has said his piece
-    if (!v.choices && !v.go && v.t >= v.showAt && (!this.speech || this.speech.done) && !this.pendingLine) this.showChoices(v);
+    // (they rise while his first line is still being said, at once on any key: nobody waits out the typing)
+    const nudge = inp.wasPressed('Space') || inp.wasPressed('Enter') || inp.wasPressed('Mouse0');
+    if (!v.choices && !v.go && v.t >= v.showAt && ((!this.speech || this.speech.done) && !this.pendingLine || v.t >= v.showAt + 0.8 || nudge)) this.showChoices(v);
     this.placeChoices(v, h);
     // while you make up your mind, he talks
     if (v.choices && !v.go) this.chatter(h, false);
@@ -2499,7 +2506,7 @@ export class Shop {
     v.g.nod();
     if (c.go) {
       v.go = c.go;
-      v.goAt = v.t + (c.go === 'enter' ? 1.3 : 0.5);
+      v.goAt = v.t + (c.go === 'enter' ? 0.7 : 0.5);
     } else v.showAt = v.t + 1.1;
   }
 
@@ -2512,6 +2519,7 @@ export class Shop {
     v.doorAt = -1;
     v.ozGo = false;
     v.skip = false;
+    v.pace = 2.4;
     this.ui.hint = null;
     g.setRamp(true);
     g.lookAt = null;
@@ -2577,7 +2585,8 @@ export class Shop {
     for (; i < W.length - 2 && v.s > v.cum[i + 1]; i++);
     const ramp = v.path[i].y > 0.2 !== v.path[i + 1].y > 0.2 || (v.path[i].y > 0.2 && Math.abs(v.path[i].y - v.path[i + 1].y) > 0.3);
     const moving = go && v.s < total - 1e-4;
-    if (moving) v.s = Math.min(total, v.s + h * (ramp ? 1.15 : 1.5));
+    const pace = v.pace ?? 1;
+    if (moving) v.s = Math.min(total, v.s + h * (ramp ? 1.15 : 1.5) * pace);
     for (i = 0; i < W.length - 2 && v.s > v.cum[i + 1]; i++);
     const L = Math.max(1e-4, v.cum[i + 1] - v.cum[i]);
     const k = c01((v.s - v.cum[i]) / L);
@@ -2587,7 +2596,7 @@ export class Shop {
     const dy = wrapPi(want - v.yaw);
     v.yaw += Math.sign(dy) * Math.min(Math.abs(dy), 7 * h);
     v.walkAmt = damp(v.walkAmt, moving ? 1 : 0, 6, h);
-    v.walkPh += h * 7.2 * v.walkAmt;
+    v.walkPh += h * 7.2 * v.walkAmt * Math.sqrt(pace);
     v.breath += h;
     if (!a) return v.s >= total - 1e-4;
     strideVisitor(a, v.walkPh, v.walkAmt, v.breath);
@@ -2621,13 +2630,17 @@ export class Shop {
   private updateEnter(v: Visit, h: number) {
     const g = v.g, rm = g.meta.room ?? {};
     // Ozymandias goes in ahead and opens up
-    if (!v.ozGo && v.t > 0.45) {
+    if (!v.ozGo && v.t > 0.2) {
       v.ozGo = true;
       g.setDoor(true);
       g.riderWalk(true);
     }
-    const arrived = this.walkActor(v, h, g.rampDown && v.t > 1.0);
-    if (v.skip) return this.enterShop(v);
+    const arrived = this.walkActor(v, h, (g.rampDown && v.t > 0.35) || v.t > 0.8);
+    // (a couple of seconds at most: past that the doorway shot cuts in, exactly as a skip does)
+    if (v.skip || (v.t > 3.4 && v.doorAt < 0) || v.t > 4.4) {
+      v.skip = true;
+      return this.enterShop(v);
+    }
     const sI = v.cum[5] ?? 0;
     if (v.doorAt < 0 && v.s >= sI - 0.05) {
       v.doorAt = v.t;
@@ -2640,13 +2653,13 @@ export class Shop {
       this.followTarget(v, _a, _b);
       v.cp.lerp(_a, 1 - Math.exp(-3.2 * h));
       v.cl.lerp(_b, 1 - Math.exp(-4 * h));
-      const e = smoother(v.t / 1.8);
+      const e = smoother(v.t / 1.1);
       this.shot.pos.lerpVectors(v.base.pos, v.cp, e);
       this.shot.look.lerpVectors(v.base.look, v.cl, e);
       this.shot.fov = mix(v.base.fov, 52, e);
     } else {
       // through the door after him, to the doorway shot of the shop
-      const k = smoother((v.t - v.doorAt) / 1.7);
+      const k = smoother((v.t - v.doorAt) / 1.1);
       const pts = [v.from.pos, g.toWorld([2.15, 4.48, 0.1], new THREE.Vector3()), g.toWorld(rm.cam ?? [1.3, 4.38, 0.1], new THREE.Vector3())];
       catmull(pts, k * 2, this.shot.pos);
       this.shot.look.lerpVectors(v.from.look, g.toWorld(rm.look ?? [-0.8, 3.75, -0.35], _c), smoother(k * 1.15));
@@ -2682,6 +2695,8 @@ export class Shop {
     const deps = v.hooks.bazaar?.();
     if (deps) {
       v.phase = 'bazaar';
+      // (his walking copy stands just under the doorway lens: it steps out of shot before the hall fades in)
+      if (v.actor) v.actor.root.visible = false;
       this.ui.hint = null;
       this.ui.talk = null;
       const bz = this.bazaarHall();
@@ -2727,6 +2742,8 @@ export class Shop {
     g.indoor = false;
     v.phase = 'exit';
     v.t = 0;
+    v.pace = 1.6;
+    if (v.actor) v.actor.root.visible = true;
     v.outAt = -1;
     v.ozGo = false;
     v.skip = false;
@@ -4235,9 +4252,41 @@ export class Shop {
     u.uTintShadows.value.setRGB(mix(g.s.r, 0.99, k), mix(g.s.g, 0.97, k), mix(g.s.b, 1.03, k));
     u.uSaturation.value = mix(g.sat, g.sat + 0.06, k);
     u.uVignette.value = mix(g.vig, Math.max(g.vig, 0.48), k);
+    this.clearHaze(k);
+  }
+
+  /** the talk and the shop are close-up scenes: the storm's orange murk and the far haze thin right out so Gobi,
+   *  the house and Ozymandias read clean (the world's own values come back with the grade) */
+  private haze: { near: number; far: number; col: THREE.Color; u: number[] } | null = null;
+  private clearHaze(k: number) {
+    const fog = this.ctx.world?.env?.fog as THREE.Fog | undefined;
+    if (!fog) return;
+    if (!this.haze) this.haze = { near: fog.near, far: fog.far, col: fog.color.clone(), u: [ATMO.u[4], ATMO.u[5], ATMO.u[6], ATMO.u[10], ATMO.u[11]] };
+    const z = this.haze;
+    fog.near = mix(z.near, Math.max(z.near, 40), k);
+    fog.far = mix(z.far, Math.max(z.far, 220), k);
+    // (a murky fog colour cools back toward a clean sand-light)
+    fog.color.copy(z.col).lerp(_hzCol.setHex(0xd9c2a0), k * 0.6);
+    ATMO.u[10] = mix(z.u[3], Math.min(z.u[3], 3.2), k);
+    ATMO.u[11] = mix(z.u[4], Math.min(z.u[4], 0.35), k);
+  }
+  private restoreHaze() {
+    const z = this.haze;
+    this.haze = null;
+    const fog = this.ctx.world?.env?.fog as THREE.Fog | undefined;
+    if (!z || !fog) return;
+    fog.near = z.near;
+    fog.far = z.far;
+    fog.color.copy(z.col);
+    ATMO.u[4] = z.u[0];
+    ATMO.u[5] = z.u[1];
+    ATMO.u[6] = z.u[2];
+    ATMO.u[10] = z.u[3];
+    ATMO.u[11] = z.u[4];
   }
 
   private restoreGrade() {
+    this.restoreHaze();
     const u = this.ctx.engine.post?.u;
     const g = this.grade;
     this.grade = null;

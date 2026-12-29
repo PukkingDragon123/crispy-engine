@@ -283,13 +283,13 @@ export class Bazaar {
     this.cam.pos.set(dz.x, 1.65, dz.z + 0.6);
     this.cam.look.set(0, 1.5, 0);
     this.cam.fov = 58;
-    this.glideTo(this.hallView(), 1.6);
+    this.glideTo(this.hallView(), 1.1);
     Patron.visit();
     this.reveals = Patron.unseen();
     this.say(rnd.pick(this.night ? SAY.night : SAY.hello), 'laugh', 0.9);
     ctx.sfx('door_creak', null, 0.5, 0.9);
     this.state = 'open';
-    this.busy = 1.2;
+    this.busy = 0.5;
     void eng.fadeIn(first ? 0.6 : 0.4);
   }
 
@@ -1244,6 +1244,27 @@ export class Bazaar {
     this.busy = 2.4;
   }
   private revealing: { st: Stall; t: number; burst?: boolean } | null = null;
+  /** every tarp still to come off goes at once, and the camera settles on the hall with its keys */
+  private skipReveals() {
+    for (let n = 0; n < 12 && (this.revealing || this.reveals.length); n++) {
+      if (!this.revealing) {
+        const id = this.reveals[0];
+        const st = this.byId.get(id);
+        if (!st) {
+          this.reveals.shift();
+          continue;
+        }
+        this.revealing = { st, t: 0 };
+      }
+      const R = this.revealing!;
+      R.burst = true;
+      if (R.st.tarp) this.dropTarp(R.st);
+      R.t = 2;
+      this.updateReveal(0);
+    }
+    this.busy = 0;
+    this.goHall();
+  }
   private updateReveal(h: number) {
     const R = this.revealing;
     if (!R) return;
@@ -1288,6 +1309,11 @@ export class Bazaar {
     this.shake = Math.max(0, this.shake - h);
     if (this.state === 'open') {
       this.pollPad();
+      // (a tarp coming off never holds the keys: Esc, a click or Space finishes the reveals at once)
+      if ((this.revealing || this.reveals.length) && this.t > 0.3) {
+        const inp = this.host.input;
+        if (inp.wasPressed('Escape') || inp.wasPressed('Space') || inp.wasPressed('Mouse0') || inp.wasPressed('Mouse2') || inp.wasPressed('Enter')) this.skipReveals();
+      }
       if (!this.busy && !this.haggling && !this.toss && !this.revealing) {
         if (this.reveals.length) this.revealNext();
         else this.handleInput();
