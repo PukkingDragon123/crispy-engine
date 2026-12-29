@@ -188,12 +188,20 @@ export function stalagmite(variant: number) {
   const [tx, tz] = axis(1);
   const crater = ellF([tx, H + 0.02, tz], [R0 * 0.14, R0 * 0.1, R0 * 0.14]);
   const cap = ellF([tx, H - R0 * 0.12, tz], [R0 * 0.24, R0 * 0.2, R0 * 0.24]);
-  // rimstone: three terraced pools stepping out round the foot
+  // rimstone: three terraced dams stepping out and downhill round the foot, each one lobed like spilt wax,
+  // its crest rising and dipping, the outer ones broken where the water found a way through
+  const down = hash3(seed, 2, 7) * Math.PI * 2;
   const rims = [0, 1, 2].map((k) => {
-    const r = R0 * (1.35 + k * 0.34), y = 0.2 - k * 0.07;
-    return { r, y, f: ((x: number, yy: number, z: number) => {
-      const d = Math.hypot(x, z) * (1 + 0.06 * Math.sin(Math.atan2(z, x) * 5 + k)) - r;
-      return Math.max(d, yy - y, -yy);
+    const r = R0 * (1.22 + k * 0.3), y = 0.17 - k * 0.055;
+    const ox = Math.cos(down) * R0 * 0.14 * k, oz = Math.sin(down) * R0 * 0.14 * k;
+    const lobe = (a: number) => 1 + 0.17 * noise.n2(Math.cos(a) * 1.4 + k * 3.1, Math.sin(a) * 1.4 + seed) + 0.05 * Math.sin(a * 9 + k * 2 + seed);
+    const crest = (a: number) => y * (0.7 + 0.45 * (noise.n2(a * 1.7 + k, seed * 0.7) * 0.5 + 0.5));
+    return { r, y, ox, oz, lobe, crest, f: ((x: number, yy: number, z: number) => {
+      const a = Math.atan2(z - oz, x - ox);
+      // a breach in the outer dams
+      if (k > 0 && noise.n2(a * 1.9 + k * 5, seed * 1.3) > 0.42) return 1;
+      const d = Math.hypot(x - ox, z - oz) - r * lobe(a);
+      return Math.max(d, yy - crest(a), -yy);
     }) as F };
   });
   const rimF: F = (x, y, z) => Math.min(...rims.map((r) => r.f(x, y, z)));
@@ -202,9 +210,14 @@ export function stalagmite(variant: number) {
   rast(s, [[-R, 0, -R], [R, H + 0.3, R]], (x, y, z) => smax(smin(smin(body(x, y, z), cap(x, y, z), R0 * 0.1), rimF(x, y, z), 0.12), -crater(x, y, z), 0.04), (x, y, z, n) => {
     if (crater(x, y, z) < vs * 1.2) return POOL;
     if (body(x, y, z) > vs && rimF(x, y, z) < vs) {
-      // rim lips pale, pool floors a film of still water
-      for (const r of rims) if (Math.abs(r.y - y) < vs * 1.1 && Math.hypot(x, z) > r.r - vs * 2.4 && Math.hypot(x, z) < r.r + vs * 1.2) return WET.hi;
-      return n[1] > 0.8 ? POOL : tone(WET, n, 0.1);
+      // the lip of each dam catches the light in broken runs; the pools are wet dark stone with a few
+      // puddles of still water lying in the low spots, never one flat pale sheet
+      for (const r of rims) {
+        const a = Math.atan2(z - r.oz, x - r.ox), dr = Math.hypot(x - r.ox, z - r.oz) - r.r * r.lobe(a);
+        if (Math.abs(r.crest(a) - y) < vs * 1.1 && dr > -vs * 2.2 && dr < vs * 1.2) return noise.n2(a * 4 + r.r, seed) > -0.15 ? WET.hi : WET.lt;
+      }
+      if (n[1] > 0.8) return noise.n2(x * 3.1 + seed, z * 3.1) > 0.3 ? POOL : hash3(Math.floor(x / vs), seed, Math.floor(z / vs)) < 0.3 ? WET.sh : WET.base;
+      return tone(WET, n, -0.05);
     }
     return fp(x, y, z, n);
   }, (c) => (c === POOL ? dripFl : 0));
@@ -400,8 +413,23 @@ export function caveColumn(H: number, R: number, seed = 0) {
         s.m.set(i, j, k, col);
       }
   }
-  // rimstone dams spilling around the foot
-  for (let k = 0; k < 3; k++) s.disc([0, k * 0.08, 0], R * (2.3 + k * 0.45), 0.14 + 0.05 * (2 - k), 'y', col, undefined, R * (2.0 + k * 0.45));
+  // rimstone dams spilling round the foot: lobed, crests rising and dipping, the outer ones breached
+  for (let k = 0; k < 3; k++) {
+    const r0 = R * (2.3 + k * 0.45), th = 0.14 + 0.05 * (2 - k);
+    const ext = Math.ceil((r0 * 1.3) / vs);
+    for (let i = -ext; i <= ext; i++)
+      for (let j = -ext; j <= ext; j++) {
+        const x = (i + 0.5) * vs, z = (j + 0.5) * vs;
+        const a = Math.atan2(z, x);
+        if (k > 0 && noise.n2(a * 1.9 + k * 5, seed * 1.3 + 2) > 0.4) continue;
+        const rr = r0 * (1 + 0.16 * noise.n2(Math.cos(a) * 1.4 + k * 3.1, Math.sin(a) * 1.4 + seed) + 0.04 * Math.sin(a * 9 + k + seed));
+        const d = Math.hypot(x, z);
+        const w = R * 0.32 * (0.7 + 0.3 * Math.sin(a * 3 + k));
+        if (d > rr || d < rr - w) continue;
+        const h = Math.max(1, Math.round(((th + k * 0.08) * (0.75 + 0.4 * (noise.n2(a * 2.3 + k, seed) * 0.5 + 0.5))) / vs));
+        for (let y = 0; y < h; y++) s.m.set(i, y, j, col);
+      }
+  }
   wetGlints(s, 0.03, 0xffffff, seed);
   return { model: s.m, voxelSize: vs };
 }

@@ -31,7 +31,6 @@ import { touchScreen, type Input } from '../../engine/Input';
 import { damp } from '../../engine/math/rand';
 import { RankUpCine, CineHero, LightPillar, SkillUnlock, GambleShow } from './RankUpCine';
 import { resolveGamble, GambleOutcome } from '../run/UpgradesExtra';
-import { GlyphRings } from '../fx/SerketSpirit';
 import type { CameraRig } from '../player/CameraRig';
 import { BulletCam, type BulletCamHost } from '../fx/BulletCam';
 import { Cinema } from '../cine/Cinema';
@@ -70,8 +69,8 @@ interface Card {
   panelOpen: boolean;
   pillar: LightPillar | null;
   pillarK: number;
-  /** learn-a-skill cards: a ring of 3D hieroglyphs orbits them */
-  glyphs: GlyphRings | null;
+  /** learn-a-skill cards: fine gilt dust traces their frame from behind (time to the next mote) */
+  dust: number;
   fly: { t: number; from: THREE.Vector3; ctrl: THREE.Vector3; to: THREE.Vector3; mode: 'hero' | 'dive' | 'deal' } | null;
   crumble: number;
   crumbleFrom: THREE.Vector3 | null;
@@ -93,10 +92,10 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
-const hintCards = (rerolls: number) =>
+const hintCards = (rerolls: number, n: number) =>
   TOUCH
     ? `TAP: lift a card · TAP AGAIN: claim it · HOLD: turn · SWIPE UP ${rerolls}: reroll · SWIPE DOWN: banish it`
-    : `HOVER: details · CLICK / 1-4: claim · RIGHT-DRAG: turn · R ${rerolls}: reroll · B: banish`;
+    : `HOVER: details · CLICK / 1-${n}: claim · RIGHT-DRAG: turn · R ${rerolls}: reroll · B: banish`;
 /** a dealt hand (the ride's omens): no reroll, no banish */
 const hintDeal = (n: number) => (TOUCH ? 'TAP: lift a card · TAP AGAIN: take it · HOLD: turn' : `HOVER: details · CLICK / 1-${n}: take it · RIGHT-DRAG: turn`);
 /** a touch screen: the first tap lifts a card (its ledger opens), a second tap on it claims it */
@@ -121,12 +120,8 @@ export interface PickerOpts {
 /** rank-ups per run that get the full-length bullet-cam before it switches to the quick cut */
 const BULLET_FULL = 3;
 
-/** the learn card's hieroglyph halo: tilted steeply so it rings the card instead of crossing its art */
-function glyphHalo(parent: THREE.Object3D, sc: number) {
-  const g = new GlyphRings(parent, [{ radius: 0.62 * sc, y: 0, count: 14, speed: 0.9, tilt: [1.08, 0.05] }], 1.05);
-  g.tileScale = 0.55;
-  return g;
-}
+/** the learn card's gilt dust: STYLE gold, crisp star motes a few pixels across */
+const DUST_COL = [0xf4c84a, 0xfff8d6, 0xdaa42e];
 
 export class CardPicker {
   active = false;
@@ -165,6 +160,9 @@ export class CardPicker {
   private chosen: Card | null = null;
   private late: (dt: number, rdt: number) => void;
   private offRank: () => void;
+  private offBoss: () => void;
+  /** the rank number of the hand on the table (handed back if the stage has to yield) */
+  private curRank: number | null = null;
   private time = 0;
   /** a tarot skill being learned (its cinematic, then its flight to the bar) */
   private unlock: SkillUnlock | null = null;
@@ -192,6 +190,8 @@ export class CardPicker {
     ctx.engine.overlay.appendChild(this.hint);
     this.cine = new RankUpCine(ctx);
     this.offRank = ctx.events.on('rankUp', (r: number) => this.ranks.push(r));
+    // a boss arriving under an open hand: the stage yields (the hand waits for the arrival to finish)
+    this.offBoss = ctx.events.on('bossIntro', () => this.yieldStage(true));
     // the stage runs after the scene's update (camera, the hero's visibility, the stage's own particles)
     this.late = (dt, rdt) => this.lateUpdate(dt, rdt);
     ctx.engine.onAfterUpdate.push(this.late);
@@ -231,6 +231,7 @@ export class CardPicker {
     this.bulletOn = false;
     this.cine.dispose();
     this.offRank();
+    this.offBoss();
     const l = this.ctx.engine.onAfterUpdate;
     const i = l.indexOf(this.late);
     if (i >= 0) l.splice(i, 1);
@@ -303,6 +304,9 @@ export class CardPicker {
     const cur = this.ctx.engine.current as any;
     if (!this.ctx.engine.input.enabled) return true;
     if (cur?.zoneCine?.active || cur?.intro?.active || cineFlags.zone || cineFlags.choice) return true;
+    // a boss arrival (or any other shot) holds the run camera
+    const rig = this.camRig();
+    if (rig && (rig.cine || rig.cineBlend > 0.05)) return true;
     return Cinema.busy() || !!(Cinema as any).inst?.ccam?.on;
   }
 
@@ -399,6 +403,7 @@ export class CardPicker {
     if (!dl) this.queue--;
     this.dealing = dl;
     const rank = dl ? null : this.ranks.length ? this.ranks.shift()! : null;
+    this.curRank = rank;
     const n = this.ctx.run && (this.up as any).stats?.get?.('luck') >= 10 ? 4 : 3;
     const offers = dl ? dl.offers : (this.pre ?? this.up.roll(n));
     if (!dl) this.pre = null;
@@ -460,7 +465,7 @@ export class CardPicker {
       const u = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) : 0;
       const z = depth - 0.22 * u * u;
       let y = staged ? hh * (0.53 - 0.11 * u * u) : -hh * 0.02;
-      y = Math.min(y, hh * 0.95 - CARD_H * sc * 0.57); // the rarity ribbon rides above the frame
+      y = Math.min(y, hh * 0.88 - CARD_H * sc * 0.57); // the rarity ribbon rides above the frame, clear of the screen top
       out.push({ c: new THREE.Vector3((i - (n - 1) / 2) * sx * sc, y, z), roll: staged ? -u * 0.08 : 0, yaw: -u * 0.15 });
     }
     return { cards: out, sc };
@@ -526,8 +531,7 @@ export class CardPicker {
         panelOpen: false,
         pillar: entrance === 'pillar' ? new LightPillar(this.group, ground, home.y - gy + 1.4, learn ? JADE : RARITY[r].hex, 1.25 * L.sc) : null,
         pillarK: 0,
-        // (a steep halo: its near side passes under the card's foot, never across its face; soft, small tiles)
-        glyphs: learn ? glyphHalo(this.group, L.sc) : null,
+        dust: 0,
         fly: null,
         crumble: -1,
         crumbleFrom: null,
@@ -543,7 +547,6 @@ export class CardPicker {
   private kill(c: Card) {
     c.card.dispose();
     c.pillar?.dispose();
-    c.glyphs?.dispose();
     c.homeHit.removeFromParent();
   }
 
@@ -696,6 +699,50 @@ export class CardPicker {
     this.cine.release();
   }
 
+  /** the hunter went down, or a boss arrived, while a hand was open: the stage steps aside at once and the
+   *  hand goes back to the front of the queue (same cards, nothing spent), to be dealt again once he is back
+   *  in the hunt and the lens is free. Never mid-claim: a claim resolves in real time and releases itself. */
+  private yieldStage(arrival: boolean) {
+    if (!this.active || this.phase !== 'show' || this.unlock || this.show) return;
+    const offers = this.cards.map((c) => c.offer);
+    for (const c of [...this.cards, ...this.dying]) this.kill(c);
+    this.cards = [];
+    this.dying = [];
+    if (this.dealing) {
+      this.deals.unshift(this.dealing);
+      this.dealing = null;
+    } else if (offers.length) {
+      this.queue++;
+      if (this.curRank !== null) this.ranks.unshift(this.curRank);
+      this.pre = offers;
+    }
+    this.curRank = null;
+    const eng = this.ctx.engine;
+    this.active = false;
+    this.busy = false;
+    this.phase = 'idle';
+    this.hovered = null;
+    this.touchLift = null;
+    this.dragging = null;
+    this.wantPick = -1;
+    this.bulletWait = 0;
+    this.hint.style.display = 'none';
+    eng.paused = false;
+    eng.audio.setMuffle(0);
+    eng.input.setWantLock(true);
+    // the camera belongs to whoever took the lens: no hand-back blend
+    this.cine.release();
+    if (arrival) eng.letterbox(true, 0.2);
+  }
+
+  /** the hunter is down: dying, weighed in the Duat, the run over */
+  private heroDown() {
+    const top = this.ctx.engine.current as any;
+    if (!top) return true;
+    const h = this.heroNow() as any;
+    return !!(top.dying || top.trial || top.gameOver || (h && h.alive === false));
+  }
+
   // ---------------------------------------------------------------- per frame
 
   update(rdt: number) {
@@ -734,6 +781,7 @@ export class CardPicker {
       this.begin();
     }
     if (!this.active) return;
+    if (this.phase === 'show' && this.heroDown()) return this.yieldStage(false);
     this.time += rdt;
     const ctx = this.ctx;
     const inp = this.input;
@@ -772,7 +820,9 @@ export class CardPicker {
       return;
     }
     if (cine.inCards) {
-      const ht = this.dealing ? hintDeal(this.cards.length) : hintCards(this.up.rerolls);
+      // the hand is framed for the full screen: no cinema bars over the card tops
+      if (parseFloat(ctx.engine.barTop.style.height || '0') > 0) ctx.engine.letterbox(false, 0.25);
+      const ht = this.dealing ? hintDeal(this.cards.length) : hintCards(this.up.rerolls, this.cards.length);
       this.setHint(ht);
     }
     // keyboard picks
@@ -855,7 +905,9 @@ export class CardPicker {
     const lo = x - cw2 - (c.side < 0 ? pw : 0);
     if (lo < -hw + m) x += -hw + m - lo;
     const ch2 = (CARD_H * s) / 2;
-    if (y + ch2 > hh - m) y = hh - m - ch2;
+    // (the rarity ribbon rides above the frame: it stays in the shot too)
+    const top = CARD_H * s * 0.6;
+    if (y + top > hh - m) y = hh - m - top;
     if (y - ch2 < -hh + m) y = -hh + m + ch2;
     return out.set(x, y, d);
   }
@@ -996,14 +1048,25 @@ export class CardPicker {
     }
   }
 
-  /** the hieroglyph ring around a learn card follows it (assembles once it is home) */
+  /** a learn card: fine gilt dust traces its frame just outside the edge and a hair behind it, so the
+   *  card itself always occludes it (never a mote across the art or the name) */
   private orbit(c: Card, rdt: number, want: number) {
-    const g = c.glyphs;
-    if (!g) return;
-    g.group.position.copy(c.mesh.position);
-    g.appear = Math.max(0, Math.min(1, g.appear + (want ? rdt * 1.4 : -rdt * 3)));
-    g.fade = c.crumble >= 0 ? Math.max(0, 1 - c.crumble * 2) : c.fly ? Math.max(0, 1 - c.fly.t * 3) : 1;
-    g.update(rdt);
+    if (!c.offer.def.learn || !want || c.crumble >= 0 || c.fly || !c.mesh.visible) return;
+    c.dust -= rdt;
+    const p = this.cine.p;
+    while (c.dust <= 0) {
+      c.dust += 0.035;
+      // a point on the frame's outline, a few millimetres out
+      const per = Math.random() * 2 * (CARD_W + CARD_H);
+      let x: number, y: number;
+      if (per < CARD_W) (x = per - CARD_W / 2), (y = CARD_H / 2);
+      else if (per < CARD_W + CARD_H) (x = CARD_W / 2), (y = CARD_H / 2 - (per - CARD_W));
+      else if (per < 2 * CARD_W + CARD_H) (x = CARD_W / 2 - (per - CARD_W - CARD_H)), (y = -CARD_H / 2);
+      else (x = -CARD_W / 2), (y = -CARD_H / 2 + (per - 2 * CARD_W - CARD_H));
+      _v.set(x * 1.05, y * 1.04, -0.03);
+      c.mesh.localToWorld(_v);
+      p.emit({ pos: _v, count: 1, vel: { x: 0, y: 0.12, z: 0 }, spread: 0.12, life: [0.45, 0.9], size: [0.022, 0.006], sprite: ['star4', 'spark'], additive: true, color: DUST_COL, drag: 1.5, fadeIn: 0.15 });
+    }
   }
 
   private animateFly(rdt: number) {

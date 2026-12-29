@@ -13,6 +13,8 @@ import { hash3 } from '../../engine/math/rand';
 import { ARENA, arenaProfile, domainFloor, standingStone } from '../models/props/serketDomain';
 import { fossilClaw, fossilRib, fossilTail, fossilVertebra } from '../models/props/domainRelics';
 import { lightShaft } from '../fx/LightShaft';
+import { VF } from '../../engine/voxel/VoxelModel';
+import { domainInlay } from './DomainInlay';
 
 export interface SetUniforms {
   uDis: { value: number };
@@ -235,11 +237,25 @@ const STONES: { g: THREE.BufferGeometry; h: number }[] = [];
 const SHARDS: THREE.BufferGeometry[] = [];
 
 /** the ring of Serket's domain, centred on `center` (floor height = center.y) */
-export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: THREE.Material): Arena {
+export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: THREE.Material, u?: SetUniforms): Arena {
   const group = new THREE.Group();
   group.position.copy(center);
   if (!FLOOR) {
     const f = domainFloor();
+    // her mark is laid in as a fine carved inlay (DomainInlay): the floor's half-metre glowing voxels that
+    // drew it before go back to plain cut slate (a shade darker, the bed the inlay sits in)
+    const lit: [number, number, number][] = [];
+    f.model.forEach((x, y, z, _c, fl) => {
+      if (fl & VF.EMISSIVE) lit.push([x, y, z]);
+    });
+    for (const [x, y, z] of lit) f.model.set(x, y, z, 0x424a56, VF.SOLID);
+    // the flat heart, where the inlay lies, is one quarried slate (the inlay draws its flag joints finely)
+    const flat: [number, number, number][] = [];
+    f.model.forEach((x, y, z) => {
+      const a = Math.abs(x * f.voxelSize), b = Math.abs(z * f.voxelSize);
+      if (y === 0 && Math.max(a, b, (a + b) * Math.SQRT1_2) < 16.2) flat.push([x, y, z]);
+    });
+    for (const [x, y, z] of flat) f.model.set(x, y, z, hash3(x, z, 7) < 0.5 ? 0x46505c : 0x434c58, VF.SOLID);
     FLOOR = buildVoxelGeometry(f.model, { voxelSize: f.voxelSize, pivot: [0.5, 0, 0.5] });
     // (the floor's top voxel row is y = 0..vs: lower it so the riding surface sits on the profile)
     FLOOR.translate(0, -f.voxelSize, 0);
@@ -260,6 +276,8 @@ export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: T
   floor.receiveShadow = true;
   floor.castShadow = true;
   group.add(floor);
+  const inlay = domainInlay(u);
+  group.add(inlay);
   const stones: Arena['stones'] = [];
   const N = 14;
   for (let i = 0; i < N; i++) {
@@ -329,6 +347,7 @@ export function buildArena(parent: THREE.Object3D, center: THREE.Vector3, mat: T
     },
     dispose() {
       for (const sh of shafts) sh.dispose();
+      (inlay.userData.dispose as () => void)();
       group.removeFromParent();
     },
   };

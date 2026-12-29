@@ -117,18 +117,29 @@ export function kitFoil(m: THREE.MeshStandardMaterial): FoilU {
 
 // ------------------------------------------------------------------ the vignette window
 
-const ART_VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const ART_VS = /* glsl */ `varying vec2 vUv; varying vec2 vP; void main(){ vUv = uv; vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const ART_FS = /* glsl */ `
 uniform sampler2D map;
 uniform float uHas, uT, uHover, uSheen, uDis, uFoil, uFlash;
 uniform vec2 uSize;
 varying vec2 vUv;
+varying vec2 vP;
 float ah(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float avn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ah(i), ah(i + vec2(1.0, 0.0)), f.x), mix(ah(i + vec2(0.0, 1.0)), ah(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main(){
-  // crumbling into sand: grains drop out with a hot rim
-  float g = ah(floor(vUv * vec2(60.0, 50.0)));
-  if (uDis > 0.001 && g < uDis * 1.08 - 0.04) discard;
-  float rim = uDis > 0.001 ? 1.0 - smoothstep(0.0, 0.08, g - uDis * 1.08 + 0.04) : 0.0;
+  // crumbling away: a ragged front eats the photo on the card's medium pixel grid (square cells about
+  // 2 screen px), an ink char line at the hole and a thin gilt ember behind it
+  // (square cells on the window itself, 72 across, whatever crop the photo carries)
+  float cw = max(uSize.x, 1e-4) / 72.0;
+  vec2 dc = floor(vP / cw);
+  vec2 du = (dc + 0.5) / 72.0;
+  float g = avn(du * 4.0) * 0.6 + avn(du * 11.0 + 7.3) * 0.28 + ah(dc) * 0.12;
+  float th = uDis * 1.14 - 0.07;
+  if (uDis > 0.001 && g < th) discard;
+  float de = uDis > 0.001 ? g - th : 1.0;
+  float inkE = step(de, 0.02);
+  float giltE = step(de, 0.05) * (1.0 - inkE);
   // the photo is graded linear light at half scale; the world's post stack tone-maps it
   vec3 c = texture2D(map, vUv).rgb * 2.0;
   // until it is developed: the frame's dark lacquer with a slow shimmer
@@ -146,7 +157,8 @@ void main(){
   float e = 1.0 - smoothstep(0.0, 0.1, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
   c += (0.5 + 0.5 * cos(6.2831853 * (vUv.x * 1.3 + vUv.y + uT * 0.1 + vec3(0.0, 0.33, 0.67)))) * e * 0.25 * uFoil;
   c = mix(c, vec3(1.6, 1.5, 1.3), uFlash);
-  c += vec3(1.0, 0.55, 0.15) * rim * 1.4;
+  c = mix(c, vec3(0.957, 0.784, 0.29) * 1.5, giltE);
+  c = mix(c, vec3(0.102, 0.055, 0.031), inkE);
   gl_FragColor = vec4(c, 1.0);
 }`;
 

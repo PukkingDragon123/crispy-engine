@@ -382,27 +382,40 @@ export class TarotBar {
     let studio: CardStudio | null = null;
     const kit = new Kit(hero, heroKey, gun);
     try {
-      // (the ultimate's face first: it is always usable, so the pile shows art from the start)
-      const order = [...this.cards].sort((a, b) => Number(b.def.key === 'Z') - Number(a.def.key === 'Z'));
+      // (the ultimate's face first: it is always usable, so the pile shows art from the start; then the skills
+      // already learned, the sealed ones last)
+      const rank = (c: CardObj) => (c.def.key === 'Z' ? 0 : c.locked ? 2 : 1);
+      const order = [...this.cards].sort((a, b) => rank(a) - rank(b));
+      const keyOf = (c: CardObj) => Prints.key('tarot', heroKey, gun?.name ?? '', c.def.key, `${TAROT_ART[0]}x${TAROT_ART[1]}`, 'screen');
+      // the same hero and gun photograph the same cards: a later run (or a hideout trip and back) reuses the
+      // prints (the print cache also keeps them on disk). Every print already developed turns its card face up
+      // first, before any new set is sculpted, so the pile never waits behind one slow photograph.
+      const fresh: CardObj[] = [];
       for (const c of order) {
+        let cv: HTMLCanvasElement | null = null;
         try {
-          // the same hero and gun photograph the same cards: a later run (or a hideout trip and back)
-          // reuses the prints instead of sculpting every set again and stalling on each read-back
-          // (the print cache also keeps them on disk, so a later session never bakes them at all)
-          const key = Prints.key('tarot', heroKey, gun?.name ?? '', c.def.key, `${TAROT_ART[0]}x${TAROT_ART[1]}`, 'screen');
-          let cv = yield* awaitPrint(key);
-          if (!cv) {
-            const it = c.def.scene(kit);
-            let r = it.next();
-            while (!r.done) {
-              yield;
-              r = it.next();
-            }
+          cv = (yield* awaitPrint(keyOf(c))) as HTMLCanvasElement | null;
+        } catch {
+          cv = null;
+        }
+        if (cv) {
+          c.artMat.uniforms.map.value = printTexture(cv, THREE.NoColorSpace);
+          c.hasArt = true;
+        } else fresh.push(c);
+        yield;
+      }
+      for (const c of fresh) {
+        try {
+          const it = c.def.scene(kit);
+          let r = it.next();
+          while (!r.done) {
             yield;
-            studio ??= new CardStudio(renderer);
-            cv = yield* studio.shootSteps(r.value, TAROT_ART[0], TAROT_ART[1], 2);
-            Prints.put(key, cv);
+            r = it.next();
           }
+          yield;
+          studio ??= new CardStudio(renderer);
+          const cv = yield* studio.shootSteps(r.value, TAROT_ART[0], TAROT_ART[1], 2);
+          Prints.put(keyOf(c), cv);
           // display values, written straight out; crisp art pixels when the card is held up close
           const tex = printTexture(cv, THREE.NoColorSpace);
           c.artMat.uniforms.map.value = tex;

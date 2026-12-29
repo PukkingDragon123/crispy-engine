@@ -696,7 +696,9 @@ export class RankUpCine {
       this.sigil = new LightSigil(ctx.scene, at, Math.atan2(this.dir.x, this.dir.z), ctx.world.groundAt, 0.56);
       this.vortex = new SandSpiral(ctx.scene);
       this.vortex.center.copy(at);
-      this.rings = new GlyphRings(ctx.scene, [{ radius: 1.55, y: 0.18, count: 16, speed: 0.7 }], 2.2);
+      // (lit just under the bloom threshold: the glyphs keep their carved shapes instead of flaring into blurs)
+      this.rings = new GlyphRings(ctx.scene, [{ radius: 1.55, y: 0.18, count: 16, speed: 0.7 }], 0.95);
+      this.rings.tileScale = 0.8;
       this.rings.group.position.copy(at);
       if (rank !== null) {
         const aspect = eng.width / eng.height;
@@ -886,7 +888,7 @@ export class RankUpCine {
       const rel = this.releaseT >= 0 ? sat((t - this.releaseT) / 0.8) : 0;
       if (this.sigil) {
         this.sigil.reveal = this.fired.has('pull') && t - BEAT.sigil > 0.2 ? 1 : outCubic((t - BEAT.sigil) / 0.75);
-        this.sigil.fade = (1 - rel) * (t < this.tPull ? 1 : 0.85) * (1 - this.dim * 0.85);
+        this.sigil.fade = (1 - rel) * (t < this.tPull ? 0.8 : 0.55) * (1 - this.dim * 0.85); // (under the bloom: crisp lines, not a glare)
         this.sigil.update();
       }
       if (this.vortex) {
@@ -902,16 +904,17 @@ export class RankUpCine {
         this.rings.fade = (1 - rel) * (1 - this.dim);
         this.rings.update(rdt);
       }
-      // jade motes off the sigil, glyph sparks while it traces
-      if (t > BEAT.sigil && rel < 1 && Math.random() < 0.6) {
-        const a = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * 2;
+      // fine gilt and jade dust off the sigil while it traces: crisp star motes a few pixels across that hug
+      // the floor (they rise a hand's breadth at most, never up into the cards over his head)
+      if (t > BEAT.sigil && rel < 1 && Math.random() < 0.8) {
+        const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 2.2;
         const x = H.x + Math.cos(a) * r, z = H.z + Math.sin(a) * r;
-        this.p.emit({ pos: { x, y: this.groundY(x, z) + 0.05, z }, count: 1, up: 1.2, spread: 0.3, life: [0.9, 1.8], size: [0.08, 0.18], sprite: ['glow8', 'star4', 'glyph0', 'glyph1', 'glyph2', 'glyph3'], additive: true, color: [JADE, GOLD, 0xeafff4], alpha: 0.9, drag: 0.8, fadeIn: 0.15 });
+        this.p.emit({ pos: { x, y: this.groundY(x, z) + 0.04, z }, count: 1, vel: { x: 0, y: 0.25, z: 0 }, spread: 0.18, life: [0.5, 1.0], size: [0.026, 0.008], sprite: ['star4', 'spark'], additive: true, color: [GOLD, 0xfff8d6, JADE], drag: 1.6, gravity: 0.15, fadeIn: 0.12 });
       }
       // ---- lights: the sigil blazes, the eyes burn
       const blaze = sat((t - BEAT.sigil) / 0.7) * (1 - rel);
       const hitGlow = this.fired.has('hit') ? Math.max(0, 1 - (t - BEAT.hit) * 2.5) : 0;
-      this.lightB.intensity = (blaze * (t < this.tPull ? 6 : 3.2) + hitGlow * 10) * (0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7.3));
+      this.lightB.intensity = (blaze * (t < this.tPull ? 6 : t >= this.tCards ? 1.6 : 3.2) + hitGlow * 10) * (0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7.3));
       this.lightB.color.setHex(hitGlow > 0.3 ? GOLD : JADE);
       // ---- the hero
       this.eyesOn = this.fired.has('eyes') ? Math.min(1, this.eyesOn + rdt * 6) : 0;
@@ -924,10 +927,10 @@ export class RankUpCine {
       if (this.releaseT < 0) {
         // (after the release the Player's own update decays these back)
         const fx = hero.material.userData.fx.value;
-        fx.z = this.saved.fxZ + eyes * (2.2 + 1.4 * Math.sin(t * 9) * Math.sin(t * 3.3)) + (this.auraT >= 0 ? Math.max(0, 1 - this.auraT * 1.5) * 4 : 0);
+        fx.z = this.saved.fxZ + eyes * (t >= this.tCards ? 0.1 : 1) * (2.2 + 1.4 * Math.sin(t * 9) * Math.sin(t * 3.3)) + (this.auraT >= 0 ? Math.max(0, 1 - this.auraT * 1.5) * 4 : 0);
         fx.x = Math.max(this.saved.fxX, this.flashHero * this.flashHero * 0.85);
       }
-      this.eyes(eyes, rdt);
+      this.eyes(eyes * (t >= this.tCards ? 0.45 : 1), rdt); // (soft while the cards are up: the skull keeps its shape)
       if (this.releaseT < 0) this.aimHead(rdt);
       if (this.auraT >= 0) this.aura(rdt);
       // ---- post: a desaturated freeze that lets the colour back in as the cards come
@@ -1128,8 +1131,8 @@ export class RankUpCine {
       this.lightA.position.copy(ps[0]).lerp(ps[ps.length - 1], 0.5);
       this.lightA.intensity = k * (1.5 + Math.sin(this.t * 17) * 0.3);
     }
-    // anime eye-fire: jade wisps streaming back off each socket
-    if (Math.random() < rdt * 40)
+    // anime eye-fire: jade wisps streaming back off each socket (not while the cards are up: k is softened there)
+    if (k > 0.5 && Math.random() < rdt * 40)
       for (const e of ps)
         this.p.emit({ pos: e, count: 1, vel: { x: 0, y: 0.35, z: 0 }, spread: 0.25, life: [0.25, 0.5], size: [0.07 * k, 0.015], sprite: ['flame0', 'flame1', 'flame2', 'glow8'], additive: true, color: [0x9dff3a, 0xd8ffb0, 0x6aff1a], drag: 1.5, gravity: -0.6 });
   }
@@ -1658,12 +1661,18 @@ function propGeo(key: string, make: () => { model: VoxelModel; voxelSize: number
 const TAROT_VS = 0.0088;
 const T_ART_FS = /* glsl */ `
 uniform sampler2D map;
-uniform float uHas, uBurn, uT, uFlash, uDis;
+uniform float uHas, uBurn, uT, uFlash, uDis, uCell;
 varying vec2 vUv;
+varying vec2 vP;
 ${NOISE_GLSL}
 void main(){
-  float g = rh(floor(vUv * vec2(66.0, 88.0)));
-  if (uDis > 0.001 && g < uDis * 1.08 - 0.04) discard;
+  // crumbling away on the art's own grid: a ragged front with an ink char line and a gilt ember
+  vec2 dc = floor(vP / uCell);
+  vec2 du = (dc + 0.5) / 66.0;
+  float g = rn(du * 4.0) * 0.6 + rn(du * 11.0 + 7.3) * 0.28 + rh(dc) * 0.12;
+  float th = uDis * 1.14 - 0.07;
+  if (uDis > 0.001 && g < th) discard;
+  float de = uDis > 0.001 ? g - th : 1.0;
   vec3 photo = texture2D(map, vUv).rgb * 2.0;
   float sh = 0.5 + 0.5 * sin(uT * 3.0 + vUv.x * 9.0 - vUv.y * 6.0);
   vec3 c = mix(vec3(0.06, 0.035, 0.03) + vec3(0.05, 0.035, 0.015) * sh, photo, uHas);
@@ -1674,6 +1683,8 @@ void main(){
   c = mix(c, charc, smoothstep(-0.015, 0.02, e));
   c += vec3(1.0, 0.5, 0.12) * exp(-e * e * 700.0) * 3.2 * step(uBurn, 0.995) + vec3(1.0, 0.85, 0.5) * exp(-e * e * 4000.0) * 2.0 * step(uBurn, 0.995);
   c = mix(c, vec3(1.6, 1.5, 1.3), uFlash);
+  c = mix(c, vec3(0.957, 0.784, 0.29) * 1.5, step(de, 0.05));
+  c = mix(c, vec3(0.102, 0.055, 0.031), step(de, 0.02));
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -1708,8 +1719,8 @@ class WorldTarot {
       this.owned.push(mat);
     }
     this.artMat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: null }, uHas: { value: 0 }, uBurn: { value: 0 }, uT: { value: 0 }, uFlash: { value: 0 }, uDis: { value: 0 } },
-      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      uniforms: { map: { value: null }, uHas: { value: 0 }, uBurn: { value: 0 }, uT: { value: 0 }, uFlash: { value: 0 }, uDis: { value: 0 }, uCell: { value: art.w / 66 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; varying vec2 vP; void main(){ vUv = uv; vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: T_ART_FS,
     });
     const artGeo = new THREE.PlaneGeometry(art.w, art.h);

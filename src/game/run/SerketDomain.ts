@@ -492,7 +492,7 @@ export class SerketDomain {
     // the ring and its night
     this.setU.uDis.value = 0;
     this.mat = setMaterial(this.setU);
-    this.arena = buildArena(this.ctx.scene, this.center, this.mat);
+    this.arena = buildArena(this.ctx.scene, this.center, this.mat, this.setU);
     this.sky = new DomainSky(this.ctx.scene);
     this.sky.fade = 1;
     const env = w.env as { preset?: any; apply?: (p: any) => void };
