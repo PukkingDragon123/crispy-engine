@@ -11,16 +11,16 @@ import type { RunState } from '../Ctx';
 import type { SubArea } from '../world/RegionGen';
 import { MAT } from '../world/Heightfield';
 import { VoxelModel } from '../../engine/voxel/VoxelModel';
-import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { buildSkinGeometry } from '../world/BlockSkin';
 import { PX, PIXEL_GLSL, pixelAtlas } from '../world/PixelTex';
 import type { RigSpec } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial } from '../../engine/render/VoxelMaterial';
-import { TOON, bevelBox } from '../models/style';
+import { TOON } from '../models/style';
 import { modelEntry } from '../models/lookup';
 import { loadSave } from '../meta/Save';
 import { heroPhoto, pressPrint, HERO_W, HERO_H } from '../ui/WantedPrint';
 import { Prints } from '../ui/CardStudio';
+import { Kit, boxOf } from '../ui/TarotCards';
 import { warmShaders, postTarget } from '../../engine/render/WarmShaders';
 import { PARCHMENT_GLSL } from '../ui/Choice';
 import { Ease } from '../../engine/Tween';
@@ -59,8 +59,13 @@ function shade(c: number, f: number) {
   return ((r << 16) | (g << 8) | b) >>> 0;
 }
 
+/** the diorama's skin: a voxel's PixelTex layer + 1 (0 keeps its exact colour), keyed by its cell */
+const dkey = (x: number, y: number, z: number) => ((x + 8) * 128 + y) * 128 + z + 8;
+
 function buildDiorama(res: RunResult) {
   const m = new VoxelModel('diorama');
+  const layers = new Map<number, number>();
+  let mark: [number, number, number] | null = null;
   const sa = res.sa;
   const S = sa.field.size;
   const hs: number[] = [];
@@ -116,15 +121,32 @@ function buildDiorama(res: RunResult) {
       // contour bands every 3 levels + brighter crests
       if (lv % 3 === 0) top = shade(top, 0.93);
       if (fogged) top = shade(0xb8a890, 0.85 + (lv % 2) * 0.05);
+      // the skin: sand, rock, flagstones, grass or dirt on top, bedded sandstone down the sides, the board's
+      // planks under it, and the dust sheets' weave over the zones never reached; water keeps its glassy colour
+      const rocky = mat === MAT.ROCK || mat === MAT.DARK_ROCK;
+      const topL = fogged ? PX.CLOTH : water ? -1 : rocky ? PX.ROCK_TOP : mat === MAT.TILE ? PX.TILE_TOP : mat === MAT.GRASS ? PX.GRASS_TOP : mat === MAT.DIRT || mat === MAT.MUD ? PX.DIRT_TOP : PX.SAND;
+      const sideL = fogged ? PX.CLOTH : rocky ? PX.ROCK_SIDE : PX.SAND_SIDE;
+      // hand-laid tone under the skin: wind ripples and grain on the sand, broken tones on rock, bedding bands
+      // down the sides (a few strong steps the palette keeps, never noise)
+      if (!fogged && !water) {
+        const rip = rocky ? (hh(i, j, 11) - 0.5) * 0.18 : 0.08 * Math.sin(i * 0.95 + j * 0.42 + 2.2 * Math.sin(j * 0.19 + i * 0.07)) + (hh(i, j, 12) - 0.5) * 0.07;
+        // (a shade under the sand's own tone: the lamp sits close over the table and would bleach it flat)
+        top = shade(top, 0.86 + rip);
+      }
       for (let y = 0; y <= lv; y++) {
-        const c = y === lv ? top : y < 2 ? TOON.wood.shade : fogged ? 0x9a8a72 : shade(TOON.sandstone.base, 0.8 + (y / lv) * 0.2);
+        const bed = (y + (hh(i >> 3, j >> 3, 13) > 0.5 ? 1 : 0)) % 3 === 0 ? 0.9 : 1;
+        const c = y === lv ? top : y < 2 ? TOON.wood.shade : fogged ? 0x9a8a72 : shade(TOON.sandstone.base, (0.8 + (y / lv) * 0.2) * bed);
         m.set(i, y, j, c);
+        layers.set(dkey(i, y, j), (y === lv ? topL : y < 2 ? PX.WOOD : sideL) + 1);
       }
     }
   // base plinth edge (wooden frame)
   for (let i = -1; i <= N; i++)
     for (const [x, z] of [[i, -1], [i, N], [-1, i], [N, i]]) {
-      for (let y = 0; y <= 3; y++) m.set(x, y, z, y === 3 ? TOON.wood.hi : TOON.wood.base);
+      for (let y = 0; y <= 3; y++) {
+        m.set(x, y, z, y === 3 ? TOON.wood.hi : TOON.wood.base);
+        layers.set(dkey(x, y, z), PX.WOOD + 1);
+      }
     }
   const toCell = (x: number, z: number) => [Math.floor((x / S) * N), Math.floor((z / S) * N)] as const;
   const topY = (i: number, j: number) => {
@@ -157,20 +179,58 @@ function buildDiorama(res: RunResult) {
       if (a.kind !== 'landmark') continue;
       const [i, j] = toCell(a.x, a.z);
       const y = topY(i, j) + 1;
-      bevelBox(m, i - 1, y, j - 1, i + 1, y + 2, j + 1, TOON.wood.base, 0);
-      m.box(i - 1, y + 3, j - 1, i + 1, y + 3, j + 1, TOON.red.shade);
+      // a little adobe trading post: mud walls, a dark doorway and windows, a flat roof with a stepped parapet
+      // and a striped awning over the door; adobe and cloth skins
+      for (let a = -2; a <= 2; a++)
+        for (let b = -2; b <= 2; b++)
+          for (let c = 0; c <= 3; c++) {
+            const edge = Math.abs(a) === 2 || Math.abs(b) === 2;
+            if (!edge && c < 3) continue;
+            const door = b === 2 && a === 0 && c <= 1;
+            const win = c === 2 && ((Math.abs(a) === 2 && b === 0) || (b === 2 && Math.abs(a) === 1));
+            m.set(i + a, y + c, j + b, door || win ? 0x3a2414 : tint(0xc89a68, 0.92 + hh(a, b, c) * 0.12));
+            layers.set(dkey(i + a, y + c, j + b), door || win ? 0 : PX.ADOBE + 1);
+          }
+      for (let a = -2; a <= 2; a++)
+        for (let b = -2; b <= 2; b++)
+          if ((Math.abs(a) === 2 || Math.abs(b) === 2) && (a + b) % 2 === 0) {
+            m.set(i + a, y + 4, j + b, tint(0xb88a5a, 0.95));
+            layers.set(dkey(i + a, y + 4, j + b), PX.ADOBE + 1);
+          }
+      for (let a = -1; a <= 1; a++) {
+        m.set(i + a, y + 2, j + 3, a === 0 ? TOON.red.base : 0xe8d8b8);
+        layers.set(dkey(i + a, y + 2, j + 3), PX.CLOTH + 1);
+      }
     }
   }
   // (no start flag: its pennant read as a stray cube at the poster's foot; the trail's first pin marks the start)
-  if (res.deathAt) {
-    const [i, j] = toCell(res.deathAt.x, res.deathAt.z);
-    const y = topY(i, j) + 1;
-    // tiny skull
-    bevelBox(m, i - 1, y + 1, j - 1, i + 1, y + 3, j + 1, TOON.bone.hi, 0);
-    m.set(i - 1, y + 2, j + 2, TOON.socket.dark).set(i + 1, y + 2, j + 2, TOON.socket.dark);
-    m.box(i - 1, y, j - 1, i + 1, y, j + 1, TOON.bone.base);
+  // where he fell (or where the trail ends, a won ride): the painted figurine stands there (ResultsScene.figurine)
+  const end = res.deathAt ?? res.trail[res.trail.length - 1] ?? null;
+  if (end) {
+    const [i, j] = toCell(end.x, end.z);
+    if (i >= 0 && j >= 0 && i < N && j < N) mark = [i, topY(i, j) + 1, j];
   }
-  return m;
+  return { model: m, layers, mark };
+}
+
+/** the diorama's skin is built this much bigger and scaled down by it: PixelTex's 16 texels a metre land on
+ *  eight texels a diorama voxel (a crisp grid of grains, ripples and strata at the table's distance) */
+const DIO_UP = 0.5 / VS;
+/** the table's skin scale (as the wall's: about three texels a 4 cm voxel) */
+const TABLE_UP = 5;
+function dioramaMesh(res: RunResult) {
+  const d = buildDiorama(res);
+  const geo = buildSkinGeometry(d.model, {
+    voxelSize: VS * DIO_UP,
+    pivot: [N / 2, 0, N / 2],
+    hint: 'rock',
+    blur: 0,
+    tones: 14,
+    layerOf: (_rgb, _f, x, y, z) => d.layers.get(dkey(x, y, z)) ?? 0,
+  });
+  const mesh = new THREE.Mesh(geo, pixelMat());
+  mesh.scale.setScalar(1 / DIO_UP);
+  return { mesh, mark: d.mark };
 }
 
 function tableModel() {
@@ -288,6 +348,10 @@ const WALL_SEAM = 0x1a0d06, WALL_IRON = 0x3a3c42, WALL_ROPE = 0xb8955a;
  *  (16 texels a metre) lands at 64 texels a metre: about 3 screen px a texel where the poster fills the screen */
 const WALL_UP = 4;
 let wallMat: THREE.Material | null = null;
+/** the results set's pixel-skinned material (the wall and the diorama; shared, kept for the next visit) */
+function pixelMat() {
+  return (wallMat ??= makeVoxelMaterial({ pixel: { tex: pixelAtlas(), glsl: PIXEL_GLSL, near: 62, far: 110 } }));
+}
 function wallMesh() {
   const { model, grainX } = wallModel();
   const geo = buildSkinGeometry(model, {
@@ -300,8 +364,7 @@ function wallMesh() {
     layerOf: (rgb, _f, x, y, z) => (rgb === WALL_SEAM || rgb === WALL_IRON || (z >= 2 && x >= 52 && x <= 64 && y >= 38 && y <= 54) ? 0 : PX.BOARD + 1),
     grainAt: (x, y) => (grainX(x, y) ? 0 : 1),
   });
-  wallMat ??= makeVoxelMaterial({ pixel: { tex: pixelAtlas(), glsl: PIXEL_GLSL, near: 62, far: 110 } });
-  const mesh = new THREE.Mesh(geo, wallMat);
+  const mesh = new THREE.Mesh(geo, pixelMat());
   mesh.scale.setScalar(1 / WALL_UP);
   return mesh;
 }
@@ -563,7 +626,7 @@ export class WantedPoster {
         const s0 = this.mesh.scale.x;
         eng.tweens.run(0.25, (k) => this.mesh.scale.setScalar(s0 * (1 + Math.sin(k * Math.PI) * 0.06)), Ease.outQuad, { real: true });
       }
-      await eng.tweens.wait(i === 7 ? 0.7 : 0.32, true);
+      await eng.tweens.wait(i === 7 ? 0.6 : 0.24, true);
     }
   }
 
@@ -585,6 +648,8 @@ export class ResultsScene implements GameScene {
   private offKey: (() => void) | null = null;
   /** a click or a key while the poster writes itself in finishes it at once (the boards show straight away) */
   private hurry = false;
+  /** the figurine's rig and materials */
+  private kit: Kit | null = null;
   private diorama = new THREE.Group();
 
   private alive = true;
@@ -615,19 +680,29 @@ export class ResultsScene implements GameScene {
     const set = new THREE.Group();
     set.visible = false;
     s.add(set);
-    const mat = makeVoxelMaterial();
-    const table = new THREE.Mesh(buildVoxelGeometry(tableModel(), { voxelSize: 0.04, pivot: [0.5, 1, 0.5] }), mat);
+    // the table's planks take the wall's weathered board skin (grain along the top, down the legs)
+    const tgeo = buildSkinGeometry(tableModel(), {
+      voxelSize: 0.04 * TABLE_UP,
+      pivot: [0.5, 1, 0.5],
+      hint: 'wood',
+      blur: 0,
+      tones: 14,
+      layerOf: (rgb) => (rgb === 0x34363b ? 0 : PX.BOARD + 1),
+      grainAt: (_x, y) => (y >= -1 ? 0 : 1),
+    });
+    const table = new THREE.Mesh(tgeo, pixelMat());
+    table.scale.setScalar(1 / TABLE_UP);
     table.receiveShadow = true;
     set.add(table);
     await eng.nextFrame();
     if (!this.alive) return;
-    const geo = buildVoxelGeometry(buildDiorama(this.res), { voxelSize: VS, pivot: [N / 2, 0, N / 2] });
-    const dio = new THREE.Mesh(geo, mat);
+    const { mesh: dio, mark } = dioramaMesh(this.res);
     dio.castShadow = true;
     dio.receiveShadow = true;
     this.diorama.add(dio);
-    this.diorama.position.set(0, 0.01, 0.15);
+    this.diorama.position.set(0, 0.01, -0.78);
     set.add(this.diorama);
+    if (mark) this.figurine(mark);
     await eng.nextFrame();
     if (!this.alive) return;
     // the wall + pinned poster
@@ -709,7 +784,7 @@ export class ResultsScene implements GameScene {
         el.classList.add(cls);
       }
       this.ui.style.visibility = 'visible';
-      for (let w = 0; w < 1.6 && !this.hurry; w += 0.1) await eng.tweens.wait(0.1, true);
+      for (let w = 0; w < 0.8 && !this.hurry; w += 0.1) await eng.tweens.wait(0.1, true);
       await this.poster.fill(() => this.hurry);
       if (firstRide && this.alive) {
         await eng.tweens.wait(0.5, true);
@@ -723,6 +798,49 @@ export class ResultsScene implements GameScene {
         setTimeout(() => home.classList.add('pxd-shine'), 750);
       }
     })();
+  }
+
+  /**
+   * The marker on the map: a painted figurine of his own Sundown (his rig, outfit and iron at tabletop scale) at
+   * the cell where he fell, slumped and leaning, head bowed; on a won ride he stands tall at the trail's end, iron up.
+   */
+  private figurine(cell: [number, number, number]) {
+    const spec = heroSpec(this.res);
+    if (!spec) return;
+    try {
+      const iron = this.res.gun ?? ((modelEntry('revolver_standard')?.() as RigSpec | undefined) ?? null);
+      const kit = new Kit(spec, (spec.name ?? 'hero') + ':results', iron);
+      this.kit = kit;
+      const h = kit.hero(!!iron);
+      if (!h) return;
+      const { rig, pose } = h;
+      const won = this.res.won;
+      rig.setExpression(won ? 'smug' : 'determined');
+      pose.rot('torso', -0.06, 0.16, 0.02).rot('head', 0.02, 0.26, -0.05);
+      pose.aim('arm_r', [-0.4, -0.72, 0.42]).aim('fore_r', [-0.06, 0.96, 0.26]);
+      pose.aim('arm_l', [0.5, -0.12, 0.56]).aim('fore_l', [0.06, 0.94, 0.34]);
+      pose.rot('chelaf_l', 0, 0, 0.7);
+      if (!won) pose.rot('head', 0.38, 0.2, -0.12).rot('torso', 0.22, 0.1, 0.06).rot('thigh_l', -0.35, 0, 0.1).rot('shin_l', 0.55, 0, 0);
+      rig.root.updateMatrixWorld(true);
+      const box = boxOf([rig.root]);
+      const k = 0.19 / Math.max(0.2, box.max.y - box.min.y); // a 19 cm painted piece on the board
+      const fig = new THREE.Group();
+      rig.root.scale.setScalar(k);
+      rig.root.position.y = -box.min.y * k;
+      fig.add(rig.root);
+      rig.root.traverse((o) => {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
+      const [i, y, j] = cell;
+      fig.position.set((i + 0.5 - N / 2) * VS, y * VS, (j + 0.5 - N / 2) * VS);
+      // facing the lens (it watches from the front right); a lost ride's piece stands slumped, head bowed, leaning
+      fig.rotation.y = 0.5;
+      if (!won) fig.rotation.z = 0.16;
+      this.diorama.add(fig);
+    } catch (e) {
+      console.warn('[results] figurine', e);
+    }
   }
 
   /** the poster board's screen rect (and the boards' row under it) as fixed pieces: notes and reveals keep clear */
@@ -813,20 +931,20 @@ export class ResultsScene implements GameScene {
     this.offKey?.();
     this.ui.remove();
     this.poster?.dispose();
+    this.kit?.dispose();
+    this.kit = null;
   }
 
   update(_dt: number, rdt: number) {
     this.t += rdt;
     const t = this.t;
-    // cinematic: low sweep over the diorama, then pull back to the poster
-    const k = Math.min(1, t / 6);
+    // it opens square on the framed poster while it writes itself in, then cranes slowly up and back until the
+    // map table shows under it (the poster stays whole in frame the whole way; the set never runs out at the sides)
+    const k = Math.min(1, Math.max(0, (t - 2.5) / 6));
     const e = k * k * (3 - 2 * k);
-    const a = 0.9 - e * 0.9 + Math.sin(t * 0.15) * 0.04;
-    const r = 1.15 + e * 1.0;
-    // (it ends square on the poster, the poster filling most of the screen's height)
-    this.camera.position.set(Math.sin(a) * r, 0.5 + e * 0.98, 0.15 + Math.cos(a) * r);
-    const look = new THREE.Vector3(0, 0.08 + e * 1.4, 0.15 - e * 2.3);
-    this.camera.lookAt(look);
+    const sway = Math.sin(t * 0.15) * 0.04;
+    this.camera.position.set(0.04 + e * 0.12 + sway, 1.5 + e * 0.3, 2.0 + e * 0.55);
+    this.camera.lookAt(sway * 0.5, 1.5 - e * 0.4, -2.15);
     this.claim();
     this.diorama.rotation.y = Math.sin(t * 0.2) * 0.06;
   }

@@ -40,6 +40,8 @@ export interface Say3DOpts extends FloatTextOpts {
   area?: () => [number, number, number, number];
   /** hold the whole line inside `area`, even while its speaker is on screen (clear of a button row) */
   keepIn?: boolean;
+  /** the only line in its scene: every other line there clears first (this one waits until they have faded) */
+  alone?: boolean;
   scene?: THREE.Scene;
   camera?: THREE.Camera;
 }
@@ -53,6 +55,8 @@ interface Line {
   hold: number;
   gone: boolean;
   away: number;
+  /** a line this one replaced (same key): it waits, unseen, until that one has faded */
+  after: Line | null;
 }
 
 const _v = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3();
@@ -98,8 +102,9 @@ function place(l: Line) {
       const dz = Math.max(0.3, _u.copy(p).sub(cam.position).dot(_f));
       const pc = cam as THREE.PerspectiveCamera;
       const th = Math.tan(THREE.MathUtils.degToRad(pc.fov ?? 50) / 2) * dz;
-      const sc = o.fit !== false ? THREE.MathUtils.clamp(cam.position.distanceTo(p) / 5.5, 0.2, 3) : 1;
-      const hx = (l.ft.width * sc * 0.5) / (th * (pc.aspect ?? 1)) + 0.02, hy = (l.ft.height * sc * 0.5) / th + 0.02;
+      // keepIn lines are fitted to their forward depth (tick), so the size on screen is exactly this
+      const sc = o.fit !== false ? THREE.MathUtils.clamp(dz / 5.5, 0.2, 3) : 1;
+      const hx = (l.ft.width * sc * 0.5) / (th * (pc.aspect ?? 1)) + 0.04, hy = (l.ft.height * sc * 0.5 + 0.06 * sc) / th + 0.03;
       const nx = box[1] - box[0] > 2 * hx ? THREE.MathUtils.clamp(q.x, box[0] + hx, box[1] - hx) : (box[0] + box[1]) / 2;
       const ny = box[3] - box[2] > 2 * hy ? THREE.MathUtils.clamp(q.y, box[2] + hy, box[3] - hy) : box[3] - hy;
       if (nx === q.x && ny === q.y) return l.ft.anchor.copy(p);
@@ -117,11 +122,14 @@ function place(l: Line) {
     const pc = cam as THREE.PerspectiveCamera;
     const th = Math.tan(THREE.MathUtils.degToRad(pc.fov ?? 50) / 2) * depth;
     const fit = o.fit !== false ? THREE.MathUtils.clamp(depth / 5.5, 0.2, 3) : 1;
-    const hx = Math.min(0.6, (l.ft.width * fit * 0.5) / (th * (pc.aspect ?? 1)) + 0.03);
-    const hy = Math.min(0.5, (l.ft.height * fit * 0.5) / th + 0.03);
+    const hx = Math.min(o.keepIn ? 1 : 0.6, (l.ft.width * fit * 0.5) / (th * (pc.aspect ?? 1)) + 0.04);
+    const hy = Math.min(o.keepIn ? 1 : 0.5, (l.ft.height * fit * 0.5 + 0.06 * fit) / th + 0.03);
     const ix = o.keepIn ? hx : 0, iy = o.keepIn ? hy : 0;
-    nx = THREE.MathUtils.clamp(nx / k, Math.max(box[0] + ix, -1 + hx), Math.min(box[1] - ix, 1 - hx));
-    ny = THREE.MathUtils.clamp(ny / k, Math.max(box[2] + iy, -1 + hy), Math.min(box[3] - iy, 1 - hy));
+    const x0 = Math.max(box[0] + ix, -1 + hx), x1 = Math.min(box[1] - ix, 1 - hx);
+    const y0 = Math.max(box[2] + iy, -1 + hy), y1 = Math.min(box[3] - iy, 1 - hy);
+    // a line wider (taller) than the box sits at its centre (its top), never past both edges at once
+    nx = x0 <= x1 ? THREE.MathUtils.clamp(nx / k, x0, x1) : (box[0] + box[1]) / 2;
+    ny = y0 <= y1 ? THREE.MathUtils.clamp(ny / k, y0, y1) : y1;
     return inFront(cam, nx, ny, depth, l.ft.anchor);
   }
   // no speaker in the world yet: the lower left of the free area
@@ -141,10 +149,20 @@ function tick(_dt: number, rdt: number) {
       if (l.hold <= 0) l.gone = true;
     }
     if (l.gone) l.ft.show(false);
+    // one line at a time: a replacing line waits until the one it replaces has faded right out
+    if (l.after) {
+      if (!l.gone && lines.includes(l.after) && l.after.ft.visibleAmount > 0.03) {
+        l.ft.mesh.visible = false;
+        continue;
+      }
+      l.after = null;
+    }
     place(l);
-    l.ft.update(rdt, l.camera);
+    // a replaced line clears quickly (three times the usual fade) so the next one is not kept waiting
+    const replaced = l.gone && lines.some((m) => m.after === l);
+    l.ft.update(replaced ? rdt * 3 : rdt, l.camera);
     if (l.o.fit !== false) {
-      const d = l.o.screen ? l.o.depth ?? 2.6 : l.camera.position.distanceTo(l.ft.anchor);
+      const d = l.o.screen ? l.o.depth ?? 2.6 : l.o.keepIn ? Math.max(0.3, _u.copy(l.ft.anchor).sub(l.camera.position).dot(l.camera.getWorldDirection(_f))) : l.camera.position.distanceTo(l.ft.anchor);
       l.ft.mesh.scale.multiplyScalar(THREE.MathUtils.clamp(d / 5.5, 0.2, 3));
     }
     if (l.gone && l.ft.visibleAmount < 0.02) {
@@ -167,13 +185,20 @@ export function say3D(eng: Engine, text: string, at: SpeechAnchor, o: Say3DOpts 
     engine = eng;
     eng.onAfterUpdate.push(tick);
   }
-  if (o.key) for (const l of lines) if (l.o.key === o.key) l.gone = true;
+  let after: Line | null = null;
+  const scene0 = o.scene ?? (eng.current?.scene as THREE.Scene);
+  for (const l of lines)
+    if ((o.key && l.o.key === o.key) || (o.alone && l.scene === scene0)) {
+      l.gone = true;
+      if (l.ft.visibleAmount > 0.03 && (!after || l.ft.visibleAmount > after.ft.visibleAmount)) after = l;
+    }
   const cps = o.cps ?? (o.voiceDur ? Math.min(70, Math.max(10, text.length / Math.max(0.25, o.voiceDur * 0.85))) : 34);
   const ft = new FloatText3D(text, { size: 0.15, px: 56, wrap: 28, color: '#fff3d6', glow: '#ffb070', hdr: 1.3, ...o, cps });
-  const scene = o.scene ?? (eng.current?.scene as THREE.Scene);
+  const scene = scene0;
   const camera = o.camera ?? (eng.current?.camera as THREE.Camera);
-  const l: Line = { ft, at, o, scene, camera, hold: o.hold ?? 1.6 + text.length * 0.045, gone: false, away: 0 };
+  const l: Line = { ft, at, o, scene, camera, hold: o.hold ?? 1.6 + text.length * 0.045, gone: false, away: 0, after };
   place(l);
+  if (after) ft.mesh.visible = false;
   scene?.add(ft.mesh);
   lines.push(l);
   return {

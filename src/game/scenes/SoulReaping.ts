@@ -24,6 +24,7 @@ import type { Ctx } from '../Ctx';
 import { Qte, type QteResult } from '../ui/Qte';
 import { buildRigGeo, RigGeo, RigInstance } from '../../engine/voxel/Rig';
 import { makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
+import { ReapRocks } from '../fx/ReapRocks';
 import { Particles } from '../fx/Particles';
 import { FloatText3D } from '../fx/FloatText3D';
 import { Voice } from '../audio/Voice';
@@ -100,6 +101,8 @@ export class SoulReaping {
   private diveT = 0;
   private skipping = false;
   private fx = new Particles();
+  /** the crafted stones and bones the arm throws out of the sand */
+  private rocks: ReapRocks | null = null;
   private objs: THREE.Object3D[] = [];
   private mats: THREE.Material[] = [];
   private geos: THREE.BufferGeometry[] = [];
@@ -219,6 +222,8 @@ export class SoulReaping {
     if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, 1);
     this.away.copy(fwd).normalize().negate();
     this.layout();
+    this.rocks = new ReapRocks((x, z) => ctx.world.groundAt(x, z));
+    ctx.scene.add(this.rocks.group);
     // the fall: his own body leaves the board, thrown away from whatever killed him
     const k = this.h.killer;
     const push = k ? V(this.body.x - k.pos.x, 0, this.body.z - k.pos.z) : fwd.clone().negate();
@@ -303,8 +308,14 @@ export class SoulReaping {
     const r = lerp(4.6, 2.9, k) + big * 2.2;
     const y = lerp(2.0, 0.55, k) + big * 0.6;
     const p = V(c.x + Math.sin(a) * r, Math.max(c.y, this.ctx.world.groundAt(c.x, c.z)) + y, c.z + Math.cos(a) * r);
+    // the body owns the shot: the look leans toward the killer by at most 0.9 m (a far shooter used to drag the
+    // frame off him, leaving empty sand and the body cut at the edge)
     const l = c.clone();
-    if (K) l.lerp(V(K.pos.x, K.pos.y + K.height * 0.6, K.pos.z), lerp(0.12, 0.3, k));
+    if (K) {
+      const to = V(K.pos.x - c.x, K.pos.y + K.height * 0.6 - c.y, K.pos.z - c.z);
+      const d = to.length();
+      if (d > 1e-3) l.addScaledVector(to, Math.min(lerp(0.12, 0.3, k) * d, 0.9) / d);
+    }
     return { p, l, fov: lerp(48, 40, k) + big * 8 };
   };
 
@@ -548,13 +559,13 @@ export class SoulReaping {
     const top = { x: B.x, y: B.y + 0.4, z: B.z };
     this.fx.emit({ pos: top, count: 200, spread: 7, up: 11, jitter: 1.4, life: [0.9, 2.0], size: [0.07, 0.12], sprite: ['dot3', 'dot4', 'grain0', 'grain1'], color: SAND, gravity: 13, drag: 0.5, ground: true });
     this.fx.emit({ pos: top, count: 40, spread: 5, up: 3, jitter: 1.6, life: [1.6, 3.2], size: [1.0, 3.2], sprite: ['puff0', 'puff1', 'puff2'], color: [0xe6cf9f, 0xd8bc88], alpha: 0.55, drag: 1.4, gravity: -0.2, rot: 3, rotSpeed: 0.4 });
-    this.fx.emit({ pos: top, count: 30, spread: 6, up: 8, life: [1, 1.8], size: [0.1, 0.08], sprite: 'pebble', color: [0xd2a77a, 0xb98a60, 0x7a5137], gravity: 16, ground: true, bounce: 0.3, rot: 6, rotSpeed: 4 });
     // a skirt of dust rolling out along the ground
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
       this.fx.emit({ pos: { x: B.x + Math.cos(a) * 1.4, y: B.y + 0.3, z: B.z + Math.sin(a) * 1.4 }, vel: { x: Math.cos(a) * 7, y: 0.6, z: Math.sin(a) * 7 }, count: 1, life: [1.2, 2.2], size: [0.8, 2.4], sprite: ['puff0', 'puff3'], color: 0xe6cf9f, alpha: 0.5, drag: 2.2 });
     }
-    ctx.events.emit('gibs', B.x, B.y + 0.6, B.z, 26, 0.32, SAND, 9, 9);
+    // sculpted sandstone and old bones the sand gives up (fx/ReapRocks), never plain voxel gibs
+    this.rocks?.burst({ x: B.x, y: B.y + 0.6, z: B.z }, 24, 0.32, 8, 9);
     ctx.events.emit('groundMark', B.x, B.z, 4.2, 0);
   }
 
@@ -720,6 +731,7 @@ export class SoulReaping {
       if (this.lineT > 1.5) this.line.show(false);
     }
     this.fx.update(dt, this.ctx.scene.fog as THREE.Fog);
+    this.rocks?.update(dt);
   }
 
   // ---------------------------------------------------------------- the heart
@@ -1094,7 +1106,7 @@ export class SoulReaping {
       this.fx.emit({ pos: { x: c.x + Math.cos(a) * r, y: c.y + 0.06, z: c.z + Math.sin(a) * r }, vel: { x: tx * 4 - Math.cos(a) * 2.5, y: -0.4, z: tz * 4 - Math.sin(a) * 2.5 }, count: 1, life: [0.4, 0.9], size: [0.05, 0.08], sprite: ['dot3', 'grain1', 'grain2'], color: SAND, drag: 0.6 });
     }
     if (Math.random() < dt * 14) this.fx.emit({ pos: { x: c.x, y: c.y + 0.3, z: c.z }, count: 2, spread: 2.4, up: 1.4, life: [1.2, 2.4], size: [0.8, 2.2], sprite: ['puff0', 'puff2'], color: 0xe2c894, alpha: 0.45, drag: 1.6, rot: 3, rotSpeed: 1.2 });
-    if (Math.random() < dt * 10) this.ctx.events.emit('gibs', c.x, c.y + 0.3, c.z, 3, 0.22, SAND, 3, 3);
+    if (Math.random() < dt * 6) this.rocks?.burst({ x: c.x, y: c.y + 0.3, z: c.z }, 2, 0.2, 3, 3);
   }
 
   // ---------------------------------------------------------------- light, sky, grade
@@ -1253,6 +1265,8 @@ export class SoulReaping {
     this.line = null;
     this.caption?.dispose();
     this.caption = null;
+    this.rocks?.dispose();
+    this.rocks = null;
     this.rag?.restore();
     this.rag = null;
     for (const o of this.objs) o.removeFromParent();

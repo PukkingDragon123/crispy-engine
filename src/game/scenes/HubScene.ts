@@ -2015,7 +2015,7 @@ export class HubScene implements GameScene {
         // the top level: the pause board (one Esc too many never throws you out to the menu)
         eng.audio.play('paper_flutter', { volume: 0.6 });
         pz.show(true, [
-          { label: 'BACK TO THE HIDEOUT', fn: () => pz.show(false) },
+          { label: 'RESUME', fn: () => pz.show(false) },
           { label: 'MAIN MENU', fn: () => (pz.show(false), this.onMenu()) },
         ]);
       }

@@ -1383,13 +1383,14 @@ export class ThothHall {
       hold: hold * 0.6 + text.length * 0.03,
       area: () => this.speechArea(),
       keepIn: true,
+      alone: true,
     });
   }
 
   /** where his words may float (all of them, wherever he stands): clear of the sheet on the right, the
    *  plaques below and the BACK / CLOSE row at the top */
   private speechArea(): [number, number, number, number] {
-    const top = Math.min(0.86, 1 - (2 * ((this.ui?.buttonsBottom() ?? 56) + 12)) / this.engine.height);
+    const top = Math.min(0.86, 1 - (2 * ((this.ui?.buttonsBottom() ?? 56) + 18)) / this.engine.height);
     if (this.view === 'books') return [-0.72, 0.72, 0.45, top];
     const pl = this.view === 'nave' || !this.ui ? this.engine.width * 0.62 : this.ui.panelLeft();
     return [-0.82, Math.min(0.8, (pl / this.engine.width) * 2 - 1 - 0.12), -0.5, Math.min(0.72, top)];

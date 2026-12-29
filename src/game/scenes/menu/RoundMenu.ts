@@ -861,7 +861,7 @@ export class RoundMenu {
     const p = this.fan.worldToLocal(_v);
     const rad = Math.hypot(p.x, p.y);
     const M = this.h.set.meta;
-    const tip = R0 + (M.CL + M.BL) * PS + 0.07;
+    const tip = R0 + (M.CL + M.BL) * PS + 0.07 + 0.095; // (the low rounds fan out further, see place)
     if (rad < R0 - 0.07 || rad > tip) return -1;
     const ang = Math.atan2(p.y, p.x);
     let best = -1, bd = 1e9;
@@ -947,7 +947,10 @@ export class RoundMenu {
     r.slot.visible = e > 0.001;
     const sh = Math.sin(this.t * 55) * r.rattle * 0.02;
     r.slot.rotation.z = Math.PI + r.phi + this.turn.x + sh;
-    const slide = (1 - e) * -0.3 + r.hover * 0.045 + Math.sin(r.punch * Math.PI) * 0.012;
+    // the low rounds fan out further: the tilted cylinder's lower rim would otherwise hide their words' ends
+    // (the fifth round read "SETTI"); the push grows toward the bottom of the fan
+    const fanOut = 0.095 * Math.pow(Math.max(0, r.phi / (2 * STEP)), 1.4);
+    const slide = fanOut + (1 - e) * -0.3 + r.hover * 0.045 + Math.sin(r.punch * Math.PI) * 0.012;
     const s = (0.55 + 0.45 * e) * (1 + r.hover * 0.06);
     r.body.position.x = R0 + slide;
     r.body.scale.set(PS * s, PS * RS * s, PS * RS * s);

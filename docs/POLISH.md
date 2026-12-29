@@ -418,57 +418,67 @@ A final death had not reached results after about 40 s of game time (no skip pro
 
 Ranked:
 
-- P1 | Rank-up picker (boss kill) | the light floor's glyph confetti is big, blurry, chunky white pixel blocks that
+- [FIXED] P1 | Rank-up picker (boss kill) | the light floor's glyph confetti is big, blurry, chunky white pixel blocks that
   fly over the cards (covers THE TOWER's art and name); the card tops are cut by the letterbox; the hint says
   CLICK / 1-4 with three cards; the picker also blocks a boss arrival and a player's death behind it | finer,
   smaller sparks (STYLE particles), drop the cards below the top bar, "1-3" from the hand size, hold new boss
-  arrivals and the death until the picker closes (or close it).
-- P1 | Death descent (DeathCine, the fall into the Duat) | the soul falls through clusters of plain untextured grey
+  arrivals and the death until the picker closes (or close it). Fixed: the floor's glyph sprites and the learn card's
+  hieroglyph halo are gone for fine gilt star dust (behind the card plane, hugging the floor); the cards sit below
+  0.88 of the frame and the bars are pulled once the hand is up; the hint counts the hand; a boss arrival or his
+  death folds the stage and hands the same cards back to the queue (reopens after the lens is free).
+- [FIXED] P1 | Death descent (DeathCine, the fall into the Duat) | the soul falls through clusters of plain untextured grey
   and brown cubes and flat white ovals; the first seconds frame empty sand with the body cut at the top-left edge |
-  sculpted, textured rock and bone debris (PixelTex), sculpted soul motes; frame the body (it should own the shot).
-- P1 | Results (ResultsScene) | the camera opens on a plain untextured sand-block table with a black void top left,
+  sculpted, textured rock and bone debris (PixelTex), sculpted soul motes; frame the body (it should own the shot). **Fix:** the cube clusters were the run's voxel gibs and the ovals 'pebble' grains thrown by the arm's burst and drag; they are now `fx/ReapRocks`: noise-sculpted sandstone fragments with fracture faces, bedding and a sand crust, skinned with PixelTex ROCK / SAND, plus broken ribs and vertebrae, that tumble, bounce, settle and sink back into the sand. The sand shaft (AnubisTrial tunnel) streams the same stones and bones up past the lens round its walls under a longer-reaching spirit light, with finer grain streaks. The reaping's fall shot leans toward the killer by at most 0.9 m (a far killer had dragged the frame off the body, leaving it cut at the edge).
+- [FIXED] P1 | Results (ResultsScene) | the camera opens on a plain untextured sand-block table with a black void top left,
   a box-and-cube skull marker standing in for a figure, the WAVE plaque's figure and the wanted poster above the
   frame, then pans to a mostly empty poster ("Day 1, dawn / Kills 0") | textured diorama (dune PixelTex), a real
-  posed mini model for the marker, close the set (no void), open on the framed poster.
+  posed mini model for the marker, close the set (no void), open on the framed poster. **Fix:** the diorama and the table take the PixelTex skin (sand, rock, flagstone, grass, dirt tops, bedded sandstone sides, the dust sheets' cloth, plank borders; the table in the wall's board skin) over hand-laid wind ripples and bedding bands; the landmarks are little adobe posts (brick skin, doorway, windows, stepped parapet, awning); the marker is a 19 cm painted figurine of his own rig and iron (slumped, head bowed, where he fell; standing tall at the trail's end on a won ride); the camera opens square on the framed poster and cranes back to show the table (no sweep past the set's edge); the poster writes in sooner (0.8 s, 0.24 s a line).
 - P1 | Walking shop talk | the talk shot is washed out in orange haze: Gobi, the house and Ozymandias are barely a
-  ghost behind the answers; his line is small | clear the haze for the talk camera (fog near, storm off), frame him.
+  ghost behind the answers; his line is small | clear the haze for the talk camera (fog near, storm off), frame him. **[FIXED]** the visit thins the storm murk and the far haze with its grade (fog pushed back, dust floor down, restored on leaving); his line is set larger.
 - P1 | Walking shop pacing | about 13 s from the greeting to the answers and 22 s of walk-in before the bazaar can be
-  browsed | answers up after his first line (and on any key), cut the walk-in to a few seconds or let a click skip it.
-- P1 | Thoth's floating speech (soul book) | a fading line and the next one overlap ("You came! I wrote a page..."
+  browsed | answers up after his first line (and on any key), cut the walk-in to a few seconds or let a click skip it. **[FIXED]** the arrival camera takes about 2 s, he comes out quicker, the talk opens 0.9 s after his greeting and the answers rise 0.8 s into his line (at once on Space, Enter or a click); the walk-in is brisk (2.4x stride), cuts to the doorway shot by 3.4 s at most (any key skips from 0.2 s) and the hall glide is 1.1 s.
+- [FIXED] P1 | Thoth's floating speech (soul book) | a fading line and the next one overlap ("You came! I wrote a page..."
   under "Caref..."), the old line runs under BACK and is cut at the right edge (regression of pass 2's fix) |
-  one line at a time (fade the old before the new), keep both clear of the button row.
+  one line at a time (fade the old before the new), keep both clear of the button row. **Fix:** WorldSpeech: a keyed (or `alone`) line waits unseen until the line it replaces has faded (which now clears three times faster), so one line shows at a time; keepIn lines are fitted to their forward depth, so the box clamp measures their real size (they had drawn larger than measured and spilled under BACK); off-screen keepIn lines are no longer capped narrower than they are; Thoth's lines are `alone` (worm mutters clear first) and keep 18 px below the button row.
 - P1 | World markers | two distance markers land on each other ("10 m341 m", "3 9 148 m", 640x360 "57 m" over
   "Scarab"), the stake of the map icon covers the digits | separate stacked markers (screen-space push), stake
-  behind the figure.
+  behind the figure. **[FIXED]** stacked treasure markers push apart on screen (down, or along the edge they sit on), the digits sit below the pin, and a marker crossing the notes column shrinks back without digits.
 - P1 | Run toasts | "THE WALKING SHOP / Ozymandias trades from Gobi's back" prints over the fading area title
   (night 1280x720 and 640x360); "THE STORM BITES x8" has the cartouche rule struck through its letters; the shop
   toast pokes out beside the settings board | queue the toast after the title, put the rule under the word, tuck
-  toasts with the HUD under pause.
+  toasts with the HUD under pause. **[FIXED]** notes wait out an area title's fade (1.4 s after it stops claiming its box); the gilt rule sits under the letters and the count; the whole HUD tucks away while the pause board is up.
 - P1 | First-time tip + barks | "Rank, boss and finds" hangs mid-screen through a boss fight; Sundown's bark
   "*clicks nervously*" is 2D text about 6 px tall under it | tip near the ledger for a few seconds and gone in a
-  fight; barks as FloatText3D at a readable size (or none).
-- P1 | Main menu fork | the fifth bullet reads "SETTI": its end is hidden behind the cylinder at 1280x720 | fan the
-  rounds so the last word clears the cylinder.
-- P1 | Omen deal (run start) | the dealt omen cards dissolve through a coarse block dither (about 8 px cells) and the
+  fight; barks as FloatText3D at a readable size (or none). **[FIXED]** the tip shows 4 s by the ledger and bows out at once when a fight or a boss is on; Pinch's bark is set at a readable size and Sundown's keeps its size at range.
+- [FIXED] P1 | Main menu fork | the fifth bullet reads "SETTI": its end is hidden behind the cylinder at 1280x720 | fan the
+  rounds so the last word clears the cylinder. **Fix:** RoundMenu fans the low rounds further out (0.095 at the bottom, easing in from the middle), clear of the tilted cylinder's rim; the hit test reaches the longer fan.
+- [FIXED] P1 | Omen deal (run start) | the dealt omen cards dissolve through a coarse block dither (about 8 px cells) and the
   rite floor's glyphs bloom into blurry flames | a fine dissolve (burn edge on the grid), glyphs under the bloom.
-- P2 | Serket's domain (tutorial) | the floor sigil is a huge low-res ring of chunky turquoise pixels (about 20 px
+  Fixed: square cells 72 across the window (SkillCards, RankUpCine world tarot), a ragged noise front with an ink
+  char line and a gilt ember; the stage glyph ring and light sigil are lit under the bloom.
+- [FIXED] P2 | Serket's domain (tutorial) | the floor sigil is a huge low-res ring of chunky turquoise pixels (about 20 px
   each) | a carved floor at the world grid (64 texels a metre) with inlaid glyphs; angular.
+  Fixed: cine/DomainInlay, a ~62 texel/m inlay (octagonal sun, the scorpion, studded and glyph-frieze octagonal
+  bands, spokes, fine flag joints), ink-grooved and bevelled; the floor's coarse emissive voxels are plain slate.
 - P2 | Pause keys | the first Down only lights RESUME, so Down then Enter resumes instead of opening SETTINGS | open
-  with RESUME lit so the first Down moves.
-- P2 | Pause/settings in a run | with the HUD tucked away the hourglass alone stays top right | tuck it with the rest.
-- P2 | Hideout | the purse plaque top left is cut by the screen top and its icon well is empty; the Esc board's first
-  plank reads BACK TO THE HIDEOUT while you are in it | drop it into view with its coin; RESUME there.
+  with RESUME lit so the first Down moves. **[FIXED]** a run's board opens with RESUME lit, so the first Down moves to SETTINGS.
+- P2 | Pause/settings in a run | with the HUD tucked away the hourglass alone stays top right | tuck it with the rest. **[FIXED]** the HUD (and the soul glass that follows its slide) tucks under the pause board.
+- [FIXED] P2 | Hideout | the purse plaque top left is cut by the screen top and its icon well is empty; the Esc board's first
+  plank reads BACK TO THE HIDEOUT while you are in it | drop it into view with its coin; RESUME there. **Fix:** the purse plaque drops clear of the top edge with the painted gold coin (ItemArt `bare:gold_coin`) in the reeded rim's well; the Esc board's first plank reads RESUME.
 - P2 | Bazaar hall | the first seconds show no keeper, no keycaps and a flat untextured tan silhouette in the
   foreground (the walking hunter copy near the lens); Esc did not step back within 5 s | hide the actor at the
-  door, show the browse keycaps on entry, check Esc in the hall.
+  door, show the browse keycaps on entry, check Esc in the hall. **[FIXED]** the walking copy is hidden before the hall fades in, the entry glide and hold are shorter so the keycaps come up sooner, and Esc, Space or a click finishes the stall reveals at once (they held every key). Keeper framing at entry not changed.
 - P2 | Boss title card | a round carnelian disc tops the winged frame; the epithet types in mixed sizes ("He Who
-  Ree...") | a chamfered cartouche gem; one size.
-- P2 | Cave | the objective is four lines of bare text top right; stalagmites stand on flat round pale discs |
-  one short line on a plate; sculpted bases.
-- P2 | HUD tarot pile | the skill cards show plain backs for more than two minutes headless (cave, night) before their
+  Ree...") | a chamfered cartouche gem; one size. Open after pass 3: the gem and the epithet live in `src/game/cine/BossCard.ts` and the kit frame, outside BossBar3D.
+- [PART FIXED] P2 | Cave | the objective is four lines of bare text top right; stalagmites stand on flat round pale discs |
+  one short line on a plate; sculpted bases. Fixed (group 3): stalagmite and column rimstone is lobed, offset,
+  breached, crest-varied, with broken pale lips and puddles in dark wet stone. The objective text is not mine.
+- [FIXED] P2 | HUD tarot pile | the skill cards show plain backs for more than two minutes headless (cave, night) before their
   faces are photographed | check the bake queue order (the face should come first, pass 1 item 1).
-- P2 | Picker hero glow | the hero's head reads as a bright green glowing block during the picker | soften the
-  emissive so the skull keeps its shape.
+  Fixed: every cached print turns its card face up before any new set is sculpted; ultimate, learned, sealed.
+- [FIXED] P2 | Picker hero glow | the hero's head reads as a bright green glowing block during the picker | soften the
+  emissive so the skull keeps its shape. Fixed: eye emissive, eye light and jade floor light drop while the cards
+  are up; no eye-fire wisps then.
 
 ### Next agents (disjoint files)
 

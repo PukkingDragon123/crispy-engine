@@ -9,6 +9,7 @@
 import { UI, FONT } from '../../ui/PixelUI';
 import { KitBake, drawKit, type KitPanel } from '../../ui/kit/KitBake';
 import { touchScreen } from '../../../engine/Input';
+import { drawArt } from '../../ui/ItemArt';
 
 type Rect = { x: number; y: number; w: number; h: number };
 export type UIHit = 'l' | 'r' | 'prompt' | null;
@@ -203,9 +204,11 @@ export class HubUI {
     const g = Math.round(this.goldShown).toLocaleString('en-US');
     // a walnut plaque, a reeded gold coin at its left end, the sum in gilt Alagard (the count rolls, so it is type)
     const w = Math.max(84, Math.ceil(this.textW(g, 16) / S) + 44);
-    const x = 14, y = 12 - (1 - a) * 40;
+    // (dropped clear of the screen's top edge, its coin set in the reeded rim's well)
+    const x = 14, y = 8 * S + 4 - (1 - a) * 48;
     this.kit(KitBake.strip('plq', w, 24, K), x, y, a);
     this.kit(KitBake.medal('coin', 18, K), x + 9 * S, y + 3 * S, a);
+    drawArt(this.c, 'bare:gold_coin', x + 12 * S, y + 6 * S, 12 * S, 12 * S, this.dpr, a);
     this.ink(g, x + 31 * S, y + 12 * S - 9, '#ffd36b', 16, 'left', true, a);
   }
 

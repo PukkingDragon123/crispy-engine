@@ -37,6 +37,7 @@ import { buildVoxelGeometry } from '../../engine/voxel/Mesher';
 import { buildRigGeo, clearRigCache, RigGeo, RigInstance, RigSpec } from '../../engine/voxel/Rig';
 import { globalUniforms, makeVoxelMaterial, VoxelMaterial } from '../../engine/render/VoxelMaterial';
 import { Particles } from '../fx/Particles';
+import { ReapRocks } from '../fx/ReapRocks';
 import { FloatText3D, FloatTextOpts } from '../fx/FloatText3D';
 import { Voice } from '../audio/Voice';
 import { rnd } from '../../engine/math/rand';
@@ -255,6 +256,8 @@ export class AnubisTrial {
   private armLet = 0;
   private armDrop = 0;
   private tunnelLight: THREE.PointLight | null = null;
+  /** sculpted stones and bones in the sand shaft */
+  private rocks: ReapRocks | null = null;
   private tunnelLoop: { stop(t?: number): void } | null = null;
   private heldQ = new THREE.Quaternion();
   private heldM = new THREE.Matrix4();
@@ -671,8 +674,10 @@ export class AnubisTrial {
     } catch (e) {
       console.warn('[trial] arm', e);
     }
-    this.tunnelLight = new THREE.PointLight(0x7fe8ff, 0, 11, 1.5);
+    this.tunnelLight = new THREE.PointLight(0x7fe8ff, 0, 16, 1.5);
     s.add(this.tunnelLight);
+    this.rocks = new ReapRocks(() => -1e6);
+    s.add(this.rocks.group);
     // the moonlight comes in shaft by shaft as the soul enters the hall
     for (let i = 0; i < 3; i++) this.shafts[i].k = this.shafts[i].target = 0;
     this.ready = true;
@@ -1321,6 +1326,7 @@ export class AnubisTrial {
       }
       if (this.armShell) this.armShell.uniforms.uGain.value = 0.22 * (1 - sstep(0.6, 2.2, this.armDrop));
     }
+    this.rocks?.update(dt);
     if (this.phase !== 'tunnel') {
       if (L) L.intensity = damp(L.intensity, 0, 2, dt);
       return;
@@ -1347,7 +1353,13 @@ export class AnubisTrial {
       const ang = rnd.next() * Math.PI * 2, r = 2.6 + rnd.next() * 2.2 + k * 5;
       const y = cy + 1 - rnd.next() * 16;
       const tx = -Math.sin(ang), tz = Math.cos(ang);
-      this.fx.emit({ pos: { x: Math.cos(ang) * r, y, z: LAND.z + Math.sin(ang) * r }, vel: { x: tx * 6, y: 15, z: tz * 6 }, count: 1, life: [0.4, 0.9], size: [0.06, 0.13], sprite: ['streak', 'dot3', 'dot4', 'grain1'], color: TSAND, stretch: 0.05, drag: 0.3 });
+      this.fx.emit({ pos: { x: Math.cos(ang) * r, y, z: LAND.z + Math.sin(ang) * r }, vel: { x: tx * 6, y: 15, z: tz * 6 }, count: 1, life: [0.4, 0.9], size: [0.022, 0.045], sprite: ['streak', 'dot3', 'dot4', 'grain1'], color: TSAND, stretch: 0.05, drag: 0.3 });
+    }
+    // the shaft's walls give up sculpted stones and old bones (fx/ReapRocks): they hang in the dark round the
+    // shaft, tumbling slowly, and stream up past the lens as the soul falls
+    if (this.rocks && rnd.next() < dt * 16 * dens) {
+      const ang = rnd.next() * Math.PI * 2, r = 4.4 + rnd.next() * 2.2 + k * 4; // (outside the camera's orbit)
+      this.rocks.burst({ x: Math.cos(ang) * r, y: cy - 3 - rnd.next() * 7, z: LAND.z + Math.sin(ang) * r }, 1, 0.42, 0.4, 0.6, { g: 0, life: 2.4, bone: 0.3 });
     }
     // the sand walls proper: big clouds turning round the shaft
     const m = Math.floor(dt * 70 * dens) + (rnd.next() < (dt * 70 * dens) % 1 ? 1 : 0);
@@ -2024,6 +2036,8 @@ export class AnubisTrial {
       clearRigCache(k);
     }
     for (const r of [this.gate, this.anubis, this.scales, ...this.spirits.map((q) => q.rig)]) r?.geo.parts.forEach((p) => p.geo.dispose());
+    this.rocks?.dispose();
+    this.rocks = null;
     this.envRT?.dispose();
     this.scene.environment = null;
     this.scene.clear();
