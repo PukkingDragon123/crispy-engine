@@ -398,3 +398,88 @@ Ranked:
    `src/game/scenes/menu/RoundMenu.ts` (portrait, NILE chain), `src/game/ui/CardPicker.ts` (omen floor, keys),
    `src/game/bosses/music/MasterOfPuppets.ts` (camera), `src/game/ui/Shop.ts` and `src/game/ui/bazaar/*`
    (prewarm), `src/game/ui/Qte.ts`, `src/game/scenes/HubScene.ts` (bench tag, ride-out shot).
+
+## Pass 3 audit
+
+Fresh-eyes tour of 2026-12-29 (SwiftShader, `?draw=2`, dev server on :5542 with HMR off; 1280x720, 640x360 touch,
+390x844 portrait): loading, menu (hover), the tutorial (Serket's domain), a day run, night wave 4, Pharaoh
+Nekh-Amun and The Ironclad (arrival, bar, fight, kill), a final death, `endRun` into results, the walking shop
+(T at Gobi, "Show me your wares", the bazaar hall), the hideout (stations, Esc board), Thoth's Hall and the soul
+book, the cave, pause and settings (keys and clicks, give-up confirm). No page errors and no console errors or
+warnings in any session. `__uiLayout.overlaps()` returned `[]` everywhere; every overlap below is outside its layers.
+Contact sheet: `/tmp/claude-0/s/298858328494/scratchpad/art/audit3/sheet.png`.
+
+Timing (headless; one frame is clamped to 0.1 s of game time): worst frames on scene switches were boot into a run
+18 to 50 s (one frame, three sessions sharing the CPU), menu 5.2 s, hideout 18.8 s, cave 32 s, the soul book
+opening 8 s, run to results 5.5 s; the shop walk-in no longer hitches (worst 4.4 s against a 3 s norm). Shop:
+teleport to arrival 10 s wall; arrival to the answers about 134 frames (about 13 s of game time); "Show me your
+wares" to inside the bazaar about 224 frames (about 22 s of game time), so about 35 s from greeting to browsing.
+A final death had not reached results after about 40 s of game time (no skip prompt seen).
+
+Ranked:
+
+- P1 | Rank-up picker (boss kill) | the light floor's glyph confetti is big, blurry, chunky white pixel blocks that
+  fly over the cards (covers THE TOWER's art and name); the card tops are cut by the letterbox; the hint says
+  CLICK / 1-4 with three cards; the picker also blocks a boss arrival and a player's death behind it | finer,
+  smaller sparks (STYLE particles), drop the cards below the top bar, "1-3" from the hand size, hold new boss
+  arrivals and the death until the picker closes (or close it).
+- P1 | Death descent (DeathCine, the fall into the Duat) | the soul falls through clusters of plain untextured grey
+  and brown cubes and flat white ovals; the first seconds frame empty sand with the body cut at the top-left edge |
+  sculpted, textured rock and bone debris (PixelTex), sculpted soul motes; frame the body (it should own the shot).
+- P1 | Results (ResultsScene) | the camera opens on a plain untextured sand-block table with a black void top left,
+  a box-and-cube skull marker standing in for a figure, the WAVE plaque's figure and the wanted poster above the
+  frame, then pans to a mostly empty poster ("Day 1, dawn / Kills 0") | textured diorama (dune PixelTex), a real
+  posed mini model for the marker, close the set (no void), open on the framed poster.
+- P1 | Walking shop talk | the talk shot is washed out in orange haze: Gobi, the house and Ozymandias are barely a
+  ghost behind the answers; his line is small | clear the haze for the talk camera (fog near, storm off), frame him.
+- P1 | Walking shop pacing | about 13 s from the greeting to the answers and 22 s of walk-in before the bazaar can be
+  browsed | answers up after his first line (and on any key), cut the walk-in to a few seconds or let a click skip it.
+- P1 | Thoth's floating speech (soul book) | a fading line and the next one overlap ("You came! I wrote a page..."
+  under "Caref..."), the old line runs under BACK and is cut at the right edge (regression of pass 2's fix) |
+  one line at a time (fade the old before the new), keep both clear of the button row.
+- P1 | World markers | two distance markers land on each other ("10 m341 m", "3 9 148 m", 640x360 "57 m" over
+  "Scarab"), the stake of the map icon covers the digits | separate stacked markers (screen-space push), stake
+  behind the figure.
+- P1 | Run toasts | "THE WALKING SHOP / Ozymandias trades from Gobi's back" prints over the fading area title
+  (night 1280x720 and 640x360); "THE STORM BITES x8" has the cartouche rule struck through its letters; the shop
+  toast pokes out beside the settings board | queue the toast after the title, put the rule under the word, tuck
+  toasts with the HUD under pause.
+- P1 | First-time tip + barks | "Rank, boss and finds" hangs mid-screen through a boss fight; Sundown's bark
+  "*clicks nervously*" is 2D text about 6 px tall under it | tip near the ledger for a few seconds and gone in a
+  fight; barks as FloatText3D at a readable size (or none).
+- P1 | Main menu fork | the fifth bullet reads "SETTI": its end is hidden behind the cylinder at 1280x720 | fan the
+  rounds so the last word clears the cylinder.
+- P1 | Omen deal (run start) | the dealt omen cards dissolve through a coarse block dither (about 8 px cells) and the
+  rite floor's glyphs bloom into blurry flames | a fine dissolve (burn edge on the grid), glyphs under the bloom.
+- P2 | Serket's domain (tutorial) | the floor sigil is a huge low-res ring of chunky turquoise pixels (about 20 px
+  each) | a carved floor at the world grid (64 texels a metre) with inlaid glyphs; angular.
+- P2 | Pause keys | the first Down only lights RESUME, so Down then Enter resumes instead of opening SETTINGS | open
+  with RESUME lit so the first Down moves.
+- P2 | Pause/settings in a run | with the HUD tucked away the hourglass alone stays top right | tuck it with the rest.
+- P2 | Hideout | the purse plaque top left is cut by the screen top and its icon well is empty; the Esc board's first
+  plank reads BACK TO THE HIDEOUT while you are in it | drop it into view with its coin; RESUME there.
+- P2 | Bazaar hall | the first seconds show no keeper, no keycaps and a flat untextured tan silhouette in the
+  foreground (the walking hunter copy near the lens); Esc did not step back within 5 s | hide the actor at the
+  door, show the browse keycaps on entry, check Esc in the hall.
+- P2 | Boss title card | a round carnelian disc tops the winged frame; the epithet types in mixed sizes ("He Who
+  Ree...") | a chamfered cartouche gem; one size.
+- P2 | Cave | the objective is four lines of bare text top right; stalagmites stand on flat round pale discs |
+  one short line on a plate; sculpted bases.
+- P2 | HUD tarot pile | the skill cards show plain backs for more than two minutes headless (cave, night) before their
+  faces are photographed | check the bake queue order (the face should come first, pass 1 item 1).
+- P2 | Picker hero glow | the hero's head reads as a bright green glowing block during the picker | soften the
+  emissive so the skull keeps its shape.
+
+### Next agents (disjoint files)
+
+1. Run text, markers and pacing: `src/game/ui/Hud.ts` (markers, toasts, tuck under pause), `src/game/ui/ProgressLadder.ts`
+   (tip), `src/game/audio/Barks.ts` (3D or none), `src/game/ui/Shop.ts` (talk haze and framing, answers sooner,
+   shorter walk-in), `src/game/ui/bazaar/Bazaar.ts` (entry keycaps, actor, Esc), `src/game/ui/kit/KitPause.ts`
+   (first Down), `src/game/ui/BossBar3D.ts` (title card gem, epithet). P1 markers, toasts, tip, shop talk and pacing.
+2. Cinematics and screens: `src/game/scenes/DeathCine.ts`, `src/game/scenes/ResultsScene.ts`,
+   `src/game/scenes/thoth/HallUI.ts` and `src/game/fx/FloatText3D.ts` (one Thoth line at a time, clear of buttons),
+   `src/game/scenes/HubScene.ts` (purse plaque, RESUME label), `src/game/scenes/menu/RoundMenu.ts` (SETTINGS round).
+3. Card and floor art: `src/game/ui/CardPicker.ts` (confetti, dissolve, top bar, 1-3, hold arrivals),
+   `src/game/ui/RankUpCine.ts`, `src/game/run/Replay.ts` (deal timing), `src/game/cine/DomainSet.ts` and
+   `src/game/run/SerketDomain.ts` (floor sigil), `src/game/models/cave/props.ts` (stalagmite bases),
+   `src/game/ui/TarotBar.ts` (face bake order).
