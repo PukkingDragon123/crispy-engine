@@ -302,3 +302,95 @@ Measured headless (SwiftShader, so only relative numbers mean anything):
 
 The hall's damaged plaster, the pale carton lid, the amber weak-point glow, the dim tomb and the new loading track
 were not on screen in this pass's 14 frames; the card arts are listed under Cards.
+
+## Pass 2 audit
+
+Fresh-eyes tour of 2026-12-29 (SwiftShader, `?draw=2..3`, 1280x720, 640x360 touch, 390x844 portrait): boot, menu
+(hover, NEW RUN fork), the omen deal, day waves 1 and 2, night wave 4, Sethos and Master of Puppets (arrival, bar,
+fight, kill), the player's death, pause, give-up into results, the walking shop's talk and walk-in, the hideout
+bench, Thoth's Hall (nave, soul book, a wing), the cave. No page errors and no console errors (only SwiftShader GL
+notes). `__uiLayout.overlaps()` returned `[]` everywhere, yet several text-on-text overlaps below are outside its
+layers. Contact sheet: `/tmp/claude-0/s/298858328494/scratchpad/art/audit2/sheet.png`. Not re-checked: the
+tutorial (OK in pass 1), the bazaar hall itself (the walk-in did not finish headless), the loading screen.
+
+Ranked:
+
+- P0 | Pause board (run; same stage in menu and hideout settings) | mouse hover and clicks do nothing: SETTINGS,
+  GIVE UP and MAIN MENU cannot be clicked, and the board has no keyboard navigation, so only Esc (resume) works.
+  Probe: `KitPause.pick()` returns null for every point down the board. The stage's ortho camera sits at z 0 with
+  near -4000 / far 4000, so three r186's `Raycaster.setFromCamera` starts the ray at z 0 heading -z, while the
+  button, slider and toggle proxies sit at about z +18 to +24 (local z 0.06 x scale 400) | give the stage camera
+  `position.z = 2000` (near 0, far 4000) or cast from z +4000 in `UiStage.pick`; add Up/Down/Enter focus to
+  KitPause; check the menu and hideout settings toggles and sliders with the same probe.
+- P1 | Cinematic letterbox vs HUD (boss arrival, boss death, wave beat) | the HUD stays up under the bars: the
+  heart, vessel and stamina tail are cut by the bottom bar, the counters and the pylon by the top one | fade the
+  HUD (or lift it inside the bars) while `engine.letterbox` is on; bring it back on the bars' exit.
+- P1 | Boss bar epithet | "The Hanged Man, Strings of Set" stays at the top after Master of Puppets dies, through
+  the player's death scene | clear the epithet with the bar's crumble (BossBar3D) and on `bossKilled`.
+- P1 | Master of Puppets fight | a huge out-of-focus voxel shape with stepped edges fills the screen centre for
+  the whole fight, with an empty lapis plate and a marker floating in it | keep the camera clear of the boss's
+  body and puppets (collision or fade-near), and hide plates with no text.
+- P1 | Run-start text pile (1280x720 and worse at 640x360) | the area title "Sundown Flats", NEW ENTRY, a "45 m"
+  marker, "THE WALKING SHOP / Ozymandias trades from Gobi's back", "GOBI IS DUG IN!" and "dug in" land in the same
+  seconds; the "45 m" marker prints over the area title, toasts print over the title at 640x360 | queue the area
+  title before the shop toasts, keep world markers out of the title's box, one toast line at a time on small screens.
+- P1 | Phone portrait (390x844) | the menu is the landscape shot cropped: the logo and its sun cut off, Sundown
+  off screen, only the revolver | a portrait framing (camera and logo placement) or a turn-your-phone card.
+- P1 | Thoth's Hall soul book | B moves to the lectern but the book stays closed; the cover fills the screen as
+  big chunky texels (about 10 screen px each) with a glowing quill; no stats show after A/D | open the book on
+  arrival at the lectern (stats pages first), and give the cover a finer texture (256 texels a metre).
+- P1 | Thoth's floating speech | his lines in the soul-book view print over the BACK and CLOSE buttons | keep
+  FloatText3D clear of the hall's top-right button row (project and nudge, or anchor his words lower).
+- P1 | Tarot card frames (HUD pile, ultimate, omen and picker cards) | the four suit bosses are 16-sided
+  octagons with a rope rim and read as round medallions at card size; a round carnelian boss tops the ultimate |
+  cut them as chamfered squares or lozenges (`g_chamf`) in ui_kit.py `tarot()` and re-export ui_kit.glb.
+- P1 | Cave HUD (regression of the empty-wells fix) | two orphan empty lapis stubs hang right of the gold cell
+  and the "1" tab; the rank bar reads "$0" while the ingot cell reads "40", two different golds | hide the stubs
+  with their wells; label or drop the "$" figure in the rank bar.
+- P1 | Walking shop talk | the area title "Sundown Fla..." is cut by the right edge during the visit; the PURSE
+  chip top left is a round coin rim straddling the letterbox | end area titles when a visit starts; a chamfered
+  purse chip placed inside the bar.
+- P1 | Shop walk-in hitch | choosing "Show me your wares" gave one frame of 34 s headless (normal frames about
+  1 s): about 30 frames of stall | prewarm the bazaar (BazaarSet, models, bakes) during Gobi's arrival or slice it.
+- P2 | Logo (menu) | the UP sun is a round disc with a ring of rays (a circle in the UI) | an octagonal or stepped
+  sun-stone, as the kit's other suns.
+- P2 | Ultimate card (HUD) | it is caught edge-on as a thin white stick in most shots (night, cave, touch) | keep
+  its face to the camera; turn it only on a change.
+- P2 | Omen deal | the floor under the cards is a glowing round glyph circle; Digit1 did not take a card (the
+  hint says 1-4); slip text about 8 px tall | a square or stepped rite floor; check the key while the deal
+  settles; bigger slips or fewer words.
+- P2 | Omen and tarot name plates | walnut plaques on gilt-stone cards (STYLE.md: tarot wear gilt stone) | gilt
+  stone plates.
+- P2 | Give up the hunt | one click ends the run with no confirm | a second press (hold, or "sure?" on the plank).
+- P2 | Pause board across scene switches | a run ended while paused (here via `endRun`) carries the PAUSED board
+  over the results screen | `KitPause.get().show(false)` when the scene changes.
+- P2 | Hideout bench | the action is written three times ("Open the gun rack" tag, the plaque's "Browse the gun
+  rack", "E OPEN THE GUN RACK") | keep the plank button; drop the stray top-left tag.
+- P2 | Hideout RIDE OUT | the ride-out opens on a flat beige plane and a grey band with CLICK skip | start on a
+  framed shot.
+- P2 | Thoth's Hall text | errand paragraph, seven wing tabs with 6 px counts, a six-key hint row; Thoth's Study
+  bar is a pill with round gem ends | bigger counts or none, shorter errand, chamfered bar ends.
+- P2 | INTERMISSION toast | "N s of calm. Relocate, shop, heal. Hold H to shake the hourglass." | two or three
+  words and the H keycap.
+- P2 | Text3D drop shadow | blurred (`shadowBlur 3 + size/16`); STYLE.md asks for a hard down-right shadow |
+  an offset copy, no blur.
+- P2 | QTE gauge | rounded-rect wells and fills (`rounded()` in Qte.ts) | straight-cut corners (InkPanel style).
+- P2 | Menu fork | THE NILE's chain covers its letters ("CXE NILE") | run the chain below the word.
+
+### Next agents (disjoint files)
+
+1. UI kit input and lifecycle: `src/game/ui/kit/KitPause.ts`, `src/game/ui/kit/UiKit.ts` (stage pick),
+   `src/game/scenes/RunScene.ts` (`setPaused` give-up confirm, close the board on `endRun`). P0 pause pick, keyboard
+   focus, give-up confirm, board across scene switches.
+2. HUD and cinematic text: `src/game/ui/Hud.ts`, `src/game/ui/Hud3D.ts`, `src/game/ui/BossBar3D.ts`,
+   `src/game/ui/TarotBar.ts`, `src/game/cine/Cinema.ts`, `src/game/ui/ShopUI.ts`, `src/game/ui/Text3D.ts`,
+   `src/game/run/WaveDirector.ts` (toast copy). HUD under the letterbox, stale epithet, text pile and markers,
+   cave stubs and gold labels, ultimate card facing, purse chip, intermission copy, Text3D shadow.
+3. Thoth's Hall: `src/game/scenes/ThothHall.ts`, `src/game/scenes/thoth/SoulBook.ts`,
+   `src/game/scenes/thoth/HallUI.ts`, `src/game/fx/ThothPop.ts`. Open the book, finer cover, speech clear of the
+   buttons, less text, chamfered study bar.
+4. Art shapes, menu and boss/shop: `tools/blender/ui_kit.py` (+ `public/models/ui/ui_kit.glb`),
+   `tools/blender/logo.py` and `src/game/ui/Logo3D.ts`, `src/game/scenes/MenuScene.ts` and
+   `src/game/scenes/menu/RoundMenu.ts` (portrait, NILE chain), `src/game/ui/CardPicker.ts` (omen floor, keys),
+   `src/game/bosses/music/MasterOfPuppets.ts` (camera), `src/game/ui/Shop.ts` and `src/game/ui/bazaar/*`
+   (prewarm), `src/game/ui/Qte.ts`, `src/game/scenes/HubScene.ts` (bench tag, ride-out shot).
