@@ -38,6 +38,8 @@ export interface Say3DOpts extends FloatTextOpts {
   fit?: boolean;
   /** where off-screen lines may float (NDC box x0, x1, y0, y1), e.g. clear of a side panel */
   area?: () => [number, number, number, number];
+  /** hold the whole line inside `area`, even while its speaker is on screen (clear of a button row) */
+  keepIn?: boolean;
   scene?: THREE.Scene;
   camera?: THREE.Camera;
 }
@@ -90,6 +92,19 @@ function place(l: Line) {
     p.addScaledVector(_r, o.side ?? 0.35);
     const q = p.clone().project(cam);
     const on = q.z < 1 && q.x > box[0] - 0.12 && q.x < box[1] + 0.12 && q.y > box[2] - 0.12 && q.y < box[3] + 0.12;
+    if (on && o.keepIn) {
+      // the line slides across the screen at its speaker's depth until all of it is inside the box
+      cam.getWorldDirection(_f);
+      const dz = Math.max(0.3, _u.copy(p).sub(cam.position).dot(_f));
+      const pc = cam as THREE.PerspectiveCamera;
+      const th = Math.tan(THREE.MathUtils.degToRad(pc.fov ?? 50) / 2) * dz;
+      const sc = o.fit !== false ? THREE.MathUtils.clamp(cam.position.distanceTo(p) / 5.5, 0.2, 3) : 1;
+      const hx = (l.ft.width * sc * 0.5) / (th * (pc.aspect ?? 1)) + 0.02, hy = (l.ft.height * sc * 0.5) / th + 0.02;
+      const nx = box[1] - box[0] > 2 * hx ? THREE.MathUtils.clamp(q.x, box[0] + hx, box[1] - hx) : (box[0] + box[1]) / 2;
+      const ny = box[3] - box[2] > 2 * hy ? THREE.MathUtils.clamp(q.y, box[2] + hy, box[3] - hy) : box[3] - hy;
+      if (nx === q.x && ny === q.y) return l.ft.anchor.copy(p);
+      return inFront(cam, nx, ny, dz, l.ft.anchor);
+    }
     if (on) return l.ft.anchor.copy(p);
     // off screen: just inside the edge on the speaker's side, a little way in front of the camera
     let nx = q.x, ny = q.y;
@@ -104,8 +119,9 @@ function place(l: Line) {
     const fit = o.fit !== false ? THREE.MathUtils.clamp(depth / 5.5, 0.2, 3) : 1;
     const hx = Math.min(0.6, (l.ft.width * fit * 0.5) / (th * (pc.aspect ?? 1)) + 0.03);
     const hy = Math.min(0.5, (l.ft.height * fit * 0.5) / th + 0.03);
-    nx = THREE.MathUtils.clamp(nx / k, Math.max(box[0], -1 + hx), Math.min(box[1], 1 - hx));
-    ny = THREE.MathUtils.clamp(ny / k, Math.max(box[2], -1 + hy), Math.min(box[3], 1 - hy));
+    const ix = o.keepIn ? hx : 0, iy = o.keepIn ? hy : 0;
+    nx = THREE.MathUtils.clamp(nx / k, Math.max(box[0] + ix, -1 + hx), Math.min(box[1] - ix, 1 - hx));
+    ny = THREE.MathUtils.clamp(ny / k, Math.max(box[2] + iy, -1 + hy), Math.min(box[3] - iy, 1 - hy));
     return inFront(cam, nx, ny, depth, l.ft.anchor);
   }
   // no speaker in the world yet: the lower left of the free area

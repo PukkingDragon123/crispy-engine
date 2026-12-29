@@ -245,6 +245,12 @@ export class HallUI {
     }
     return null;
   }
+  /** the lower edge (css px) of the top-right button row: floating words keep below it */
+  buttonsBottom() {
+    let b = 0;
+    for (const r of this.rects) if (r.y < 90 && r.x + r.w > this.W * 0.45) b = Math.max(b, r.y + r.h);
+    return b || 56;
+  }
   /** the panel's left edge (css px): the 3D framing keeps clear of it */
   panelLeft() {
     return this.W - this.panelWidth() - 16;
@@ -655,8 +661,9 @@ export class HallUI {
       // the gods' house, so its fittings wear stone (docs/STYLE.md, frame materials)
       this.kit(KitBake.frame('stone', each, hPx, this.K, { rail: 3, gilt: act }), x, y);
       const cardMid = y + (hPx * S) / 2;
-      this.ink(w.name, x + (each * S) / 2, cardMid - size + 1, act ? RED : INK, size, 'center');
-      this.ink(`${w.found} / ${w.total}`, x + (each * S) / 2, cardMid + 1, SEPIA, size - 2, 'center');
+      this.ink(w.name, x + (each * S) / 2, cardMid - size, act ? RED : INK, size, 'center');
+      // the count as big as the name: how many of the wing's jars are filled
+      this.ink(`${w.found}/${w.total}`, x + (each * S) / 2, cardMid + 2, act ? INK : SEPIA, size, 'center');
       // something new in it: a red NEW stamped on its corner; a study ready: the kit's gilt scarab
       if (w.fresh > 0) this.ink('NEW', x + 6, y - 7, RED, 13, 'left', false);
       if (w.ready > 0) this.kit(this.scarab(13), x + each * S - 9 * S, y - 5 * S);
@@ -1182,9 +1189,12 @@ export class HallUI {
       // the seal breathes: a ring of gold light, pushed down while pressed
       const r = (sl.r + 2 + Math.sin(this.t * 4) * 1.2) * S;
       this.c.globalAlpha = 0.5 * a;
-      for (let k = 0; k < 24; k++) {
-        const q = (k / 24) * Math.PI * 2 + this.t * 0.8;
-        px(this.c, Math.round((sx + Math.cos(q) * r) / S) * S, Math.round((sy + Math.sin(q) * r) / S) * S, S, S, k % 2 ? G.h : G.l);
+      for (let k = 0; k < 28; k++) {
+        // round the seal's own chamfered square, not a circle
+        const q = (k / 28) * Math.PI * 2 + this.t * 0.8;
+        const cq = Math.cos(q), sq = Math.sin(q);
+        const m = r / Math.max(Math.abs(cq), Math.abs(sq), (Math.abs(cq) + Math.abs(sq)) * 0.62);
+        px(this.c, Math.round((sx + cq * m) / S) * S, Math.round((sy + sq * m) / S) * S, S, S, k % 2 ? G.h : G.l);
       }
       this.c.globalAlpha = 1;
       if (press > 0) {
@@ -1282,12 +1292,13 @@ export class HallUI {
     });
     y += 30;
     if (!e || e.state === 'none') {
-      for (const l of this.wrap('No errands right now. Thoth is thinking of one. He thinks very slowly.', W - pad * 2, size)) line(l, size, SEPIA);
+      line('None yet. He is thinking.', size, SEPIA);
+      y += 8;
     } else {
-      if (e.state === 'offer') for (const l of this.wrap(`"${e.ask}"`, W - pad * 2, size)) line(l, size, INK);
-      else line(e.objective, size, INK, 4);
+      // the task in a few words (Thoth says the long version himself)
+      for (const l of this.wrap(e.objective, W - pad * 2, size).slice(0, 2)) line(l, size, INK, 4);
       if (e.state !== 'offer' && e.progress) line(e.progress, size, RED, 4);
-      line(e.reward, size - 1, SEPIA, 8);
+      line(e.reward.replace(/^Reward:\s*/, ''), size - 1, SEPIA, 8);
       const yy = y;
       if (e.state === 'offer') {
         ops.push((y0) => {
@@ -1305,7 +1316,7 @@ export class HallUI {
     }
     if (satchel) {
       y += 2;
-      for (const l of this.wrap('Packed for your next ride: ' + satchel, W - pad * 2, size - 1)) line(l, size - 1, '#2a6a3a');
+      for (const l of this.wrap('Packed: ' + satchel, W - pad * 2, size - 1).slice(0, 2)) line(l, size - 1, '#2a6a3a');
     }
     const h = y + 10;
     // the slip: the kit's gilt Egyptian stone frame round its papyrus, hung on a gilt scarab

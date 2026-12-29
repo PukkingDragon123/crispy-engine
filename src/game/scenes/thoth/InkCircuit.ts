@@ -59,6 +59,12 @@ interface Plan {
   seal?: { x: number; y: number; r: number };
 }
 
+/** a chamfered-square distance (an octagon with long straight sides): the seal and the jar are cut, never round */
+function chamf(dx: number, dy: number, k = 0.62) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  return Math.max(ax, ay, (ax + ay) * k);
+}
+
 export class InkCircuit {
   readonly w: number;
   readonly h: number;
@@ -216,7 +222,7 @@ export class InkCircuit {
   /** is a point (canvas px) on the seal */
   onSeal(x: number, y: number) {
     const s = this.seal;
-    return !!s && Math.hypot(x - s.x, y - s.y) <= s.r + 2;
+    return !!s && chamf(x - s.x, y - s.y) <= s.r + 2;
   }
   private splash(x: number, y: number, gold: boolean, power: number) {
     const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
@@ -364,7 +370,7 @@ export class InkCircuit {
       for (const i of this.core) {
         const x = i % W, y = (i / W) | 0;
         const dx = x - sl.x, dy = y - sl.y;
-        const r = Math.hypot(dx, dy) / Math.max(1, sl.r - 2);
+        const r = chamf(dx, dy) / Math.max(1, sl.r - 2);
         const a = Math.atan2(dy, dx);
         const sw = Math.sin(a * 3 + r * 6 - t * 5);
         const wet = r > 1 - f;
@@ -452,21 +458,20 @@ export class InkCircuit {
     spur(Math.round((gx0 + gw + sx - sr) / 2), my + (((hs >> 5) % 2 ? 4 : -4) > 0 ? -1 : 2), ((hs >> 5) % 2 ? -1 : 1));
     for (let y = sy - sr - 1; y <= sy + sr + 1; y++)
       for (let x = sx - sr - 1; x <= sx + sr + 1; x++) {
-        const r = Math.hypot(x - sx, y - sy);
+        const r = chamf(x - sx, y - sy);
         if (r <= sr - 2.2) mask[y * w + x] = 2;
         else if (r <= sr) set(x, y);
       }
-    // ---- the plaque: a limestone cartouche, rounded ends, a rope border, the tie bar at the seal end
+    // ---- the plaque: a limestone cartouche with chamfered ends, a rope border, the tie bar at the seal end
     const back: Plan['back'] = (put) => {
       const STONE = ['#e6d6b4', '#dccaa4', '#efe2c4', '#cfbb92'].map(rgb);
       const ROPE = ['#7c5214', '#e2b24a', '#b88426', '#3a2406'].map(rgb);
-      const rx = w / 2 - 1, ry = h / 2 - 1, rr = ry;
+      const ch = Math.round(h * 0.34);
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
-          // a stadium (pill) shape: the cartouche
-          const cx = Math.max(rr, Math.min(w - 1 - rr, x + 0.5));
-          const d = Math.hypot(x + 0.5 - cx, y + 0.5 - (ry + 1)) - rr;
-          void rx;
+          // a long plate with its four corners cut at 45 degrees (d: 0 on the rim, negative inside)
+          const ex = Math.min(x + 0.5, w - x - 0.5), ey = Math.min(y + 0.5, h - y - 0.5);
+          const d = 0.5 - Math.min(ex, ey, (ex + ey - ch) * Math.SQRT1_2 + 0.5);
           if (d > 0.5) continue;
           if (d > -1) put(x, y, ROPE[3]);
           else if (d > -3) {
@@ -485,12 +490,13 @@ export class InkCircuit {
           }
         }
       // the tie bar across the seal end
-      for (let y = 3; y < h - 3; y++) for (let x = w - 5; x < w - 3; x++) put(x, y, ROPE[(y + x) % 4]);
+      for (let y = 3; y < h - 3; y++) for (let x = w - 5; x < w - 3; x++) if (w - x - 0.5 + Math.min(y + 0.5, h - y - 0.5) >= ch + 3) put(x, y, ROPE[(y + x) % 4]);
       // the inkwell: a faience pot (turquoise glaze, dark mouth) with a reed pen standing in it
       const FA = ['#0b3d2c', '#1d6a4a', '#2fbf7e', '#7cf2b4'].map(rgb);
       for (let y = -6; y <= 5; y++)
         for (let x = -5; x <= 5; x++) {
-          const body = Math.hypot(x / 5, (y - 0.5) / 4.6);
+          // a faience jar cut square at the shoulders and foot (no round pots on the plate)
+          const body = chamf(x / 4.2, (y - 0.5) / 5, 0.6);
           const neck = Math.abs(x) <= 2 && y <= -3 && y >= -5;
           if (body > 1 && !neck) continue;
           const edge = body > 0.84 || (neck && (Math.abs(x) === 2 || y === -5));

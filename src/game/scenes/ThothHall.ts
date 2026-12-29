@@ -1382,14 +1382,17 @@ export class ThothHall {
       voiceDur: this.speech?.duration,
       hold: hold * 0.6 + text.length * 0.03,
       area: () => this.speechArea(),
+      keepIn: true,
     });
   }
 
-  /** where an off-screen line may float: clear of the sheet on the right and the plaques below */
+  /** where his words may float (all of them, wherever he stands): clear of the sheet on the right, the
+   *  plaques below and the BACK / CLOSE row at the top */
   private speechArea(): [number, number, number, number] {
-    if (this.view === 'books') return [-0.72, 0.72, 0.6, 0.86];
+    const top = Math.min(0.86, 1 - (2 * ((this.ui?.buttonsBottom() ?? 56) + 12)) / this.engine.height);
+    if (this.view === 'books') return [-0.72, 0.72, 0.45, top];
     const pl = this.view === 'nave' || !this.ui ? this.engine.width * 0.62 : this.ui.panelLeft();
-    return [-0.82, Math.min(0.8, (pl / this.engine.width) * 2 - 1 - 0.12), -0.5, 0.72];
+    return [-0.82, Math.min(0.8, (pl / this.engine.width) * 2 - 1 - 0.12), -0.5, Math.min(0.72, top)];
   }
 
   /** a bookworm's little reaction, floating over its head */
@@ -1411,6 +1414,7 @@ export class ThothHall {
       side: 0.1,
       hold: 1.4,
       area: () => this.speechArea(),
+      keepIn: true,
     });
   }
 
@@ -1758,9 +1762,10 @@ export class ThothHall {
     this.buildSome(this.view === 'wing' ? 7 : this.view === 'books' ? 2 : 4);
     this.updateLife(dt);
     if (this.fetch >= 0) {
-      // the keeper is slow, or not baked yet: after a while the book comes anyway
-      this.fetch += dt;
-      if (this.fetch > (this.soulWorm ? 4 : 0.4)) {
+      // the keeper is slow, or not baked yet: after a moment (real time, so a slow frame rate never
+      // leaves the lectern bare) the book comes anyway, landing and opening as the camera arrives
+      this.fetch += rdt;
+      if (this.fetch > (this.soulWorm ? 2.4 : 0.3)) {
         this.fetch = -1;
         this.soul?.launch(null);
       }
@@ -1879,7 +1884,7 @@ export class ThothHall {
       tip: this.tip,
       markers,
       banner: this.banner,
-      hint: this.view === 'books' ? `A / D  turn   ·   1 - 6  ribbon   ·   Enter  raise   ·   ${this.o.live ? 'Tab  ride on' : this.o.book ? 'Esc  close' : 'Esc  back'}` : this.view === 'wing' ? 'A / D  choose   ·   W / S  shelf   ·   Q / E  page   ·   Enter  study   ·   Esc  back' : this.view === 'desk' ? 'Esc  back' : '1 - 7  wings   ·   B  soul book   ·   T  desk   ·   Esc  close',
+      hint: this.view === 'books' ? `A / D  turn   ·   1 - 6  ribbon   ·   Enter  raise   ·   ${this.o.live ? 'Tab  ride on' : this.o.book ? 'Esc  close' : 'Esc  back'}` : this.view === 'wing' ? 'A / D  choose   ·   Enter  study   ·   Esc  back' : this.view === 'desk' ? 'Esc  back' : '1 - 7  wings   ·   B  soul book   ·   Esc  close',
       terse: this.terse,
       touch: this.ptr.touch,
       ride: !!this.o.live,

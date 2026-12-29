@@ -298,15 +298,15 @@ export function lotusLamp(): Built & { flame: V3 } {
   return { model: m, voxelSize: 1 / 96, pivot: [0.5, 0, 0.5], flame };
 }
 
-// ======================================================================= the boards (1/160)
+// ======================================================================= the boards (1/256)
 export const BOOK = {
   /** page block: width from the spine, height (m) */
   PW: 0.32,
   PH: 0.4,
   /** the boards overhang the pages by this (m) */
   SQ: 0.011,
-  /** board thickness (m) */
-  BT: 2 / 160,
+  /** board thickness (m): three voxels of the boards' 1/256 grid */
+  BT: 3 / 256,
   /** half the spine's width at the hinge (m) */
   HINGE: 0.008,
   /** page block thickness at the fore-edge (m) */
@@ -316,7 +316,10 @@ const LEATHER = { o: 0x2e0a08, d: 0x4e1410, m: 0x6c1e16, l: 0x88301e, h: 0xa8482
 
 /** one board, hinge on x = 0 running out to +x (the right board) or -x (the left); y 0 is the outer face, 1 the inner */
 export function bookBoard(side: 1 | -1, front: boolean): Built {
-  const vs = 1 / 160;
+  // a fine grid (256 to the metre): the reading camera sits close, so the tooling, the caps and the
+  // medallion are cut in small voxels; R scales the old 1/160 measures onto it
+  const vs = 1 / 256, R = 1.6;
+  const n = (v: number) => Math.round(v * R);
   const m = new VoxelModel('soul_board_' + side);
   const W = Math.round((BOOK.PW + BOOK.SQ) / vs), HZ = Math.round((BOOK.PH / 2 + BOOK.SQ) / vs);
   for (let u = 0; u <= W; u++)
@@ -325,54 +328,59 @@ export function bookBoard(side: 1 | -1, front: boolean): Built {
       const cu = W - u, cz = HZ - Math.abs(z);
       const inner = Math.min(cu, cz);
       // rounded outer corners
-      if (cu < 2 && cz < 2 && Math.hypot(2 - cu, 2 - cz) > 2.2) continue;
-      for (let y = 0; y <= 1; y++) {
-        const g = noise.n3(u * 0.35, z * 0.35, y * 3) * 0.5 + (hash3(u, z, y) - 0.5) * 0.35;
+      if (cu < 3 && cz < 3 && Math.hypot(3 - cu, 3 - cz) > 3.3) continue;
+      for (let y = 0; y <= 2; y++) {
+        // the grain: broad mottling with a fine pebble over it
+        const g = noise.n3(u * 0.22, z * 0.22, y * 3) * 0.5 + noise.n3(u * 0.9, z * 0.9, 7) * 0.18 + (hash3(u, z, y) - 0.5) * 0.3;
         let c = g > 0.28 ? LEATHER.l : g < -0.3 ? LEATHER.d : LEATHER.m;
         let f = 0;
         const outer = y === 0;
         // tooling on the outer face: a gilt fillet frame, a blind double rule inside it, fleurons at the corners
         if (outer) {
-          if (inner === 4) (c = front ? GOLD.base : LEATHER.d), (f = front ? VF.METAL : 0);
-          if (inner === 7 || inner === 9) c = LEATHER.o;
-          if (inner === 8 && (u + z) % 3 === 0) (c = GOLD.shade), (f = VF.METAL);
-          const fx = cu - 12, fz = cz - 12;
-          if (Math.abs(fx) <= 3 && Math.abs(fz) <= 3 && Math.abs(Math.abs(fx) - Math.abs(fz)) <= 0.5) (c = GOLD.hi), (f = VF.METAL);
+          if (inner === n(4) || (front && inner === n(4) + 1)) (c = front ? (inner === n(4) ? GOLD.base : GOLD.shade) : LEATHER.d), (f = front ? VF.METAL : 0);
+          if (inner === n(7) || inner === n(9) + 1) c = LEATHER.o;
+          if (inner === n(8) && (u + z) % 3 === 0) (c = GOLD.shade), (f = VF.METAL);
+          const fx = cu - n(12), fz = cz - n(12);
+          const ax = Math.abs(fx), az = Math.abs(fz);
+          // the corner fleuron: a saltire with a lozenge heart
+          if ((ax <= 5 && az <= 5 && Math.abs(ax - az) <= 0.5) || ax + az <= 1) (c = ax + az <= 1 ? 0xd8432a : GOLD.hi), (f = ax + az <= 1 ? 0 : VF.METAL);
         }
         // the turn-in on the inner face: leather folded over the board, then the marbled pastedown
-        if (!outer && inner > 6) c = (Math.sin(u * 0.4 + Math.sin(z * 0.22) * 3) > 0.6 ? 0x2a3e6a : Math.sin(z * 0.3 + u * 0.1) > 0.5 ? 0xa87a3a : 0x6e2a1e);
+        if (y === 2 && inner > n(6)) c = (Math.sin(u * 0.25 + Math.sin(z * 0.14) * 3) > 0.6 ? 0x2a3e6a : Math.sin(z * 0.19 + u * 0.06) > 0.5 ? 0xa87a3a : 0x6e2a1e);
         // brass corner caps wrap both faces at the outer corners
-        if (cu <= 8 && cz <= 8 && cu + cz <= 11) {
-          c = cu + cz <= 2 ? GOLD.hi : (u * 3 + z) % 5 === 0 ? GOLD.shade : GOLD.base;
+        if (cu <= n(8) && cz <= n(8) && cu + cz <= n(11)) {
+          c = cu + cz <= 3 ? GOLD.hi : cu + cz === n(11) ? GOLD.shade : (u * 3 + z) % 5 === 0 ? GOLD.shade : GOLD.base;
           f = VF.METAL;
         }
         m.set(x, y, z, c, f);
       }
       // raised studs on the corner caps
-      if (cu === 4 && cz === 4) m.set(x, -1, z, GOLD.hi, VF.METAL);
+      if (Math.abs(cu - n(4)) + Math.abs(cz - n(4)) <= 1) m.set(x, -1, z, cu === n(4) && cz === n(4) ? GOLD.hi : GOLD.base, VF.METAL);
     }
   // the front board's medallion: a lapis oval in a gilt ring, the feather of Ma'at standing in brass
   if (front) {
-    const cu0 = Math.round(W / 2) + 2;
-    for (let du = -10; du <= 10; du++)
-      for (let z = -13; z <= 13; z++) {
-        const d = Math.hypot(du / 10, z / 13);
+    const cu0 = Math.round(W / 2) + n(2);
+    for (let du = -n(10); du <= n(10); du++)
+      for (let z = -n(13); z <= n(13); z++) {
+        const d = Math.hypot(du / n(10), z / n(13));
         if (d > 1.02) continue;
         const ring = d > 0.86;
         m.set(side * (cu0 + du), -1, z, ring ? GOLD.base : LAPIS[1 + ((du + z) & 1 ? 0 : 1)], ring ? VF.METAL : 0);
       }
     // the feather: a curved shaft, vanes that widen then sweep to a curled tip
-    for (let z = -10; z <= 10; z++) {
-      const t = (z + 10) / 20;
-      const bend = Math.sin(t * Math.PI) * 1.5 - t * 1.2;
-      const w = z > 7 ? 0 : 1 + Math.sin(Math.min(1, t * 1.25) * Math.PI) * 4.2;
+    const zf = n(10);
+    for (let z = -zf; z <= zf; z++) {
+      const t = (z + zf) / (2 * zf);
+      const bend = (Math.sin(t * Math.PI) * 1.5 - t * 1.2) * R;
+      const w = z > n(7) ? 0 : (1 + Math.sin(Math.min(1, t * 1.25) * Math.PI) * 4.2) * R;
       for (let k = -Math.ceil(w); k <= Math.ceil(w); k++) {
         if (Math.abs(k) > w + 0.3) continue;
         const barb = Math.abs(k) > 0.5 && ((z + Math.abs(k)) % 3 === 0);
         m.set(side * Math.round(cu0 + bend + k), -2, z, k === 0 ? GOLD.hi : barb ? GOLD.shade : GOLD.base, VF.METAL);
       }
     }
-    m.set(side * Math.round(cu0 + 1), -2, 11, GOLD.hi, VF.METAL);
+    // the curled tip
+    for (const [du, dz] of [[0, 1], [1, 2], [2, 2], [3, 1]]) m.set(side * Math.round(cu0 - 1.92 + du), -2, zf + dz, GOLD.hi, VF.METAL);
   }
   return { model: m, voxelSize: vs, pivot: [0, 0, 0.5] };
 }
