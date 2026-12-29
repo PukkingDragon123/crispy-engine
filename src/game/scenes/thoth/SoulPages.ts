@@ -79,7 +79,17 @@ let kinds = false;
 function registerKinds() {
   if (kinds) return;
   kinds = true;
-  registerArtKind('soul', (id, m) => {
+  // 'soulbare:' is the same picture without ItemArt's round paper plate: the page sets it in its own
+  // angular well (Pen.art), never on a disc
+  registerArtKind('soulbare', (id, m) => {
+    const sub = soulSubject(id, m);
+    if (sub) sub.plate = false;
+    return sub;
+  });
+  registerArtKind('soul', soulSubject);
+}
+function soulSubject(id: string, m: THREE.Material): ArtSubject | null {
+  {
     if (id.startsWith('foe:')) {
       const d = ENEMIES[id.slice(4)];
       return d ? puppetSubject(Puppet.enemy(d, { material: m as never, castShadow: false }), m) : null;
@@ -95,7 +105,7 @@ function registerKinds() {
       return { obj: g, yaw: 0.5, pitch: 0.3, plate: true, dispose: () => geo.dispose() };
     }
     return null;
-  });
+  }
 }
 
 // ======================================================================= the tarot cards' photographs
@@ -497,7 +507,10 @@ class Pen {
   /** an inked illustration fitted in a square box */
   art(key: string | null | undefined, x: number, y: number, s: number) {
     if (!key) return;
-    const cv = ItemArt.get(key, s);
+    // the piece without ItemArt's round paper plate, set in the page's own stepped well instead
+    const bare = key.replace(/^model:/, 'bare:').replace(/^soul:/, 'soulbare:');
+    if (bare !== key) this.well(x, y, s);
+    const cv = ItemArt.get(bare, s);
     if (!cv) {
       this.missing++;
       return;
@@ -510,6 +523,75 @@ class Pen {
   }
   entry(e: PageEntry) {
     this.entries.push(e);
+  }
+  /** an inked stepped well for a picture: a square plate with its corners cut in two steps (a pylon's
+   *  profile, never a disc), washed lighter from the upper left, pen-hatched toward the lower right, its
+   *  rule drawn by a steady but human hand, a gilt lozenge pinned at its head */
+  well(x: number, y: number, s: number) {
+    const c = this.c;
+    const cx = x + s / 2, cy = y + s / 2, ph = (x * 0.013 + y * 0.007 + this.seed) % 97;
+    const path = (r: number, step: number, wob: number, dx = 0, dy = 0) => {
+      // corners cut by two steps: out along the edge, in, out again (a stepped chamfer)
+      const a = r - step * 2, b = r - step;
+      const q: [number, number][] = [[-a, -r], [a, -r], [a, -b], [b, -b], [b, -a], [r, -a], [r, a], [b, a], [b, b], [a, b], [a, r], [-a, r], [-a, b], [-b, b], [-b, a], [-r, a], [-r, -a], [-b, -a], [-b, -b], [-a, -b]];
+      c.beginPath();
+      q.forEach(([px, py], i) => {
+        const jx = (nt(i * 2.1 + ph, ph * 3) - 0.5) * 2 * wob, jy = (nt(i * 2.1 + ph + 50, ph * 3 + 9) - 0.5) * 2 * wob;
+        if (i === 0) c.moveTo(cx + dx + px + jx, cy + dy + py + jy);
+        else c.lineTo(cx + dx + px + jx, cy + dy + py + jy);
+      });
+      c.closePath();
+    };
+    const r = s * 0.5, st = s * 0.075, lw = Math.max(2, s * 0.016);
+    c.save();
+    // its shadow, hard and down-right
+    path(r, st, 0, s * 0.025, s * 0.03);
+    c.fillStyle = 'rgba(70,38,14,0.16)';
+    c.fill();
+    // the plate: lit from the upper left
+    path(r, st, 0.6);
+    const gr = c.createLinearGradient(x, y, x + s, y + s);
+    gr.addColorStop(0, 'rgba(255,247,226,0.62)');
+    gr.addColorStop(0.55, 'rgba(236,214,172,0.32)');
+    gr.addColorStop(1, 'rgba(150,104,52,0.26)');
+    c.fillStyle = gr;
+    c.fill();
+    // pen hatching in its shaded corner
+    c.save();
+    c.clip();
+    c.strokeStyle = 'rgba(62,32,12,0.2)';
+    c.lineWidth = Math.max(1, lw * 0.55);
+    c.beginPath();
+    for (let k = s * 0.95; k < s * 2; k += Math.max(5, s * 0.045)) {
+      c.moveTo(x + k - s, y + s);
+      c.lineTo(x + s, y + k - s);
+    }
+    c.stroke();
+    c.restore();
+    // the rules: a strong outer one, a hairline stepped inside it
+    c.lineJoin = 'miter';
+    path(r, st, 0.9);
+    c.strokeStyle = 'rgba(28,12,4,0.82)';
+    c.lineWidth = lw;
+    c.stroke();
+    path(r - st * 0.8, st * 0.8, 0.7);
+    c.strokeStyle = 'rgba(78,44,20,0.5)';
+    c.lineWidth = Math.max(1, lw * 0.5);
+    c.stroke();
+    // the gilt lozenge pinned at its head
+    const lz = Math.max(5, s * 0.05);
+    c.beginPath();
+    c.moveTo(cx, y - lz * 0.9);
+    c.lineTo(cx + lz, y + lz * 0.1);
+    c.lineTo(cx, y + lz * 1.1);
+    c.lineTo(cx - lz, y + lz * 0.1);
+    c.closePath();
+    c.fillStyle = GILT;
+    c.fill();
+    c.strokeStyle = INK;
+    c.lineWidth = Math.max(1, lw * 0.6);
+    c.stroke();
+    c.restore();
   }
   /** an illustrated tally: the picture, the number under it, a word under that */
   tally(id: string, art: string, value: string, label: string, x: number, y: number, w: number, h: number, o: { inspect?: string; big?: number; col?: string } = {}) {
@@ -524,15 +606,15 @@ class Pen {
   plate(id: string, t: Tally, x: number, y: number, w: number, h: number, live: boolean) {
     const s = Math.max(60, Math.min(w - 16, h - 124));
     if (t.boss) {
-      // bosses stand in a gilt octagon (no round frames: docs/STYLE.md)
+      // bosses stand in a gilt stepped frame round their well (no round frames: docs/STYLE.md)
       const c = this.c;
-      c.strokeStyle = 'rgba(154,106,20,0.7)';
+      const r = s * 0.56, st = s * 0.08, a = r - st * 2, b = r - st, cx = x + w / 2, cy = y + s * 0.5;
+      const q: [number, number][] = [[-a, -r], [a, -r], [a, -b], [b, -b], [b, -a], [r, -a], [r, a], [b, a], [b, b], [a, b], [a, r], [-a, r], [-a, b], [-b, b], [-b, a], [-r, a], [-r, -a], [-b, -a], [-b, -b], [-a, -b]];
+      c.strokeStyle = 'rgba(154,106,20,0.78)';
       c.lineWidth = 3;
+      c.lineJoin = 'miter';
       c.beginPath();
-      for (let k = 0; k < 8; k++) {
-        const a = Math.PI / 8 + (k * Math.PI) / 4, r = (s * 0.5) / Math.cos(Math.PI / 8);
-        c.lineTo(x + w / 2 + Math.cos(a) * r, y + s * 0.52 + Math.sin(a) * r);
-      }
+      q.forEach(([px, py], i) => (i ? c.lineTo(cx + px, cy + py) : c.moveTo(cx + px, cy + py)));
       c.closePath();
       c.stroke();
     }
@@ -547,7 +629,7 @@ class Pen {
     }
     this.entry({ id, x, y, w, h, inspect: t.inspect });
   }
-  /** a painted gauge: a hand-ruled capsule, pen-hatched where empty, a watercolour wash poured to the
+  /** a painted gauge: a hand-ruled trough with chamfered ends, pen-hatched where empty, a watercolour wash poured to the
    *  value (a deeper belly, a dried tide line, granulation, a wet glint), inked graduations */
   bar(x: number, y: number, w: number, h: number, frac: number, color: string, seed = 0) {
     const c = this.c;
@@ -557,14 +639,14 @@ class Pen {
     const tone = (k: number, a: number, lift = 0) =>
       `rgba(${Math.round(R * k + (255 - R * k) * lift)},${Math.round(G * k + (255 - G * k) * lift)},${Math.round(B * k + (255 - B * k) * lift)},${a})`;
     const cy = y + h / 2;
-    /** the capsule's path, with a pen's wobble */
+    /** the trough's path (its ends cut square at the corners, an obelisk's chamfer, never round), with a pen's wobble */
     const cap = (ins: number, wob: number, ph: number) => {
       const r = h / 2 - ins, a = x + ins + r, b = x + w - ins - r;
       const pts: [number, number][] = [];
       for (let t = 0; t <= 24; t++) pts.push([a + ((b - a) * t) / 24, cy - r]);
-      for (let t = 1; t < 12; t++) pts.push([b + Math.sin((t / 12) * Math.PI) * r, cy - Math.cos((t / 12) * Math.PI) * r]);
+      pts.push([b + r * 0.62, cy - r], [b + r, cy - r * 0.38], [b + r, cy + r * 0.38], [b + r * 0.62, cy + r]);
       for (let t = 0; t <= 24; t++) pts.push([b - ((b - a) * t) / 24, cy + r]);
-      for (let t = 1; t < 12; t++) pts.push([a - Math.sin((t / 12) * Math.PI) * r, cy + Math.cos((t / 12) * Math.PI) * r]);
+      pts.push([a - r * 0.62, cy + r], [a - r, cy + r * 0.38], [a - r, cy - r * 0.38], [a - r * 0.62, cy - r]);
       c.beginPath();
       pts.forEach(([px, py], i) => {
         const jx = (nt(i * 1.3 + ph * 17, ph * 5) - 0.5) * 2 * wob, jy = (nt(i * 1.3 + ph * 17 + 90, ph * 5 + 40) - 0.5) * 2 * wob;

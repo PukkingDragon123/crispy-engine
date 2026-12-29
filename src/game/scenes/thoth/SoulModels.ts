@@ -357,15 +357,23 @@ export function bookBoard(side: 1 | -1, front: boolean): Built {
       // raised studs on the corner caps
       if (Math.abs(cu - n(4)) + Math.abs(cz - n(4)) <= 1) m.set(x, -1, z, cu === n(4) && cz === n(4) ? GOLD.hi : GOLD.base, VF.METAL);
     }
-  // the front board's medallion: a lapis oval in a gilt ring, the feather of Ma'at standing in brass
+  // the front board's cartouche: a lapis panel with its corners cut, in a gilt frame, tied off by a gilt bar
+  // at its foot (an angular cartouche, never an oval), the feather of Ma'at standing in brass
   if (front) {
     const cu0 = Math.round(W / 2) + n(2);
-    for (let du = -n(10); du <= n(10); du++)
-      for (let z = -n(13); z <= n(13); z++) {
-        const d = Math.hypot(du / n(10), z / n(13));
-        if (d > 1.02) continue;
-        const ring = d > 0.86;
-        m.set(side * (cu0 + du), -1, z, ring ? GOLD.base : LAPIS[1 + ((du + z) & 1 ? 0 : 1)], ring ? VF.METAL : 0);
+    const A = n(10), B = n(13);
+    for (let du = -A - 1; du <= A + 1; du++)
+      for (let z = -B - 1; z <= B + 3; z++) {
+        const ax = Math.abs(du) / A, az = Math.abs(z) / B;
+        const d = Math.max(ax, az, (ax + az) * 0.6);
+        // the tie bar across the foot (the feather's shaft end), a little wider than the panel
+        if (z >= B + 1 && Math.abs(du) <= A + 1) {
+          m.set(side * (cu0 + du), -1, z, z === B + 2 ? GOLD.base : GOLD.shade, VF.METAL);
+          continue;
+        }
+        if (d > 1.0) continue;
+        const ring = d > 0.86, inner = !ring && d > 0.8;
+        m.set(side * (cu0 + du), -1, z, ring ? (d > 0.95 ? GOLD.shade : GOLD.base) : inner ? LAPIS[0] : LAPIS[1 + ((du + z) & 1 ? 0 : 1)], ring ? VF.METAL : 0);
       }
     // the feather: a curved shaft, vanes that widen then sweep to a curled tip
     const zf = n(10);
