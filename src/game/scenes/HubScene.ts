@@ -2068,7 +2068,7 @@ export class HubScene implements GameScene {
       document.body.style.cursor = hoverKey ? 'pointer' : 'default';
     }
     this.hoverArrow = arrowDir;
-    const tipText = arrowDir || uiHit ? '' : swapHit && this.here.id === 'ride' && this.heroSwap ? this.heroSwap.tip() : duck ? 'Squeeze the duck' : hit ? (hit === this.here ? hit.verb : 'Go to the ' + hit.short.toLowerCase()) : '';
+    const tipText = arrowDir || uiHit ? '' : swapHit && this.here.id === 'ride' && this.heroSwap ? this.heroSwap.tip() : duck ? 'Squeeze the duck' : hit && hit !== this.here ? 'Go to the ' + hit.short.toLowerCase() : ''; // (the station you stand at: its plank prompt says it)
     if (free && inp.wasPressed('Mouse0')) {
       if (uiHit === 'prompt') this.act();
       else if (arrowDir) this.step(arrowDir);

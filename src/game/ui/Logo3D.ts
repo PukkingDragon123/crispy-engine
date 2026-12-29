@@ -11,8 +11,9 @@
 // where the logo's own sun reaches them, dusky rose and lilac underneath), a thin plum ink line round it. Every puff
 // breathes on its own, the surface churns slowly, and the wisps trailing off it undulate downwind and thin out into
 // soft dust drifting away. The capitals are poured gold: molten bands sliding down them, a hard glint, drips that
-// swell and let a drop fall now and then, a dark ink line. Behind them a hammered vermilion sun disc boils under a
-// ring of flickering flame tongues, its long and wavy rays turning slowly above the horizon with a heat shimmer.
+// swell and let a drop fall now and then, a dark ink line. Behind them a hammered vermilion sun-stone (an octagon
+// raised in stepped courses) boils under a ring of flickering flame tongues, its long and wavy rays turning slowly
+// above the horizon with a heat shimmer.
 //
 // intro():   the cloud billows in puff by puff from left to right, the sun rises with its letters, the rays fan out
 //            (all under a second)
@@ -322,7 +323,9 @@ void main(){
   vec2 cell = floor(gl_FragCoord.xy / uPx);
   float bd = bayer4(cell);
   vec3 n = normalize(vN);
-  float r = length(vPos.xy) / uR;
+  // the sun-stone is an octagon (flats on the axes and the diagonals): its own radius, so the courses ring true
+  vec2 aq = abs(vPos.xy);
+  float r = max(max(aq.x, aq.y), (aq.x + aq.y) * 0.70710678) / uR;
   // the boil
   float boil = vn3(vec3(vPos.xy * 4.2, uTime * 0.35)) * 0.65 + vn3(vec3(vPos.xy * 9.0 + 7.0, uTime * 0.6)) * 0.35;
   float t = 0.66 - r * 0.42 + (boil - 0.5) * 0.36 + uFlare * 0.12 + (bd - 0.47) * 0.08;
@@ -331,6 +334,9 @@ void main(){
   float lip = smoothstep(0.82, 0.86, r) * (1.0 - smoothstep(0.95, 0.975, r));
   float lk = dot(n, normalize(vec3(-0.3, 0.65, 0.7)));
   if (lip > 0.5) col = lk + (bd - 0.5) * 0.2 > 0.72 ? cLimb : lk > 0.45 ? cOrange : cVerm;
+  // the stepped courses: risers lit on their upper side, shaded under; the sunk channel inside the lip in shadow
+  else if (n.z < 0.62) col = lk + (bd - 0.5) * 0.2 > 0.5 ? cLimb : cCrim;
+  else if (r > 0.785 && r < 0.83) col = cCrim;
   if (r > 0.975) col = cDark;
   gl_FragColor = vec4(col * uGain * (1.0 + uFlare * 0.18), 1.0);
 }`;

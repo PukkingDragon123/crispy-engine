@@ -459,32 +459,33 @@ function sigilModel() {
   for (let x = -R - 2; x <= R + 1; x++)
     for (let z = -R - 2; z <= R + 1; z++) {
       const px = x + 0.5, pz = z + 0.5;
-      const r = Math.hypot(px, pz);
+      // an octagonal rite floor (no circles): r is the octagon's own radius (flats on the axes and the diagonals),
+      // f the flat a voxel faces, tang its offset along that flat
+      const r = Math.max(Math.abs(px), Math.abs(pz), (Math.abs(px) + Math.abs(pz)) * Math.SQRT1_2);
       if (r > R + 1) continue;
-      const th = Math.atan2(px, pz);
+      const f = Math.round(Math.atan2(px, pz) / (Math.PI / 4));
+      const a = f * (Math.PI / 4);
+      const tang = px * Math.cos(a) - pz * Math.sin(a);
       let c: number | null = null;
-      // circles: an outer double ring, a ring of beads, the band's borders, an inner ring
+      // octagons: an outer double course, a course of studs, the band's borders, an inner course
       for (const [rr, w] of [[62.5, 0.55], [59.5, 0.55], [42.5, 0.5], [40, 0.6], [14, 0.6]] as [number, number][]) if (Math.abs(r - rr) < w) c = GOLD;
       if (Math.abs(r - 65) < 0.8) {
-        const k = (th / (Math.PI * 2)) * 72;
+        const k = tang / 3.6;
         if (Math.abs(k - Math.round(k)) < 0.18) c = GOLD;
       }
-      // the band of hieroglyphs between 44 and 58, 18 of them, upright toward the centre
+      // the band of hieroglyphs between 44 and 58: two on each flat, upright toward the centre
       if (r > 44.5 && r < 58.5) {
-        const slots = 18;
-        const slot = Math.round((th / (Math.PI * 2)) * slots);
-        const a = (slot / slots) * Math.PI * 2;
-        const tang = px * Math.cos(a) - pz * Math.sin(a);
-        const col = Math.round(tang + 5);
+        const side = tang < 0 ? 0 : 1;
+        const col = Math.round(tang - (side ? 7.5 : -7.5) + 5);
         const row = 12 - Math.round(r - 45.5);
-        if (glyphOn(band[((slot % band.length) + band.length) % band.length], row, col)) c = JADE;
+        const slot = ((f * 2 + side) % 16 + 16) % 16;
+        if (glyphOn(band[slot % band.length], row, col)) c = JADE;
       }
-      // twelve spokes between the inner ring and the band
+      // eight spokes between the inner course and the band, one to each flat
       if (r > 15 && r < 40) {
-        const a = Math.round((th / (Math.PI * 2)) * 12) * ((Math.PI * 2) / 12);
-        const off = Math.abs(px * Math.cos(a) - pz * Math.sin(a));
+        const off = Math.abs(tang);
         if (off < 0.55 && (r < 22 || r > 26)) c = GOLD;
-        // small diamonds on the spokes
+        // small lozenges on the spokes
         if (Math.abs(r - 24) + off < 2.2 && Math.abs(r - 24) + off > 1.2) c = JADE;
       }
       // Serket's scorpion in the middle, twice size
@@ -498,7 +499,7 @@ function sigilModel() {
 }
 let sigilGeo: THREE.BufferGeometry | null = null;
 
-/** the summoning circle: voxel lines of light that trace themselves around, conformed to the dune */
+/** the summoning floor: an octagon of voxel lines of light that trace themselves around, conformed to the dune */
 export class LightSigil {
   mesh: THREE.Mesh;
   private mat: THREE.ShaderMaterial;
@@ -533,7 +534,8 @@ export class LightSigil {
         uniform float uReveal, uFade, uTime, uR;
         varying vec3 vC; varying vec2 vP;
         void main(){
-          float r = length(vP) / uR;
+          vec2 aq = abs(vP);
+          float r = max(max(aq.x, aq.y), (aq.x + aq.y) * 0.70710678) / uR;
           float k = fract(atan(vP.x, vP.y) / 6.2831853 + 0.5);
           // the outer rings are traced first, the band and spokes next, the scorpion last
           float stage = r > 0.92 ? 0.0 : r > 0.62 ? 0.18 : r > 0.22 ? 0.36 : 0.55;

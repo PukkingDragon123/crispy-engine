@@ -252,12 +252,15 @@ export class RoundMenu {
     this.W = cam.aspect;
     // narrow frames shrink the fan; small ones (a phone held flat) grow it a little so the words still read
     this.k = clamp(cam.aspect / (16 / 9), 0.6, 1.05) * (this.h.engine.height < 500 ? 1.1 : 1);
+    // a phone held upright (0 landscape .. 1): the revolver shrinks and drops low, the title centres over the hero
+    const P = clamp((1.25 - this.W) / 0.75, 0, 1);
+    this.k *= 1 - 0.17 * P;
     const k = this.k, W = this.W;
     this.root.position.set(0, 0, -DIST);
     this.root.scale.setScalar(this.Hm);
     this.root.rotation.set(0, 0, -0.03);
     // the fan's hub just inside the right edge; its plane turned a little so the tips recede
-    this.fan.position.set(W / 2 - 0.035 * k, -0.01, 0);
+    this.fan.position.set(W / 2 - 0.035 * k, -0.01 - 0.21 * P, 0);
     this.fan.scale.setScalar(k);
     this.fan.rotation.set(0, -0.16, 0);
     // the caption: bottom left, on its stroke
@@ -265,9 +268,9 @@ export class RoundMenu {
     this.capGroup.position.set(-W / 2 + 0.05, -0.425, 0.02);
     // the logo: top left, tilted, the whole of it inside the frame with a margin
     const lg = this.logoGroup;
-    const ls = Math.min(1, k * 1.1);
+    const ls = Math.min(1, k * 1.1, (W - 0.07) / Math.max(0.01, this.logoSize.x));
     const lw = this.logoSize.x * ls, lh = this.logoSize.y * ls;
-    lg.position.set(-W / 2 + 0.07 + lw / 2, 0.5 - 0.055 - lh / 2 - lw * 0.035, 0);
+    lg.position.set((-W / 2 + 0.07 + lw / 2) * (1 - P), 0.5 - 0.055 - lh / 2 - lw * 0.035 - 0.03 * P, 0);
     lg.rotation.set(0.04, 0.1, 0.05);
     lg.scale.setScalar(ls);
   }

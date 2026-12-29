@@ -2388,6 +2388,8 @@ export class Shop {
     };
     this.phase = 'visit';
     this.speechForce = 1;
+    // the hall inside him is built (and its shaders compiled) while you talk, not on the step through the door
+    if (hooks.bazaar) this.bazaarHall().prewarm();
     this.beacons.get(g)?.visited();
     this.talkBar(this.visit!);
     this.chatT = 6;
@@ -2682,14 +2684,7 @@ export class Shop {
       v.phase = 'bazaar';
       this.ui.hint = null;
       this.ui.talk = null;
-      const bz = (this.bazaar ??= new Bazaar({
-        ctx: this.ctx,
-        input: this.input,
-        ui: this.ui,
-        book: this.book,
-        puppet: (rig) => new Tamsin(this.ctx, rig, rig.root, rig.geo.spec.meta ?? {}),
-        lines: { poor: LINES_C.poor, thanks: LINES_C.thanks, bye: LINES_C.bye, sold: SOLD_LINE, comment: COMMENT },
-      }));
+      const bz = this.bazaarHall();
       bz.open({
         base: wares,
         deps,
@@ -2706,6 +2701,18 @@ export class Shop {
       return;
     }
     void this.begin(g.root.position.clone(), 0, wares, g.root.position, g);
+  }
+
+  /** the bazaar inside the shell, made once */
+  private bazaarHall() {
+    return (this.bazaar ??= new Bazaar({
+      ctx: this.ctx,
+      input: this.input,
+      ui: this.ui,
+      book: this.book,
+      puppet: (rig) => new Tamsin(this.ctx, rig, rig.root, rig.geo.spec.meta ?? {}),
+      lines: { poor: LINES_C.poor, thanks: LINES_C.thanks, bye: LINES_C.bye, sold: SOLD_LINE, comment: COMMENT },
+    }));
   }
 
   // ---- walking out

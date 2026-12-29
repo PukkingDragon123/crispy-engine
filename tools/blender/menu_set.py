@@ -17,7 +17,7 @@ The revolver (metres; the menu scales it to the screen):
                    with six countersunk chambers, a lead nose in each, a knurled centre pin
   ms_frame         the frame round it: the recoil shield behind, the hammer's tang, the top strap with a scroll finial
   ms_hammer        the hammer (cocked; origin on its pivot, the nose toward +z): checkered spur, pivot boss
-  ms_chain         a chain wrapped round a case (the locked rounds), ms_lock / ms_shackle a padlock hung from it
+  ms_chain         a chain binding a case either side of its word (the locked rounds), ms_lock / ms_shackle a padlock hung from it
   ms_slash         a crimson ink brush slash (a thick, tapered stroke with bristle splits and spatters) along +x
 The set (world metres, x right, y up, z toward the camera):
   ms_stair         the temple stair: five worn steps of dressed blocks, the landing, sloped side walls with a torus
@@ -765,9 +765,12 @@ def helix_chain(x0, x1, r, turns, link=0.024, wire=0.0034, ph=0.0):
 
 
 def lock():
+    # the chain binds the case either side of its word and runs along its back, never across the letters: a
+    # wrap just past each end of the label band, tied by a straight run behind the case (the word faces +z)
     with obj('ms_chain', extras=dict(role='chain')):
-        helix_chain(LABEL[0] - 0.01, LABEL[1] + 0.01, R_B0 + 0.0058, 1.25, ph=0.4)
-        helix_chain(LABEL[0] - 0.006, LABEL[1] + 0.006, R_B0 + 0.0058, -1.25, ph=-0.4)
+        helix_chain(LABEL[0] - 0.03, LABEL[0] - 0.008, R_B0 + 0.0058, 1.0, ph=math.pi * 0.85)
+        helix_chain(LABEL[1] + 0.008, LABEL[1] + 0.03, R_B0 + 0.0058, -1.0, ph=-math.pi * 0.85)
+        helix_chain(LABEL[0] - 0.012, LABEL[1] + 0.012, R_B0 + 0.0058, 0.0, ph=math.pi)
     with obj('ms_lock', extras=dict(role='lock')):
         body = np.array([(-0.026, 0.0), (0.026, 0.0), (0.03, -0.012), (0.03, -0.04), (0.022, -0.054), (0.0, -0.06), (-0.022, -0.054), (-0.03, -0.04),
                          (-0.03, -0.012)])

@@ -636,7 +636,9 @@ export class RankUpCine {
    * the slow-down whoosh is not repeated.
    * Returns when (stage seconds) the first card may burst.
    */
-  begin(hero: CineHero | null, rank: number | null, from?: { desat: number }) {
+  /** `cut`: open on the stage's own framed shot (a dealt hand at the ride's start: no swing from wherever the
+   *  play camera happened to point, which can be a screenful of bare sand) */
+  begin(hero: CineHero | null, rank: number | null, from?: { desat: number }, cut = false) {
     const ctx = this.ctx;
     const eng = ctx.engine;
     if (this.alive) this.teardown();
@@ -685,7 +687,8 @@ export class RankUpCine {
       this.chestF.copy(chestF);
       this.dir.copy(this.chooseDir(chestF, cam.position));
       this.stageShots();
-      this.seg = { from: copyPose(pose(), this.cur), to: this.A, t0: 0, dur: 0.95, orbit: true };
+      if (cut) copyPose(this.cur, this.A);
+      this.seg = { from: copyPose(pose(), this.cur), to: this.A, t0: 0, dur: cut ? 0.01 : 0.95, orbit: !cut };
       // the stage set
       const g = this.groundY(this.H.x, this.H.z);
       const at = new THREE.Vector3(this.H.x, g, this.H.z);

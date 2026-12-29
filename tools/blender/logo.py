@@ -20,7 +20,7 @@ viewer); the export turns them back from Blender's z-up.
              puffs deep in the stroke, cauliflower knobs along the upper contours), its outline the face's pixel steps
   lg_wisps   dust wisps trailing downwind (-x) off the cloud: chains of puffs shrinking along a curling path
   lg_up      the molten U and P: the face's capitals domed like poured gold, molten drips hanging off their feet
-  lg_disc    the sun disc: a hammered dome, its edge a little uneven, a raised lip round it
+  lg_disc    the sun-stone: an octagon raised in stepped courses round a hammered boss, a raised lip round it
   lg_ray_a   a long ray: a tapered blade with a raised ridge and a slight sway (root at the origin, pointing +x)
   lg_ray_b   a short wavy flame ray (root at the origin, pointing +x)
   lg_flame   a corona tongue: a curling flame lick (root at the origin, licking +y)
@@ -641,22 +641,30 @@ def build_up(mat, org, spans):
 
 # ============================================================================ the sun
 def build_disc(R):
-    """a hammered dome, the edge a touch uneven, a raised lip just inside it (centre at the origin, facing +z)"""
-    na, nr = 72, 16
+    """the sun as an Egyptian sun-stone, not a round disc: an octagon (flats on the axes and the diagonals, R its
+    inradius) raised in stepped terraces like a pylon's courses: a hammered domed boss, two stepped courses, a sunk
+    channel and a raised lip round the edge (centre at the origin, facing +z)"""
+    na = 96  # 12 steps an edge: a ring vertex on every corner (22.5 + 45k degrees), so each edge stays straight
+    # (t, z): t the octagonal radius over R; doubled rings make the risers crisp
+    prof = [(0.0, 0.16)]
+    for i in range(1, 9):
+        t = 0.46 * i / 8
+        prof.append((t, 0.105 + 0.055 * math.sqrt(max(0.0, 1 - (t / 0.47) ** 2)) ** 0.8))
+    prof += [(0.475, 0.098), (0.49, 0.078), (0.6, 0.075), (0.68, 0.072), (0.695, 0.05), (0.79, 0.046), (0.8, 0.03), (0.82, 0.03),
+             (0.835, 0.07), (0.86, 0.088), (0.94, 0.088), (0.965, 0.07), (0.985, 0.03), (1.0, 0.012)]
     V, F = [], []
-    V.append((0, 0, 0.16))
+    V.append((0, 0, prof[0][1]))
     rng = np.random.default_rng(7)
     ph = rng.uniform(0, 6.28, 4)
+    nr = len(prof) - 1
     for i in range(1, nr + 1):
-        t = i / nr
+        t, z0 = prof[i]
         for j in range(na):
             a = 2 * math.pi * j / na
-            edge = 1 + 0.012 * math.sin(a * 5 + ph[0]) + 0.008 * math.sin(a * 11 + ph[1])
-            r = R * t * edge
-            # the dome, a hammered dimpling, and the lip
-            z = 0.16 * math.sqrt(max(0.0, 1 - t * t)) ** 0.8
-            z += 0.012 * math.sin(a * 9 + t * 14 + ph[2]) * math.sin(t * 9) * (t < 0.86)
-            z += 0.05 * math.exp(-((t - 0.9) / 0.045) ** 2)
+            g = 1.0 / math.cos((a + math.pi / 8) % (math.pi / 4) - math.pi / 8)
+            r = R * t * g * (1 + 0.004 * math.sin(a * 5 + ph[0]))
+            # a hammered dimpling on the boss and the courses, never on the lip
+            z = z0 + (0.01 * math.sin(a * 9 + t * 14 + ph[2]) * math.sin(t * 9) if t < 0.8 else 0.0)
             V.append((r * math.cos(a), r * math.sin(a), z))
     for j in range(na):
         F.append((0, 1 + j, 1 + (j + 1) % na))

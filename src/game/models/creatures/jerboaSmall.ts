@@ -32,8 +32,15 @@ class Spr {
   v = 0;
   constructor(public k = 120, public c = 9) {}
   step(target: number, dt: number) {
-    this.v += (this.k * (target - this.x) - this.c * this.v) * dt;
-    this.x += this.v * dt;
+    // semi-implicit Euler in small steps: one long frame (a hitch, a tab come back) must never blow it up
+    // (a stiff squash spring stepped by a whole second once threw a pup's scale to 1e17, a giant on screen)
+    dt = Math.min(dt, 0.1);
+    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.v += (this.k * (target - this.x) - this.c * this.v) * h;
+      this.x += this.v * h;
+    }
     return this.x;
   }
 }

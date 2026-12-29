@@ -329,13 +329,13 @@ Ranked:
   the player's death scene | clear the epithet with the bar's crumble (BossBar3D) and on `bossKilled`. **[FIXED]** the epithet drops when the boss falls; a fall held under a cutscene stays hidden and goes after 30 s.
 - P1 | Master of Puppets fight | a huge out-of-focus voxel shape with stepped edges fills the screen centre for
   the whole fight, with an empty lapis plate and a marker floating in it | keep the camera clear of the boss's
-  body and puppets (collision or fade-near), and hide plates with no text.
+  body and puppets (collision or fade-near), and hide plates with no text. **[FIXED]** the shape was a desert jerboa pup from the wildlife: its stiff squash spring (explicit Euler) blew up on one long frame and threw its scale to 1e17, a stepped wall of voxels over the screen. Its springs (and the heal cactus's) now step in 1/120 s substeps with the frame capped. His arrival and death shots swing round him until no dune, rock or ruin stands between lens and subject. The empty plate did not show again.
 - P1 | Run-start text pile (1280x720 and worse at 640x360) | the area title "Sundown Flats", NEW ENTRY, a "45 m"
   marker, "THE WALKING SHOP / Ozymandias trades from Gobi's back", "GOBI IS DUG IN!" and "dug in" land in the same
   seconds; the "45 m" marker prints over the area title, toasts print over the title at 640x360 | queue the area
   title before the shop toasts, keep world markers out of the title's box, one toast line at a time on small screens. **[FIXED]** Cinema publishes a standing title's screen box (UiLayout zone 'areatitle'): notes and title cards wait for it, markers fade off it (Hud.inAction), one note at a time under 480 px. NEW ENTRY (fx/ThothPop) not touched.
 - P1 | Phone portrait (390x844) | the menu is the landscape shot cropped: the logo and its sun cut off, Sundown
-  off screen, only the revolver | a portrait framing (camera and logo placement) or a turn-your-phone card.
+  off screen, only the revolver | a portrait framing (camera and logo placement) or a turn-your-phone card. **[FIXED]** upright frames get a wider lens (the width of a 1.25:1 frame, capped) swung left onto Sundown; the title centres and fits the width with its sun; the revolver shrinks and drops below him.
 - [FIXED] P1 | Thoth's Hall soul book | B moves to the lectern but the book stays closed; the cover fills the screen as
   big chunky texels (about 10 screen px each) with a glowing quill; no stats show after A/D | open the book on
   arrival at the lectern (stats pages first), and give the cover a finer texture (256 texels a metre).
@@ -343,7 +343,7 @@ Ranked:
   FloatText3D clear of the hall's top-right button row (project and nudge, or anchor his words lower).
 - P1 | Tarot card frames (HUD pile, ultimate, omen and picker cards) | the four suit bosses are 16-sided
   octagons with a rope rim and read as round medallions at card size; a round carnelian boss tops the ultimate |
-  cut them as chamfered squares or lozenges (`g_chamf`) in ui_kit.py `tarot()` and re-export ui_kit.glb.
+  cut them as chamfered squares or lozenges (`g_chamf`) in ui_kit.py `tarot()` and re-export ui_kit.glb. **[FIXED]** the four suit seals are square cartouches with stepped corners (a polygon gauge, `g_step`, so every edge is dead straight) with a lozenge stud on each flat; the crest's sun well (the ultimate's carnelian) is the same stepped sun-stone. ui_kit.glb re-exported (deterministic), print cache bumped to cine-4.
 - P1 | Cave HUD (regression of the empty-wells fix) | two orphan empty lapis stubs hang right of the gold cell
   and the "1" tab; the rank bar reads "$0" while the ingot cell reads "40", two different golds | hide the stubs
   with their wells; label or drop the "$" figure in the rank bar. **[FIXED]** folded cells and pylon start folded (no transient stubs on slow first frames); the rank bar reads BOUNTY n, no '$'.
@@ -351,31 +351,35 @@ Ranked:
   chip top left is a round coin rim straddling the letterbox | end area titles when a visit starts; a chamfered
   purse chip placed inside the bar. **[FIXED]** a title stood in play leaves when another cinematic's letterbox comes down; the purse is a chamfered plaque inside the top bar, no coin rim, no label. (Purse not re-shot headless.)
 - P1 | Shop walk-in hitch | choosing "Show me your wares" gave one frame of 34 s headless (normal frames about
-  1 s): about 30 frames of stall | prewarm the bazaar (BazaarSet, models, bakes) during Gobi's arrival or slice it.
+  1 s): about 30 frames of stall | prewarm the bazaar (BazaarSet, models, bakes) during Gobi's arrival or slice it. **[FIXED]** the bazaar hall is built and its shaders compiled (compileAsync) while you talk to Ozymandias (Shop starts Bazaar.prewarm with the visit), so the step through the door only stocks it. Not re-timed headless: the talk did not open in two more headless tries.
 - P2 | Logo (menu) | the UP sun is a round disc with a ring of rays (a circle in the UI) | an octagonal or stepped
-  sun-stone, as the kit's other suns.
+  sun-stone, as the kit's other suns. **[FIXED]** logo.py builds the sun as an octagonal sun-stone raised in stepped courses (a hammered boss, two courses, a sunk channel, a lip); Logo3D shades it on the octagon's own radius. logo.glb re-exported (deterministic).
 - P2 | Ultimate card (HUD) | it is caught edge-on as a thin white stick in most shots (night, cave, touch) | keep
   its face to the camera; turn it only on a change. **[FIXED]** cards learn their cooldowns on the first frame, so a card dealt on cooldown no longer spins as if used.
 - P2 | Omen deal | the floor under the cards is a glowing round glyph circle; Digit1 did not take a card (the
   hint says 1-4); slip text about 8 px tall | a square or stepped rite floor; check the key while the deal
-  settles; bigger slips or fewer words.
+  settles; bigger slips or fewer words. **[FIXED]** the light sigil is an octagonal rite floor (courses, two glyphs a flat, eight spokes; it traces on the octagon); a number key pressed while the hand lands skips the intro and is taken once the cards are ready; the slip is taller and carries the two lines alone (the numeral went to the ledger), about half as big again.
 - P2 | Omen and tarot name plates | walnut plaques on gilt-stone cards (STYLE.md: tarot wear gilt stone) | gilt
-  stone plates.
+  stone plates. **[FIXED]** names ride the kit's gilt-and-lapis cartouche tab (`cart`): picker, omen and gear cards.
 - P2 | Give up the hunt | one click ends the run with no confirm | a second press (hold, or "sure?" on the plank). **[FIXED]** the first press turns the plank into YES, GIVE UP.
 - P2 | Pause board across scene switches | a run ended while paused (here via `endRun`) carries the PAUSED board
   over the results screen | `KitPause.get().show(false)` when the scene changes. **[FIXED]** a run's board folds away when the scene under it changes.
 - P2 | Hideout bench | the action is written three times ("Open the gun rack" tag, the plaque's "Browse the gun
-  rack", "E OPEN THE GUN RACK") | keep the plank button; drop the stray top-left tag.
+  rack", "E OPEN THE GUN RACK") | keep the plank button; drop the stray top-left tag. **[FIXED]** the station you stand at shows no hover tag (its plank says it); other stations still read 'Go to the ...'.
 - P2 | Hideout RIDE OUT | the ride-out opens on a flat beige plane and a grey band with CLICK skip | start on a
-  framed shot.
+  framed shot. **[FIXED]** a dealt hand (the omens at the ride's start) opens cut on the stage's framed hero shot instead of swinging from the play camera (which looked steeply down at the sand).
 - [FIXED] P2 | Thoth's Hall text | errand paragraph, seven wing tabs with 6 px counts, a six-key hint row; Thoth's Study
   bar is a pill with round gem ends | bigger counts or none, shorter errand, chamfered bar ends.
 - P2 | INTERMISSION toast | "N s of calm. Relocate, shop, heal. Hold H to shake the hourglass." | two or three
   words and the H keycap. **[FIXED]** '[H] shake the glass', the H set as a keycap (Hud toasts read a [KEY] prefix).
 - P2 | Text3D drop shadow | blurred (`shadowBlur 3 + size/16`); STYLE.md asks for a hard down-right shadow |
   an offset copy, no blur. **[FIXED]** a hard #0c0604 copy set down-right, no blur.
-- P2 | QTE gauge | rounded-rect wells and fills (`rounded()` in Qte.ts) | straight-cut corners (InkPanel style).
-- P2 | Menu fork | THE NILE's chain covers its letters ("CXE NILE") | run the chain below the word.
+- P2 | QTE gauge | rounded-rect wells and fills (`rounded()` in Qte.ts) | straight-cut corners (InkPanel style). **[FIXED]** wells and fills are cut with straight 45-degree corners.
+- P2 | Menu fork | THE NILE's chain covers its letters ("CXE NILE") | run the chain below the word. **[FIXED]** menu_set.py binds a locked round with a wrap either side of its word and a run behind the case; menu_set.glb re-exported (deterministic).
+- [FIXED] P1 | Area title in play (extra, user note) | "SUNDOWN FLATS" stood in the sand 9 m ahead was cut by the
+  signpost and rocks in front of it | once its letters stand, a title's depth is pulled toward the lens (VoxelWord
+  `onTop`), so props in front of it lose to it while the hero (nearer the lens: its distance plus 1 m) still stands in
+  front; nothing glows more. Crane shots and cine stamps keep only the nearest 2 m.
 
 ### Next agents (disjoint files)
 

@@ -238,7 +238,8 @@ export class Bazaar {
     const first = !this.built;
     await eng.fadeOut(first ? 0.35 : 0.3, '#000', first ? { loading: 'Into the bazaar' } : {});
     try {
-      if (first) await this.build();
+      if (this.warming) await this.warming;
+      if (!this.built) await this.build();
       this.night = isNightMarket(ctx.run.wave);
       this.light();
       this.stock(v);
@@ -365,6 +366,27 @@ export class Bazaar {
   }
 
   // ======================================================================= the build
+  private warming: Promise<void> | null = null;
+  /**
+   * Build the hall ahead of the visit (the shop calls it while Gobi arrives and you talk), a piece a frame, and
+   * have its shaders compiled off the main path where the browser can: walking in then never stalls a frame.
+   */
+  prewarm() {
+    if (this.built || this.warming) return;
+    this.warming = (async () => {
+      try {
+        await this.build();
+        const r = this.host.ctx.engine.renderer as THREE.WebGLRenderer & { compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<unknown> };
+        this.scene.updateMatrixWorld(true);
+        if (r.compileAsync) await r.compileAsync(this.scene, this.camera).catch(() => undefined);
+      } catch (e) {
+        console.warn('[bazaar] prewarm failed', e);
+      } finally {
+        this.warming = null;
+      }
+    })();
+  }
+
   private async build() {
     const s = this.scene;
     s.fog = new THREE.Fog(0x2a1c12, 16, 40);

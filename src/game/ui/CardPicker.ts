@@ -136,6 +136,8 @@ export class CardPicker {
   private hitGroup = new THREE.Group();
   private ray = new THREE.Raycaster();
   private hovered: Card | null = null;
+  /** a number key pressed while the hand was still landing: taken as soon as every card is ready */
+  private wantPick = -1;
   /** touch: the card the first tap lifted (a second tap claims it) */
   private touchLift: Card | null = null;
   private dragging: Card | null = null;
@@ -393,6 +395,7 @@ export class CardPicker {
   private begin(from?: { desat: number }, useDeal = !from && this.deals.length > 0) {
     // (a rank-up's bullet-cam hands over with `from`: its own cards come first)
     const dl = useDeal ? (this.deals.shift() ?? null) : null;
+    this.wantPick = -1;
     if (!dl) this.queue--;
     this.dealing = dl;
     const rank = dl ? null : this.ranks.length ? this.ranks.shift()! : null;
@@ -413,7 +416,7 @@ export class CardPicker {
       eng.input.setWantLock(false);
       this.hero = this.heroNow();
       this.heroForArt(this.hero);
-      tCards = this.cine.begin(this.hero, rank, from);
+      tCards = this.cine.begin(this.hero, rank, from, !!dl && !from);
       this.stage();
     } else tCards = this.cine.again(rank);
     this.spawn(offers, tCards);
@@ -753,7 +756,11 @@ export class CardPicker {
       return;
     }
     // ---- skipping: a click (or space / enter) cuts the intro, a second one lands the cards
-    const skipKey = inp.wasPressed('Mouse0') || inp.wasPressed('Space') || inp.wasPressed('Enter');
+    // a number key also skips, and is remembered until the hand can be taken
+    let dig = -1;
+    for (let i = 0; i < Math.max(4, this.cards.length); i++) if (inp.wasPressed('Digit' + (i + 1)) || inp.wasPressed('Numpad' + (i + 1))) dig = i;
+    if (dig >= 0) this.wantPick = dig;
+    const skipKey = inp.wasPressed('Mouse0') || inp.wasPressed('Space') || inp.wasPressed('Enter') || dig >= 0;
     if (skipKey && !cine.inCards) {
       const t1 = cine.skip();
       this.cards.forEach((c, i) => (c.t0 = t1 + i * 0.08));
@@ -769,7 +776,11 @@ export class CardPicker {
       this.setHint(ht);
     }
     // keyboard picks
-    for (let i = 0; i < this.cards.length; i++) if (inp.wasPressed('Digit' + (i + 1)) && allReady) return this.pick(this.cards[i]);
+    if (this.wantPick >= 0 && allReady) {
+      const c = this.cards[this.wantPick];
+      this.wantPick = -1;
+      if (c) return this.pick(c);
+    }
     if (!this.dealing && (inp.wasPressed('KeyR') || inp.gesture === 'swipeUp') && this.up.rerolls > 0 && allReady) {
       this.up.rerolls--;
       ctx.toast('REROLL', '#c9a97c', `${this.up.rerolls} left`);
@@ -777,6 +788,7 @@ export class CardPicker {
       for (const c of this.cards) this.crumble(c);
       this.cards = [];
       this.hovered = null;
+      this.wantPick = -1;
       this.touchLift = null;
       const offers = this.up.roll(n);
       if (offers.length) this.spawn(offers, T + 0.3);

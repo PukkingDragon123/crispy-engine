@@ -461,7 +461,22 @@ export class MenuScene implements GameScene {
     }
   }
 
+  /** 0 on a landscape frame .. 1 on a phone held upright (the shot reframes for it) */
+  private portrait() {
+    return clamp((1.25 - this.camera.aspect) / 0.75, 0, 1);
+  }
+
+  /** the lens the shot is built for: upright frames get a wider one, so the hero and the revolver both stay in */
+  fovBase() {
+    const a = this.camera.aspect;
+    if (a >= 1.25) return FOV;
+    const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * Math.min(1.25 / a, 2.3);
+    return THREE.MathUtils.radToDeg(2 * Math.atan(t));
+  }
+
   private buildMenu() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this;
     const kit = this.kit, set = this.set;
     if (!kit || kit.fallback || !set) {
       console.warn('[menu] no kit or set: the revolver cannot be built');
@@ -474,7 +489,10 @@ export class MenuScene implements GameScene {
       fx: this.fx,
       kit,
       set,
-      fov: FOV,
+      // (read live: a phone held upright gets a wider lens, see fovBase)
+      get fov() {
+        return self.fovBase();
+      },
       pick: (d, i) => this.pick(d, i),
       back: () => this.back(),
     });
@@ -848,9 +866,11 @@ export class MenuScene implements GameScene {
     const breathe = Math.sin(t * 0.21) * 0.04;
     cam.position.set(CAM.x + this.mouse.x * 0.28 + Math.sin(t * 0.17) * 0.06, CAM.y + this.mouse.y * 0.12 + breathe - (1 - intro) * 0.25, CAM.z + (1 - intro) * 1.6);
     cam.up.set(0, 1, 0);
-    cam.lookAt(LOOK.x + this.mouse.x * 0.08, LOOK.y + this.mouse.y * 0.05, LOOK.z);
+    // upright: the lens swings left onto him and tips down a little (the title rides above him, the revolver below)
+    const pk = this.portrait();
+    cam.lookAt(LOOK.x - pk * 1.15 + this.mouse.x * 0.08, LOOK.y - pk * 0.35 + this.mouse.y * 0.05, LOOK.z);
     cam.rotateZ(ROLL + Math.sin(t * 0.13) * 0.006);
-    let fov = FOV - this.push.x * 1.2;
+    let fov = this.fovBase() - this.push.x * 1.2;
     // the shot's kick
     if (this.shake > 0) {
       const s = this.shake * this.shake;

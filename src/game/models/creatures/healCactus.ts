@@ -495,8 +495,14 @@ class Spr {
   x = 0;
   v = 0;
   step(dt: number, k = 90, c = 5) {
-    this.v += (-k * this.x - c * this.v) * dt;
-    this.x += this.v * dt;
+    // small steps, so a long frame never throws the wobble out of bounds
+    dt = Math.min(dt, 0.1);
+    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.v += (-k * this.x - c * this.v) * h;
+      this.x += this.v * h;
+    }
     return this.x;
   }
 }

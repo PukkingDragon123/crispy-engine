@@ -182,13 +182,14 @@ export function kitRibbon(kit: UiKit, r: SkillRarity, word: string, owned: { dis
 }
 
 /**
- * The card's name on the kit's walnut plaque (gilt beads, volute ends), in 3D Alagard cream with its ink
- * outline: light on dark, readable at the picker's size over any photograph. Kit metres, merged.
+ * The card's name on the kit's gilt-and-lapis cartouche tab (gilt ropes, banded collars: the gilt stone the tarot
+ * frames wear, docs/STYLE.md), in 3D Alagard cream with its ink outline: light on dark, readable at the picker's
+ * size over any photograph. Kit metres, merged.
  */
 export function kitNamePlate(kit: UiKit, name: string, owned: { dispose(): void }[]) {
   const L = 0.42;
   const g = new THREE.Group();
-  g.add(kit.strip('plq', L).group);
+  g.add(kit.strip('cart', L).group);
   const tx = kit.text(name.toUpperCase(), { size: 0.066, style: 'cream', outline: true });
   const room = L - 0.03;
   if (tx.width > room) tx.group.scale.set(room / tx.width, room / tx.width, 1);
@@ -256,8 +257,8 @@ function paintFront(o: Offer) {
   const foot = def.omen ? `${def.omen}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}` : def.learn ? `TAROT SKILL  ·  KEY [${def.learn}]` : `${kindLabel(def)}  ·  ${def.gamble && def.maxLv > 5 ? 'A GAME OF CHANCE' : o.fromLv === 0 ? (def.cat === 'evolution' ? 'EVOLVED' : 'NEW') : `LV ${o.fromLv} → ${o.toLv}`}${def.god ? '  ·  ' + def.god.toUpperCase() : ''}`;
   const kindCol = def.gamble ? '#7a4a00' : def.curse ? '#5c1a5a' : '#6a3a14';
   // an omen's face: its name above, the upside and the price each on one line in dark ink, as big as the panel
-  // holds, their signs inked green (+) and red (-) in front; its numeral below. The rest (the exact numbers,
-  // the god, the song) waits in the ledger that opens on hover
+  // holds, their signs inked green (+) and red (-) in front. The rest (the numeral, the exact numbers, the god,
+  // the song) waits in the ledger that opens on hover
   if (def.omen && def.omenTag) {
     const [up, dn] = def.omenTag;
     const rows: [string, string, string][] = dn ? [['+', up, GREEN], ['-', dn, RED]] : [['', up, INK]];
@@ -269,9 +270,10 @@ function paintFront(o: Offer) {
       c.font = font(px);
       return w0 + c.measureText(r[1]).width;
     };
-    while (px > 44 && (rows.some((r) => rowW(r) > W * 0.9) || rows.length * px * 1.2 > H * 0.64)) px -= 2;
+    // (the two lines alone, as big as the slip holds: the numeral and the god wait in the ledger)
+    while (px > 44 && (rows.some((r) => rowW(r) > W * 0.94) || rows.length * px * 1.2 > H * 0.88)) px -= 2;
     const lh = px * 1.2;
-    let y = H * 0.45 - (rows.length * lh) / 2 + px * 0.86;
+    let y = H * 0.5 - (rows.length * lh) / 2 + px * 0.86;
     c.textAlign = 'left';
     for (const r of rows) {
       const sw = signW(r[0]);
@@ -285,10 +287,6 @@ function paintFront(o: Offer) {
       engrave(c, r[1], x, y, INK, 0.6);
       y += lh;
     }
-    const fp = H * 0.13;
-    c.font = font(fp);
-    c.textAlign = 'center';
-    engrave(c, def.omen, W / 2, H - fp * 0.62, INK_SOFT, 0.35);
     return { name: name.cv, desc: d.cv };
   }
   const kind = def.omen ? 'FOR THE WHOLE RIDE' : def.gamble ? (def.odds ? def.odds(o.pwDn ?? Math.max(1, o.toLv)).split('  ·  ')[0].toUpperCase() : 'A GAMBLE') : def.curse ? 'A CURSED BARGAIN' : 'A TRADE-OFF';
@@ -420,10 +418,10 @@ export function makeSkillCard(o: Offer, rows: { stat: StatId; before: number; af
     sheets.push(m);
     owned.push(m.geometry);
   };
-  // the photograph fills the whole window (a hero crop of the poster shot); the name rides a walnut plaque at
-  // its foot. An omen keeps its upside and price on a burnt parchment slip pinned over the photograph; every
+  // the photograph fills the whole window (a hero crop of the poster shot); the name rides a gilt-and-lapis cartouche
+  // at its foot. An omen keeps its upside and price on a burnt parchment slip pinned over the photograph; every
   // other card's words wait in the ledger that opens on hover (and on its back)
-  const plateY = wy0 + 0.105, slipTop = plateY + 0.27, slipBot = plateY + 0.05;
+  const plateY = wy0 + 0.105, slipTop = plateY + 0.31, slipBot = plateY + 0.05;
   if (o.def.omen) sheet(wx * 2 - 0.03, slipTop - slipBot, (slipTop + slipBot) / 2, false);
   for (const m of sheets) m.position.z = z0 + 0.0012;
   sheet(wx * 2, wy1 - wy0, 0, true);

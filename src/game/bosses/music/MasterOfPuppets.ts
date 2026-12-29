@@ -39,6 +39,41 @@ import { clamp, damp, rnd } from '../../../engine/math/rand';
 
 const BLUE = 0x7ab8ff, VIOLET = 0xa890ff, GOLDS = 0xe8d8a8;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _spot = new THREE.Vector3(), _sd = new THREE.Vector3();
+const _hit = { t: -1, c: null as unknown, nx: 0, nz: 0 } as { t: number; c: any; nx: number; nz: number };
+const _res = { x: 0, z: 0, nx: 0, nz: 0, hit: null as any };
+
+type CineWorld = Boss['ctx']['world'];
+/** the lens at `from` sees `to`: no dune, rock or ruin between them, and the lens is not inside one */
+function clearShot(w: CineWorld, from: THREE.Vector3, to: THREE.Vector3) {
+  w.colliders.resolve(from.x, from.z, from.y - 0.5, 1.0, 0.7, _res);
+  if (_res.hit) return false;
+  const d = _sd.subVectors(to, from);
+  const L = d.length();
+  if (L < 0.5) return true;
+  d.divideScalar(L);
+  if (w.field.raycast(from.x, from.y, from.z, d.x, d.y, d.z, L - 1) >= 0) return false;
+  w.colliders.raycast(from.x, from.y, from.z, d.x, d.y, d.z, L - 1.5, _hit);
+  return _hit.t < 0;
+}
+
+/**
+ * A cinematic camera spot that sees its subject: the asked one when nothing stands in the way, else the same
+ * distance swung round the subject (and a little higher) until the line is clear. `pos` is moved in place.
+ */
+function clearSpot(w: CineWorld, pos: THREE.Vector3, look: THREE.Vector3) {
+  if (clearShot(w, pos, look)) return pos;
+  const dx = pos.x - look.x, dz = pos.z - look.z;
+  const r = Math.hypot(dx, dz) || 6, a0 = Math.atan2(dz, dx);
+  const lift = pos.y - w.groundAt(pos.x, pos.z);
+  for (const up of [0, 2.5, 5])
+    for (const off of [0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8, 2.5, -2.5, Math.PI]) {
+      _spot.set(look.x + Math.cos(a0 + off) * r, 0, look.z + Math.sin(a0 + off) * r);
+      _spot.y = w.groundAt(_spot.x, _spot.z) + lift + up;
+      if (clearShot(w, _spot, look)) return pos.copy(_spot);
+    }
+  return pos;
+}
 const TIPS = ['tip_a_l', 'tip_b_l', 'tip_c_l', 'tip_d_l', 'tip_a_r', 'tip_b_r', 'tip_c_r', 'tip_d_r'];
 
 interface Puppet {
@@ -159,7 +194,8 @@ export class MasterOfPuppets extends Boss {
     // 1) the storm gathers: bolts hammer the sand where he will hang
     const wide = new THREE.Vector3(pp.x - ux * 6 + uz * 3, 0, pp.z - uz * 6 - ux * 3);
     wide.y = this.ground(wide.x, wide.z) + 1.6;
-    cam.setCine({ pos: wide, look: new THREE.Vector3(bx, g + 9, bz), fov: 56 });
+    const wideLook = new THREE.Vector3(bx, g + 9, bz);
+    cam.setCine({ pos: clearSpot(ctx.world, wide, wideLook), look: wideLook, fov: 56 });
     ctx.sfx('thunder', { x: bx, y: g + 20, z: bz }, 1, 0.8);
     for (let i = 0; i < 4; i++) {
       const a = rnd.next() * Math.PI * 2, r = 2 + rnd.next() * 7;
@@ -175,6 +211,8 @@ export class MasterOfPuppets extends Boss {
     const low = new THREE.Vector3(bx + uz * 5 - ux * 7, 0, bz - ux * 5 - uz * 7);
     low.y = this.ground(low.x, low.z) + 0.8;
     const look = new THREE.Vector3(bx, g + 10, bz);
+    // (checked against where he will hang, low, so the whole descent stays in sight)
+    clearSpot(ctx.world, low, new THREE.Vector3(bx, g + 3, bz));
     cam.setCine({ pos: low, look, fov: 50 });
     ctx.sfx('rope_reel', this.pos, 0.9, 0.6);
     const T = 2.6;
@@ -191,7 +229,8 @@ export class MasterOfPuppets extends Boss {
     this.root.updateMatrixWorld(true);
     const head = socketAt(this, 'head', new THREE.Vector3());
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    cam.setCine({ pos: new THREE.Vector3(head.x + fx * 4.2 + fz * 2.2, head.y - 0.6, head.z + fz * 4.2 - fx * 2.2), look: head.clone().add(new THREE.Vector3(0, -0.6, 0)), fov: 40 });
+    const headLook = head.clone().add(new THREE.Vector3(0, -0.6, 0));
+    cam.setCine({ pos: clearSpot(ctx.world, new THREE.Vector3(head.x + fx * 4.2 + fz * 2.2, head.y - 0.6, head.z + fz * 4.2 - fx * 2.2), headLook), look: headLook, fov: 40 });
     for (const k of ['arm_r', 'arm_l', 'leg_l', 'leg_r']) {
       this.limp[k] = 0;
       this.pull.v += 6;
@@ -764,7 +803,7 @@ export class MasterOfPuppets extends Boss {
     this.root.updateMatrixWorld(true);
     const c = socketAt(this, 'torso', new THREE.Vector3());
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    cam.setCine({ pos: new THREE.Vector3(c.x + fx * 6.5 + fz * 3.5, Math.max(c.y - 0.4, this.ground() + 1.4), c.z + fz * 6.5 - fx * 3.5), look: c.clone(), fov: 44 });
+    cam.setCine({ pos: clearSpot(ctx.world, new THREE.Vector3(c.x + fx * 6.5 + fz * 3.5, Math.max(c.y - 0.4, this.ground() + 1.4), c.z + fz * 6.5 - fx * 3.5), c), look: c.clone(), fov: 44 });
     song(this, 'Comfortably Numb', 'Pink Floyd', '#9fd0ff');
     // his puppets drop first
     for (const p of [...this.puppets]) {

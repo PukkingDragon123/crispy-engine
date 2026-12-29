@@ -278,7 +278,7 @@ export class Cinema {
     const text = splitTitle(title.toUpperCase(), 14);
     const longest = Math.max(...text.split('\n').map((l) => l.length));
     const lh = Math.min(1.6, 11 / Math.max(4, longest * 0.68));
-    const word = new VoxelWord(text, { height: lh, style: color ? styleForColor(color) : 'gold', fog: false, glow: 0.35 });
+    const word = new VoxelWord(text, { height: lh, style: color ? styleForColor(color) : 'gold', fog: false, glow: 0.35, onTop: 2 });
     const L = pp.clone().addScaledVector(f, 15);
     L.y = gAt(L.x, L.z);
     const D = Math.max(word.width * 0.7 + 2, 7.5);
@@ -364,7 +364,9 @@ export class Cinema {
       const longest = Math.max(...text.split('\n').map((l) => l.length));
       lh = Math.min(THREE.MathUtils.clamp(dist * 0.16, 0.25, 1.8), (dist * 0.85) / Math.max(4, longest * 0.68));
     }
-    const word = new VoxelWord(text, { height: lh, style, fog: false, castShadow: big });
+    // (drawn over the props in front of them; in play the hero, nearer the lens, still stands in front)
+    const keep = cine ? 2 : this.ctx.camera.position.distanceTo(this.player.pos) + 1;
+    const word = new VoxelWord(text, { height: lh, style, fog: false, castShadow: big, onTop: keep });
     const beat: Beat = { word, t: 0, hold: o.hold ?? (big ? 2.6 : 1.5), follow: o.follow ?? (!o.at && !cine && !big), out: big ? 'sink' : 'crumble', lb: barsDown() };
     const cam = this.ctx.camera;
     if (beat.follow) this.placeBeat(beat);

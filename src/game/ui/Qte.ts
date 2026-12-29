@@ -658,14 +658,14 @@ export class Qte {
     g.addColorStop(0, GOLD_H);
     g.addColorStop(0.35, GOLD);
     g.addColorStop(1, GOLD_D);
-    rounded(c, gz0, y0 + 0.5, gz1 - gz0, 9, 2);
+    chamfered(c, gz0, y0 + 0.5, gz1 - gz0, 9, 2);
     c.fillStyle = g;
     c.fill();
     c.lineWidth = 1;
     c.strokeStyle = INK;
     c.stroke();
     const pz0 = x0 + (0.5 - perfect) * w, pz1 = Math.max(pz0 + 2, x0 + (0.5 + perfect) * w);
-    rounded(c, pz0, y0 + 1.5, pz1 - pz0, 7, 1.5);
+    chamfered(c, pz0, y0 + 1.5, pz1 - pz0, 7, 1.5);
     c.fillStyle = inside ? '#fffbe0' : GOLD_H;
     c.fill();
     // the needle: an inked bone blade with an arrow head over the track, its shadow down-right
@@ -705,7 +705,7 @@ export class Qte {
   private gauge(x: number, y: number, w: number, h: number, f: number, col: string, timer = -1) {
     const c = this.ctx;
     const r = Math.min(3, h / 2 + 1);
-    rounded(c, x - 1, y - 1, w + 2, h + 2, r);
+    chamfered(c, x - 1, y - 1, w + 2, h + 2, r);
     c.fillStyle = '#2e1a0c';
     c.fill();
     c.lineWidth = 1;
@@ -717,7 +717,7 @@ export class Qte {
       g.addColorStop(0, lighterOf(col));
       g.addColorStop(0.45, col);
       g.addColorStop(1, shadeOf(col));
-      rounded(c, x, y, fw, h, Math.max(0.5, r - 1));
+      chamfered(c, x, y, fw, h, Math.max(0.5, r - 1));
       c.fillStyle = g;
       c.fill();
     }
@@ -850,15 +850,18 @@ export class Qte {
   }
 }
 
-/** a rounded rectangle path */
-function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+/** a well or fill cut with straight 45-degree corners (InkPanel style: no rounded ends in the UI) */
+function chamfered(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
   c.beginPath();
   c.moveTo(x + r, y);
-  c.arcTo(x + w, y, x + w, y + h, r);
-  c.arcTo(x + w, y + h, x, y + h, r);
-  c.arcTo(x, y + h, x, y, r);
-  c.arcTo(x, y, x + w, y, r);
+  c.lineTo(x + w - r, y);
+  c.lineTo(x + w, y + r);
+  c.lineTo(x + w, y + h - r);
+  c.lineTo(x + w - r, y + h);
+  c.lineTo(x + r, y + h);
+  c.lineTo(x, y + h - r);
+  c.lineTo(x, y + r);
   c.closePath();
 }
 

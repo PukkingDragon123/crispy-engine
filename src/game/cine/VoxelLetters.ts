@@ -210,7 +210,13 @@ export interface WordOpts {
   fog?: boolean;
   /** resting inlay / edge glow (0 = only the flare as letters land) */
   glow?: number;
+  /** once every letter stands, draw them over the props in front of them (a signpost, a rock): the number is how
+   *  near the lens something must be to still stand in front of the words (the hero, in play: about 6 m) */
+  onTop?: number;
 }
+
+/** how far in front of the letters a prop may stand and still be drawn over (metres) */
+const PULL = 14;
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -227,6 +233,8 @@ export class VoxelWord {
   mat: VoxelMaterial;
   width = 0;
   height = 0;
+  /** metres the letters' depth is pulled toward the lens (onTop words, once standing) */
+  private pull = { value: 0 };
   private mode: LetterIn = 'none';
   private outMode: LetterOut | null = null;
   private outT = 0;
@@ -239,6 +247,26 @@ export class VoxelWord {
 
   constructor(text: string, private o: WordOpts) {
     this.mat = makeVoxelMaterial({ fog: o.fog ?? true, emissiveStrength: 1.5, roughness: 0.75 });
+    if (o.onTop) {
+      // the depth is pulled toward the lens (the picture stays put): props just in front of the word lose the
+      // depth test to it, the letters still hide each other, nothing glows or changes colour
+      const obc = this.mat.onBeforeCompile, key = this.mat.customProgramCacheKey;
+      const pull = this.pull, keep = { value: o.onTop };
+      this.mat.onBeforeCompile = (sh, r) => {
+        obc.call(this.mat, sh, r);
+        sh.uniforms.uPull = pull;
+        sh.uniforms.uKeep = keep;
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float uPull, uKeep;\nvoid main() {').replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          if (uPull > 0.0) {
+            vec4 pq = projectionMatrix * vec4(mvPosition.xy, mvPosition.z + min(uPull, max(0.0, -mvPosition.z - uKeep)), 1.0);
+            gl_Position.z = pq.z / pq.w * gl_Position.w;
+          }`
+        );
+      };
+      this.mat.customProgramCacheKey = () => key.call(this.mat) + '-pull';
+    }
     const lines = text.split('\n');
     const cap = PX * 0.72; // Alagard cap height in canvas px
     const vs = o.height / cap;
@@ -403,6 +431,12 @@ export class VoxelWord {
           }
         if (k >= 1) this.done = true;
       } else if (this.outT > 0.6 + n * 0.04) this.done = true;
+    }
+    // standing (risen and settled, not sinking back): over the props in front of it
+    if (this.o.onTop) {
+      const settle = this.mode === 'rise' ? 0.6 : this.mode === 'slam' ? 0.4 : 0.2;
+      const up = this.outMode !== 'sink' && this.letters.every((l) => l.landed && l.t - l.delay > settle);
+      this.pull.value = up ? Math.min(PULL, this.pull.value + dt * 24) : 0;
     }
     // the inlay flares as letters land, then breathes
     const fx = this.mat.userData.fx.value;

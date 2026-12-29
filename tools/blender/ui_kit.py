@@ -31,8 +31,9 @@ The pieces (kit metres, x right, y up, the face toward +z; one node each):
   plq_l, plq_m_0..1                     a title plaque: dark walnut, gilt beads, gilt scroll volutes (3-slice)
   tarot_frame                           the hero card frame: a double filigree border (a gilt wire vine with curls,
                                         a lapis channel set with carnelians), an arched top under a winged sun
-                                        (the number's well), four suit bosses (wedjat eye, scarab, ankh,
-                                        revolver cylinder), mid-side lozenges, a raised cartouche nameplate
+                                        (the number's well, a stepped sun-stone), four suit seals cut square
+                                        with stepped corners (wedjat eye, scarab, ankh, revolver cylinder),
+                                        mid-side lozenges, a raised cartouche nameplate
   medallion, coin_rim                   an icon seal (rope rim, studs, enamel well) and a studded rim, both cut to a
                                         chamfered square (no round UI)
   sld_l, sld_m_0..1, sld_lever          a slotted plank with a brass rod, and a brass lever with a turned grip
@@ -951,6 +952,10 @@ def zlathe(p, prof, mp, n=12, lobes=0, lobe_amp=0.0, caps=None, rref=None, gauge
     turning to an angular outline (chamfered square, hexagon: docs/STYLE.md, no round UI)"""
     prof = np.asarray(prof, float)
     t = np.arange(n + 1) / n * 2 * math.pi
+    if getattr(gauge, 'ts', None) is not None:
+        # a polygon gauge brings its own corners: one ring vertex on each, so every edge stays dead straight
+        t = gauge.ts
+        n = len(t) - 1
     rref = rref or float(prof[:, 0].max())
     gk = gauge(t) if gauge is not None else 1.0
     rings = []
@@ -989,6 +994,27 @@ def g_hex(t):
 def g_oct(t):
     """a regular octagon, flats on the axes and the diagonals, inradius 1 (a sun-stone, a boss, a socket)"""
     return 1.0 / np.cos(np.mod(np.asarray(t) + math.pi / 8, math.pi / 4) - math.pi / 8)
+
+
+def g_poly(Q):
+    """a gauge for a star-shaped polygon Q (first-quadrant corners from +x round to +y, mirrored into all four):
+    the radius multiplier at each corner's own angle, which zlathe turns through instead of even steps"""
+    Q = np.asarray(Q, float)
+    P = np.vstack([Q, Q[-2::-1] * (-1, 1), Q[1:] * (-1, -1), Q[-2:0:-1] * (1, -1)])
+    a = np.mod(np.arctan2(P[:, 1], P[:, 0]), 2 * math.pi)
+    o = np.argsort(a, kind='stable')
+    a, r = a[o], np.hypot(P[o, 0], P[o, 1])
+    ts = np.concatenate([a, [a[0] + 2 * math.pi]])
+    rs = np.concatenate([r, [r[0]]])
+
+    def g(t):
+        return np.interp(np.mod(t, 2 * math.pi), ts, rs)
+    g.ts = ts
+    return g
+
+
+# a stepped cartouche seal: a square, flats on the axes, each corner cut back in two steps like a pylon's batter
+g_step = g_poly([(1.0, 0.0), (1.0, 0.6), (0.86, 0.6), (0.86, 0.86), (0.6, 0.86), (0.6, 1.0), (0.0, 1.0)])
 
 
 def stud(p, r=0.008, h=0.006, mp=None, n=4):
@@ -1400,13 +1426,13 @@ def winged_sun(sc=1.0, well='carn', flat=False, cobras=True):
     """the winged sun disk (Behdety): a gilt rope-rimmed disk with an enamel well, two uraei, wings of four feather
     rows in gilt cells with lapis, carnelian and turquoise inlays (built round the disk's centre at scale sc)"""
     with at((0.0, 0.0, 0.0), sc=(sc, sc, sc)):
-        # the sun cut as an octagonal stone in a rope-gilt octagon (no round discs in the UI: docs/STYLE.md)
+        # the sun cut as a stepped sun-stone in a rope-gilt stepped cartouche (no round discs in the UI: docs/STYLE.md)
         zlathe((0.0, 0.0, 0.012), [(0.047, -0.012), (0.047, 0.004), (0.044, 0.009), (0.039, 0.011), (0.036, 0.008), (0.033, 0.008)], K('gilt_rope'), n=96,
-               caps=(False, False), gauge=g_oct)
+               caps=(False, False), gauge=g_step)
         if flat:
-            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.032, 0.011), (0.0, 0.011)], K(well), n=16, caps=(False, True), gauge=g_oct)
+            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.032, 0.011), (0.0, 0.011)], K(well), n=16, caps=(False, True), gauge=g_step)
         else:
-            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.031, 0.014), (0.022, 0.02), (0.012, 0.023), (0.0, 0.024)], K(well), n=16, caps=(False, True), gauge=g_oct)
+            zlathe((0.0, 0.0, 0.012), [(0.033, 0.008), (0.031, 0.014), (0.022, 0.02), (0.012, 0.023), (0.0, 0.024)], K(well), n=16, caps=(False, True), gauge=g_step)
         for sg in (-1, 1):
             with at((0.0, 0.0, 0.0), sc=(sg, 1, 1)):
                 wing()
@@ -1737,11 +1763,15 @@ def tarot():
             slab([(sx * xw, ys + 0.004), (sx * (xw - 0.016), ys + 0.004), (sx * (xw - 0.012), ys - 0.012), (sx * xw, ys - 0.016)], 0.0, 0.017, K('gilt'),
                  bev=0.0015)
             gem((sx * (xw - 0.007), ys - 0.004, 0.017), 0.004, 'lapis')
-        # the suit bosses, raised clear of the border: a rope-rimmed gilt cup with a lapis well, the emblem in it
+        # the suit seals, raised clear of the border: a rope-rimmed gilt cartouche cut square with stepped corners
+        # (no round bosses), a lapis well with the emblem in it, a lozenge stud on each flat
         for (sx, sy, emb), c in zip(boss, bc):
-            zlathe((c[0], c[1], 0.0), [(0.055, 0.0), (0.055, 0.027), (0.052, 0.035), (0.047, 0.04), (0.043, 0.037), (0.042, 0.033)], K('gilt_rope'),
-                   n=96, caps=(False, False), gauge=g_oct)
-            zlathe((c[0], c[1], 0.0), [(0.042, 0.033), (0.041, 0.031), (0.0, 0.031)], K('lapis'), n=16, caps=(False, True), gauge=g_oct)
+            zlathe((c[0], c[1], 0.0), [(0.052, 0.0), (0.052, 0.027), (0.049, 0.035), (0.044, 0.04), (0.04, 0.037), (0.039, 0.033)], K('gilt_rope'),
+                   caps=(False, False), gauge=g_step)
+            zlathe((c[0], c[1], 0.0), [(0.039, 0.033), (0.038, 0.031), (0.0, 0.031)], K('lapis'), caps=(False, True), gauge=g_step)
+            for k in range(4):
+                a = k * math.pi / 2
+                stud((c[0] + math.cos(a) * 0.0465, c[1] + math.sin(a) * 0.0465, 0.04), r=0.0034, h=0.003, mp=K('gilt'))
             with at((c[0], c[1], 0.031)):
                 EMBLEMS[emb]()
         # lozenges mid-side, a carnelian in each, C-scrolls above and below
